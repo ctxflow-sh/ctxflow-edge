@@ -106,6 +106,23 @@ def span_name_matchers() -> list[re.Pattern[str]]:
     return [re.compile(re.escape(v).replace(r"\{name\}", ".+")) for v in values]
 
 
+def leaks_content(key: str, value: object) -> bool:
+    """A `drop` key always leaks; a `filter` key leaks unless it is JSON with only allowed keys."""
+    kind = ctxflow_semconv.content_kind(key)
+    if kind != "filter":
+        return kind == "drop"
+    try:
+        parsed: object = json.loads(value) if isinstance(value, str) else value
+    except json.JSONDecodeError:
+        return True
+    if not isinstance(parsed, dict):
+        return True
+    allowed = set(ctxflow_semconv.FILTER_ALLOWED_KEYS)
+    patterns = [re.compile(p) for p in ctxflow_semconv.FILTER_ALLOWED_KEY_PATTERNS]
+    inner = (translate_key(k) for k in parsed)  # the spike prefix also appears inside the JSON
+    return any(k not in allowed and not any(p.fullmatch(k) for p in patterns) for k in inner)
+
+
 def validate_file(
     db: str,
     path: Path,
@@ -125,7 +142,7 @@ def validate_file(
             if not any(rx.fullmatch(name) for rx in names):
                 report.add(report.errors, name, "span-name", where)
             for key in attrs:
-                if ctxflow_semconv.is_content_key(key):
+                if leaks_content(key, attrs[key]):
                     report.content[key] += 1
             for err in validator.iter_errors(attrs):
                 key = str(err.path[-1]) if err.path else str(err.instance)
