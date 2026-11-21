@@ -1,8 +1,10 @@
-"""Local OTLP/HTTP stub, the "core" of the examples: decode protobuf traces, print one line per
-span and optionally append every span (all attributes) to a JSONL file.
+"""Local OTLP/HTTP stub, the "core" of the examples.
 
-Run `python stub.py [port] [--out spans.jsonl]`; point the apps (or the collector exporter) at it
-with `http://127.0.0.1:<port>`.
+Decodes protobuf traces and prints one line per span. Optionally appends every span (all
+attributes) to a JSONL file and every decompressed request body to a binary file.
+
+Run `python stub.py [port] [--out spans.jsonl] [--raw bodies.bin]`; point the apps (or the
+collector exporter) at `http://127.0.0.1:<port>`.
 """
 
 import argparse
@@ -28,11 +30,15 @@ def render(value: AnyValue) -> str:
 
 class Handler(BaseHTTPRequestHandler):
     out: ClassVar[str | None] = None
+    raw: ClassVar[str | None] = None
 
     def do_POST(self) -> None:
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         if self.headers.get("Content-Encoding") == "gzip":  # the collector exporter compresses
             body = gzip.decompress(body)
+        if self.raw is not None:  # decompressed request bodies, for byte-level searches
+            with open(self.raw, "ab") as raw_fh:
+                raw_fh.write(body)
         request = ExportTraceServiceRequest.FromString(body)
         records: list[dict[str, object]] = []
         for resource_spans in request.resource_spans:
@@ -83,8 +89,10 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("port", nargs="?", type=int, default=4318)
     parser.add_argument("--out", help="append every span as one JSON line to this file")
+    parser.add_argument("--raw", help="append every decompressed request body to this file")
     args = parser.parse_args()
     Handler.out = args.out
+    Handler.raw = args.raw
     HTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
 
 

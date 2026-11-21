@@ -130,7 +130,14 @@ String values longer than 256 characters are skipped with one warning. Trust bou
 
 ### Example and measured overhead
 
-`examples/agent-mcp/` has an agent and an MCP server at the 0-line and 2-line levels, `run_check.py` (identity and custody through the real collector) and `bench.py` (per-turn overhead). Results and how to reproduce: [`examples/agent-mcp/RESULTS.md`](examples/agent-mcp/RESULTS.md).
+`examples/agent-mcp/` has an agent and an MCP server at the 0-line and 2-line levels, `run_check.py` (identity and custody, 12 scenarios: SDK alone, collector, collector alone; stdio and HTTP) and `bench.py` (per-turn overhead). Per-turn overhead of `ctxflow_otel.init()` on a 5-span turn with a fake LLM (i7-12650H, Python 3.12, 600 turns per mode):
+
+| metric | no OTel | ctxflow | delta |
+|---|---|---|---|
+| p50 | 1.950 ms | 2.193 ms | +0.243 ms (+12.5 %) |
+| p95 | 2.726 ms | 3.773 ms | +1.046 ms (+38.4 %) |
+
+Details, the check table and limits: [`examples/agent-mcp/RESULTS.md`](examples/agent-mcp/RESULTS.md).
 
 ### Identity and MCP
 
