@@ -26,36 +26,6 @@ make validate-spike  # validate the ctxobs spike spans (Postgres in Docker) agai
 
 CI runs `make lint`, `make typecheck` and `make gen-check` on every push to `main` and on every pull request.
 
-## Python SDK (`ctxflow-otel`)
-
-Adds identity (`session.id`, `gen_ai.conversation.id`, `user.id`, `ctxflow.turn` from baggage) and custody (content never leaves the process; only `ctxflow.custody.len.*` and optional HMACs do) to the OpenTelemetry SDK. Install the OpenInference/Traceloop instrumentations you need yourself; ctxflow loads none.
-
-Three integration levels:
-
-```sh
-# 0 lines of code: opentelemetry-instrument with the ctxflow distro and configurator
-OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 ctxflow-instrument python app.py
-```
-
-```python
-# 1 line: same configurator, in process
-import ctxflow_otel
-
-ctxflow_otel.init()
-```
-
-```python
-# Processors only: you own the TracerProvider
-ctxflow_otel.attach(provider)
-```
-
-- Exporter: `OTEL_TRACES_EXPORTER` defaults to `otlp_proto_http` (`OTEL_EXPORTER_OTLP_*` apply). Only traces are shipped for now, so `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` default to `none`. User values win.
-- `CTXFLOW_CUSTODY` (`on`/`off`, default `on`) and `CTXFLOW_HMAC_KEY` (optional secret for the HMAC that replaces dropped content).
-- `init()` and `ctxflow-instrument` use one code path, `CtxflowConfigurator`, a subclass of the SDK's `_OTelSDKConfigurator` (private by name, but the extension point upstream documents for distros). With `OTEL_CONFIG_FILE` set it raises, because declarative configuration ignores the ctxflow processors.
-- If an SDK provider already exists, `init()` behaves like `attach()`.
-
-Guarantee in "processors only" mode (`attach`, or `init()` on an existing provider): everything that reaches ctxflow passed the custody. ctxflow does not change what the other exporters of the same provider receive. To keep content from them too, use the vendor flags as a complement: OpenInference `OPENINFERENCE_HIDE_*` (e.g. `OPENINFERENCE_HIDE_INPUTS`, `OPENINFERENCE_HIDE_OUTPUTS`) and Traceloop `TRACELOOP_TRACE_CONTENT=false`.
-
 ## Collector
 
 `collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Requires Go.
@@ -98,17 +68,36 @@ Change the YAML, run `make gen` and commit the registry and the outputs together
 
 ## ctxflow-otel (Python)
 
+Adds identity (from baggage) and custody (content never leaves the process) to the OpenTelemetry SDK. Install the instrumentations you need (OpenInference, Traceloop...) yourself; ctxflow depends on none. Three integration levels:
+
+```sh
+# 0 lines of code: opentelemetry-instrument with the ctxflow distro and configurator
+OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 ctxflow-instrument python app.py
+```
+
 ```python
+# 1 line: same configurator, in process. Loads no instrumentation.
 import ctxflow_otel
 
 ctxflow_otel.init()  # idempotent; returns the TracerProvider
 ```
 
-`init()` installs a `TracerProvider` (resource with `service.name` plus `telemetry.distro.name/version`), an OTLP/HTTP exporter behind a `BatchSpanProcessor`. Propagators are left to `OTEL_PROPAGATORS` (default `tracecontext,baggage`). If an SDK `TracerProvider` is already the global one, `init()` adds the processors to it (with a warning); a non-SDK provider is an error. Configuration comes only from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, ...) and:
+```python
+# Processors only: you own the TracerProvider
+ctxflow_otel.attach(provider)  # idempotent per provider
+```
+
+- `ctxflow-instrument` is `opentelemetry-instrument` with `OTEL_PYTHON_DISTRO=ctxflow` and `OTEL_PYTHON_CONFIGURATOR=ctxflow`. It loads every installed `opentelemetry_instrumentor`. `init()` loads none: call the instrumentors yourself. Setting either variable to another value disables the custody (a warning is logged). With bare `opentelemetry-instrument`, the first installed distro/configurator entry point wins, so select ctxflow explicitly.
+- `init()` and `ctxflow-instrument` share one code path, `CtxflowConfigurator`, a subclass of the SDK's `_OTelSDKConfigurator` (private by name, but the extension point upstream documents for distros). It installs a `TracerProvider` (resource with `service.name` plus `telemetry.distro.name/version`), `IdentityProcessor`, and the exporter chosen by `OTEL_TRACES_EXPORTER` behind a `BatchSpanProcessor` over the custody. If `ctxflow-instrument` already configured the SDK, `init()` adopts that provider (no second export) and warns if the config you pass differs.
+- Defaults, written to `os.environ` (user values win): `OTEL_TRACES_EXPORTER=otlp_proto_http`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, `OTEL_METRICS_EXPORTER=none`, `OTEL_LOGS_EXPORTER=none`. Only traces get custody: a metrics or logs exporter set by you is not redacted (a warning is logged). `OTEL_SDK_DISABLED=true` makes the configurator do nothing.
+- `OTEL_CONFIG_FILE` is not supported (declarative configuration ignores the ctxflow processors). `init()` raises. With `ctxflow-instrument` the error is logged and the app runs without telemetry (fail closed).
+- `attach(provider)` adds `IdentityProcessor` and an OTLP/HTTP exporter (from `OTEL_EXPORTER_OTLP_*`, whatever `OTEL_TRACES_EXPORTER` says) behind the custody. If an SDK provider is already the global one, `init()` does the same with a warning; a non-SDK provider is an error. Propagators are left to `OTEL_PROPAGATORS` (default `tracecontext,baggage`).
+
+Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, ...) and:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CTXFLOW_CUSTODY` | `on` | Content custody on/off (placeholder until the custody processor lands) |
+| `CTXFLOW_CUSTODY` | `on` | Content custody on/off (see below) |
 | `CTXFLOW_HMAC_KEY` | unset | Secret used to hash content under custody |
 
 `IdentityProcessor` copies these baggage entries to every span at start. The baggage key is the span attribute key:
@@ -120,11 +109,9 @@ ctxflow_otel.init()  # idempotent; returns the TracerProvider
 
 String values longer than 256 characters are skipped with one warning. Trust boundary: identity comes from incoming baggage, so it is as trustworthy as the caller that sent it. Do not use it for authorization.
 
-With an existing `TracerProvider`, call `ctxflow_otel.add_processors(provider)` instead of `init()` (idempotent per provider).
-
 ## Custody in `ctxflow-otel`
 
-`ctxflow_otel.init()` wraps its OTLP exporter in `CustodySpanExporter` (on by default; `CTXFLOW_CUSTODY=off` disables it when a ctxflow collector in your network strips the content). Every span is rebuilt just before export, so no content attribute leaves the process:
+`init()`, `ctxflow-instrument` and `attach()` wrap the exporter in `CustodySpanExporter` (on by default; `CTXFLOW_CUSTODY=off` disables it when a ctxflow collector in your network strips the content). Every span is rebuilt just before export, so no content attribute leaves the process:
 
 | Attribute kind (from the dialect maps) | What is sent |
 |---|---|
@@ -136,4 +123,4 @@ With an existing `TracerProvider`, call `ctxflow_otel.add_processors(provider)` 
 
 The span name is not redacted: do not put content in it. If a span cannot be redacted, it is dropped, an error is logged once and `CustodySpanExporter.dropped_spans` counts it (fail closed). The dropped-attributes counters of the original span are not carried over.
 
-Guarantee: everything that reaches ctxflow went through the custody. ctxflow does not change what other exporters of the same provider receive; for those, set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`). The "processors only" mode (`add_processors`) does not install the exporter wrapper yet; the configurator task adds it.
+Guarantee: everything that reaches ctxflow went through the custody. ctxflow does not change what other exporters of the same provider receive; for those, set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`). This holds in "processors only" mode (`attach`, or `init()` on an existing provider) too.

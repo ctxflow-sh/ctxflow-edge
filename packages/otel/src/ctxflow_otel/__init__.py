@@ -15,13 +15,13 @@ from opentelemetry.trace import ProxyTracerProvider
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.custody import CustodySpanExporter
-from ctxflow_otel.distro import CtxflowConfigurator, custody_processor_factory
+from ctxflow_otel.distro import configure_sdk, custody_processor_factory, installed
 from ctxflow_otel.identity import IdentityProcessor
 
 __all__ = ["Config", "CustodySpanExporter", "IdentityProcessor", "attach", "init"]
 
 _log = logging.getLogger(__name__)
-_lock = threading.Lock()
+_lock = threading.RLock()
 _provider: TracerProvider | None = None
 _config: Config | None = None
 _attached: weakref.WeakSet[TracerProvider] = weakref.WeakSet()
@@ -56,25 +56,34 @@ def init(config: Config | None = None) -> TracerProvider:
     cfg = config or Config.from_env()
     with _lock:
         if _provider is not None:
-            if cfg != _config:
+            if config is not None and config != _config:
                 _log.warning("init() called again with a different config; keeping the first one")
             return _provider
-    current = trace.get_tracer_provider()
-    if isinstance(current, TracerProvider):
-        _log.warning("A TracerProvider is already set; adding ctxflow processors to it")
-        attach(current, cfg)
-        provider = current
-    elif isinstance(current, ProxyTracerProvider):
-        CtxflowConfigurator().configure(ctxflow_config=cfg)
-        installed = trace.get_tracer_provider()
-        if not isinstance(installed, TracerProvider):
-            raise RuntimeError("The ctxflow configurator did not install an SDK TracerProvider")
-        provider = installed
-    else:
-        raise RuntimeError(
-            f"A non-SDK tracer provider ({type(current).__name__}) is already set; "
-            "ctxflow_otel needs the OpenTelemetry SDK TracerProvider"
-        )
-    with _lock:
+        current = trace.get_tracer_provider()
+        ours = installed()
+        if ours is not None and ours[0] is current:
+            # `ctxflow-instrument` (or an earlier configure) already installed the pipeline.
+            provider, used = ours
+            if config is not None and config != used:
+                _log.warning("init() config differs from the one already in use; keeping that one")
+            cfg = used
+        elif isinstance(current, TracerProvider):
+            _log.warning("A TracerProvider is already set; adding ctxflow processors to it")
+            attach(current, cfg)
+            provider = current
+        elif isinstance(current, ProxyTracerProvider):
+            configure_sdk(cfg)
+            created = installed()
+            if created is None or created[0] is not trace.get_tracer_provider():
+                raise RuntimeError(
+                    "The ctxflow configurator did not install an SDK TracerProvider "
+                    "(is OTEL_SDK_DISABLED set, or did another provider win a race?)"
+                )
+            provider = created[0]
+        else:
+            raise RuntimeError(
+                f"A non-SDK tracer provider ({type(current).__name__}) is already set; "
+                "ctxflow_otel needs the OpenTelemetry SDK TracerProvider"
+            )
         _provider, _config = provider, cfg
-    return provider
+        return provider

@@ -5,15 +5,17 @@
 documents for distros ("distros should subclass this configurator").
 """
 
+import logging
 import os
+import threading
 from collections.abc import Callable
 from importlib.metadata import version
 from typing import Final
 
+from opentelemetry import trace
 from opentelemetry.instrumentation.distro import BaseDistro
 from opentelemetry.sdk._configuration import _OTelSDKConfigurator
-from opentelemetry.sdk.environment_variables import OTEL_CONFIG_FILE
-from opentelemetry.sdk.trace import SpanProcessor
+from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 
 from ctxflow_otel.config import Config
@@ -25,10 +27,20 @@ __all__ = [
     "CtxflowConfigurator",
     "CtxflowDistro",
     "apply_env_defaults",
+    "configure_sdk",
     "custody_processor_factory",
+    "installed",
 ]
 
 DISTRO_NAME: Final = "ctxflow-otel"
+
+# Local constant: the SDK exports `OTEL_CONFIG_FILE` only from 1.43, and before that it does not
+# read the variable at all.
+_OTEL_CONFIG_FILE: Final = "OTEL_CONFIG_FILE"
+
+_log = logging.getLogger(__name__)
+_state_lock = threading.Lock()
+_installed: tuple[TracerProvider, Config] | None = None
 
 # Only traces are shipped for now: metrics and logs exporters stay off unless the user sets them.
 # The exporter is `otlp_proto_http` (the only OTLP exporter in our dependencies).
@@ -41,9 +53,23 @@ _ENV_DEFAULTS: Final[dict[str, str]] = {
 
 
 def apply_env_defaults() -> None:
-    """Set the ctxflow defaults for the `OTEL_*` exporter variables; user values win."""
+    """Set the ctxflow defaults for the `OTEL_*` exporter variables; user values win.
+
+    The defaults are written to `os.environ`, so child processes inherit them.
+    """
     for key, value in _ENV_DEFAULTS.items():
         os.environ.setdefault(key, value)
+
+
+def installed() -> tuple[TracerProvider, Config] | None:
+    """The provider and config installed by `CtxflowConfigurator` in this process, if any."""
+    with _state_lock:
+        return _installed
+
+
+def configure_sdk(config: Config) -> None:
+    """Install the ctxflow pipeline with `config` (what `init()` calls)."""
+    CtxflowConfigurator().configure(ctxflow_config=config)
 
 
 def custody_processor_factory(config: Config) -> Callable[[SpanExporter], SpanProcessor]:
@@ -65,15 +91,27 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
     """SDK configurator that adds identity and wraps every span exporter with the custody."""
 
     def _configure(self, **kwargs: object) -> None:
-        if os.environ.get(OTEL_CONFIG_FILE):
+        if os.environ.get("OTEL_SDK_DISABLED", "").strip().lower() == "true":
+            return
+        if os.environ.get(_OTEL_CONFIG_FILE):
             raise RuntimeError(
-                f"{OTEL_CONFIG_FILE} is set, but declarative configuration ignores the ctxflow "
+                f"{_OTEL_CONFIG_FILE} is set, but declarative configuration ignores the ctxflow "
                 "processors, so spans would leave without custody. Unset it, or build your "
                 "own TracerProvider and call ctxflow_otel.attach(provider)."
             )
         apply_env_defaults()
-        explicit = kwargs.pop("ctxflow_config", None)  # passed by `init(config)`
-        config = explicit if isinstance(explicit, Config) else Config.from_env()
+        explicit = kwargs.pop("ctxflow_config", None)  # passed by `configure_sdk`
+        if explicit is not None and not isinstance(explicit, Config):
+            raise TypeError(f"ctxflow_config must be a Config, got {type(explicit).__name__}")
+        config = explicit or Config.from_env()
+        for signal in ("METRICS", "LOGS"):
+            name = f"OTEL_{signal}_EXPORTER"
+            if os.environ.get(name, "none").strip().lower() != "none":
+                _log.warning(
+                    "%s=%s: ctxflow custody covers traces only; this signal is not redacted",
+                    name,
+                    os.environ[name],
+                )
         kwargs.setdefault("resource_attributes", {})
         resource_attributes = kwargs["resource_attributes"]
         if isinstance(resource_attributes, dict):
@@ -83,6 +121,11 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
         kwargs["span_processors"] = [IdentityProcessor()]
         kwargs["export_span_processor"] = custody_processor_factory(config)
         super()._configure(**kwargs)
+        provider = trace.get_tracer_provider()
+        if isinstance(provider, TracerProvider):
+            global _installed
+            with _state_lock:
+                _installed = (provider, config)
 
 
 class CtxflowDistro(BaseDistro):
