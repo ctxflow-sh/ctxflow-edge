@@ -104,6 +104,15 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
         if explicit is not None and not isinstance(explicit, Config):
             raise TypeError(f"ctxflow_config must be a Config, got {type(explicit).__name__}")
         config = explicit or Config.from_env()
+        propagators = os.environ.get("OTEL_PROPAGATORS")
+        if propagators is not None and "baggage" not in {
+            p.strip().lower() for p in propagators.split(",")
+        }:
+            _log.warning(
+                "OTEL_PROPAGATORS=%s has no `baggage`: conversation identity will not cross "
+                "service boundaries",
+                propagators,
+            )
         for signal in ("METRICS", "LOGS"):
             name = f"OTEL_{signal}_EXPORTER"
             if os.environ.get(name, "none").strip().lower() != "none":

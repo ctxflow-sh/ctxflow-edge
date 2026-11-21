@@ -14,11 +14,13 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import ProxyTracerProvider
 
 from ctxflow_otel.config import Config
+from ctxflow_otel.conversation import conversation
 from ctxflow_otel.custody import CustodySpanExporter
 from ctxflow_otel.distro import configure_sdk, custody_processor_factory, installed
 from ctxflow_otel.identity import IdentityProcessor
+from ctxflow_otel.mcp import instrument_mcp
 
-__all__ = ["Config", "CustodySpanExporter", "IdentityProcessor", "attach", "init"]
+__all__ = ["Config", "CustodySpanExporter", "IdentityProcessor", "attach", "conversation", "init"]
 
 _log = logging.getLogger(__name__)
 _lock = threading.RLock()
@@ -50,7 +52,8 @@ def init(config: Config | None = None) -> TracerProvider:
     Uses the same `CtxflowConfigurator` as `ctxflow-instrument`, so it reads the `OTEL_*`
     variables (exporter, endpoint, service name, propagators...) and the `CTXFLOW_*` ones. If an
     SDK provider is already the global one, ctxflow is attached to it instead of creating a new
-    provider; any other provider type is an error.
+    provider; any other provider type is an error. If the `[mcp]` extra is installed, the MCP SDK
+    is instrumented so trace context and baggage travel in `params._meta`.
     """
     global _provider, _config
     cfg = config or Config.from_env()
@@ -86,4 +89,5 @@ def init(config: Config | None = None) -> TracerProvider:
                 "ctxflow_otel needs the OpenTelemetry SDK TracerProvider"
             )
         _provider, _config = provider, cfg
+        instrument_mcp()
         return provider
