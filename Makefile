@@ -1,4 +1,4 @@
-.PHONY: install lint typecheck fmt gen gen-check check
+.PHONY: install lint typecheck fmt gen gen-check check validate-spike
 
 install:
 	uv sync --all-packages
@@ -21,3 +21,6 @@ gen-check:
 	uv run python tools/semconv_gen.py --check
 
 check: lint typecheck gen-check
+
+validate-spike:
+	uv run python tools/validate_spike.py --known-defects
