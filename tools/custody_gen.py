@@ -3,7 +3,7 @@
 Usage: `python tools/custody_gen.py` writes `collector/generated/custody.yaml`; `--check` fails if
 it is stale.
 
-The file defines the `transform/custody` processor. The base config (`collector/config.gateway.yaml`)
+The file defines the `transform/custody` processor. The base config (`config.gateway.yaml`)
 lists it in every pipeline. OTTL cannot iterate over the keys of a map, so a pattern with one `*`
 (a list index) is expanded to the indexes 0..INDEX_LIMIT-1 and the rest of the index space is
 deleted (fail closed). Patterns with several `*` are only deleted.
