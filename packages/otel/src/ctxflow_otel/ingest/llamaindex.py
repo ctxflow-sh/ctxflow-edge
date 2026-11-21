@@ -38,8 +38,8 @@ ids, if it asks for them), and stamps again (without repeating the chunker chain
 output of another version.
 
 Identity (C1). `source_id`: `ctxflow.source_id` metadata, else the path of `file_path` relative to
-`CTXFLOW_SOURCE_ROOT` (extension kept; never the absolute path), else the document id (a warning if it is random and ids are
-deterministic). The chunk's document (its `ref_doc_id`
+`CTXFLOW_SOURCE_ROOT` (extension kept; never the absolute path), else the document id (a
+warning if it is random and ids are deterministic). The chunk's document (its `ref_doc_id`
 metadata) is consulted when the chunk has no metadata of its own (`include_metadata=False`).
 `source_version` lives on the chunk only: `ctxflow.source_version` metadata, else
 `source_version()` (context manager), else `CTXFLOW_SOURCE_VERSION`, else `h:<12 hex>` of the
@@ -746,8 +746,7 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
     """Read the files under `root` with `SimpleDirectoryReader`, ready for an ingestion pipeline.
 
     Each document gets `ctxflow.source_id` (path relative to `root`, POSIX separators, extension
-    kept) and
-    `ctxflow.source_hash` (sha256 of the file bytes) in its metadata. The source version is not
+    kept) and `ctxflow.source_hash` (sha256 of the file bytes) in its metadata. The source version is not
     put on the document (it would change `Document.hash` and re-embed on upserts): set it with
     `source_version()` or `CTXFLOW_SOURCE_VERSION`. The document id is the relative path WITH its
     extension (one document per file) or `<path>#i` (several, e.g. PDF pages), so re-reads keep
