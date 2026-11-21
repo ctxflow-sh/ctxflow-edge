@@ -18,7 +18,7 @@ ctxflow-otel = { workspace = true }
 
 [dependency-groups]
 dev = [
-    "ctxflow-otel[llamaindex,mcp]",
+    "ctxflow-otel[llamaindex,mcp,unstructured]",
     "jsonschema>=4.26.0",
     "mypy>=2.4.1",
     "psycopg[binary]>=3.3.9",
@@ -48,6 +48,10 @@ disallow_subclassing_any = false
 disallow_untyped_calls = false
 
 # `BaseInstrumentor` is untyped (same reason).
+[[tool.mypy.overrides]]
+module = ["unstructured_ingest", "unstructured_ingest.*"]
+ignore_missing_imports = true
+
 [[tool.mypy.overrides]]
 module = ["ctxflow_otel.ingest"]
 disallow_subclassing_any = false

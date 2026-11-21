@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from importlib.metadata import version
+from pathlib import Path
 from typing import Final
 
 from ctxflow_semconv import (
@@ -36,6 +37,7 @@ from opentelemetry.util.types import AttributeValue
 
 __all__ = [
     "NAMESPACE",
+    "SOURCE_ROOT_ENV",
     "SOURCE_VERSION_ENV",
     "ChunkSource",
     "chunk_id",
@@ -44,6 +46,7 @@ __all__ = [
     "current_source_version",
     "ingest_span",
     "ingest_tracer",
+    "relative_source",
     "set_chunks",
     "set_parse_chars",
     "sha256_hex",
@@ -53,6 +56,7 @@ __all__ = [
 ]
 
 SOURCE_VERSION_ENV: Final = "CTXFLOW_SOURCE_VERSION"
+SOURCE_ROOT_ENV: Final = "CTXFLOW_SOURCE_ROOT"
 NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_DNS, NAMESPACE_NAME)  # ADR-012: seed "ctxflow"
 
 _log = logging.getLogger(__name__)
@@ -89,6 +93,17 @@ def source_version(value: str) -> Iterator[None]:
 def current_source_version() -> str | None:
     """The version set by `source_version()`, else `CTXFLOW_SOURCE_VERSION`, else None."""
     return _source_version.get() or os.environ.get(SOURCE_VERSION_ENV) or None
+
+
+def relative_source(path: object) -> str | None:
+    """`path` relative to `CTXFLOW_SOURCE_ROOT` (POSIX, extension kept), or None."""
+    root = os.environ.get(SOURCE_ROOT_ENV)
+    if not root or not isinstance(path, str | Path):
+        return None
+    try:
+        return Path(path).relative_to(root).as_posix()
+    except ValueError:
+        return None
 
 
 def chunk_id(source_id: str, source_version: str, chunker_version: str, ordinal: int | str) -> str:

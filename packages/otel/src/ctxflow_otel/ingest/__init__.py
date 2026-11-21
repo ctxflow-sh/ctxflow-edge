@@ -1,10 +1,12 @@
 """Ingestion extras: C1 chunk metadata, `ingest.*` spans and optional deterministic chunk ids (C2).
 
-`instrument_ingest()` enables every extra whose library is installed (`ctxflow-otel[llamaindex]`).
+`instrument_ingest()` enables every extra whose library is installed (`ctxflow-otel[llamaindex]`,
+`ctxflow-otel[unstructured]`).
 Nothing here imports the ingestion libraries: an app that never ingests never loads them. The
 extras register themselves on first import of their library. The shared helpers are in
 `ctxflow_otel.ingest.common`; the LlamaIndex API (`ctxflow_transformations`, `load_documents`) is
-in `ctxflow_otel.ingest.llamaindex`.
+in `ctxflow_otel.ingest.llamaindex`; the Unstructured wrappers are in
+`ctxflow_otel.ingest.unstructured` and `ctxflow_otel.ingest.unstructured_pipeline`.
 """
 
 import importlib.util
@@ -15,10 +17,11 @@ from typing import Any
 import wrapt
 from opentelemetry.instrumentation.dependencies import get_dependency_conflicts
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
+from opentelemetry.instrumentation.utils import unwrap
 
 from ctxflow_otel.config import Config
 
-__all__ = ["LlamaIndexIngestInstrumentor", "instrument_ingest"]
+__all__ = ["LlamaIndexIngestInstrumentor", "UnstructuredIngestInstrumentor", "instrument_ingest"]
 
 _log = logging.getLogger(__name__)
 
@@ -58,6 +61,67 @@ class LlamaIndexIngestInstrumentor(BaseInstrumentor):
             self._handler = None
 
 
+class UnstructuredIngestInstrumentor(BaseInstrumentor):
+    """Wraps Unstructured's partition/chunk functions and the `unstructured-ingest` pipeline.
+
+    Each target is wrapped when its module is (or gets) imported; the ingest pipeline part only
+    if `unstructured_ingest` is installed.
+    """
+
+    _active: bool = False
+    _wrapped: list[tuple[Any, str]]
+
+    def instrumentation_dependencies(self) -> Collection[str]:
+        """The Unstructured versions this extra is tested with."""
+        return ("unstructured >= 0.27, < 0.28",)
+
+    def _wrap(self, module: Any, name: str, wrapper: Any) -> None:
+        owner: Any = module
+        *path, attr = name.split(".")
+        for part in path:
+            owner = getattr(owner, part)
+        if not hasattr(owner, attr) or isinstance(getattr(owner, attr), wrapt.ObjectProxy):
+            return
+        wrapt.wrap_function_wrapper(owner, attr, wrapper)
+        self._wrapped.append((owner, attr))
+
+    def _instrument(self, **kwargs: Any) -> None:
+        config = kwargs.get("config")
+        deterministic = (
+            config if isinstance(config, Config) else Config.from_env()
+        ).deterministic_ids
+        self._active = True
+        self._wrapped = []
+
+        def hook(targets: dict[str, tuple[str, ...]], wrappers: Any) -> None:
+            for module_name, names in targets.items():
+
+                def register(module: Any, names: tuple[str, ...] = names) -> None:
+                    if not self._active:
+                        return
+                    for name in names:
+                        self._wrap(module, name, wrappers(name))
+
+                wrapt.register_post_import_hook(register, module_name)
+
+        from ctxflow_otel.ingest import unstructured
+
+        chunk_wrapper = unstructured.make_chunk_wrapper(deterministic)
+        hook(unstructured.PARSE_TARGETS, lambda _name: unstructured.wrap_parse)
+        hook(unstructured.CHUNK_TARGETS, lambda _name: chunk_wrapper)
+        if _installed("unstructured_ingest"):
+            from ctxflow_otel.ingest import unstructured_pipeline
+
+            pipeline = unstructured_pipeline.make_pipeline_wrappers(deterministic)
+            hook(unstructured_pipeline.PIPELINE_TARGETS, lambda name: pipeline[name])
+
+    def _uninstrument(self, **kwargs: Any) -> None:
+        self._active = False
+        for owner, attr in self._wrapped:
+            unwrap(owner, attr)
+        self._wrapped = []
+
+
 def _installed(module: str) -> bool:
     """True if `module` can be imported, without importing it (its parent package may load)."""
     try:
@@ -86,4 +150,15 @@ def instrument_ingest(config: Config | None = None) -> list[str]:
             if not instrumentor.is_instrumented_by_opentelemetry:
                 instrumentor.instrument(config=cfg)
             enabled.append("llamaindex")
+    if _installed("unstructured"):
+        unstructured_instrumentor = UnstructuredIngestInstrumentor()
+        conflict = get_dependency_conflicts(
+            unstructured_instrumentor.instrumentation_dependencies()
+        )
+        if conflict is not None:
+            _log.warning("Unstructured ingestion extra not enabled: %s", conflict)
+        else:
+            if not unstructured_instrumentor.is_instrumented_by_opentelemetry:
+                unstructured_instrumentor.instrument(config=cfg)
+            enabled.append("unstructured")
     return enabled

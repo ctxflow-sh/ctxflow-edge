@@ -31,6 +31,7 @@ ctxflow = "ctxflow_otel.distro:CtxflowDistro"
 
 [project.entry-points.opentelemetry_instrumentor]
 ctxflow_llamaindex_ingest = "ctxflow_otel.ingest:LlamaIndexIngestInstrumentor"
+ctxflow_unstructured_ingest = "ctxflow_otel.ingest:UnstructuredIngestInstrumentor"
 
 [project.entry-points.opentelemetry_configurator]
 ctxflow = "ctxflow_otel.distro:CtxflowConfigurator"
@@ -43,6 +44,11 @@ mcp = [
 
 llamaindex = [
     "llama-index-core>=0.14,<0.15",
+]
+
+unstructured = [
+    "unstructured[md]>=0.27,<0.28",
+    "unstructured-ingest>=1.12,<1.13",
 ]
 
 [project.urls]

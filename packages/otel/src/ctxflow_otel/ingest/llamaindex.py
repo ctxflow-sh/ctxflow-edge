@@ -73,7 +73,6 @@ Spans carry ids, hashes and lengths only, never chunk text.
 import inspect
 import json
 import logging
-import os
 import sys
 import threading
 import time
@@ -114,6 +113,7 @@ from pydantic import PrivateAttr
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.ingest.common import (
+    SOURCE_ROOT_ENV,
     ChunkSource,
     chunk_id,
     chunk_metadata,
@@ -121,6 +121,7 @@ from ctxflow_otel.ingest.common import (
     fallback_source_version,
     ingest_span,
     ingest_tracer,
+    relative_source,
     set_chunks,
     set_parse_chars,
     sha256_hex,
@@ -136,7 +137,6 @@ __all__ = [
     "stamp_chunks",
 ]
 
-SOURCE_ROOT_ENV: Final = "CTXFLOW_SOURCE_ROOT"
 _log = logging.getLogger(__name__)
 _CALL_SUFFIXES: Final = (".__call__", ".acall")
 
@@ -228,17 +228,6 @@ def _compose(prev: str | None, own: str, chain: str | None, restamp: bool) -> st
     return f"{prev}/{own}"
 
 
-def _relative_source(path: object) -> str | None:
-    """`path` relative to `CTXFLOW_SOURCE_ROOT` (POSIX, extension kept), or None."""
-    root = os.environ.get(SOURCE_ROOT_ENV)
-    if not root or not isinstance(path, str):
-        return None
-    try:
-        return Path(path).relative_to(root).as_posix()
-    except ValueError:
-        return None
-
-
 def _is_random_id(node_id: str) -> bool:
     """True for a canonical uuid4 string (what LlamaIndex generates when no document id is given).
 
@@ -266,7 +255,7 @@ def _source_id(node: BaseNode, doc_meta: Mapping[str, Any], ref: str) -> str:
         if value := meta.get(SOURCE_ID):
             return str(value)
     for meta in (node.metadata, doc_meta):
-        if relative := _relative_source(meta.get("file_path")):
+        if relative := relative_source(meta.get("file_path")):
             return relative
     return ref
 

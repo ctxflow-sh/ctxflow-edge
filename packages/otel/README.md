@@ -53,6 +53,21 @@ Limits:
 - `ingest.parse` is a root span: `load_documents` runs before the pipeline. No `ingest.delete` span (LlamaIndex has no hook).
 - Only llama-index-core 0.14.x is tested.
 
+## Ingestion (Unstructured)
+
+`pip install "ctxflow-otel[unstructured]"` (unstructured 0.27.x with `md`, unstructured-ingest 1.12.x). `init()` or `ctxflow-instrument` wraps the library when it is imported; call `init()` before `from unstructured... import partition`, or the old function stays. Tested with md, txt and html.
+
+- `partition` / `partition_*` -> `ingest.parse` (sha256 of the original file, source id, text length). `chunk_by_title`, `chunk_elements` and `partition(chunking_strategy=...)` -> `ingest.chunk`.
+- `unstructured-ingest`: `Pipeline.run` -> `ingest.run`; chunk step -> `ingest.chunk`; embed step -> `ingest.embed` (with `ctxflow.embed_model`); destination write -> `ingest.upsert`. The source id is the connector's `rel_path` (extension kept).
+- C1 is in each chunk's `ElementMetadata` as the ad-hoc keys `ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version`, `id_mode`. They survive `elements_to_json`, `elements_from_dicts` and the pipeline's ndjson/json files. A destination with a fixed table schema (e.g. `postgres`) drops them: give it a JSON metadata column.
+- `source_id`: from the parse step, else `file_directory/filename` relative to `CTXFLOW_SOURCE_ROOT`, else the bare file name (set `CTXFLOW_SOURCE_ROOT`). `source_version`: `with source_version("v2"):` / `CTXFLOW_SOURCE_VERSION`, else the connector's `data_source.version`, else `h:<12 hex>` of the file hash (warning once).
+- Ids: with `CTXFLOW_DETERMINISTIC_IDS=on` chunk ids are `uuid5(source_id | source_version | chunker_version | <source_id>:<i>)`. Unstructured's own ids are random in `chunk_by_title`, and in the pipeline they hash only the bare file name, text and position, so `a/x.md` and `b/x.md` with equal text collide. Off: its ids stay and `id_mode=default` is recorded. Chunker version: `unstructured-<by_title|basic>-<10 hex>` of the chunker parameters.
+
+Limits:
+- Run the pipeline with `num_processes=1`: with more, the steps run in forked workers and their spans are lost.
+- Not covered: the Unstructured API (`partition_by_api`, `chunk_by_api`), `ingest.delete` (the pipeline does not propagate deletions), and a chunk call over several documents is split per source.
+- Elements built by hand have no filename: source id is `h:<12 hex>` of their text.
+
 ## Custody guarantee
 
 With custody on (default, `CTXFLOW_CUSTODY=on`), prompts, completions, messages, document text and tool arguments and results never leave the process towards ctxflow: the value is removed and only its length in bytes (plus an HMAC-SHA256 if `CTXFLOW_HMAC_KEY` is set) is sent. User JSON such as `metadata` keeps only allowed keys. A span that cannot be redacted is dropped (fail closed). This holds at all three levels. Other exporters of the same provider are not changed: set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`).
