@@ -37,7 +37,7 @@ make collector-validate  # validates both files
 docker build -f collector/Dockerfile -t ctxflow-collector .   # optional, distroless
 ```
 
-Gateway mode (`collector/config.gateway.yaml`): OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `transform/custody` → `batch` → OTLP/HTTP to ctxflow-core. Health check on `:13133`. The collector loads two files (`--config` twice, merged by confmap): the base config and `collector/generated/custody.yaml`, which defines `transform/custody`. The Dockerfile `CMD` does the same.
+Gateway mode (`collector/config.gateway.yaml`): OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `transform/custody_pre` → `redaction/custody` → `transform/custody` → `batch` → OTLP/HTTP to ctxflow-core. Health check on `:13133`. The collector loads two files (`--config` twice, merged by confmap): the base config and `collector/generated/custody.yaml`, which defines `transform/custody_pre` and `transform/custody` (`redaction/custody` is in the base file). The Dockerfile `CMD` does the same.
 
 ### Custody in the collector
 
@@ -46,7 +46,9 @@ The custody chain is `memory_limiter` → `transform/custody_pre` → `redaction
 - `drop` keys (prompts, completions, document text, `exception.message`...): `custody_pre` copies a string value to `ctxflow.custody.hmac.<key>` as `s:<value>` and writes its UTF-8 byte length to `ctxflow.custody.len.<key>`. `redaction/custody` replaces the value of the `ctxflow.custody.hmac.*` keys by the lowercase hex HMAC-SHA256 with `CTXFLOW_HMAC_KEY`. Then `transform/custody` deletes the original keys. The result is the same as the Python SDK custody: same HMAC input (`s:` tag plus UTF-8 bytes), same key names, same length. A value that is already 64 hex chars is left alone, so an HMAC from the SDK is not hashed twice.
 - The span status description is removed and its length goes to `ctxflow.custody.len.status.description`.
 - `filter` keys (JSON metadata): the JSON object is parsed and only the allow-listed keys (`FILTER_ALLOWED_KEYS`) are kept, then it is serialized again. An allowed key survives only with a scalar value or a list of scalars. If the object has nested values under allowed keys, only its scalar keys survive (a list is also lost in that object). If the value is not a JSON object (plain text, array, invalid JSON, not a string), the key is deleted (fail closed). Sub-keys of a filter key (`metadata.foo`) are deleted. A key that is both `drop` and `filter` is dropped.
-- A statement error in the parse step never leaves unfiltered JSON: the filtered result goes to a scratch key, and a later step (`error_mode: propagate`) copies it back or deletes the key.
+- Only `ParseJSON` runs with `error_mode: ignore`. The parsed copies go to scratch attributes; the filter and the write-back run with `propagate` and copy the filtered result back, or delete the key. A statement error never leaves unfiltered JSON.
+- A map or list attribute (kvlist) at a prefix of a content pattern (for example `gen_ai` = `{prompt: ...}`) is deleted whole, with no HMAC or length. `flatten` is not used for this: it would also split every list attribute into indexed keys.
+- A client-sent `ctxflow.custody.len.<key>` that is not an int is deleted for every key that the collector expands (see the index limit below); a forged length under any other key cannot be checked.
 
 Limitations (differences vs the SDK custody):
 - Only string values get an HMAC. Other types (number, bytes, list, map) are deleted with no HMAC and no length (the SDK also hashes them with a `b:` or `j:` tag).

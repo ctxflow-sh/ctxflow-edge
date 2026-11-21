@@ -97,12 +97,50 @@ def _filter_delete_regexes(pattern: str) -> list[str]:
     ]
 
 
+def _exact_regex(pattern: str) -> str:
+    """Regex of exactly the keys of a pattern (no sub-keys)."""
+    segments = ("[^.]+" if seg == "*" else re.escape(seg) for seg in pattern.split("."))
+    return "^" + r"\.".join(segments) + "$"
+
+
 def _alternation(regexes: list[str]) -> str:
     return "|".join(f"(?:{r})" for r in regexes)
 
 
+def _trie(segments_list: list[list[str]]) -> str:
+    """Regex alternation of dotted keys that factors out common leading segments (shorter regex)."""
+    groups: dict[str, list[list[str]]] = {}
+    ends_here = False
+    for segs in segments_list:
+        if not segs:
+            ends_here = True
+        else:
+            groups.setdefault(segs[0], []).append(segs[1:])
+    alts: list[str] = []
+    for head, rest in sorted(groups.items()):
+        tail = _trie(rest)
+        alts.append(re.escape(head) + (r"\." + tail if tail else ""))
+    if not alts:
+        return ""
+    body = alts[0] if len(alts) == 1 and not ends_here else "(?:" + "|".join(alts) + ")"
+    return body + "?" if ends_here and alts else body
+
+
 def _keep_regex(keys: list[str]) -> str:
-    return _alternation(["^" + re.escape(k) + "$" for k in keys])
+    return "^" + _trie([k.split(".") for k in keys]) + "$"
+
+
+def parent_prefixes(patterns: list[str]) -> list[str]:
+    """Proper dotted prefixes of the patterns: a key that is one of them holding a map or list
+    (a kvlist attribute) would hide the content from the flat patterns."""
+    out: list[str] = []
+    for pattern in patterns:
+        segs = pattern.split(".")
+        for k in range(1, len(segs)):
+            prefix = ".".join(segs[:k])
+            if prefix not in out:
+                out.append(prefix)
+    return out
 
 
 def _a(context: str, key: str) -> str:
@@ -110,9 +148,26 @@ def _a(context: str, key: str) -> str:
     return f"{context}.attributes[{_ottl(key)}]"
 
 
-def pre_statements(context: str, drop: list[str], hmac_prefix: str, len_prefix: str) -> list[str]:
+def pre_statements(
+    context: str,
+    drop: list[str],
+    parents: list[str],
+    parent_regex: str,
+    hmac_prefix: str,
+    len_prefix: str,
+) -> list[str]:
     """Copies of the drop values that the redaction processor turns into HMACs, and lengths."""
     out: list[str] = []
+    attrs = f"{context}.attributes"
+    # A kvlist attribute (map or list) at a prefix of a pattern would hide content from the flat
+    # patterns, and flatten would also split every list attribute: delete it (fail closed).
+    for prefix in parents:
+        if "*" not in prefix:
+            value = _a(context, prefix)
+            out.append(
+                f"delete_key({attrs}, {_ottl(prefix)}) where IsMap({value}) or IsList({value})"
+            )
+    out.append(f"delete_matching_keys({attrs}, {_ottl(parent_regex)})")
     if context == "span":
         out += [
             f"set({_a(context, STATUS_LEN_KEY)}, Len(span.status.message)) "
@@ -124,53 +179,52 @@ def pre_statements(context: str, drop: list[str], hmac_prefix: str, len_prefix: 
             continue
         for key in _literal_keys(pattern):
             value = _a(context, key)
+            length = _a(context, len_prefix + key)
             guard = f"where IsString({value})"
             out += [
-                f"set({_a(context, len_prefix + key)}, Len({value})) {guard}",
+                # A client-sent length must be an int: it must not carry content.
+                f"delete_key({attrs}, {_ottl(len_prefix + key)}) "
+                f"where {length} != nil and not IsInt({length})",
+                f"set({length}, Len({value})) {guard}",
                 f'set({_a(context, hmac_prefix + key)}, Concat(["s:", {value}], "")) {guard}',
             ]
     return out
 
 
 def filter_statements(context: str, filt: list[str], keep: str) -> tuple[list[str], list[str]]:
-    """The filter of the JSON keys: `(compute group, write group)`.
+    """The filter of the JSON keys: `(parse group, write group)`.
 
-    The compute group may fail on a statement (`error_mode: ignore`); it only writes the filtered
-    JSON to a scratch key. The write group (`propagate`) copies a filtered result back, or deletes
-    the key if there is none.
+    Only `ParseJSON` can fail on bad input, so only the parse group runs with `error_mode: ignore`.
+    It stores two parsed copies in scratch attributes. The write group (`propagate`) filters them
+    and copies a result back, or deletes the key if there is none.
     """
-    # The allow-list regex is long: it is set once and read by path, not repeated in each statement.
-    kept = f'{context}.cache["keep"]'
-    compute: list[str] = [f"set({kept}, {_ottl(keep)})"]
+    parse: list[str] = []
     write: list[str] = []
-    n = 0
     for pattern in filt:
         if _stars(pattern) > 1:
             continue
         for key in _literal_keys(pattern):
-            v, tmp = _a(context, key), _a(context, TMP_PREFIX + key)
-            a, b = f'{context}.cache["a{n}"]', f'{context}.cache["b{n}"]'
-            n += 1
-            nested = f"IsMatch({b}, {_ottl(NESTED)})"
-            compute += [
+            v = _a(context, key)
+            a, b, s = (_a(context, f"{TMP_PREFIX}{x}.{key}") for x in "abs")
+            nested = f"IsMatch({s}, {_ottl(NESTED)})"
+            parse += [
                 f"set({a}, ParseJSON({v})) where IsString({v}) and IsMatch({v}, "
                 + _ottl(r"^\s*\{")
                 + ")",
-                f"keep_matching_keys({a}, {kept}) where IsMap({a})",
-                f"set({b}, String({a})) where IsMap({a})",
-                # Nested content under an allowed key: keep only the scalar keys (a flatten turns
-                # nested values into keys that are not allowed).
-                f"set({a}, ParseJSON({v})) where IsMap({a}) and {nested}",
-                f"flatten({a}) where IsMap({a}) and {nested}",
-                f"keep_matching_keys({a}, {kept}) where IsMap({a}) and {nested}",
-                f"set({b}, String({a})) where IsMap({a}) and {nested}",
-                f"set({tmp}, {b}) where IsString({b})",
+                f"set({b}, ParseJSON({v})) where IsMap({a})",
             ]
             write += [
-                f"set({v}, {tmp}) where {tmp} != nil",
-                f"delete_key({context}.attributes, {_ottl(key)}) where {v} != nil and {tmp} == nil",
+                f"keep_matching_keys({a}, {_ottl(keep)}) where IsMap({a})",
+                f"set({s}, String({a})) where IsMap({a})",
+                # Nested content under an allowed key: keep only the scalar keys (a flatten turns
+                # nested values into keys that are not allowed).
+                f"flatten({b}) where IsMap({a}) and {nested}",
+                f"keep_matching_keys({b}, {_ottl(keep)}) where IsMap({a}) and {nested}",
+                f"set({v}, String({b})) where IsMap({a}) and {nested}",
+                f"set({v}, {s}) where IsMap({a}) and not {nested}",
+                f"delete_key({context}.attributes, {_ottl(key)}) where not IsMap({a})",
             ]
-    return compute, write
+    return parse, write
 
 
 def _group(context: str, mode: str, statements: list[str]) -> dict[str, object]:
@@ -193,9 +247,15 @@ def build(
     filter_all = _alternation([pattern_regex(p) for p in filt])
     tmp_regex = "^" + re.escape(TMP_PREFIX)
     keep = _keep_regex(allowed_keys)
+    parents = parent_prefixes(drop + filt)
+    parent_regex = _alternation([_exact_regex(p) for p in parents if "*" in p])
 
     pre = [
-        _group(c, "propagate", pre_statements(c, drop, hmac_prefix, len_prefix))
+        _group(
+            c,
+            "propagate",
+            pre_statements(c, drop, parents, parent_regex, hmac_prefix, len_prefix),
+        )
         for c in TRACE_CONTEXTS
     ]
     post: list[dict[str, object]] = []
@@ -207,21 +267,28 @@ def build(
                 [
                     f"delete_matching_keys({context}.attributes, {_ottl(drop_regex)})",
                     f"delete_matching_keys({context}.attributes, {_ottl(filter_all)})",
+                    f"delete_matching_keys({context}.attributes, {_ottl(parent_regex)})",
+                    *[
+                        f"delete_key({context}.attributes, {_ottl(p)}) where "
+                        f"IsMap({_a(context, p)}) or IsList({_a(context, p)})"
+                        for p in parents
+                        if "*" not in p
+                    ],
                 ],
             )
         )
     for context in TRACE_CONTEXTS:
-        compute, write = filter_statements(context, filt, keep)
+        parse, write = filter_statements(context, filt, keep)
         attrs = f"{context}.attributes"
         post += [
             # A scratch key sent by a client must not become a filtered result.
             _group(context, "propagate", [f"delete_matching_keys({attrs}, {_ottl(tmp_regex)})"]),
-            _group(context, "ignore", compute),
+            _group(context, "ignore", parse),
+            _group(context, "propagate", write),
             _group(
                 context,
                 "propagate",
                 [
-                    *write,
                     f"delete_matching_keys({attrs}, {_ottl(tmp_regex)})",
                     f"delete_matching_keys({attrs}, {_ottl(filter_delete)})",
                     # Last: a key that is both drop and filter is dropped.
