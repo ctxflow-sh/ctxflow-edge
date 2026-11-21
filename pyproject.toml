@@ -22,16 +22,18 @@ dev = [
     "jsonschema>=4.26.0",
     "mypy>=2.4.1",
     "psycopg[binary]>=3.3.9",
+    "pytest>=9.2.0",
     "pyyaml>=6.0.4",
     "ruff>=0.17.5",
     "types-jsonschema>=4.26.0.20261006",
+    "types-protobuf>=7.35.1.20260906",
     "types-pyyaml>=6.0.12.20261113",
 ]
 
 [tool.mypy]
 strict = true
 python_version = "3.12"
-files = ["packages", "tools", "examples"]
+files = ["packages", "tools", "examples", "tests"]
 
 # opentelemetry-instrumentation ships no type information (its modules carry a blanket
 # `# type: ignore`) and the private `_OTelSDKConfigurator` is unannotated. Relax only where we

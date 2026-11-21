@@ -1,4 +1,4 @@
-.PHONY: build publish-test install lint typecheck fmt gen gen-check check validate-spike collector collector-validate collector-run
+.PHONY: test build publish-test install lint typecheck fmt gen gen-check check validate-spike collector collector-validate collector-run
 
 install:
 	uv sync --all-packages
@@ -23,6 +23,10 @@ gen-check:
 	uv run python tools/custody_gen.py --check
 
 check: lint typecheck gen-check
+
+# Custody tests. The collector tests reuse collector/build or build it (they skip without Go).
+test:
+	uv run pytest tests
 
 # Collector version: change together in this file, collector/builder-config.yaml
 # (dist.version and every gomod) and the OCB_VERSION ARG in collector/Dockerfile.
