@@ -36,6 +36,7 @@ class LlamaIndexIngestInstrumentor(BaseInstrumentor):
 
     _handler: Any = None
     _active: bool = False
+    _generation: int = 0  # a hook registered by an earlier instrument() must not run
 
     def instrumentation_dependencies(self) -> Collection[str]:
         """The LlamaIndex versions this extra is tested with."""
@@ -47,9 +48,11 @@ class LlamaIndexIngestInstrumentor(BaseInstrumentor):
             config if isinstance(config, Config) else Config.from_env()
         ).deterministic_ids
         self._active = True
+        self._generation += 1
+        generation = self._generation
 
         def register(_module: object) -> None:
-            if not self._active or self._handler is not None:
+            if generation != self._generation or not self._active or self._handler is not None:
                 return
             from ctxflow_otel.ingest import llamaindex
 
@@ -104,6 +107,7 @@ class UnstructuredIngestInstrumentor(BaseInstrumentor):
     """
 
     _active: bool = False
+    _generation: int = 0  # a hook registered by an earlier instrument() must not run
     _wrapped: list[tuple[Any, str]]
 
     def instrumentation_dependencies(self) -> Collection[str]:
@@ -139,6 +143,8 @@ class UnstructuredIngestInstrumentor(BaseInstrumentor):
             config if isinstance(config, Config) else Config.from_env()
         ).deterministic_ids
         self._active = True
+        self._generation += 1
+        generation = self._generation
         self._wrapped = []
         wrappers: dict[str, Any] = {}
 
@@ -164,7 +170,7 @@ class UnstructuredIngestInstrumentor(BaseInstrumentor):
                 continue
 
             def register(module: Any, kind: str = kind, names: tuple[str, ...] = names) -> None:
-                if not self._active:
+                if generation != self._generation or not self._active:
                     return
                 for name in names:
                     self._wrap(module, name, wrapper_for(kind, name))
@@ -182,6 +188,7 @@ class DoclingIngestInstrumentor(BaseInstrumentor):
     """Wraps Docling's `DocumentConverter.convert_all` (and the LlamaIndex `DoclingReader`)."""
 
     _active: bool = False
+    _generation: int = 0  # a hook registered by an earlier instrument() must not run
 
     def instrumentation_dependencies(self) -> Collection[str]:
         """The Docling versions this extra is tested with."""
@@ -189,15 +196,17 @@ class DoclingIngestInstrumentor(BaseInstrumentor):
 
     def _instrument(self, **kwargs: Any) -> None:
         self._active = True
+        self._generation += 1
+        generation = self._generation
 
         def converter(_module: object) -> None:
-            if self._active:
+            if self._active and generation == self._generation:
                 from ctxflow_otel.ingest import docling
 
                 docling.install_converter()
 
         def reader(_module: object) -> None:
-            if self._active:
+            if self._active and generation == self._generation:
                 from ctxflow_otel.ingest import docling
 
                 docling.install_reader()

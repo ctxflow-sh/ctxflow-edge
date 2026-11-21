@@ -213,14 +213,20 @@ def _named_source(name: str | Path) -> str:
     return _source_from_path(name)
 
 
-def _parse_identity(args: Sequence[Any], kwargs: Mapping[str, Any]) -> Identity:
+def _parse_identity(
+    wrapped: Callable[..., Any], args: Sequence[Any], kwargs: Mapping[str, Any]
+) -> Identity:
     """Identity of the document a `partition*` call receives (`filename`, `file` or `text`)."""
     if (override := _override.get()) is not None:
         return override
-    filename = args[0] if args else kwargs.get("filename")
-    file = args[1] if len(args) > 1 else kwargs.get("file")
-    text = kwargs.get("text")
-    named = kwargs.get("metadata_filename")
+    try:
+        given = inspect.signature(wrapped).bind_partial(*args, **kwargs).arguments
+    except TypeError:  # the call is invalid: the library will raise it
+        return Identity(None, None)
+    filename = given.get("filename")
+    file = given.get("file")
+    text = given.get("text")
+    named = given.get("metadata_filename")
     try:
         if isinstance(filename, str | Path):
             path = Path(filename)
@@ -245,7 +251,7 @@ def wrap_parse(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: An
     """wrapt wrapper of `partition` / `partition_*`: one `ingest.parse` span, C1 origin keys."""
     if _parsing.get() is not None:
         return wrapped(*args, **kwargs)
-    identity = _parse_identity(args, kwargs)
+    identity = _parse_identity(wrapped, args, kwargs)
     token = _parsing.set(identity)
     attributes: dict[str, Any] = {}
     if identity.source_id:

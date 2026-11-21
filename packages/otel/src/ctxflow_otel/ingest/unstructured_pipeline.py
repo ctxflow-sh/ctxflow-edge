@@ -45,6 +45,7 @@ from ctxflow_semconv import (
     SOURCE_VERSION,
     IdMode,
 )
+from opentelemetry.trace import Span, Status, StatusCode
 from unstructured_ingest.data_types.file_data import FileData, file_data_from_file
 from unstructured_ingest.utils.data_prep import get_json_data
 
@@ -162,7 +163,10 @@ def make_pipeline_wrappers(deterministic: bool) -> dict[str, Callable[..., Any]]
             ) as span:
                 if ids:
                     set_chunks(span, ids)
-                return await wrapped(*args, **kwargs)
+                result = await wrapped(*args, **kwargs)
+                if _step_failed(instance, file_data_path):
+                    _mark_failed(span)
+                return result
         return await wrapped(*args, **kwargs)
 
     def run_batch(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: Any) -> Any:
@@ -177,7 +181,10 @@ def make_pipeline_wrappers(deterministic: bool) -> dict[str, Callable[..., Any]]
             ids = [i for found, _ in staged for i in found]
             if ids:
                 set_chunks(span, ids)
-            return wrapped(*args, **kwargs)
+            result = wrapped(*args, **kwargs)
+            if _step_failed(instance, None):
+                _mark_failed(span)
+            return result
 
     def chunker_run(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: Any) -> Any:
         with chunk_scope() as scope:
@@ -189,8 +196,7 @@ def make_pipeline_wrappers(deterministic: bool) -> dict[str, Callable[..., Any]]
     def embedder_run(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: Any) -> Any:
         start = time.time_ns()
         items: list[dict[str, Any]] = wrapped(*args, **kwargs)
-        config = instance.config
-        model = str(config.embedding_model_name or config.embedding_provider or "unknown")
+        model = _embed_model(instance.config)
         for item in items:
             item.setdefault("metadata", {})[EMBED_MODEL] = model
         for stamped in _stamped_from_dicts(items):
@@ -213,6 +219,29 @@ def make_pipeline_wrappers(deterministic: bool) -> dict[str, Callable[..., Any]]
         "Chunker.run": chunker_run,
         "Embedder.run": embedder_run,
     }
+
+
+def _embed_model(config: Any) -> str:
+    """The model the encoder really uses (its default if none is configured), else the provider."""
+    with contextlib.suppress(Exception):
+        encoder = config.get_embedder()
+        if name := getattr(encoder.config, "embedder_model_name", None):
+            return str(name)
+    return str(config.embedding_model_name or config.embedding_provider or "unknown")
+
+
+def _step_failed(instance: Any, file_data_path: str | None) -> bool:
+    """True if the library recorded a failure of this step (it does when `raise_on_error=False`)."""
+    status = getattr(instance.context, "status", None) or {}
+    entry = status.get(file_data_path) if file_data_path else None
+    return (isinstance(entry, Mapping) and instance.identifier in entry) or (
+        instance.identifier in status
+    )
+
+
+def _mark_failed(span: Span) -> None:
+    """Error status on the span, without the message (it can hold content)."""
+    span.set_status(Status(StatusCode.ERROR, "upload failed"))
 
 
 def _rename_dicts(items: list[dict[str, Any]]) -> Callable[[Sequence[str]], None]:
