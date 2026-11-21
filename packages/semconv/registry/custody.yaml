@@ -1,0 +1,8 @@
+title: Custody (derived keys that replace dropped content)
+values:
+  - name: CUSTODY_HMAC_PREFIX
+    value: ctxflow.custody.hmac.
+    brief: Prefix of the key that holds the hex HMAC-SHA256 of a dropped content value; the rest of the key is the original key.
+  - name: CUSTODY_LEN_PREFIX
+    value: ctxflow.custody.len.
+    brief: Prefix of the key that holds the length in characters of a dropped content value; the rest of the key is the original key.

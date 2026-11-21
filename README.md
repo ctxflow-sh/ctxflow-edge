@@ -91,3 +91,17 @@ ctxflow_otel.init()  # idempotent; returns the TracerProvider
 String values longer than 256 characters are skipped with one warning. Trust boundary: identity comes from incoming baggage, so it is as trustworthy as the caller that sent it. Do not use it for authorization.
 
 With an existing `TracerProvider`, call `ctxflow_otel.add_processors(provider)` instead of `init()` (idempotent per provider).
+
+## Custody in `ctxflow-otel`
+
+`ctxflow_otel.init()` wraps its OTLP exporter in `CustodySpanExporter` (on by default; `CTXFLOW_CUSTODY=off` disables it when a ctxflow collector in your network strips the content). Every span is rebuilt just before export, so no content attribute leaves the process:
+
+| Attribute kind (from the dialect maps) | What is sent |
+|---|---|
+| `drop`: prompts, completions, messages, document text, tool arguments and results (span and event attributes) | The value is removed. `ctxflow.custody.len.<key>` holds its length in characters; with `CTXFLOW_HMAC_KEY` set, `ctxflow.custody.hmac.<key>` holds the hex HMAC-SHA256 of the value (non-string values are serialized as sorted compact JSON first) |
+| `filter`: user JSON such as `metadata` or `document.metadata` | Only the keys allowed by `FILTER_ALLOWED_KEYS` / `FILTER_ALLOWED_KEY_PATTERNS` stay (C1 keys). A value that is not a JSON object is treated as `drop` |
+| Anything else | Unchanged |
+
+If a span cannot be redacted, it is dropped and an error is logged once (fail closed). The dropped-attributes counters of the original span are not carried over.
+
+Guarantee: everything that reaches ctxflow went through the custody. ctxflow does not change what other exporters of the same provider receive; for those, set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`). The "processors only" mode (`add_processors`) does not install the exporter wrapper yet; the configurator task adds it.

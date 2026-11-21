@@ -76,3 +76,12 @@ names or values, member names that are not UPPER_SNAKE, and names that the gener
 
 To pin a new version of a dialect: read the upstream spec of that version, update the list, `version`, `spec`
 and `reviewed`, then run `make gen`.
+
+## Custody keys
+
+`custody.yaml` (`values` only) names the two prefixes of the keys that replace a dropped content value:
+`ctxflow.custody.hmac.<original key>` (hex HMAC-SHA256, 64 chars) and `ctxflow.custody.len.<original key>`
+(length in characters, integer >= 0). The generator emits a schema pattern per prefix that allows them
+only when the original key matches a `drop` pattern. The prefix must not be a suffix (`<key>.hmac`): a
+dialect pattern also matches the keys that continue it, so a suffix key would be content again. The
+generator fails if a prefix plus a key matches any content pattern.

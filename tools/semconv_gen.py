@@ -362,6 +362,33 @@ def check_content_clash(sections: list[Section], dialects: list[Dialect]) -> Non
                     )
 
 
+def custody_prefixes(sections: list[Section]) -> tuple[str, str]:
+    """The `(hmac, len)` key prefixes of the custody convention, read from the registry."""
+    values = {v.name: v.value for s in sections for v in s.values}
+    try:
+        return values["CUSTODY_HMAC_PREFIX"], values["CUSTODY_LEN_PREFIX"]
+    except KeyError as exc:
+        raise RegistryError(f"missing custody value {exc}") from exc
+
+
+def check_custody_prefixes(sections: list[Section], dialects: list[Dialect]) -> None:
+    """A derived key (`prefix + original key`) must never be a content key itself.
+
+    A suffix such as `.hmac` would not do: a pattern also matches the keys that continue it, so
+    `input.value.hmac` would count as content and be dropped again.
+    """
+    for prefix in custody_prefixes(sections):
+        if not prefix.startswith(PREFIX):
+            raise RegistryError(f"custody prefix {prefix} must start with {PREFIX}")
+        for dialect in dialects:
+            for item in dialect.content:
+                if re.fullmatch(item.regex, prefix + "x"):
+                    raise RegistryError(
+                        f"custody prefix {prefix} matches content pattern {item.pattern} "
+                        f"of dialect {dialect.name}"
+                    )
+
+
 def filter_allowed(sections: list[Section]) -> tuple[list[str], list[str]]:
     """Keys and key regexes that survive a `filter` entry: our own and external C1 keys."""
     keys: list[str] = []
@@ -487,8 +514,12 @@ def render_python(sections: list[Section], dialects: list[Dialect]) -> str:
     return "\n".join(head + body) + "\n"
 
 
-def render_schema(sections: list[Section], version: str) -> str:
-    """JSON Schema of a span's `attributes`: unknown `ctxflow.*` keys are errors."""
+def render_schema(sections: list[Section], dialects: list[Dialect], version: str) -> str:
+    """JSON Schema of a span's `attributes`: unknown `ctxflow.*` keys are errors.
+
+    Custody keys (`<hmac prefix><drop key>` string of 64 hex chars, `<len prefix><drop key>` integer
+    >= 0) are allowed for any key that matches a `drop` pattern.
+    """
     enums = {e.name: [m.value for m in e.members] for s in sections for e in s.enums}
     properties: dict[str, object] = {}
     patterns: dict[str, object] = {}
@@ -508,6 +539,24 @@ def render_schema(sections: list[Section], version: str) -> str:
             properties[attr.key] = schema
             if attr.external is None:
                 own_keys.append(attr.key)
+    hmac_prefix, len_prefix = custody_prefixes(sections)
+    drop_keys = "|".join(
+        c.regex.removeprefix("^").removesuffix("$")
+        for d in dialects
+        for c in d.content
+        if c.kind == "drop"
+    )
+    custody_types: list[tuple[str, dict[str, object]]] = [
+        (hmac_prefix, {"type": "string", "pattern": "^[0-9a-f]{64}$"}),
+        (len_prefix, {"type": "integer", "minimum": 0}),
+    ]
+    for prefix, schema in custody_types:
+        pattern = f"^{re.escape(prefix)}(?:{drop_keys})$"
+        patterns[pattern] = {
+            "description": f"Custody key: replaces the dropped content key after {prefix}",
+            **schema,
+        }
+        own_patterns.append(pattern)
     allowed: list[object] = [
         {"not": {"pattern": f"^{re.escape(PREFIX)}"}},
         {"enum": sorted(own_keys)},
@@ -656,11 +705,12 @@ def render_all() -> dict[Path, str]:
     sections = load_registry()
     dialects = load_dialects()
     check_content_clash(sections, dialects)
+    check_custody_prefixes(sections, dialects)
     pyproject = tomllib.loads((SEMCONV / "pyproject.toml").read_text(encoding="utf-8"))
     version = str(pyproject["project"]["version"])
     return {
         PY_OUT: _ruff_format(render_python(sections, dialects), PY_OUT),
-        SCHEMA_OUT: render_schema(sections, version),
+        SCHEMA_OUT: render_schema(sections, dialects, version),
         TS_OUT: render_ts(sections, dialects, version),
         CONTENT_OUT: render_content_json(sections, dialects, version),
     }

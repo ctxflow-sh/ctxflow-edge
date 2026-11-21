@@ -312,6 +312,14 @@ export const DataOmissionKind = {
 } as const;
 export type DataOmissionKind = (typeof DataOmissionKind)[keyof typeof DataOmissionKind];
 
+// --- Custody (derived keys that replace dropped content) ---
+
+/** Prefix of the key that holds the hex HMAC-SHA256 of a dropped content value; the rest of the key is the original key. */
+export const CUSTODY_HMAC_PREFIX = "ctxflow.custody.hmac.";
+
+/** Prefix of the key that holds the length in characters of a dropped content value; the rest of the key is the original key. */
+export const CUSTODY_LEN_PREFIX = "ctxflow.custody.len.";
+
 // --- Span names emitted by ctxflow components or read by the reconciler ---
 
 /** One turn of the agent. */

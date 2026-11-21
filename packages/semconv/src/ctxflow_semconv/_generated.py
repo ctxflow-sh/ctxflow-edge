@@ -19,6 +19,8 @@ __all__ = [
     "CHUNKER_VERSION",
     "CHUNKS_COUNT",
     "CHUNKS_IDS",
+    "CUSTODY_HMAC_PREFIX",
+    "CUSTODY_LEN_PREFIX",
     "Confidence",
     "ContentKey",
     "ContentKind",
@@ -359,6 +361,15 @@ class DataOmissionKind(StrEnum):
     # A record read whose values the answer never uses.
     CONTEXT_IGNORED = "context_ignored"
 
+
+# --- Custody (derived keys that replace dropped content) ---
+
+# Prefix of the key that holds the hex HMAC-SHA256 of a dropped content value; the rest of the
+# key is the original key.
+CUSTODY_HMAC_PREFIX: Final[str] = "ctxflow.custody.hmac."
+# Prefix of the key that holds the length in characters of a dropped content value; the rest of
+# the key is the original key.
+CUSTODY_LEN_PREFIX: Final[str] = "ctxflow.custody.len."
 
 # --- Span names emitted by ctxflow components or read by the reconciler ---
 
