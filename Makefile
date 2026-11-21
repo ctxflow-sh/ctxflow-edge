@@ -36,11 +36,12 @@ collector:
 	cd collector && bin/builder --config builder-config.yaml
 
 collector-validate: collector
-	CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x $(COLLECTOR_BIN) validate $(COLLECTOR_CONFIG)
+	CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x CTXFLOW_HMAC_KEY=ci-validate-key-ci-validate-key-0123 $(COLLECTOR_BIN) validate $(COLLECTOR_CONFIG)
 
 collector-run: collector
 	@test -n "$$CTXFLOW_CORE_ENDPOINT" || { echo "CTXFLOW_CORE_ENDPOINT is empty"; exit 1; }
 	@test -n "$$CTXFLOW_API_KEY" || { echo "CTXFLOW_API_KEY is empty"; exit 1; }
+	@test -n "$$CTXFLOW_HMAC_KEY" || { echo "CTXFLOW_HMAC_KEY is empty"; exit 1; }
 	$(COLLECTOR_BIN) $(COLLECTOR_CONFIG)
 
 validate-spike:
