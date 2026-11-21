@@ -6,28 +6,29 @@ from importlib.resources.abc import Traversable
 from typing import Final
 
 from ctxflow_semconv._generated import *  # noqa: F403
-from ctxflow_semconv._generated import DIALECTS
+from ctxflow_semconv._generated import DIALECTS, ContentKind
 from ctxflow_semconv._generated import __all__ as _generated_all
 
-__all__ = [*_generated_all, "attributes_schema", "is_content_key"]
+__all__ = [*_generated_all, "attributes_schema", "content_kind", "is_content_key"]
 
-
-def _compile(pattern: str) -> re.Pattern[str]:
-    """Regex of a dialect pattern: `*` is one segment; the key or any sub-key of it matches."""
-    segments = ("[^.]+" if seg == "*" else re.escape(seg) for seg in pattern.split("."))
-    return re.compile(r"\.".join(segments) + r"(\..+)?")
-
-
-_CONTENT: Final[tuple[re.Pattern[str], ...]] = tuple(
-    _compile(p) for d in DIALECTS for p in d.content_patterns
+_MATCHERS: Final[tuple[tuple[re.Pattern[str], ContentKind], ...]] = tuple(
+    (re.compile(c.regex), c.kind) for d in DIALECTS for c in d.content
 )
-
-
-def is_content_key(key: str) -> bool:
-    """True if an attribute key carries content in any dialect (see `DIALECTS`)."""
-    return any(rx.fullmatch(key) for rx in _CONTENT)
 
 
 def attributes_schema() -> Traversable:
     """Path to the JSON Schema of a span's `attributes` object."""
     return files(__package__).joinpath("schema", "ctxflow-attributes.schema.json")
+
+
+def content_kind(key: str) -> ContentKind | None:
+    """`drop` if a drop pattern of any dialect matches the key, else `filter`, else `None`."""
+    kinds = {kind for rx, kind in _MATCHERS if rx.fullmatch(key)}
+    if "drop" in kinds:
+        return "drop"
+    return "filter" if "filter" in kinds else None
+
+
+def is_content_key(key: str) -> bool:
+    """True if the key carries content in any dialect (`drop` or `filter`)."""
+    return content_kind(key) is not None

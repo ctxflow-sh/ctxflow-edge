@@ -33,20 +33,46 @@ core normalizer uses it to find them. It is not the full convention, only what c
 | `version` | Pinned version of the convention that was reviewed. |
 | `spec` | https URL of the spec at that version. |
 | `reviewed` | Starts with an ISO date, then what was read and what was left out on purpose. |
-| `content` | List of `pattern` and `brief`. Patterns are unique in a file. |
+| `content` | List of `pattern`, `brief` and optional `kind` (`drop`, the default, or `filter`). Patterns are unique in a file. |
 
-Pattern syntax. A pattern is dotted segments. A segment is a literal (`A-Z a-z 0-9 _`) or `*`.
+Kinds. `drop` is content: the whole value is removed or hashed. `filter` is a user-defined JSON value
+(`metadata`, `document.metadata`, ...) that can carry full text and also C1 keys: only the keys of
+`FILTER_ALLOWED_KEYS` (and `FILTER_ALLOWED_KEY_PATTERNS`) survive. Those are our own `ctxflow.*` keys and the
+external keys declared in a C1 file. The generator only models and emits the allow-list; applying the filter
+is the work of the SDK and the collector. A key that matches both kinds is `drop`.
+
+Pattern syntax. A pattern is dotted segments. A segment is a literal (`A-Za-z0-9_`) or `*`.
 
 - `*` is exactly one non-empty segment, with no dots: a list index (`llm.input_messages.*.message.content`
   matches `llm.input_messages.0.message.content`) or any other single name.
 - A key matches a pattern when the whole key matches it, or when the key continues the match with more
-  segments (`gen_ai.input.messages` also matches `gen_ai.input.messages.0.content`). This covers values
-  that an exporter flattens.
+  segments (`gen_ai.input.messages` also matches `gen_ai.input.messages.0.content`, and `llm.prompts` covers
+  both the flattened form and the single string-array key). This covers values that an exporter flattens.
 - Matching is case-sensitive. There is no other wildcard.
 
-The generator turns the files into `DIALECTS` (a tuple of frozen `Dialect` with `content_patterns`) in
-Python, and into the `DIALECTS` `as const` object in TS. `ctxflow_semconv.is_content_key(key)` applies the
-patterns of every dialect.
+Rules of the maps.
+
+- Each map is self-contained: a consumer can load one dialect and still be complete for the producers of
+  that dialect. A key that two dialects emit is repeated in both (OpenLLMetry repeats `gen_ai.input.messages`).
+- Over-masking is accepted on purpose. A false negative breaks custody; a false positive costs nothing. The
+  `gen_ai.prompt` prefix stays in `otel-genai` (it is deprecated, but old producers send it) and also covers
+  `gen_ai.prompt.name` and `gen_ai.prompt.version`.
+- No registry key may match a `drop` pattern; the generator fails if one does (a template counts with `{i}`
+  as `0`). `filter` keys may be in the registry: C3 sends C1 keys in `retrieval.documents.{i}.document.metadata`.
+
+The generator turns the patterns into regexes (`^seg\.[^.]+\.seg(?:\..+)?$`, valid in Python `re.fullmatch` and
+JS `RegExp`) and writes the same data to three places, so that the semantics cannot drift:
+
+- `_generated.py`: `DIALECTS` (frozen `Dialect` with `ContentKey(pattern, regex, kind)`),
+  `FILTER_ALLOWED_KEYS`, `FILTER_ALLOWED_KEY_PATTERNS`. `ctxflow_semconv.content_kind(key)` returns
+  `"drop"`, `"filter"` or `None`; `is_content_key(key)` is true for both kinds.
+- `generated/ts/semconv.ts`: the same data `as const` plus `contentKind(key)` and `isContentKey(key)`.
+- `schema/content-keys.json`: the same data for tools that are neither Python nor TS (the collector config).
+
+Strictness. The generator rejects unknown fields in every entry, an `external` that is not one of
+`openinference`, `otel-genai`, `openllmetry`, `n8n`, a template without exactly one `{i}`, duplicate enum member
+names or values, member names that are not UPPER_SNAKE, and names that the generated files define themselves
+(`Dialect`, `DIALECTS`, `SEMCONV_VERSION`, ...).
 
 To pin a new version of a dialect: read the upstream spec of that version, update the list, `version`, `spec`
 and `reviewed`, then run `make gen`.

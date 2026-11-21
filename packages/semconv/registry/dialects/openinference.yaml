@@ -4,9 +4,11 @@ spec: https://github.com/Arize-ai/openinference/blob/python-openinference-semant
 reviewed: >-
   2026-11-21. Version is the openinference-semantic-conventions Python package (tag
   python-openinference-semantic-conventions-v0.1.46). Read every attribute of
-  python/.../semconv/trace/__init__.py and of spec/attributes/semantic-conventions.md (main, the spec is
-  not tagged) and spec/attributes/conventions.md for the flattening rules (`<list>.<i>.<item namespace>.<leaf>`).
-  Left out on purpose: `metadata`, `*.document.metadata`, `llm.invocation_parameters`, `llm.tools.*` and
+  python/.../semconv/trace/__init__.py and of spec/attributes/semantic-conventions.md at that same tag
+  (checked again against main, which adds only attributes outside content) and spec/attributes/conventions.md
+  for the flattening rules (`<list>.<i>.<item namespace>.<leaf>`).
+  Entries with `kind: filter` are user-defined JSON that can carry full text but also C1 keys: only an
+  allow-list of keys survives. Left out on purpose: `annotation.metadata`, `llm.invocation_parameters`, `llm.tools.*` and
   `tool.*` (tool definitions, not content), `*.signature`, `session.id`, `user.id`, ids and counters.
 content:
   - pattern: input.value
@@ -75,23 +77,59 @@ content:
     brief: Deprecated function call arguments of an output message.
   - pattern: llm.function_call
     brief: Deprecated function call object with its arguments.
-  - pattern: llm.prompts.*.prompt.text
-    brief: Prompt text of a completions API request.
-  - pattern: llm.choices.*.completion.text
-    brief: Choice text returned by a completions API.
+  - pattern: llm.prompts
+    brief: Prompts of a completions API request; flattened (`.<i>.prompt.text`) or one string-array key.
+  - pattern: llm.choices
+    brief: Choices returned by a completions API; flattened (`.<i>.completion.text`) or one string-array key.
   - pattern: llm.prompt_template.template
     brief: Prompt template text; can embed literal content.
   - pattern: llm.prompt_template.variables
     brief: Values applied to the prompt template (JSON).
   - pattern: retrieval.documents.*.document.content
     brief: Text of a retrieved document.
+  - pattern: retrieval.documents.*.document.url
+    brief: URL of a retrieved document; can be a base64 data URI of a whole file.
   - pattern: reranker.query
     brief: Query text of a reranker.
   - pattern: reranker.input_documents.*.document.content
     brief: Text of a document given to a reranker.
+  - pattern: reranker.input_documents.*.document.url
+    brief: URL of a document given to a reranker; can be a base64 data URI of a whole file.
   - pattern: reranker.output_documents.*.document.content
     brief: Text of a document returned by a reranker.
+  - pattern: reranker.output_documents.*.document.url
+    brief: URL of a document returned by a reranker; can be a base64 data URI of a whole file.
   - pattern: embedding.embeddings.*.embedding.text
     brief: Text that was embedded.
   - pattern: embedding.embeddings.*.embedding.vector
     brief: Embedding vector; it can be inverted to its text.
+  - pattern: annotations.*.annotation.explanation
+    brief: Free-text reason of a span-scoped annotation; it can quote the content.
+  - pattern: evaluations.*.evaluation.explanation
+    brief: Free-text reason of a span-scoped evaluation; it can quote the content.
+  - pattern: trace.annotations.*.annotation.explanation
+    brief: Free-text reason of a trace-scoped annotation; it can quote the content.
+  - pattern: trace.evaluations.*.evaluation.explanation
+    brief: Free-text reason of a trace-scoped evaluation; it can quote the content.
+  - pattern: session.annotations.*.annotation.explanation
+    brief: Free-text reason of a session-scoped annotation; it can quote the content.
+  - pattern: session.evaluations.*.evaluation.explanation
+    brief: Free-text reason of a session-scoped evaluation; it can quote the content.
+  - pattern: metadata
+    kind: filter
+    brief: Metadata of a span, user-defined JSON that can carry full text.
+  - pattern: input.documents.*.document.metadata
+    kind: filter
+    brief: Metadata of an input document.
+  - pattern: output.documents.*.document.metadata
+    kind: filter
+    brief: Metadata of an output document.
+  - pattern: retrieval.documents.*.document.metadata
+    kind: filter
+    brief: Metadata of a retrieved document.
+  - pattern: reranker.input_documents.*.document.metadata
+    kind: filter
+    brief: Metadata of a document given to a reranker.
+  - pattern: reranker.output_documents.*.document.metadata
+    kind: filter
+    brief: Metadata of a document returned by a reranker.

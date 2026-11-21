@@ -33,6 +33,6 @@ content:
   - pattern: gen_ai.evaluation.explanation
     brief: Free-form explanation of an evaluator; it can quote the evaluated content.
   - pattern: gen_ai.prompt
-    brief: Deprecated and removed in the registry; older producers still send the prompt here.
+    brief: Deprecated and removed in the registry; older producers send the prompt here. The prefix also covers `gen_ai.prompt.name` and `.version` (accepted over-masking).
   - pattern: gen_ai.completion
-    brief: Deprecated and removed in the registry; older producers still send the completion here.
+    brief: Deprecated and removed in the registry; older producers send the completion here.
