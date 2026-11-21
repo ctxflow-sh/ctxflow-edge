@@ -18,7 +18,7 @@ ctxflow-otel = { workspace = true }
 
 [dependency-groups]
 dev = [
-    "ctxflow-otel[mcp]",
+    "ctxflow-otel[llamaindex,mcp]",
     "jsonschema>=4.26.0",
     "mypy>=2.4.1",
     "psycopg[binary]>=3.3.9",
@@ -39,13 +39,18 @@ files = ["packages", "tools", "examples", "tests"]
 # `# type: ignore`) and the private `_OTelSDKConfigurator` is unannotated. Relax only where we
 # subclass or call them.
 [[tool.mypy.overrides]]
-module = ["opentelemetry.instrumentation.distro"]
+module = ["opentelemetry.instrumentation.distro", "opentelemetry.instrumentation.instrumentor"]
 follow_imports = "skip"
 
 [[tool.mypy.overrides]]
 module = ["ctxflow_otel.distro"]
 disallow_subclassing_any = false
 disallow_untyped_calls = false
+
+# `BaseInstrumentor` is untyped (same reason).
+[[tool.mypy.overrides]]
+module = ["ctxflow_otel.ingest"]
+disallow_subclassing_any = false
 
 [tool.ruff]
 line-length = 100
