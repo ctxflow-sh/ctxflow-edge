@@ -13,11 +13,12 @@ members = ["packages/*"]
 
 [tool.uv.sources]
 ctxflow-semconv = { workspace = true }
-ctxflow-otel = { workspace = true }
 ctxflow-edge-worker = { workspace = true }
+ctxflow-otel = { workspace = true }
 
 [dependency-groups]
 dev = [
+    "ctxflow-otel[mcp]",
     "jsonschema>=4.26.0",
     "mypy>=2.4.1",
     "psycopg[binary]>=3.3.9",
@@ -30,7 +31,7 @@ dev = [
 [tool.mypy]
 strict = true
 python_version = "3.12"
-files = ["packages", "tools"]
+files = ["packages", "tools", "examples"]
 
 # opentelemetry-instrumentation ships no type information (its modules carry a blanket
 # `# type: ignore`) and the private `_OTelSDKConfigurator` is unannotated. Relax only where we

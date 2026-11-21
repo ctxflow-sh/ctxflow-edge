@@ -14,11 +14,12 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import ProxyTracerProvider
 
 from ctxflow_otel.config import Config
+from ctxflow_otel.conversation import conversation
 from ctxflow_otel.custody import CustodySpanExporter
 from ctxflow_otel.distro import configure_sdk, custody_processor_factory, installed
 from ctxflow_otel.identity import IdentityProcessor
 
-__all__ = ["Config", "CustodySpanExporter", "IdentityProcessor", "attach", "init"]
+__all__ = ["Config", "CustodySpanExporter", "IdentityProcessor", "attach", "conversation", "init"]
 
 _log = logging.getLogger(__name__)
 _lock = threading.RLock()
