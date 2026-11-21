@@ -746,8 +746,8 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
     """Read the files under `root` with `SimpleDirectoryReader`, ready for an ingestion pipeline.
 
     Each document gets `ctxflow.source_id` (path relative to `root`, POSIX separators, extension
-    kept) and `ctxflow.source_hash` (sha256 of the file bytes) in its metadata. The source version is not
-    put on the document (it would change `Document.hash` and re-embed on upserts): set it with
+    kept) and `ctxflow.source_hash` (sha256 of the file bytes) in its metadata. The source version
+    is not put on the document (it would change `Document.hash` and re-embed on upserts): set it with
     `source_version()` or `CTXFLOW_SOURCE_VERSION`. The document id is the relative path WITH its
     extension (one document per file) or `<path>#i` (several, e.g. PDF pages), so re-reads keep
     their ids and `a.md` and `a.txt` never share one.
