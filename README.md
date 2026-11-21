@@ -21,6 +21,7 @@ make install     # uv sync --all-packages
 make check       # lint + format check + mypy --strict + generated files up to date
 make fmt         # fix lint and format
 make gen         # regenerate the semconv outputs from the registry
+make validate-spike  # validate the ctxobs spike spans (Postgres in Docker) against the contracts
 ```
 
 CI runs `make lint`, `make typecheck` and `make gen-check` on every push to `main` and on every pull request.
@@ -36,5 +37,7 @@ The registry in `packages/semconv/registry/` (YAML, format in its `README.md`) i
 | `packages/semconv/generated/ts/semconv.ts` | `ctxflow-core`, copied at a fixed tag; also has the dialect maps |
 
 The dialect maps (`registry/dialects/`) list the keys of OpenInference, OTel GenAI and OpenLLMetry that carry content, each with a pinned convention version. They are generated as `DIALECTS` (Python, TS and `content-keys.json`). `ctxflow_semconv.content_kind(key)` and `isContentKey`/`contentKind` in TS give the same answer from the same compiled patterns.
+
+`make validate-spike` exports `otel_spans` of the 4 spike databases to JSONL in a temp dir (`tools/validate_spike.py --out DIR` to choose it; `SPIKE_DB_URL_BASE` or `--db-url-base` for the server, default `postgresql://ctxobs:ctxobs@localhost:55432`), translates the `ctxobs.` prefix to `ctxflow.`, and validates attributes against the JSON Schema and span names against the registry. It also counts content attributes (expected 0). It fails on any error or content attribute. `--known-defects` (used by the make target) lists the documented spike defects separately; today only `ctxflow.turn` as a string.
 
 Change the YAML, run `make gen` and commit the registry and the outputs together. Never edit the outputs by hand.
