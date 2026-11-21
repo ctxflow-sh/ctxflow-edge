@@ -22,7 +22,7 @@ Every file has the same optional sections:
 
 ## Dialects
 
-`dialects/<name>.yaml` (`openinference`, `otel-genai`, `openllmetry`) lists the attribute keys of one
+`dialects/<name>.yaml` (`openinference`, `otel-genai`, `openllmetry`, `otel-core`) lists the attribute keys of one
 convention that carry content: prompts, completions, messages, document text, tool arguments and results,
 system instructions, embedded text. The SDK and the collector use it to drop or hash those keys, and the
 core normalizer uses it to find them. It is not the full convention, only what carries content.
@@ -76,3 +76,13 @@ names or values, member names that are not UPPER_SNAKE, and names that the gener
 
 To pin a new version of a dialect: read the upstream spec of that version, update the list, `version`, `spec`
 and `reviewed`, then run `make gen`.
+
+## Custody keys
+
+`custody.yaml` (`values` only) names the two prefixes of the keys that replace a dropped content value:
+`ctxflow.custody.hmac.<original key>` (hex HMAC-SHA256, 64 chars) and `ctxflow.custody.len.<original key>`
+(length in bytes, integer >= 0). The generator emits a schema pattern per prefix that allows them
+only when the original key matches a content pattern (`drop` or `filter`: a filter value that is not a JSON
+object falls back to `drop`). The attribute `ctxflow.custody.len.status.description` holds the length of the removed span status description. The prefix must not be a suffix (`<key>.hmac`): a
+dialect pattern also matches the keys that continue it, so a suffix key would be content again. The
+generator fails if a prefix plus a key matches any content pattern.

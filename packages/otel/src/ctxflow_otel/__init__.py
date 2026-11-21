@@ -9,13 +9,14 @@ from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.trace import ProxyTracerProvider
 
 from ctxflow_otel.config import Config
+from ctxflow_otel.custody import CustodySpanExporter
 from ctxflow_otel.identity import IdentityProcessor
 
-__all__ = ["Config", "IdentityProcessor", "add_processors", "init"]
+__all__ = ["Config", "CustodySpanExporter", "IdentityProcessor", "add_processors", "init"]
 
 DISTRO_NAME = "ctxflow-otel"
 
@@ -31,7 +32,7 @@ def add_processors(provider: TracerProvider, config: Config | None = None) -> No
 
     Idempotent per provider.
     """
-    del config  # reserved: the custody processor (T4) will read it
+    del config  # reserved: T5 replaces this function
     with _lock:
         if provider in _prepared:
             return
@@ -77,7 +78,11 @@ def init(config: Config | None = None) -> TracerProvider:
         raise RuntimeError("Another tracer provider was installed concurrently")
     # Identity first, so later processors and the exporter see its attributes.
     add_processors(provider, cfg)
-    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+    exporter: SpanExporter = OTLPSpanExporter()
+    if cfg.custody:
+        key = cfg.hmac_key.encode("utf-8") if cfg.hmac_key else None
+        exporter = CustodySpanExporter(exporter, key)
+    provider.add_span_processor(BatchSpanProcessor(exporter))
     with _lock:
         _provider, _config = provider, cfg
     return provider
