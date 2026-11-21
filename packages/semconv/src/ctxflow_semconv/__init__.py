@@ -1,6 +1,7 @@
 """ctxflow semantic conventions: C1-C7 constants, JSON Schema and dialect maps."""
 
 import re
+from functools import lru_cache
 from importlib.resources import files
 from importlib.resources.abc import Traversable
 from typing import Final
@@ -21,6 +22,7 @@ def attributes_schema() -> Traversable:
     return files(__package__).joinpath("schema", "ctxflow-attributes.schema.json")
 
 
+@lru_cache(maxsize=4096)
 def content_kind(key: str) -> ContentKind | None:
     """`drop` if a drop pattern of any dialect matches the key, else `filter`, else `None`."""
     kinds = {kind for rx, kind in _MATCHERS if rx.fullmatch(key)}

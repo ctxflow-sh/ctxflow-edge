@@ -382,11 +382,13 @@ def check_custody_prefixes(sections: list[Section], dialects: list[Dialect]) -> 
             raise RegistryError(f"custody prefix {prefix} must start with {PREFIX}")
         for dialect in dialects:
             for item in dialect.content:
-                if re.fullmatch(item.regex, prefix + "x"):
-                    raise RegistryError(
-                        f"custody prefix {prefix} matches content pattern {item.pattern} "
-                        f"of dialect {dialect.name}"
-                    )
+                instance = item.pattern.replace("*", "0")
+                for probe in (prefix + "x", prefix + instance):
+                    if re.fullmatch(item.regex, probe):
+                        raise RegistryError(
+                            f"custody prefix {prefix} matches content pattern {item.pattern} "
+                            f"of dialect {dialect.name}"
+                        )
 
 
 def filter_allowed(sections: list[Section]) -> tuple[list[str], list[str]]:
@@ -518,7 +520,8 @@ def render_schema(sections: list[Section], dialects: list[Dialect], version: str
     """JSON Schema of a span's `attributes`: unknown `ctxflow.*` keys are errors.
 
     Custody keys (`<hmac prefix><drop key>` string of 64 hex chars, `<len prefix><drop key>` integer
-    >= 0) are allowed for any key that matches a `drop` pattern.
+    >= 0) are allowed for any key that matches a content pattern (a `filter` value that is not a
+    JSON object falls back to `drop`).
     """
     enums = {e.name: [m.value for m in e.members] for s in sections for e in s.enums}
     properties: dict[str, object] = {}
@@ -541,10 +544,7 @@ def render_schema(sections: list[Section], dialects: list[Dialect], version: str
                 own_keys.append(attr.key)
     hmac_prefix, len_prefix = custody_prefixes(sections)
     drop_keys = "|".join(
-        c.regex.removeprefix("^").removesuffix("$")
-        for d in dialects
-        for c in d.content
-        if c.kind == "drop"
+        c.regex.removeprefix("^").removesuffix("$") for d in dialects for c in d.content
     )
     custody_types: list[tuple[str, dict[str, object]]] = [
         (hmac_prefix, {"type": "string", "pattern": "^[0-9a-f]{64}$"}),

@@ -16,13 +16,14 @@ from typing import Final
 from ctxflow_semconv import (
     CUSTODY_HMAC_PREFIX,
     CUSTODY_LEN_PREFIX,
+    CUSTODY_STATUS_DESCRIPTION_LEN,
     FILTER_ALLOWED_KEY_PATTERNS,
     FILTER_ALLOWED_KEYS,
     content_kind,
 )
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
-from opentelemetry.trace import Link
+from opentelemetry.trace import Link, Status
 from opentelemetry.util.types import AnyValue
 
 __all__ = ["CustodySpanExporter", "redact_attributes", "redact_span"]
@@ -40,26 +41,44 @@ def _canonical_default(value: object) -> str:
     raise TypeError(f"cannot serialize {type(value).__name__}")
 
 
-def _canonical(value: AnyValue) -> str:
-    """Deterministic string of a value: a `str` as is, anything else as sorted compact JSON."""
+def _canonical(value: AnyValue) -> tuple[bytes, int]:
+    """Canonical form of a value: `(tagged bytes for the HMAC, length in bytes)`.
+
+    A `str` is its UTF-8 bytes (tag `s:`), `bytes` are used raw (tag `b:`), anything else is sorted
+    compact JSON in UTF-8 (tag `j:`). The tag keeps a string and a sequence with the same text
+    apart.
+    The length is the number of bytes of the form without the tag, as the collector counts them.
+    """
     if isinstance(value, str):
-        return value
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        default=_canonical_default,
-    )
+        tag, data = b"s:", value.encode("utf-8", "surrogatepass")
+    elif isinstance(value, bytes):
+        tag, data = b"b:", value
+    else:
+        text = json.dumps(
+            value,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            default=_canonical_default,
+        )
+        tag, data = b"j:", text.encode("utf-8", "surrogatepass")
+    return tag + data, len(data)
+
+
+def _is_scalar(value: object) -> bool:
+    return value is None or isinstance(value, str | int | float | bool)
 
 
 def _filter_json(value: AnyValue) -> str | None:
-    """Keep only the allowed keys of a JSON object; `None` if the value is not a JSON object."""
+    """Keep the allowed keys of a JSON object whose value is a scalar or a list of scalars.
+
+    Returns `None` (the caller treats the value as `drop`) if the value is not a JSON object.
+    """
     parsed: object
     if isinstance(value, str):
         try:
             parsed = json.loads(value)
-        except ValueError:
+        except (ValueError, RecursionError):
             return None
     elif isinstance(value, Mapping):
         parsed = dict(value)
@@ -72,6 +91,7 @@ def _filter_json(value: AnyValue) -> str | None:
         for k, v in parsed.items()
         if isinstance(k, str)
         and (k in _ALLOWED_KEYS or any(p.fullmatch(k) for p in _ALLOWED_PATTERNS))
+        and (_is_scalar(v) or (isinstance(v, list) and all(_is_scalar(i) for i in v)))
     }
     return json.dumps(kept, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
@@ -80,14 +100,16 @@ def redact_attributes(attrs: Mapping[str, AnyValue], hmac_key: bytes | None) -> 
     """Return a copy of `attrs` without content.
 
     - `drop` keys (see `ctxflow_semconv.content_kind`) are removed. For each,
-      `CUSTODY_LEN_PREFIX + key` holds the length in characters of the canonical string of the
-      value (the value itself for a string, compact sorted JSON for anything else), and, if
-      `hmac_key` is set, `CUSTODY_HMAC_PREFIX + key` holds the hex HMAC-SHA256 of that string
-      (UTF-8).
+      `CUSTODY_LEN_PREFIX + key` holds the length in bytes of the canonical form of the value, and,
+      if `hmac_key` is set (non-empty), `CUSTODY_HMAC_PREFIX + key` holds the hex HMAC-SHA256 of the
+      canonical form with a type tag. Canonical form: a string as UTF-8, `bytes` raw, anything else
+      as sorted compact JSON in UTF-8. The tag (`s:`, `b:`, `j:`) is part of the HMAC input only.
     - `filter` keys hold a JSON object: only the keys allowed by `FILTER_ALLOWED_KEYS` and
-      `FILTER_ALLOWED_KEY_PATTERNS` stay. A value that is not a JSON object is treated as `drop`.
+      `FILTER_ALLOWED_KEY_PATTERNS` stay, and only if their value is a scalar or a list of scalars.
+      A value that is not a JSON object is treated as `drop`.
     - Any other key is kept as is.
     """
+    key_bytes = hmac_key or None
     out: dict[str, AnyValue] = {}
     for key, value in attrs.items():
         kind = content_kind(key)
@@ -99,12 +121,10 @@ def redact_attributes(attrs: Mapping[str, AnyValue], hmac_key: bytes | None) -> 
             if filtered is not None:
                 out[key] = filtered
                 continue
-        text = _canonical(value)
-        out[CUSTODY_LEN_PREFIX + key] = len(text)
-        if hmac_key is not None:
-            out[CUSTODY_HMAC_PREFIX + key] = hmac.new(
-                hmac_key, text.encode("utf-8"), hashlib.sha256
-            ).hexdigest()
+        tagged, length = _canonical(value)
+        out[CUSTODY_LEN_PREFIX + key] = length
+        if key_bytes is not None:
+            out[CUSTODY_HMAC_PREFIX + key] = hmac.new(key_bytes, tagged, hashlib.sha256).hexdigest()
     return out
 
 
@@ -121,19 +141,28 @@ def _redact_links(links: Sequence[Link], hmac_key: bytes | None) -> list[Link]:
 def redact_span(span: ReadableSpan, hmac_key: bytes | None) -> ReadableSpan:
     """Rebuild `span` with redacted attributes, event attributes and link attributes.
 
-    Every other field is kept. The dropped-attributes/events/links counters are not public
+    The status code is kept; its description is removed and its length in bytes goes to
+    `CUSTODY_STATUS_DESCRIPTION_LEN`. The span name is not touched. Every other field is kept.
+    The dropped-attributes/events/links counters are not public
     constructor arguments and are not carried over.
     """
+    attributes = redact_attributes(span.attributes or {}, hmac_key)
+    status = span.status
+    if status.description:
+        attributes[CUSTODY_STATUS_DESCRIPTION_LEN] = len(
+            status.description.encode("utf-8", "surrogatepass")
+        )
+        status = Status(status.status_code)
     return ReadableSpan(
         name=span.name,
         context=span.get_span_context(),
         parent=span.parent,
         resource=span.resource,
-        attributes=redact_attributes(span.attributes or {}, hmac_key),
+        attributes=attributes,
         events=_redact_events(span.events, hmac_key),
         links=_redact_links(span.links, hmac_key),
         kind=span.kind,
-        status=span.status,
+        status=status,
         start_time=span.start_time,
         end_time=span.end_time,
         instrumentation_scope=span.instrumentation_scope,
@@ -145,8 +174,14 @@ class CustodySpanExporter(SpanExporter):
 
     def __init__(self, inner: SpanExporter, hmac_key: bytes | None = None) -> None:
         self._inner = inner
-        self._hmac_key = hmac_key
+        self._hmac_key = hmac_key or None
         self._warned = False
+        self._dropped = 0
+
+    @property
+    def dropped_spans(self) -> int:
+        """Number of spans dropped because the custody failed on them."""
+        return self._dropped
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
         safe: list[ReadableSpan] = []
@@ -154,6 +189,7 @@ class CustodySpanExporter(SpanExporter):
             try:
                 safe.append(redact_span(span, self._hmac_key))
             except Exception:
+                self._dropped += 1
                 if not self._warned:
                     self._warned = True
                     _log.exception("custody failed on a span; dropping it (logged once)")

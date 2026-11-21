@@ -314,6 +314,9 @@ export type DataOmissionKind = (typeof DataOmissionKind)[keyof typeof DataOmissi
 
 // --- Custody (derived keys that replace dropped content) ---
 
+/** Length in bytes (UTF-8) of the span status description that the custody removed. */
+export const CUSTODY_STATUS_DESCRIPTION_LEN = "ctxflow.custody.len.status.description";
+
 /** Prefix of the key that holds the hex HMAC-SHA256 of a dropped content value; the rest of the key is the original key. */
 export const CUSTODY_HMAC_PREFIX = "ctxflow.custody.hmac.";
 
@@ -489,6 +492,14 @@ export const DIALECTS = {
       { pattern: "traceloop.association.properties", regex: "^traceloop\\.association\\.properties(?:\\..+)?$", kind: "filter" },
     ],
   },
+  "otel-core": {
+    version: "1.45.0",
+    spec: "https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/exception.md",
+    content: [
+      { pattern: "exception.message", regex: "^exception\\.message(?:\\..+)?$", kind: "drop" },
+      { pattern: "exception.stacktrace", regex: "^exception\\.stacktrace(?:\\..+)?$", kind: "drop" },
+    ],
+  },
   "otel-genai": {
     version: "0.1.0",
     spec: "https://github.com/open-telemetry/semantic-conventions-genai/blob/v0.1.0/docs/registry/attributes/gen-ai.md",
@@ -524,6 +535,7 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.chunker_version",
   "ctxflow.chunks.count",
   "ctxflow.chunks.ids",
+  "ctxflow.custody.len.status.description",
   "ctxflow.data.kind",
   "ctxflow.data.query_hash",
   "ctxflow.data.record_ids",

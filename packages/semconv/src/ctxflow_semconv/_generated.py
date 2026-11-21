@@ -21,6 +21,7 @@ __all__ = [
     "CHUNKS_IDS",
     "CUSTODY_HMAC_PREFIX",
     "CUSTODY_LEN_PREFIX",
+    "CUSTODY_STATUS_DESCRIPTION_LEN",
     "Confidence",
     "ContentKey",
     "ContentKind",
@@ -364,6 +365,8 @@ class DataOmissionKind(StrEnum):
 
 # --- Custody (derived keys that replace dropped content) ---
 
+# Length in bytes (UTF-8) of the span status description that the custody removed.
+CUSTODY_STATUS_DESCRIPTION_LEN: Final[str] = "ctxflow.custody.len.status.description"
 # Prefix of the key that holds the hex HMAC-SHA256 of a dropped content value; the rest of the
 # key is the original key.
 CUSTODY_HMAC_PREFIX: Final[str] = "ctxflow.custody.hmac."
@@ -796,6 +799,15 @@ DIALECTS: Final[tuple[Dialect, ...]] = (
         ),
     ),
     Dialect(
+        name="otel-core",
+        version="1.45.0",
+        spec="https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/exception.md",
+        content=(
+            ContentKey("exception.message", "^exception\\.message(?:\\..+)?$", "drop"),
+            ContentKey("exception.stacktrace", "^exception\\.stacktrace(?:\\..+)?$", "drop"),
+        ),
+    ),
+    Dialect(
         name="otel-genai",
         version="0.1.0",
         spec="https://github.com/open-telemetry/semantic-conventions-genai/blob/v0.1.0/docs/registry/attributes/gen-ai.md",
@@ -850,6 +862,7 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.chunker_version",
     "ctxflow.chunks.count",
     "ctxflow.chunks.ids",
+    "ctxflow.custody.len.status.description",
     "ctxflow.data.kind",
     "ctxflow.data.query_hash",
     "ctxflow.data.record_ids",
