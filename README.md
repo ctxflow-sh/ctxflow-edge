@@ -26,6 +26,36 @@ make validate-spike  # validate the ctxobs spike spans (Postgres in Docker) agai
 
 CI runs `make lint`, `make typecheck` and `make gen-check` on every push to `main` and on every pull request.
 
+## Python SDK (`ctxflow-otel`)
+
+Adds identity (`session.id`, `gen_ai.conversation.id`, `user.id`, `ctxflow.turn` from baggage) and custody (content never leaves the process; only `ctxflow.custody.len.*` and optional HMACs do) to the OpenTelemetry SDK. Install the OpenInference/Traceloop instrumentations you need yourself; ctxflow loads none.
+
+Three integration levels:
+
+```sh
+# 0 lines of code: opentelemetry-instrument with the ctxflow distro and configurator
+OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 ctxflow-instrument python app.py
+```
+
+```python
+# 1 line: same configurator, in process
+import ctxflow_otel
+
+ctxflow_otel.init()
+```
+
+```python
+# Processors only: you own the TracerProvider
+ctxflow_otel.attach(provider)
+```
+
+- Exporter: `OTEL_TRACES_EXPORTER` defaults to `otlp_proto_http` (`OTEL_EXPORTER_OTLP_*` apply). Only traces are shipped for now, so `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` default to `none`. User values win.
+- `CTXFLOW_CUSTODY` (`on`/`off`, default `on`) and `CTXFLOW_HMAC_KEY` (optional secret for the HMAC that replaces dropped content).
+- `init()` and `ctxflow-instrument` use one code path, `CtxflowConfigurator`, a subclass of the SDK's `_OTelSDKConfigurator` (private by name, but the extension point upstream documents for distros). With `OTEL_CONFIG_FILE` set it raises, because declarative configuration ignores the ctxflow processors.
+- If an SDK provider already exists, `init()` behaves like `attach()`.
+
+Guarantee in "processors only" mode (`attach`, or `init()` on an existing provider): everything that reaches ctxflow passed the custody. ctxflow does not change what the other exporters of the same provider receive. To keep content from them too, use the vendor flags as a complement: OpenInference `OPENINFERENCE_HIDE_*` (e.g. `OPENINFERENCE_HIDE_INPUTS`, `OPENINFERENCE_HIDE_OUTPUTS`) and Traceloop `TRACELOOP_TRACE_CONTENT=false`.
+
 ## Collector
 
 `collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Requires Go.
