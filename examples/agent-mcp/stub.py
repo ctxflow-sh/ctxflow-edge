@@ -1,11 +1,17 @@
-"""Local OTLP/HTTP stub: decode protobuf traces and print one line per span.
+"""Local OTLP/HTTP stub, the "core" of the examples.
 
-Run `python stub.py [port]`; point the apps at it with
-`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`.
+Decodes protobuf traces and prints one line per span. Optionally appends every span (all
+attributes) to a JSONL file and every decompressed request body to a binary file.
+
+Run `python stub.py [port] [--out spans.jsonl] [--raw bodies.bin]`; point the apps (or the
+collector exporter) at `http://127.0.0.1:<port>`.
 """
 
-import sys
+import argparse
+import gzip
+import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import ClassVar
 
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
@@ -23,9 +29,18 @@ def render(value: AnyValue) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
+    out: ClassVar[str | None] = None
+    raw: ClassVar[str | None] = None
+
     def do_POST(self) -> None:
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        if self.headers.get("Content-Encoding") == "gzip":  # the collector exporter compresses
+            body = gzip.decompress(body)
+        if self.raw is not None:  # decompressed request bodies, for byte-level searches
+            with open(self.raw, "ab") as raw_fh:
+                raw_fh.write(body)
         request = ExportTraceServiceRequest.FromString(body)
+        records: list[dict[str, object]] = []
         for resource_spans in request.resource_spans:
             service = next(
                 (
@@ -45,6 +60,20 @@ class Handler(BaseHTTPRequestHandler):
                         f"{identity}",
                         flush=True,
                     )
+                    records.append(
+                        {
+                            "service": service,
+                            "name": span.name,
+                            "trace": span.trace_id.hex(),
+                            "attributes": attrs,
+                            "events": [
+                                {a.key: render(a.value) for a in e.attributes} for e in span.events
+                            ],
+                        }
+                    )
+        if self.out is not None:
+            with open(self.out, "a", encoding="utf-8") as fh:
+                fh.writelines(json.dumps(r) + "\n" for r in records)
         payload = ExportTraceServiceResponse().SerializeToString()
         self.send_response(200)
         self.send_header("Content-Type", "application/x-protobuf")
@@ -57,8 +86,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 4318
-    HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("port", nargs="?", type=int, default=4318)
+    parser.add_argument("--out", help="append every span as one JSON line to this file")
+    parser.add_argument("--raw", help="append every decompressed request body to this file")
+    args = parser.parse_args()
+    Handler.out = args.out
+    Handler.raw = args.raw
+    HTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
 
 
 if __name__ == "__main__":
