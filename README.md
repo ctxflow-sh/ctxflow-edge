@@ -189,14 +189,15 @@ Guarantee: everything that reaches ctxflow went through the custody. ctxflow doe
 
 ## Compatibility and releases
 
-Tested on 2026-11-21: install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, `ctxflow_otel.init()` and a custody smoke (in-memory exporter behind `CustodySpanExporter`: content removed, length and HMAC kept). Each row also had `openinference-instrumentation-mcp` 1.3.3 (latest; `ctxflow-otel[mcp]`) installed.
+Tested on 2026-11-21: install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, `ctxflow_otel.init()` and a custody smoke (in-memory exporter behind `CustodySpanExporter`: content removed, length and HMAC kept). Every row had the `[mcp]` extra installed; versions are the ones the resolver picked, except the last row, which pins every minimum.
 
-| Python | opentelemetry-sdk | Result |
-|---|---|---|
-| 3.12 | 1.40.0 (minimum) | pass |
-| 3.12 | 1.45.2 (latest) | pass |
-| 3.13 | 1.40.0 (minimum) | pass |
-| 3.13 | 1.45.2 (latest) | pass |
+| Python | opentelemetry-sdk | opentelemetry-instrumentation | mcp | openinference-instrumentation-mcp | Result |
+|---|---|---|---|---|---|
+| 3.12 | 1.40.0 | 0.61b0 | 1.30.0 | 1.3.3 | pass |
+| 3.12 | 1.45.2 | 0.66b2 | 1.30.0 | 1.3.3 | pass |
+| 3.13 | 1.40.0 | 0.61b0 | 1.30.0 | 1.3.3 | pass |
+| 3.13 | 1.45.2 | 0.66b2 | 1.30.0 | 1.3.3 | pass |
+| 3.13 | 1.40.0 | 0.61b0 | 1.9.0 | 1.3.0 | pass (all minimums) |
 
 Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.1,<0.2`; the version of each package is only in its `pyproject.toml`, and `make gen` writes the `ctxflow-semconv` version into the generated files (`SEMCONV_VERSION` in TS, schema `$id`, `content-keys.json`). Bump it, run `make gen` and commit both.
 
@@ -206,7 +207,7 @@ Release to TestPyPI (the upload is manual; there is no publish job in CI):
 make build                                  # wheels and sdists in dist/, then `twine check`
 UV_PUBLISH_TOKEN=pypi-... make publish-test # uv publish to https://test.pypi.org/legacy/
 # verify in a clean venv (deps come from PyPI, ctxflow from TestPyPI)
-uv venv /tmp/v && uv pip install --python /tmp/v/bin/python --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/ --index-strategy unsafe-best-match ctxflow-otel
+uv venv /tmp/v && uv pip install --python /tmp/v/bin/python --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/ --index-strategy unsafe-best-match ctxflow-otel==0.1.0
 /tmp/v/bin/python -c "from ctxflow_semconv import SOURCE_ID"
 ```
 

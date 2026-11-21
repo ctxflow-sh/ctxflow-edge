@@ -53,11 +53,12 @@ TESTPYPI_URL := https://test.pypi.org/legacy/
 
 build:
 	rm -rf dist
-	for p in $(RELEASE_PACKAGES); do uv build --package $$p --out-dir dist || exit 1; done
-	uvx twine check dist/*
+	for p in $(RELEASE_PACKAGES); do uv build --no-sources --package $$p --out-dir dist || exit 1; done
+	uvx twine==7.0.0 check dist/*
 
 # Needs a TestPyPI token in UV_PUBLISH_TOKEN (never committed). Publishing is one-way: a version
 # can be uploaded once, so bump the version in the package pyproject before a new upload.
-publish-test: build
+publish-test:
 	@test -n "$$UV_PUBLISH_TOKEN" || { echo "UV_PUBLISH_TOKEN is empty"; exit 1; }
-	uv publish --publish-url $(TESTPYPI_URL) dist/*
+	$(MAKE) build
+	uv publish --publish-url $(TESTPYPI_URL) --check-url https://test.pypi.org/simple/ dist/*

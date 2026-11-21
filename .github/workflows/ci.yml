@@ -8,6 +8,8 @@ on:
 jobs:
   gates:
     runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
     strategy:
       fail-fast: false
       matrix:
@@ -17,7 +19,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - run: uv sync --all-packages --locked --python ${{ matrix.python-version }}
+      - run: uv sync --all-packages --locked
       - run: make check
 
   collector:
