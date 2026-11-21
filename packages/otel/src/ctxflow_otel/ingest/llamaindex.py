@@ -38,8 +38,7 @@ ids, if it asks for them), and stamps again (without repeating the chunker chain
 output of another version.
 
 Identity (C1). `source_id`: `ctxflow.source_id` metadata, else the path of `file_path` relative to
-`CTXFLOW_SOURCE_ROOT` (extension dropped, kept by `load_documents` only when two files share a
-stem; never the absolute path), else the document id (a warning if it is random and ids are
+`CTXFLOW_SOURCE_ROOT` (extension kept; never the absolute path), else the document id (a warning if it is random and ids are
 deterministic). The chunk's document (its `ref_doc_id`
 metadata) is consulted when the chunk has no metadata of its own (`include_metadata=False`).
 `source_version` lives on the chunk only: `ctxflow.source_version` metadata, else
@@ -79,7 +78,7 @@ import sys
 import threading
 import time
 import uuid
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
@@ -230,12 +229,12 @@ def _compose(prev: str | None, own: str, chain: str | None, restamp: bool) -> st
 
 
 def _relative_source(path: object) -> str | None:
-    """`path` relative to `CTXFLOW_SOURCE_ROOT` without extension, or None."""
+    """`path` relative to `CTXFLOW_SOURCE_ROOT` (POSIX, extension kept), or None."""
     root = os.environ.get(SOURCE_ROOT_ENV)
     if not root or not isinstance(path, str):
         return None
     try:
-        return Path(path).relative_to(root).with_suffix("").as_posix()
+        return Path(path).relative_to(root).as_posix()
     except ValueError:
         return None
 
@@ -746,8 +745,8 @@ def _visible_files(base: Path) -> list[Path]:
 def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
     """Read the files under `root` with `SimpleDirectoryReader`, ready for an ingestion pipeline.
 
-    Each document gets `ctxflow.source_id` (path relative to `root`, extension dropped unless two
-    files share the stem, e.g. `a.md` and `a.txt`, which keep it so they stay separate sources) and
+    Each document gets `ctxflow.source_id` (path relative to `root`, POSIX separators, extension
+    kept) and
     `ctxflow.source_hash` (sha256 of the file bytes) in its metadata. The source version is not
     put on the document (it would change `Document.hash` and re-embed on upserts): set it with
     `source_version()` or `CTXFLOW_SOURCE_VERSION`. The document id is the relative path WITH its
@@ -760,12 +759,9 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
     base = Path(root)
     user_metadata = reader_kwargs.pop("file_metadata", None)
     documents: list[Document] = []
-    files = _visible_files(base)
-    stems = Counter(f.relative_to(base).with_suffix("").as_posix() for f in files)
-    for file in files:
+    for file in _visible_files(base):
         relative = file.relative_to(base).as_posix()
-        stem = file.relative_to(base).with_suffix("").as_posix()
-        source_id = stem if stems[stem] == 1 else relative  # a.md + a.txt: keep the extension
+        source_id = relative
         meta = {SOURCE_ID: source_id, SOURCE_HASH: sha256_hex(file.read_bytes())}
 
         def file_metadata(path: str, extra: dict[str, str] = meta) -> dict[str, Any]:
