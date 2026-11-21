@@ -747,10 +747,10 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
 
     Each document gets `ctxflow.source_id` (path relative to `root`, POSIX separators, extension
     kept) and `ctxflow.source_hash` (sha256 of the file bytes) in its metadata. The source version
-    is not put on the document (it would change `Document.hash` and re-embed on upserts): set it with
-    `source_version()` or `CTXFLOW_SOURCE_VERSION`. The document id is the relative path WITH its
-    extension (one document per file) or `<path>#i` (several, e.g. PDF pages), so re-reads keep
-    their ids and `a.md` and `a.txt` never share one.
+    is not put on the document (it would change `Document.hash` and re-embed on upserts):
+    set it with `source_version()` or `CTXFLOW_SOURCE_VERSION`. The document id is the relative
+    path WITH its extension (one document per file) or `<path>#i` (several, e.g. PDF pages), so
+    re-reads keep their ids and `a.md` and `a.txt` never share one.
     Hidden files are skipped. One `ingest.parse` span per file records the parsed text length
     (never the text). Extra keyword arguments go to the reader; a `file_metadata` callable among
     them is still called and merged (the ctxflow keys win).
