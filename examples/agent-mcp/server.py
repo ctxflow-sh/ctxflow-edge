@@ -6,7 +6,6 @@ Run it as `ctxflow-instrument python server.py [--http]`, or `python server.py -
 
 import argparse
 
-import ctxflow_otel
 from opentelemetry import trace
 
 tracer = trace.get_tracer("ctxflow.example.server")
@@ -18,6 +17,8 @@ def main() -> None:
     parser.add_argument("--http", action="store_true", help="streamable HTTP instead of stdio")
     args = parser.parse_args()
     if args.init:
+        import ctxflow_otel
+
         ctxflow_otel.init()
     # Imported after `init()` on purpose: FastMCP binds `stdio_server` by name when imported, and
     # the instrumentation can only replace it if that happens before.
@@ -28,8 +29,11 @@ def main() -> None:
     @mcp.tool()
     def lookup(query: str) -> str:
         """Look something up (canned answer)."""
-        with tracer.start_as_current_span("tool.lookup"):
-            return f"result for {query!r}"
+        with tracer.start_as_current_span("tool.lookup") as span:
+            span.set_attribute("input.value", query)
+            result = f"result for {query!r}"
+            span.set_attribute("output.value", result)
+            return result
 
     mcp.run(transport="streamable-http" if args.http else "stdio")
 

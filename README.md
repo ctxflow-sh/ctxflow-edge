@@ -128,6 +128,10 @@ Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `
 
 String values longer than 256 characters are skipped with one warning. Trust boundary: identity comes from incoming baggage, so it is as trustworthy as the caller that sent it. Do not use it for authorization.
 
+### Example and measured overhead
+
+`examples/agent-mcp/` has an agent and an MCP server at the 0-line and 2-line levels, `run_check.py` (identity and custody through the real collector) and `bench.py` (per-turn overhead). Results and how to reproduce: [`examples/agent-mcp/RESULTS.md`](examples/agent-mcp/RESULTS.md).
+
 ### Identity and MCP
 
 ```python
