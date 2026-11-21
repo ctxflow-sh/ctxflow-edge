@@ -5,7 +5,7 @@ values:
     brief: Prefix of the key that holds the hex HMAC-SHA256 of a dropped content value; the rest of the key is the original key.
   - name: CUSTODY_LEN_PREFIX
     value: ctxflow.custody.len.
-    brief: Prefix of the key that holds the length in characters of a dropped content value; the rest of the key is the original key.
+    brief: Prefix of the key that holds the length in UTF-8 bytes of a dropped content value; the rest of the key is the original key.
 attributes:
   - name: CUSTODY_STATUS_DESCRIPTION_LEN
     key: ctxflow.custody.len.status.description

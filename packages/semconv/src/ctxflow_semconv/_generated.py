@@ -370,7 +370,7 @@ CUSTODY_STATUS_DESCRIPTION_LEN: Final[str] = "ctxflow.custody.len.status.descrip
 # Prefix of the key that holds the hex HMAC-SHA256 of a dropped content value; the rest of the
 # key is the original key.
 CUSTODY_HMAC_PREFIX: Final[str] = "ctxflow.custody.hmac."
-# Prefix of the key that holds the length in characters of a dropped content value; the rest of
+# Prefix of the key that holds the length in UTF-8 bytes of a dropped content value; the rest of
 # the key is the original key.
 CUSTODY_LEN_PREFIX: Final[str] = "ctxflow.custody.len."
 
