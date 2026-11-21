@@ -1,88 +1,89 @@
-"""ctxflow OpenTelemetry distribution for Python."""
+"""ctxflow OpenTelemetry distribution for Python.
+
+Three integration levels: `ctxflow-instrument python app.py` (no code), `init()` (one line) and
+`attach(provider)` (processors only, for a provider you own).
+"""
 
 import logging
 import threading
 import weakref
-from importlib.metadata import version
 
 from opentelemetry import trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.trace import ProxyTracerProvider
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.custody import CustodySpanExporter
+from ctxflow_otel.distro import configure_sdk, custody_processor_factory, installed
 from ctxflow_otel.identity import IdentityProcessor
 
-__all__ = ["Config", "CustodySpanExporter", "IdentityProcessor", "add_processors", "init"]
-
-DISTRO_NAME = "ctxflow-otel"
+__all__ = ["Config", "CustodySpanExporter", "IdentityProcessor", "attach", "init"]
 
 _log = logging.getLogger(__name__)
-_lock = threading.Lock()
+_lock = threading.RLock()
 _provider: TracerProvider | None = None
 _config: Config | None = None
-_prepared: weakref.WeakSet[TracerProvider] = weakref.WeakSet()
+_attached: weakref.WeakSet[TracerProvider] = weakref.WeakSet()
 
 
-def add_processors(provider: TracerProvider, config: Config | None = None) -> None:
-    """Add the ctxflow span processors to an existing `TracerProvider` ("processors only").
+def attach(provider: TracerProvider, config: Config | None = None) -> None:
+    """Add ctxflow to an existing `TracerProvider` ("processors only"). Idempotent per provider.
 
-    Idempotent per provider.
+    Adds `IdentityProcessor` and a `BatchSpanProcessor` over the custody exporter
+    (an `OTLPSpanExporter` that reads `OTEL_EXPORTER_OTLP_*`).
+    Everything that reaches ctxflow passed the custody.
+    The other exporters of the same provider are not altered and still see the raw spans.
     """
-    del config  # reserved: T5 replaces this function
+    cfg = config or Config.from_env()
     with _lock:
-        if provider in _prepared:
+        if provider in _attached:
             return
-        _prepared.add(provider)
-        provider.add_span_processor(IdentityProcessor())
+        _attached.add(provider)
+    provider.add_span_processor(IdentityProcessor())
+    provider.add_span_processor(custody_processor_factory(cfg)(OTLPSpanExporter()))
 
 
 def init(config: Config | None = None) -> TracerProvider:
     """Install the ctxflow tracer provider. Idempotent: returns the provider.
 
-    Reads only `OTEL_*` (service name, exporter endpoint, propagators...) and `CTXFLOW_*`
-    variables. If an SDK provider is already the global one, the ctxflow processors are added
-    to it instead of creating a new provider; any other provider type is an error.
+    Uses the same `CtxflowConfigurator` as `ctxflow-instrument`, so it reads the `OTEL_*`
+    variables (exporter, endpoint, service name, propagators...) and the `CTXFLOW_*` ones. If an
+    SDK provider is already the global one, ctxflow is attached to it instead of creating a new
+    provider; any other provider type is an error.
     """
     global _provider, _config
     cfg = config or Config.from_env()
     with _lock:
         if _provider is not None:
-            if cfg != _config:
+            if config is not None and config != _config:
                 _log.warning("init() called again with a different config; keeping the first one")
             return _provider
-    current = trace.get_tracer_provider()
-    if isinstance(current, TracerProvider):
-        _log.warning("A TracerProvider is already set; adding ctxflow processors to it")
-        add_processors(current, cfg)
-        with _lock:
-            _provider, _config = current, cfg
-        return current
-    if not isinstance(current, ProxyTracerProvider):
-        raise RuntimeError(
-            f"A non-SDK tracer provider ({type(current).__name__}) is already set; "
-            "ctxflow_otel needs the OpenTelemetry SDK TracerProvider"
-        )
-    resource = Resource.create(
-        {
-            "telemetry.distro.name": DISTRO_NAME,
-            "telemetry.distro.version": version(DISTRO_NAME),
-        }
-    )
-    provider = TracerProvider(resource=resource)
-    trace.set_tracer_provider(provider)
-    if trace.get_tracer_provider() is not provider:
-        raise RuntimeError("Another tracer provider was installed concurrently")
-    # Identity first, so later processors and the exporter see its attributes.
-    add_processors(provider, cfg)
-    exporter: SpanExporter = OTLPSpanExporter()
-    if cfg.custody:
-        key = cfg.hmac_key.encode("utf-8") if cfg.hmac_key else None
-        exporter = CustodySpanExporter(exporter, key)
-    provider.add_span_processor(BatchSpanProcessor(exporter))
-    with _lock:
+        current = trace.get_tracer_provider()
+        ours = installed()
+        if ours is not None and ours[0] is current:
+            # `ctxflow-instrument` (or an earlier configure) already installed the pipeline.
+            provider, used = ours
+            if config is not None and config != used:
+                _log.warning("init() config differs from the one already in use; keeping that one")
+            cfg = used
+        elif isinstance(current, TracerProvider):
+            _log.warning("A TracerProvider is already set; adding ctxflow processors to it")
+            attach(current, cfg)
+            provider = current
+        elif isinstance(current, ProxyTracerProvider):
+            configure_sdk(cfg)
+            created = installed()
+            if created is None or created[0] is not trace.get_tracer_provider():
+                raise RuntimeError(
+                    "The ctxflow configurator did not install an SDK TracerProvider "
+                    "(is OTEL_SDK_DISABLED set, or did another provider win a race?)"
+                )
+            provider = created[0]
+        else:
+            raise RuntimeError(
+                f"A non-SDK tracer provider ({type(current).__name__}) is already set; "
+                "ctxflow_otel needs the OpenTelemetry SDK TracerProvider"
+            )
         _provider, _config = provider, cfg
-    return provider
+        return provider

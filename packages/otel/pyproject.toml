@@ -8,7 +8,17 @@ dependencies = [
     "ctxflow-semconv",
     "opentelemetry-sdk>=1.40,<2",
     "opentelemetry-exporter-otlp-proto-http>=1.40,<2",
+    "opentelemetry-instrumentation>=0.61b0,<1",
 ]
+
+[project.scripts]
+ctxflow-instrument = "ctxflow_otel.cli:main"
+
+[project.entry-points.opentelemetry_distro]
+ctxflow = "ctxflow_otel.distro:CtxflowDistro"
+
+[project.entry-points.opentelemetry_configurator]
+ctxflow = "ctxflow_otel.distro:CtxflowConfigurator"
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]

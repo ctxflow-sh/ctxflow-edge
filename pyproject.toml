@@ -32,6 +32,18 @@ strict = true
 python_version = "3.12"
 files = ["packages", "tools"]
 
+# opentelemetry-instrumentation ships no type information (its modules carry a blanket
+# `# type: ignore`) and the private `_OTelSDKConfigurator` is unannotated. Relax only where we
+# subclass or call them.
+[[tool.mypy.overrides]]
+module = ["opentelemetry.instrumentation.distro"]
+follow_imports = "skip"
+
+[[tool.mypy.overrides]]
+module = ["ctxflow_otel.distro"]
+disallow_subclassing_any = false
+disallow_untyped_calls = false
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
