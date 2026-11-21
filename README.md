@@ -10,7 +10,7 @@ Everything of ctxflow that runs in the customer's environment: semantic conventi
 | `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
 | `packages/worker/` | `ctxflow-edge-worker` | Edge worker: usage evaluator, observers, MCP gateway, connectors |
 
-`tools/` holds dev-only scripts, not shipped in any package. `collector/` (OCB manifest and config) and `deploy/` (compose and Helm) are added with their milestones.
+`tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
 
 ## Run locally
 
@@ -24,6 +24,23 @@ make gen         # regenerate the semconv outputs from the registry
 ```
 
 CI runs `make lint`, `make typecheck` and `make gen-check` on every push to `main` and on every pull request.
+
+## Collector
+
+`collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Requires Go.
+
+```sh
+make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
+make collector-run   # runs it with collector/config.gateway.yaml
+docker build -f collector/Dockerfile -t ctxflow-collector .   # optional, distroless
+```
+
+Gateway mode (`collector/config.gateway.yaml`): OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `batch` → OTLP/HTTP to ctxflow-core. Health check on `:13133`. The custody processors (redaction, transform, attributes) are added in the marked slot by a later task.
+
+| Env var | Meaning |
+|---|---|
+| `CTXFLOW_CORE_ENDPOINT` | Base URL of ctxflow-core (OTLP/HTTP), e.g. `https://core.example.com` |
+| `CTXFLOW_API_KEY` | Project key, sent as `Authorization: Bearer <key>` |
 
 ## Semantic conventions
 

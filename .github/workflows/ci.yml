@@ -17,3 +17,17 @@ jobs:
       - run: make lint
       - run: make typecheck
       - run: make gen-check
+
+  collector:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: collector/builder-config.yaml
+      - uses: actions/cache@v5
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-${{ hashFiles('collector/builder-config.yaml') }}
+      - run: make collector

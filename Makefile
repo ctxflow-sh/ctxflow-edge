@@ -1,4 +1,4 @@
-.PHONY: install lint typecheck fmt gen gen-check check
+.PHONY: install lint typecheck fmt gen gen-check check collector collector-run
 
 install:
 	uv sync --all-packages
@@ -21,3 +21,13 @@ gen-check:
 	uv run python tools/semconv_gen.py --check
 
 check: lint typecheck gen-check
+
+OCB_VERSION := 0.165.0
+COLLECTOR_BIN := collector/build/ctxflow-collector
+
+collector:
+	GOBIN=$(CURDIR)/collector/bin go install go.opentelemetry.io/collector/cmd/builder@v$(OCB_VERSION)
+	cd collector && bin/builder --config builder-config.yaml
+
+collector-run: collector
+	$(COLLECTOR_BIN) --config collector/config.gateway.yaml
