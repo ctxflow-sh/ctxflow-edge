@@ -76,7 +76,6 @@ import logging
 import sys
 import threading
 import time
-import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from contextvars import ContextVar, Token
@@ -109,7 +108,7 @@ from llama_index.core.node_parser import NodeParser
 from llama_index.core.schema import BaseNode, RelatedNodeInfo, TransformComponent
 from opentelemetry import context, trace
 from opentelemetry.trace import Span
-from pydantic import PrivateAttr
+from pydantic import BaseModel, PrivateAttr
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.ingest.common import (
@@ -121,6 +120,7 @@ from ctxflow_otel.ingest.common import (
     fallback_source_version,
     ingest_span,
     ingest_tracer,
+    is_random_id,
     relative_source,
     set_chunks,
     set_parse_chars,
@@ -187,6 +187,59 @@ def _clean_config(value: Any) -> Any:
     return type(value).__qualname__  # never a repr: it can carry a memory address
 
 
+def _docling_chunker(parser: NodeParser) -> object | None:
+    """The Docling chunker of a `DoclingNodeParser`-like parser (duck-typed: no docling import)."""
+    chunker = getattr(parser, "chunker", None)
+    module = type(chunker).__module__ if chunker is not None else ""
+    return chunker if module.startswith("docling_core.") else None
+
+
+def _tokenizer_identity(tokenizer: Any) -> dict[str, Any]:
+    """Class, `max_tokens` and model of a Docling chunker's tokenizer (HF `name_or_path`, tiktoken
+    `name`); a tokenizer with neither counts by class only, with a one-time warning."""
+    inner = getattr(tokenizer, "tokenizer", None)
+    model = next(
+        (
+            str(v)
+            for attr in ("name_or_path", "name")
+            if (v := getattr(inner, attr, None)) is not None
+        ),
+        None,
+    )
+    if model is None:
+        warn_once(
+            "docling-tokenizer",
+            "Cannot read the model of Docling tokenizer %s: chunk ids will not change if you "
+            "switch its model",
+            type(tokenizer).__qualname__,
+        )
+    return {
+        "class": type(tokenizer).__qualname__,
+        "max_tokens": getattr(tokenizer, "max_tokens", None),
+        "model": model,
+    }
+
+
+def _docling_chunker_config(chunker: Any) -> dict[str, Any]:
+    """Every field that shapes a Docling chunker's chunks (`max_tokens`, `merge_peers`, ...).
+
+    The tokenizer counts by its class, `max_tokens` and model name; other objects by class name.
+    """
+    config: dict[str, Any] = {"class": f"{type(chunker).__module__}.{type(chunker).__qualname__}"}
+    for name in sorted(type(chunker).model_fields):
+        value = getattr(chunker, name)
+        if name == "tokenizer":
+            config[name] = _tokenizer_identity(value)
+        elif isinstance(value, BaseModel):
+            config[name] = {
+                "class": type(value).__qualname__,
+                "fields": _clean_config(value.model_dump(exclude_none=True)),
+            }
+        else:
+            config[name] = _clean_config(value)
+    return config
+
+
 def chunker_version(parser: NodeParser) -> str:
     """`llamaindex-<kind>-<hash>`: parser kind plus a hash of everything that shapes its chunks.
 
@@ -197,9 +250,14 @@ def chunker_version(parser: NodeParser) -> str:
     process.
     """
     kind = type(parser).__name__.removesuffix("Splitter").removesuffix("NodeParser").lower()
+    config = _clean_config(parser.to_dict())
+    docling = _docling_chunker(parser)
+    if docling is not None:
+        kind = f"{kind}-{type(docling).__name__.removesuffix('Chunker').lower()}"
+        config["chunker"] = _docling_chunker_config(docling)
     payload = {
         "class": f"{type(parser).__module__}.{type(parser).__qualname__}",
-        "config": _clean_config(parser.to_dict()),
+        "config": config,
         "callables": {
             a: _callable_name(getattr(parser, a)) for a in _CALLABLE_ATTRS if hasattr(parser, a)
         },
@@ -226,19 +284,6 @@ def _compose(prev: str | None, own: str, chain: str | None, restamp: bool) -> st
         prefix = chain[: -len(own) - 1]
         return f"{prev}/{own}" if _ends_with(prev, prefix) else f"{prev}/{chain}"
     return f"{prev}/{own}"
-
-
-def _is_random_id(node_id: str) -> bool:
-    """True for a canonical uuid4 string (what LlamaIndex generates when no document id is given).
-
-    Hex digests, uuid5 and the non-canonical forms (braces, urn, no dashes, uppercase) do not
-    count. A uuid4 that the user stored as their own `id_` counts as random: the content ordinal
-    used for it is stable anyway.
-    """
-    try:
-        return uuid.UUID(node_id).version == 4 and str(uuid.UUID(node_id)) == node_id
-    except ValueError:
-        return False
 
 
 def _doc_meta(node: BaseNode, parent: BaseNode | None) -> Mapping[str, Any]:
@@ -360,7 +405,7 @@ def stamp_chunks(
         parent = parents.get(ref)
         metas[ref] = dmeta = _doc_meta(group[0], parent)
         sid = _source_id(group[0], dmeta, ref)
-        if sid == ref and deterministic and _is_random_id(ref):
+        if sid == ref and deterministic and is_random_id(ref):
             warn_once(
                 "random-source",
                 "Deterministic ids need a stable source id, but %s only has a random document id. "
@@ -382,7 +427,7 @@ def stamp_chunks(
     summary: dict[str, Stamped] = {}
     plans: list[tuple[BaseNode, dict[str, str], str | None]] = []
     for ref, group in by_ref.items():
-        sid, stable = source_ids[ref], not _is_random_id(ref)
+        sid, stable = source_ids[ref], not is_random_id(ref)
         for node in group:
             fresh = node.node_id in restamped
             known = {**prior.get(ref, {}), **node.metadata}

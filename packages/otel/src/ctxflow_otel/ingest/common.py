@@ -44,11 +44,13 @@ __all__ = [
     "fallback_source_version",
     "chunk_metadata",
     "current_source_version",
+    "is_random_id",
     "ingest_span",
     "ingest_tracer",
     "relative_source",
     "set_chunks",
     "set_parse_chars",
+    "sha256_file",
     "sha256_hex",
     "source_version",
     "warn_once",
@@ -74,10 +76,43 @@ class ChunkSource:
     source_hash: str
 
 
-def sha256_hex(data: bytes | str) -> str:
+def sha256_hex(data: bytes | str | memoryview) -> str:
     """sha256 of the original document (text is hashed as UTF-8)."""
     raw = data.encode("utf-8") if isinstance(data, str) else data
     return hashlib.sha256(raw).hexdigest()
+
+
+def sha256_file(path: str | Path) -> str:
+    """sha256 of the bytes of a file (read in blocks)."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while block := handle.read(1 << 20):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def is_random_id(node_id: str) -> bool:
+    """True for a canonical uuid4 string (what LlamaIndex generates when no document id is given).
+
+    Hex digests, uuid5 and the non-canonical forms (braces, urn, no dashes, uppercase) do not
+    count. A uuid4 that the user stored as their own `id_` counts as random: the content ordinal
+    used for it is stable anyway.
+    """
+    try:
+        return uuid.UUID(node_id).version == 4 and str(uuid.UUID(node_id)) == node_id
+    except ValueError:
+        return False
+
+
+def relative_source(path: object) -> str | None:
+    """`path` relative to `CTXFLOW_SOURCE_ROOT` (POSIX, extension kept), or None."""
+    root = os.environ.get(SOURCE_ROOT_ENV)
+    if not root or not isinstance(path, str | Path):
+        return None
+    try:
+        return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
+    except ValueError:
+        return None
 
 
 @contextmanager
@@ -93,17 +128,6 @@ def source_version(value: str) -> Iterator[None]:
 def current_source_version() -> str | None:
     """The version set by `source_version()`, else `CTXFLOW_SOURCE_VERSION`, else None."""
     return _source_version.get() or os.environ.get(SOURCE_VERSION_ENV) or None
-
-
-def relative_source(path: object) -> str | None:
-    """`path` relative to `CTXFLOW_SOURCE_ROOT` (POSIX, extension kept), or None."""
-    root = os.environ.get(SOURCE_ROOT_ENV)
-    if not root or not isinstance(path, str | Path):
-        return None
-    try:
-        return Path(path).relative_to(root).as_posix()
-    except ValueError:
-        return None
 
 
 def chunk_id(source_id: str, source_version: str, chunker_version: str, ordinal: int | str) -> str:
