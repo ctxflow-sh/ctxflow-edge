@@ -53,6 +53,27 @@ Limits:
 - `ingest.parse` is a root span: `load_documents` runs before the pipeline. No `ingest.delete` span (LlamaIndex has no hook).
 - Only llama-index-core 0.14.x is tested.
 
+## Ingestion (Unstructured)
+
+`pip install "ctxflow-otel[unstructured]"` (unstructured 0.27.x with `md`, unstructured-ingest 1.12.x). `init()` or `ctxflow-instrument` wraps the library when it is imported (`init()` imports nothing itself). Call `init()` before `from unstructured... import partition` or the old function stays, and before you create a `Pipeline`: `Pipeline.__init__` calls `set_tracer_provider`, so a Pipeline built first sends its spans to the library's provider, without custody. The library's own step spans (`partition`, `chunk`, `upload`...) reach your exporter too. Tested with md, txt and html.
+
+- `partition` / `partition_*` -> `ingest.parse` (sha256 of the original file, source id, text length). `chunk_by_title`, `chunk_elements` and `partition(chunking_strategy=...)` -> `ingest.chunk`, one span per chunk call and source.
+- `unstructured-ingest`: `Pipeline.run` -> `ingest.run`; chunk step -> `ingest.chunk`; embed step -> `ingest.embed` (with `ctxflow.embed_model`); destination write -> `ingest.upsert` (sync, async and batch uploaders). The source id is the connector's `rel_path` (extension kept).
+- C1 is in each chunk's `ElementMetadata` as the ad-hoc keys `ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version`, `id_mode`. They survive `elements_to_json`, `elements_from_dicts` and the pipeline's ndjson/json files. A stager that flattens elements into rows (SQL, vector stores) keeps them as top-level `ctxflow.*` fields when the destination accepts extra fields; a destination with a fixed table schema drops those it has no column for.
+- `source_id`: from the parse step, else `file_directory/filename` relative to `CTXFLOW_SOURCE_ROOT`, else the bare file name (set `CTXFLOW_SOURCE_ROOT`). `source_version`: `with source_version("v2"):` / `CTXFLOW_SOURCE_VERSION`, else the connector's `data_source.version`, else `h:<12 hex>` of the file hash (warning once).
+- Ids: with `CTXFLOW_DETERMINISTIC_IDS=on`, `chunk_id = uuid5(source_id | source_version | chunker_version | <base>:<i>)`. `i` is the position among the chunks of one chunk call and source. `base` is the id of the first input element when it is content-derived (partition ids hash filename, text, page and position), else `h:<16 hex>` of the input texts. A source chunked in several calls gets distinct ids; the same inputs give the same ids. The ids are applied again after the library's own re-hash. Off: the library's ids stay and `id_mode=default` is recorded.
+  - Why: `chunk_by_title` returns random ids, and the library's re-hash uses only the bare file name, text and position, so `a/x.md` and `b/x.md` with the same text collide.
+  - In the pipeline, the destination's primary key is the library's own (a uuid5 of the element id), not the C2 id. The C2 id lives in `element_id` (and in the spans). Join on `element_id`.
+  - Chunker version: `unstructured-<by_title|basic>-<10 hex>` of the effective options (library defaults resolved), the same for the direct call and the pipeline.
+
+Limits:
+- A chunk call over several documents is split per source (each chunked alone), so its output differs from the library's even with ids off.
+- Run the pipeline with `num_processes=1`: with more, the steps run in forked workers and their spans are lost.
+- Chunk strategies the pipeline does not run locally (`by_page`, `by_similarity`, API chunking) get no C1 and keep the library's ids; `ingest.upsert` then has no `id_mode`.
+- Not covered: the Unstructured API (`partition_by_api`, `chunk_by_api`) and `ingest.delete` (the pipeline does not propagate deletions).
+- ctxflow does not change the library's own usage telemetry: set `DO_NOT_TRACK` / `SCARF_NO_ANALYTICS` yourself.
+- Elements built by hand have no filename: source id is `h:<12 hex>` of their text.
+
 ## Ingestion (Docling)
 
 `pip install "ctxflow-otel[docling]"` (docling 2.150+, tested on 2.151.1). `init()` or `ctxflow-instrument` wraps, when Docling is imported, the public `DocumentConverter.convert_all` (`convert` calls it) and, if `llama-index-readers-docling` is installed, `DoclingReader.lazy_load_data`.

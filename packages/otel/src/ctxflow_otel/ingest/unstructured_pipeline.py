@@ -1,0 +1,258 @@
+"""`unstructured-ingest` pipeline extra (part of `ctxflow-otel[unstructured]`).
+
+Hooks the public pipeline classes (wrapt, installed when `unstructured_ingest` is imported):
+
+- `Pipeline.run` -> `ingest.run` (root span of one run).
+- `PipelineStep.run_async` (every sync `run` goes through it), step `partition`: labels the file
+  with its C1 identity: `source_id`
+  is the connector's `rel_path` (relative to the source root, extension kept; the bare file name if
+  the connector gives none; never the absolute path) and `source_hash` the sha256 of the
+  downloaded file's bytes. The `partition()` call inside emits `ingest.parse` and writes the
+  origin keys into the elements, which travel through the pipeline's ndjson files to the chunk step.
+- `Chunker.run` -> `ingest.chunk` (see `ctxflow_otel.ingest.unstructured`). With deterministic ids
+  on, the ids are redone after the library's own re-hash (`assign_and_map_hash_ids`) and the span
+  carries the final ids.
+- `Embedder.run` -> `ingest.embed`; records `ctxflow.embed_model` in each chunk's metadata.
+- `PipelineStep.run_async` / `BatchPipelineStep.run_batch`, `identifier == "upload"` ->
+  `ingest.upsert` (the whole destination write of one file; chunk ids read from the staged file
+  when it is JSON or ndjson, nested or flattened by the destination's stager).
+- `PipelineStep.asyncio_run`: when the pipeline runs inside a running event loop the library hops
+  to a worker thread; the wrapper copies the context there so identities and parent spans follow.
+
+Not covered: the Unstructured API partition/chunk (`partition_by_api`, `chunk_by_api`: remote, no
+local C1) and `ingest.delete` (the pipeline does not propagate deletions). With
+`num_processes > 1` the steps run in forked worker processes, whose spans are lost (the exporter
+thread does not survive the fork): run with `num_processes=1` (`--num-processes 1`) to trace.
+"""
+
+import contextlib
+import contextvars
+import time
+from collections import defaultdict
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from ctxflow_semconv import (
+    CHUNKER_VERSION,
+    EMBED_MODEL,
+    ID_MODE,
+    INGEST_EMBED_SPAN,
+    INGEST_RUN_SPAN,
+    INGEST_UPSERT_SPAN,
+    SOURCE_HASH,
+    SOURCE_ID,
+    SOURCE_VERSION,
+    IdMode,
+)
+from opentelemetry.trace import Span, Status, StatusCode
+from unstructured_ingest.data_types.file_data import FileData, file_data_from_file
+from unstructured_ingest.utils.data_prep import get_json_data
+
+from ctxflow_otel.ingest.common import (
+    ChunkSource,
+    ingest_span,
+    set_chunks,
+    sha256_file,
+)
+from ctxflow_otel.ingest.unstructured import (
+    Identity,
+    Stamped,
+    chunk_scope,
+    document_identity,
+    finish_chunk_scope,
+)
+
+__all__ = ["make_pipeline_wrappers"]
+
+
+def _file_identity(path: str | None, file_data_path: str | None) -> Identity:
+    """C1 identity of the downloaded file a step works on."""
+    source_id: str | None = None
+    if file_data_path:
+        data: FileData = file_data_from_file(path=file_data_path)
+        ids = data.source_identifiers
+        if ids is not None:
+            source_id = (ids.rel_path or ids.filename).replace("\\", "/").lstrip("/")
+    source_hash: str | None = None
+    if path:
+        with contextlib.suppress(OSError):
+            source_hash = sha256_file(path)
+    return Identity(source_id, source_hash)
+
+
+def _c1(item: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Where the C1 keys of a serialized element are: `metadata`, or top level if flattened."""
+    meta = item.get("metadata")
+    if isinstance(meta, Mapping) and SOURCE_ID in meta:
+        return meta
+    return item
+
+
+def _stamped_from_dicts(items: Sequence[Mapping[str, Any]]) -> list[Stamped]:
+    """One `Stamped` per source, read from the C1 keys and `element_id` of serialized elements.
+
+    Works on elements as the chunk and embed steps write them and on the rows a destination's
+    stager flattens them into (SQL, vector stores: C1 keys and `element_id` at the top level).
+    """
+    groups: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for item in items:
+        if source_id := _c1(item).get(SOURCE_ID):
+            groups[str(source_id)].append(item)
+    out: list[Stamped] = []
+    for source_id, rows in groups.items():
+        meta = _c1(rows[0])
+        source = ChunkSource(source_id, meta.get(SOURCE_VERSION, ""), meta.get(SOURCE_HASH, ""))
+        ids = [str(r["element_id"]) for r in rows if r.get("element_id")]
+        out.append(Stamped(source, meta.get(CHUNKER_VERSION, ""), ids))
+    return out
+
+
+def _staged_ids(path: str | Path | None) -> tuple[list[str], IdMode | None]:
+    """Chunk ids in a staged file and the id mode stamped on them (None if not C1-stamped).
+
+    Empty if the file is not JSON/ndjson.
+    """
+    if not path:
+        return [], None
+    try:
+        rows = get_json_data(Path(path))
+        stamped = _stamped_from_dicts(rows)
+        mode = next((_c1(r).get(ID_MODE) for r in rows if _c1(r).get(SOURCE_ID)), None)
+    except Exception:  # noqa: BLE001 - staged file in another format: no chunk ids
+        return [], None
+    return [i for s in stamped for i in s.ids], IdMode(mode) if mode else None
+
+
+def make_pipeline_wrappers(deterministic: bool) -> dict[str, Callable[..., Any]]:
+    """The wrapt wrappers, keyed by their target (`Class.method`)."""
+    mode = IdMode.DETERMINISTIC if deterministic else IdMode.DEFAULT
+
+    def run(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: Any) -> Any:
+        with ingest_span(INGEST_RUN_SPAN, id_mode=mode):
+            return wrapped(*args, **kwargs)
+
+    def asyncio_run(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: Any) -> Any:
+        """Carry the context into the worker thread the library hops to inside a running loop."""
+        context = contextvars.copy_context()
+        args = list(args)
+        fn = kwargs.pop("fn", None) or args.pop(0)
+
+        async def inner(*a: Any, **k: Any) -> Any:
+            for var, value in context.items():
+                var.set(value)
+            return await fn(*a, **k)
+
+        return wrapped(inner, *args, **kwargs)
+
+    async def step_run_async(
+        wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: Any
+    ) -> Any:
+        step = getattr(instance, "identifier", "")
+        if step == "partition":
+            identity = _file_identity(kwargs.get("path"), kwargs.get("file_data_path"))
+            with document_identity(identity):
+                return await wrapped(*args, **kwargs)
+        if step == "upload":
+            file_data_path = kwargs.get("file_data_path")
+            source = _file_identity(None, file_data_path).source_id
+            attributes: dict[str, Any] = {SOURCE_ID: source} if source else {}
+            ids, staged_mode = _staged_ids(kwargs.get("path"))
+            with ingest_span(
+                INGEST_UPSERT_SPAN, id_mode=staged_mode, attributes=attributes
+            ) as span:
+                if ids:
+                    set_chunks(span, ids)
+                result = await wrapped(*args, **kwargs)
+                if _step_failed(instance, file_data_path):
+                    _mark_failed(span)
+                return result
+        return await wrapped(*args, **kwargs)
+
+    def run_batch(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: Any) -> Any:
+        if getattr(instance, "identifier", "") != "upload":
+            return wrapped(*args, **kwargs)
+        contents = kwargs.get("contents") or (args[0] if args else [])
+        staged = [_staged_ids(c.get("path")) for c in contents]
+        modes = {m for _, m in staged if m is not None}
+        with ingest_span(
+            INGEST_UPSERT_SPAN, id_mode=modes.pop() if len(modes) == 1 else None
+        ) as span:
+            ids = [i for found, _ in staged for i in found]
+            if ids:
+                set_chunks(span, ids)
+            result = wrapped(*args, **kwargs)
+            if _step_failed(instance, None):
+                _mark_failed(span)
+            return result
+
+    def chunker_run(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: Any) -> Any:
+        with chunk_scope() as scope:
+            items: list[dict[str, Any]] = wrapped(*args, **kwargs)
+        if scope.groups:
+            finish_chunk_scope(scope, [str(i["element_id"]) for i in items], _rename_dicts(items))
+        return items
+
+    def embedder_run(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: Any) -> Any:
+        start = time.time_ns()
+        items: list[dict[str, Any]] = wrapped(*args, **kwargs)
+        model = _embed_model(instance.config)
+        for item in items:
+            item.setdefault("metadata", {})[EMBED_MODEL] = model
+        for stamped in _stamped_from_dicts(items):
+            with ingest_span(
+                INGEST_EMBED_SPAN,
+                stamped.source,
+                chunker_version=stamped.chunker_version,
+                embed_model=model,
+                id_mode=mode,
+                start_time=start,
+            ) as span:
+                set_chunks(span, stamped.ids)
+        return items
+
+    return {
+        "Pipeline.run": run,
+        "PipelineStep.asyncio_run": asyncio_run,
+        "PipelineStep.run_async": step_run_async,
+        "BatchPipelineStep.run_batch": run_batch,
+        "Chunker.run": chunker_run,
+        "Embedder.run": embedder_run,
+    }
+
+
+def _embed_model(config: Any) -> str:
+    """The model the encoder really uses (its default if none is configured), else the provider."""
+    with contextlib.suppress(Exception):
+        encoder = config.get_embedder()
+        if name := getattr(encoder.config, "embedder_model_name", None):
+            return str(name)
+    return str(config.embedding_model_name or config.embedding_provider or "unknown")
+
+
+def _step_failed(instance: Any, file_data_path: str | None) -> bool:
+    """True if the library recorded a failure of this step (it does when `raise_on_error=False`)."""
+    status = getattr(instance.context, "status", None) or {}
+    entry = status.get(file_data_path) if file_data_path else None
+    return (isinstance(entry, Mapping) and instance.identifier in entry) or (
+        instance.identifier in status
+    )
+
+
+def _mark_failed(span: Span) -> None:
+    """Error status on the span, without the message (it can hold content)."""
+    span.set_status(Status(StatusCode.ERROR, "upload failed"))
+
+
+def _rename_dicts(items: list[dict[str, Any]]) -> Callable[[Sequence[str]], None]:
+    """Apply new ids to serialized elements (positional) and remap their `parent_id`."""
+
+    def rename(new_ids: Sequence[str]) -> None:
+        mapping = {str(i["element_id"]): new for i, new in zip(items, new_ids, strict=True)}
+        for item, new_id in zip(items, new_ids, strict=True):
+            item["element_id"] = new_id
+            meta = item.get("metadata") or {}
+            if meta.get("parent_id") in mapping:
+                meta["parent_id"] = mapping[meta["parent_id"]]
+
+    return rename
