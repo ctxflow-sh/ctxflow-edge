@@ -48,6 +48,7 @@ __all__ = [
     "set_parse_chars",
     "sha256_hex",
     "source_version",
+    "warn_once",
     "warn_unversioned",
 ]
 
@@ -56,7 +57,7 @@ NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_DNS, NAMESPACE_NAME)  # ADR-012: se
 
 _log = logging.getLogger(__name__)
 _warn_lock = threading.Lock()
-_warned_unversioned = False
+_warned: set[str] = set()
 _source_version: ContextVar[str | None] = ContextVar("ctxflow_source_version", default=None)
 
 
@@ -90,9 +91,13 @@ def current_source_version() -> str | None:
     return _source_version.get() or os.environ.get(SOURCE_VERSION_ENV) or None
 
 
-def chunk_id(source_id: str, source_version: str, chunker_version: str, index: int) -> str:
-    """Deterministic chunk id (C2): uuid5 of the chunk's coordinates, as a string."""
-    return str(uuid.uuid5(NAMESPACE, f"{source_id}|{source_version}|{chunker_version}|{index}"))
+def chunk_id(source_id: str, source_version: str, chunker_version: str, ordinal: int | str) -> str:
+    """Deterministic chunk id (C2): uuid5 of the chunk's coordinates, as a string.
+
+    `ordinal` is `<doc_id>:<i>` (position within a document with a stable id) or a plain per-source
+    position (documents with random ids).
+    """
+    return str(uuid.uuid5(NAMESPACE, f"{source_id}|{source_version}|{chunker_version}|{ordinal}"))
 
 
 def fallback_source_version(content_hash: str) -> str:
@@ -100,14 +105,19 @@ def fallback_source_version(content_hash: str) -> str:
     return f"h:{content_hash[:12]}"
 
 
+def warn_once(key: str, message: str, *args: object) -> None:
+    """Log a warning the first time `key` is seen in this process."""
+    with _warn_lock:
+        if key in _warned:
+            return
+        _warned.add(key)
+    _log.warning(message, *args)
+
+
 def warn_unversioned(source_id: str) -> None:
     """Log, once per process, that a source has no explicit version and got a content-hash one."""
-    global _warned_unversioned
-    with _warn_lock:
-        if _warned_unversioned:
-            return
-        _warned_unversioned = True
-    _log.warning(
+    warn_once(
+        "unversioned",
         "No source version for %s (and maybe others): using a content-hash version `h:<hash>`. "
         "Set CTXFLOW_SOURCE_VERSION, `source_version()` or the `ctxflow.source_version` "
         "document metadata to label them",

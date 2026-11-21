@@ -41,11 +41,17 @@ Identity: `with ctxflow_otel.conversation("conv-42", user_id="u1", turn=3): ...`
 
 Each chunk carries `ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version` and `id_mode` in its metadata, hidden from embedding models and LLMs (`excluded_*_metadata_keys` of the chunk; your Documents are not changed). Spans: `ingest.run`, `ingest.parse` (`load_documents`), `ingest.chunk`, `ingest.embed`, `ingest.upsert`; they hold ids, hashes and lengths, never text.
 
-- `source_id`: `ctxflow.source_id` metadata, else `file_path` relative to `CTXFLOW_SOURCE_ROOT`, else the document id. Never an absolute path. `load_documents(root)` sets it (and `source_hash`, sha256 of the file) for you.
-- `source_version`: `ctxflow.source_version` metadata, else `with source_version("v2"):`, else `CTXFLOW_SOURCE_VERSION`, else `h:<12 hex>` of the content hash with a one-time warning. Set it explicitly for ids that survive edits.
-- `CTXFLOW_DETERMINISTIC_IDS=on`: chunk ids are `uuid5(source_id | source_version | chunker_version | ordinal)`, the ordinal counting per source across the whole parser call (all pages of a PDF together). Chained parsers join their chunker versions with `/`. Every relationship is rewritten, so none dangles.
+- `source_id`: `ctxflow.source_id` metadata, else `file_path` relative to `CTXFLOW_SOURCE_ROOT`, else the document id (warning if it is random and ids are deterministic). Never an absolute path. `load_documents(root)` sets it (and `source_hash`, sha256 of the file) for you.
+- `source_version`: `ctxflow.source_version` metadata, else `with source_version("v2"):`, else `CTXFLOW_SOURCE_VERSION`, else `h:<12 hex>` of the content hash with a one-time warning. That fallback is content-derived, not a corpus version label, and can differ between level 0 (hash of the document text) and level 1 (hash of the chunk texts). Set the version explicitly.
+- `CTXFLOW_DETERMINISTIC_IDS=on`: chunk ids are `uuid5(source_id | source_version | chunker_version | ordinal)`. With a stable document id (`load_documents`, or your own `id_`) the ordinal is `<doc_id>:<i>`, the chunk position inside that document, so inserting page by page, `num_workers > 1` and re-ingesting after one page changed never collide. With a random document id it is the position among the chunks of the same `source_id` in one parser call (and a warning appears if the same source is chunked in several calls). Chained parsers join their chunker versions with `/`; the chunker version also holds the parameters that change the chunks (chunk size and overlap, `chunk_sizes`, window and buffer sizes, breakpoint threshold, embedding model name). Every relationship is rewritten, so none dangles.
 
-Limits: level 0 does not cover `arun` (the run and embed spans still appear, but no C1 and no ids) or `num_workers > 1`; use level 1. A persisted `IngestionCache` does not see the source version at level 0 (use level 1). `ingest.parse` is a root span: `load_documents` runs before the pipeline. No `ingest.delete` span (LlamaIndex has no hook). Other versions of llama-index-core are not tested.
+Limits:
+- Level 0 does not cover `arun` (the run and embed spans appear, but no C1 and no ids), `num_workers > 1`, or `parser.get_nodes_from_documents(docs)` called directly (call `parser(docs)` instead). Use level 1 for `arun` and workers.
+- Any `IngestionCache`, including the default in-memory one of each pipeline, keeps the chunks and the version of its first run at level 0. Use level 1 if the version changes while a cache lives.
+- If both levels are on, the first one to stamp sets the id mode (a stage never turns deterministic ids back into default ones; it does upgrade default chunks to deterministic). A stage with an explicit version re-stamps chunks of another version, such as a cached output.
+- `ingest.embed` is emitted only inside a run, a pipeline embed stage or an index insert/build.
+- `ingest.parse` is a root span: `load_documents` runs before the pipeline. No `ingest.delete` span (LlamaIndex has no hook).
+- Only llama-index-core 0.14.x is tested.
 
 ## Custody guarantee
 

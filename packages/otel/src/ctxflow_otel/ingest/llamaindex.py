@@ -13,34 +13,49 @@ there and, in deterministic mode, replaces the ids (C2). Nothing is patched and
 parsers created before `init()`.
 
 Spans: `IngestionPipeline.run/arun` -> `ingest.run`; each `NodeParser.__call__` -> `ingest.chunk`
-(one per source); `BaseEmbedding.get_text_embedding_batch` -> `ingest.embed`; `ingest.upsert` runs
+(one per source); `BaseEmbedding.get_text_embedding_batch` -> `ingest.embed` (only inside a run,
+a pipeline embed stage or an index insert/build, not for other embedding calls);
+`ingest.upsert` runs
 from the exit of the last transformation to the end of the run (vector store write, docstore).
 `BaseEmbedding.__call__` also records `ctxflow.embed_model` in the chunk metadata.
 
 Not covered at level 0: `IngestionPipeline.arun` (`NodeParser.acall` is not a dispatcher span, so
-no C1/ids; the run and embed spans still appear) and `num_workers > 1` (the work happens in other
-processes). Both are covered by level 1. A persisted `IngestionCache` is keyed without the source
-version at level 0: use level 1 (or a document-level version) if the version changes between runs.
+no C1/ids; the run and embed spans still appear), `num_workers > 1` (the work happens in other
+processes) and calling `parser.get_nodes_from_documents(docs)` directly (it is not a dispatcher
+span; `parser(docs)` is). Use level 1 for the first two; call `parser(docs)` for the third. ANY
+`IngestionCache`, including the default in-memory one of each pipeline, keeps the chunks (and the
+source version) of its first run at level 0, because the cache key knows nothing about the
+version: use level 1 when the version changes while a cache lives.
 
 Level 1 (explicit, one line). `ctxflow_transformations(transformations)` returns a new list with a
 `CtxflowChunkMetadata` stage after each `NodeParser`. The stage is a picklable
 `TransformComponent` that uses the same stamping core, so it works under `arun` and
 `num_workers > 1`; its fields (chunker version, source version, deterministic flag) are part of
 the `IngestionPipeline` cache key. The real parsers are untouched. With both levels active a stage
-skips nodes that are already stamped (the setting of whoever stamped first wins).
+skips chunks that are already stamped with its version (and deterministic ids, if it asks for
+them), and stamps again (without repeating the chunker chain) a stale cached output of another
+version.
 
 Identity (C1). `source_id`: `ctxflow.source_id` metadata, else the path of `file_path` relative to
-`CTXFLOW_SOURCE_ROOT` (extension dropped; never the absolute path), else the document id.
-`source_version` lives on the chunk only: `ctxflow.source_version` metadata, else `source_version()`
-(context manager), else `CTXFLOW_SOURCE_VERSION`, else `h:<12 hex>` of the content hash (with a
-one-time warning). `source_hash`: metadata, else sha256 of the document text (level 0) or of the
-chunk texts (level 1). C1 keys are hidden from embedding models and LLMs through the chunk's own
-`excluded_embed_metadata_keys` / `excluded_llm_metadata_keys` (copies; the user's Document is never
-mutated).
+`CTXFLOW_SOURCE_ROOT` (extension dropped; never the absolute path), else the document id (a
+warning if it is random and ids are deterministic). The chunk's document (its `ref_doc_id`
+metadata) is consulted when the chunk has no metadata of its own (`include_metadata=False`).
+`source_version` lives on the chunk only: `ctxflow.source_version` metadata, else
+`source_version()` (context manager), else `CTXFLOW_SOURCE_VERSION`, else `h:<12 hex>` of the
+content hash (one-time warning; content-derived, not a corpus version, and it can differ between
+levels). `source_hash`: metadata, else sha256 of the document text (level 0) or of the chunk
+texts (level 1). C1 keys are hidden from embedding models and LLMs through the chunk's own
+`excluded_embed_metadata_keys` / `excluded_llm_metadata_keys` (copies; the user's Document is
+never mutated).
 
-Ids (C2, deterministic mode): `uuid5(NS, source_id|source_version|chunker_version|ordinal)` where
-the ordinal is the position among the chunks of the same `source_id` in one parser call (all pages
-of a source together). With chained parsers the chunker version is composed with `/`
+Ids (C2, deterministic mode): `uuid5(NS, source_id|source_version|chunker_version|ordinal)`.
+If the document id is stable (not a random uuid4: `load_documents`, or the user's `id_`), the
+ordinal is `<ref_doc_id>:<i>`, `i` being the chunk position within that document (for chained
+parsers, within the document the parser received), so pages inserted one by one, split across
+workers or re-ingested after one changed page never collide. If the document id is random, the
+ordinal is the position among the chunks of the same `source_id` in the parser call, and a
+warning appears if one (source, version, chunker) is stamped in several calls with different
+documents. With chained parsers the chunker version is composed with `/`
 (`llamaindex-markdown/llamaindex-sentence-512-50`). All relationships (previous, next, parent,
 child) inside the produced set are rewritten, so none is left dangling.
 
@@ -50,8 +65,10 @@ Spans carry ids, hashes and lengths only, never chunk text.
 import inspect
 import logging
 import os
+import sys
 import threading
 import time
+import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from contextvars import ContextVar, Token
@@ -98,6 +115,7 @@ from ctxflow_otel.ingest.common import (
     set_chunks,
     set_parse_chars,
     sha256_hex,
+    warn_once,
     warn_unversioned,
 )
 
@@ -127,13 +145,32 @@ class Stamped:
 
 
 def chunker_version(parser: NodeParser) -> str:
-    """`llamaindex-<splitter>-<size>-<overlap>` from the parser class and its settings."""
+    """`llamaindex-<splitter>-<size>-<overlap>[-<extra>...]` from the parser class and settings.
+
+    Extras are the effective parameters that change the chunks: `chunk_sizes` (Hierarchical),
+    `window_size`, `buffer_size`, `breakpoint_percentile_threshold` and the name of the embedding
+    model (Semantic splitters).
+    """
     name = type(parser).__name__.removesuffix("Splitter").removesuffix("NodeParser").lower()
     parts = ["llamaindex", name or "parser"]
     for attr in ("chunk_size", "chunk_overlap"):
         value = getattr(parser, attr, None)
         if isinstance(value, int):
             parts.append(str(value))
+    sizes = getattr(parser, "chunk_sizes", None)
+    if isinstance(sizes, list) and sizes:
+        parts.append("sizes" + "+".join(str(s) for s in sizes))
+    for attr, tag in (
+        ("window_size", "w"),
+        ("buffer_size", "buf"),
+        ("breakpoint_percentile_threshold", "bp"),
+    ):
+        value = getattr(parser, attr, None)
+        if isinstance(value, int | float):
+            parts.append(f"{tag}{value:g}")
+    model = getattr(getattr(parser, "embed_model", None), "model_name", None)
+    if isinstance(model, str):
+        parts.append("emb-" + model.replace("/", "_"))
     return "-".join(parts)
 
 
@@ -142,10 +179,15 @@ def _ends_with(chunker: str, tail: str) -> bool:
     return chunker == tail or chunker.endswith("/" + tail)
 
 
-def _compose(prev: str | None, own: str, chain: str | None) -> str:
-    """Chunker version of a node: the previous stamp, if any, followed by this parser."""
+def _compose(prev: str | None, own: str, chain: str | None, restamp: bool) -> str:
+    """Chunker version of a node: the previous stamp, if any, followed by this parser.
+
+    A node that is already stamped for `chain` (`restamp`) keeps its chunker version.
+    """
     if not prev:
         return chain or own
+    if restamp:
+        return prev
     if chain and chain != own:
         prefix = chain[: -len(own) - 1]
         return f"{prev}/{own}" if _ends_with(prev, prefix) else f"{prev}/{chain}"
@@ -163,16 +205,31 @@ def _relative_source(path: object) -> str | None:
         return None
 
 
-def _source_id(node: BaseNode, parent: BaseNode | None) -> str:
+def _is_random_id(node_id: str) -> bool:
+    """True for a uuid4 (what LlamaIndex generates when the user gives no document id)."""
+    try:
+        return uuid.UUID(node_id).version == 4
+    except ValueError:
+        return False
+
+
+def _doc_meta(node: BaseNode, parent: BaseNode | None) -> Mapping[str, Any]:
+    """Metadata of the document a chunk came from (also when `include_metadata=False`)."""
+    if parent is not None:
+        return parent.metadata
+    source = node.source_node
+    return source.metadata if source is not None else {}
+
+
+def _source_id(node: BaseNode, doc_meta: Mapping[str, Any], ref: str) -> str:
     """The C1 `source_id` of a chunk (see the module docstring for the precedence)."""
-    holders = [n for n in (node, parent) if n is not None]
-    for holder in holders:
-        if value := holder.metadata.get(SOURCE_ID):
+    for meta in (node.metadata, doc_meta):
+        if value := meta.get(SOURCE_ID):
             return str(value)
-    for holder in holders:
-        if relative := _relative_source(holder.metadata.get("file_path")):
+    for meta in (node.metadata, doc_meta):
+        if relative := _relative_source(meta.get("file_path")):
             return relative
-    return str(node.ref_doc_id or node.node_id)
+    return ref
 
 
 def _retarget(info: RelatedNodeInfo, new_id: Mapping[str, str]) -> RelatedNodeInfo:
@@ -202,6 +259,26 @@ def _hide(node: BaseNode, keys: Iterable[str]) -> None:
     node.excluded_llm_metadata_keys = [*llm, *(k for k in wanted if k not in llm)]
 
 
+_seen_sets: dict[tuple[str, str, str], str] = {}
+_seen_lock = threading.Lock()
+
+
+def _note_doc_set(sid: str, ver: str, chunker: str, refs: Iterable[str]) -> None:
+    """Warn once if one (source, version, chunker) is stamped with different random-id doc sets."""
+    digest = sha256_hex("|".join(sorted(refs)))
+    with _seen_lock:
+        if len(_seen_sets) > 10_000:
+            _seen_sets.clear()
+        previous = _seen_sets.setdefault((sid, ver, chunker), digest)
+    if previous != digest:
+        warn_once(
+            "doc-set",
+            "Source %s was chunked in several calls with random document ids: ids are numbered "
+            "per call and can collide. Give the documents stable ids (`load_documents`, or `id_=`)",
+            sid,
+        )
+
+
 def stamp_chunks(
     nodes: Sequence[BaseNode],
     own: str,
@@ -214,56 +291,91 @@ def stamp_chunks(
     """Stamp C1 (and C2 ids) on the chunks one parser call produced, in place.
 
     `own` is the chunker version of the parser; `version` the ambient source version
-    (`source_version()` / env) used when a chunk has none of its own. `inputs` are the nodes the
-    parser received (they give the document text and metadata); `chain` is the full chunker chain
-    up to this parser (explicit stage only): chunks whose chunker version already ends with it
-    were stamped before and are left alone. Returns one summary per source.
+    (`source_version()` / env) used when neither the chunk nor its document has one. `inputs` are
+    the nodes the parser received (document text and metadata); `chain` is the full chunker chain
+    up to this parser (explicit stage only): chunks already stamped for it with the same version
+    and id mode are left alone, stale ones (a cached output of another version) are stamped
+    again. Returns one summary per source.
+
+    Ids (deterministic): a document with a stable id numbers its chunks itself
+    (`<ref_doc_id>:<i>`); a document with a random id falls back to a per-source ordinal in the
+    call.
     """
-    todo = [
-        n
-        for n in nodes
-        if not (chain and (cv := n.metadata.get(CHUNKER_VERSION)) and _ends_with(str(cv), chain))
-    ]
+    mode = IdMode.DETERMINISTIC if deterministic else IdMode.DEFAULT
+    parents = {n.node_id: n for n in inputs or ()}
+    todo: list[BaseNode] = []
+    restamped: set[str] = set()
+    for node in nodes:
+        cv = node.metadata.get(CHUNKER_VERSION)
+        if not (chain and cv and _ends_with(str(cv), chain)):
+            todo.append(node)
+            continue
+        ref = node.ref_doc_id or node.node_id
+        expected = _doc_meta(node, parents.get(ref)).get(SOURCE_VERSION) or version
+        upgrade = deterministic and node.metadata.get(ID_MODE) != mode.value
+        if upgrade or (expected and node.metadata.get(SOURCE_VERSION) != expected):
+            todo.append(node)
+            restamped.add(node.node_id)
     if not todo:
         return []
-    parents = {n.node_id: n for n in inputs or ()}
     by_ref: dict[str, list[BaseNode]] = defaultdict(list)
     for node in todo:
         by_ref[node.ref_doc_id or node.node_id].append(node)
 
+    metas: dict[str, Mapping[str, Any]] = {}
     source_ids: dict[str, str] = {}
     hashes: dict[str, str] = {}
     pages: dict[str, list[str]] = defaultdict(list)  # source_id -> page hashes, in order
     for ref, group in by_ref.items():
         parent = parents.get(ref)
-        sid = _source_id(group[0], parent)
-        given = group[0].metadata.get(SOURCE_HASH) or (parent and parent.metadata.get(SOURCE_HASH))
+        metas[ref] = dmeta = _doc_meta(group[0], parent)
+        sid = _source_id(group[0], dmeta, ref)
+        if sid == ref and deterministic and _is_random_id(ref):
+            warn_once(
+                "random-source",
+                "Deterministic ids need a stable source id, but %s only has a random document id. "
+                "Set `ctxflow.source_id` in the metadata, `CTXFLOW_SOURCE_ROOT` or `id_=`",
+                ref,
+            )
+        given = group[0].metadata.get(SOURCE_HASH) or dmeta.get(SOURCE_HASH)
         text = parent.get_content() if parent else "\n".join(n.get_content() for n in group)
         source_ids[ref], hashes[ref] = sid, str(given or sha256_hex(text))
         pages[sid].append(hashes[ref])
     fallback = {sid: fallback_source_version(sha256_hex("|".join(h))) for sid, h in pages.items()}
 
-    mode = IdMode.DETERMINISTIC if deterministic else IdMode.DEFAULT
     ordinal: dict[str, int] = defaultdict(int)
     renamed: dict[str, str] = {}
     summary: dict[str, Stamped] = {}
     plans: list[tuple[BaseNode, dict[str, str], str | None]] = []
+    random_refs: dict[tuple[str, str, str], set[str]] = defaultdict(set)
     for ref, group in by_ref.items():
-        sid = source_ids[ref]
-        for node in group:
-            explicit = node.metadata.get(SOURCE_VERSION) or version
+        sid, stable = source_ids[ref], not _is_random_id(ref)
+        for position, node in enumerate(group):
+            fresh = node.node_id in restamped
+            det = deterministic or (
+                fresh and node.metadata.get(ID_MODE) == IdMode.DETERMINISTIC.value
+            )
+            node_mode = IdMode.DETERMINISTIC if det else IdMode.DEFAULT
+            carried = None if fresh else node.metadata.get(SOURCE_VERSION)
+            explicit = carried or metas[ref].get(SOURCE_VERSION) or version
             if not explicit:
                 warn_unversioned(sid)
             ver = str(explicit or fallback[sid])
-            chunker = _compose(node.metadata.get(CHUNKER_VERSION), own, chain)
+            chunker = _compose(node.metadata.get(CHUNKER_VERSION), own, chain, fresh)
             source = ChunkSource(sid, ver, hashes[ref])
             new: str | None = None
-            if deterministic:
-                new = chunk_id(sid, ver, chunker, ordinal[sid])
-                ordinal[sid] += 1
+            if det:
+                if stable:
+                    new = chunk_id(sid, ver, chunker, f"{ref}:{position}")
+                else:
+                    new = chunk_id(sid, ver, chunker, ordinal[sid])
+                    ordinal[sid] += 1
+                    random_refs[(sid, ver, chunker)].add(ref)
                 renamed[node.node_id] = new
-            plans.append((node, chunk_metadata(source, chunker, id_mode=mode), new))
+            plans.append((node, chunk_metadata(source, chunker, id_mode=node_mode), new))
             summary.setdefault(sid, Stamped(source, chunker)).ids.append(new or node.node_id)
+    for (sid, ver, chunker), refs in random_refs.items():
+        _note_doc_set(sid, ver, chunker, refs)
 
     _rewrite_links(todo, renamed)
     for node, meta, new in plans:
@@ -399,6 +511,32 @@ class _OpenSpan:
     token: object | None = None
 
 
+_EMBED_CALLERS: Final = frozenset({"embed_nodes", "async_embed_nodes"})
+
+
+def _in_ingest_scope(depth: int = 25) -> bool:
+    """True if an embedding batch belongs to ingestion: inside a pipeline run, a pipeline embed
+    stage (`BaseEmbedding.__call__/acall`) or an index insert/build (`embed_nodes`).
+
+    Other callers (queries, ad-hoc embedding) get no `ingest.embed` span.
+    """
+    if _current_run.get() is not None:
+        return True
+    frame = sys._getframe(2)
+    for _ in range(depth):
+        code = frame.f_code
+        if code.co_name in _EMBED_CALLERS and "llama_index" in code.co_filename:
+            return True
+        if code.co_name in ("__call__", "acall") and isinstance(
+            frame.f_locals.get("self"), BaseEmbedding
+        ):
+            return True
+        if frame.f_back is None:
+            return False
+        frame = frame.f_back
+    return False
+
+
 _current_run: ContextVar[_RunState | None] = ContextVar("ctxflow_ingest_run", default=None)
 
 
@@ -472,8 +610,10 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
             record = _OpenSpan("run", run=state)
         elif isinstance(instance, NodeParser) and name.endswith(".__call__"):
             record = _OpenSpan("chunk", start_ns=time.time_ns())
-        elif isinstance(instance, BaseEmbedding) and name.endswith(
-            (".get_text_embedding_batch", ".aget_text_embedding_batch")
+        elif (
+            isinstance(instance, BaseEmbedding)
+            and name.endswith((".get_text_embedding_batch", ".aget_text_embedding_batch"))
+            and _in_ingest_scope()
         ):
             span = ingest_tracer().start_span(
                 INGEST_EMBED_SPAN, attributes={EMBED_MODEL: instance.model_name}
