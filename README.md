@@ -24,7 +24,7 @@ make gen         # regenerate the semconv outputs from the registry
 make validate-spike  # validate the ctxobs spike spans (Postgres in Docker) against the contracts
 ```
 
-CI runs `make lint`, `make typecheck` and `make gen-check` on every push to `main` and on every pull request.
+CI runs `make check` on Python 3.12 and 3.13 on every push to `main` and on every pull request, plus the collector validation.
 
 ## Collector
 
@@ -87,7 +87,18 @@ Change the YAML, run `make gen` and commit the registry and the outputs together
 
 ## ctxflow-otel (Python)
 
-Adds identity (from baggage) and custody (content never leaves the process) to the OpenTelemetry SDK. Install the instrumentations you need (OpenInference, Traceloop...) yourself; ctxflow depends on none. Three integration levels:
+Adds identity (from baggage) and custody (content never leaves the process) to the OpenTelemetry SDK. Install the instrumentations you need (OpenInference, Traceloop...) yourself; ctxflow depends on none.
+
+### Quickstart
+
+```sh
+pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP
+export OTEL_SERVICE_NAME=my-agent
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # a ctxflow collector, or ctxflow-core's OTLP endpoint
+export CTXFLOW_HMAC_KEY=...      # optional: keeps a keyed hash of each content value instead of only its length
+```
+
+Pick one of three integration levels, from least to most control:
 
 ```sh
 # 0 lines of code: opentelemetry-instrument with the ctxflow distro and configurator
@@ -105,6 +116,10 @@ ctxflow_otel.init()  # idempotent; returns the TracerProvider
 # Processors only: you own the TracerProvider
 ctxflow_otel.attach(provider)  # idempotent per provider
 ```
+
+**Collector option.** Point the endpoint at the ctxflow collector (see [Collector](#collector)) to get a second custody layer in your network. If you rely on it alone, set `CTXFLOW_CUSTODY=off` in the SDK; leave it on (default) if the SDK exports straight to ctxflow-core.
+
+**Custody guarantee.** With custody on (default), prompts, completions, messages, document text and tool arguments and results never leave the process towards ctxflow: only their length (and an HMAC if you set a key) is sent. This holds at all three levels. Details and limits: [Custody in `ctxflow-otel`](#custody-in-ctxflow-otel).
 
 - `ctxflow-instrument` is `opentelemetry-instrument` with `OTEL_PYTHON_DISTRO=ctxflow` and `OTEL_PYTHON_CONFIGURATOR=ctxflow`. It loads every installed `opentelemetry_instrumentor`. `init()` loads none, except MCP when the `[mcp]` extra is installed (see below): call the other instrumentors yourself. Setting either variable to another value disables the custody (a warning is logged). With bare `opentelemetry-instrument`, the first installed distro/configurator entry point wins, so select ctxflow explicitly.
 - `init()` and `ctxflow-instrument` share one code path, `CtxflowConfigurator`, a subclass of the SDK's `_OTelSDKConfigurator` (private by name, but the extension point upstream documents for distros). It installs a `TracerProvider` (resource with `service.name` plus `telemetry.distro.name/version`), `IdentityProcessor`, and the exporter chosen by `OTEL_TRACES_EXPORTER` behind a `BatchSpanProcessor` over the custody. If `ctxflow-instrument` already configured the SDK, `init()` adopts that provider (no second export) and warns if the config you pass differs.
@@ -171,3 +186,29 @@ Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `param
 The span name is not redacted: do not put content in it. If a span cannot be redacted, it is dropped, an error is logged once and `CustodySpanExporter.dropped_spans` counts it (fail closed). The dropped-attributes counters of the original span are not carried over.
 
 Guarantee: everything that reaches ctxflow went through the custody. ctxflow does not change what other exporters of the same provider receive; for those, set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`). This holds in "processors only" mode (`attach`, or `init()` on an existing provider) too.
+
+## Compatibility and releases
+
+Tested on 2026-11-21: install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, `ctxflow_otel.init()` and a custody smoke (in-memory exporter behind `CustodySpanExporter`: content removed, length and HMAC kept). Every row had the `[mcp]` extra installed; versions are the ones the resolver picked, except the last row, which pins every minimum.
+
+| Python | opentelemetry-sdk | opentelemetry-instrumentation | mcp | openinference-instrumentation-mcp | Result |
+|---|---|---|---|---|---|
+| 3.12 | 1.40.0 | 0.61b0 | 1.30.0 | 1.3.3 | pass |
+| 3.12 | 1.45.2 | 0.66b2 | 1.30.0 | 1.3.3 | pass |
+| 3.13 | 1.40.0 | 0.61b0 | 1.30.0 | 1.3.3 | pass |
+| 3.13 | 1.45.2 | 0.66b2 | 1.30.0 | 1.3.3 | pass |
+| 3.13 | 1.40.0 | 0.61b0 | 1.9.0 | 1.3.0 | pass (all minimums) |
+
+Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.1,<0.2`; the version of each package is only in its `pyproject.toml`, and `make gen` writes the `ctxflow-semconv` version into the generated files (`SEMCONV_VERSION` in TS, schema `$id`, `content-keys.json`). Bump it, run `make gen` and commit both.
+
+Release to TestPyPI (the upload is manual; there is no publish job in CI):
+
+```sh
+make build                                  # wheels and sdists in dist/, then `twine check`
+UV_PUBLISH_TOKEN=pypi-... make publish-test # uv publish to https://test.pypi.org/legacy/
+# verify in a clean venv (deps come from PyPI, ctxflow from TestPyPI)
+uv venv /tmp/v && uv pip install --python /tmp/v/bin/python --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/ --index-strategy unsafe-best-match ctxflow-otel==0.1.0
+/tmp/v/bin/python -c "from ctxflow_semconv import SOURCE_ID"
+```
+
+A version can be uploaded only once per index: bump it before the next upload.

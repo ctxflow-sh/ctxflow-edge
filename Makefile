@@ -1,4 +1,4 @@
-.PHONY: install lint typecheck fmt gen gen-check check validate-spike collector collector-validate collector-run
+.PHONY: build publish-test install lint typecheck fmt gen gen-check check validate-spike collector collector-validate collector-run
 
 install:
 	uv sync --all-packages
@@ -46,3 +46,19 @@ collector-run: collector
 
 validate-spike:
 	uv run python tools/validate_spike.py --known-defects
+
+# Release: wheels and sdists of the two published packages, in dist/ (gitignored).
+RELEASE_PACKAGES := ctxflow-semconv ctxflow-otel
+TESTPYPI_URL := https://test.pypi.org/legacy/
+
+build:
+	rm -rf dist
+	for p in $(RELEASE_PACKAGES); do uv build --no-sources --package $$p --out-dir dist || exit 1; done
+	uvx twine==7.0.0 check dist/*
+
+# Needs a TestPyPI token in UV_PUBLISH_TOKEN (never committed). Publishing is one-way: a version
+# can be uploaded once, so bump the version in the package pyproject before a new upload.
+publish-test:
+	@test -n "$$UV_PUBLISH_TOKEN" || { echo "UV_PUBLISH_TOKEN is empty"; exit 1; }
+	$(MAKE) build
+	uv publish --publish-url $(TESTPYPI_URL) --check-url https://test.pypi.org/simple/ dist/*
