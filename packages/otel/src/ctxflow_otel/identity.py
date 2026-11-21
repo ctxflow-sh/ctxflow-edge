@@ -1,6 +1,8 @@
 """Copy identity keys from the current baggage to every span at start."""
 
 import logging
+import re
+import threading
 
 from ctxflow_semconv import GEN_AI_CONVERSATION_ID, SESSION_ID, TURN, USER_ID
 from opentelemetry import baggage
@@ -15,42 +17,60 @@ _log = logging.getLogger(__name__)
 # Baggage key == span attribute key (same constants as the spike used on the wire).
 IDENTITY_STRING_KEYS: tuple[str, ...] = (SESSION_ID, GEN_AI_CONVERSATION_ID, USER_ID)
 
+MAX_VALUE_LENGTH = 256
+_INT64_MAX = 2**63 - 1
+_DIGITS = re.compile(r"[0-9]+")
 
-def _as_int(value: object) -> int | None:
-    """Return `value` as an int if it is int-like (int or integer string), else None."""
+
+def _as_turn(value: object) -> int | None:
+    """Return `value` as a non-negative int64 if it is a real int or a digit string, else None."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        try:
-            return int(value.strip())
-        except ValueError:
-            return None
-    return None
+        n = value
+    elif isinstance(value, str) and len(value) <= MAX_VALUE_LENGTH and _DIGITS.fullmatch(value):
+        n = int(value)
+    else:
+        return None
+    return n if 0 <= n <= _INT64_MAX else None
 
 
 class IdentityProcessor(SpanProcessor):
     """On span start, set `session.id`, `gen_ai.conversation.id`, `user.id` and `ctxflow.turn`
-    from baggage. `ctxflow.turn` is written as `int`; a non-integer value is skipped with a
-    warning logged once.
+    from baggage. `ctxflow.turn` is an `int` in [0, 2**63-1]; string values longer than
+    256 characters and invalid turns are skipped, with a warning logged once per key.
+
+    Trust boundary: the values come from incoming baggage, so they are only as trustworthy
+    as the caller that sent them.
     """
 
     def __init__(self) -> None:
-        self._warned_turn = False
+        self._warned: set[str] = set()
+        self._lock = threading.Lock()
+
+    def _warn_once(self, key: str, value: object, reason: str) -> None:
+        with self._lock:
+            if key in self._warned:
+                return
+            self._warned.add(key)
+        _log.warning("Ignoring baggage %s=%.64r: %s", key, value, reason)
 
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
         attributes: dict[str, AttributeValue] = {}
         for key in IDENTITY_STRING_KEYS:
             value = baggage.get_baggage(key, parent_context)
-            if value is not None:
-                attributes[key] = str(value)
+            if value is None:
+                continue
+            text = str(value)
+            if len(text) > MAX_VALUE_LENGTH:
+                self._warn_once(key, text, f"longer than {MAX_VALUE_LENGTH} characters")
+            else:
+                attributes[key] = text
         raw_turn = baggage.get_baggage(TURN, parent_context)
         if raw_turn is not None:
-            turn = _as_int(raw_turn)
+            turn = _as_turn(raw_turn)
             if turn is not None:
                 attributes[TURN] = turn
-            elif not self._warned_turn:
-                self._warned_turn = True
-                _log.warning("Ignoring baggage %s=%r: not an integer", TURN, raw_turn)
+            else:
+                self._warn_once(TURN, raw_turn, "not an integer in [0, 2**63-1]")
         span.set_attributes(attributes)

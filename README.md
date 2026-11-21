@@ -45,7 +45,7 @@ import ctxflow_otel
 ctxflow_otel.init()  # idempotent; returns the TracerProvider
 ```
 
-`init()` installs a `TracerProvider` (resource with `service.name` plus `telemetry.distro.name/version`), W3C `tracecontext` + `baggage` propagators and an OTLP/HTTP exporter behind a `BatchSpanProcessor`. Configuration comes only from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, ...) and:
+`init()` installs a `TracerProvider` (resource with `service.name` plus `telemetry.distro.name/version`), an OTLP/HTTP exporter behind a `BatchSpanProcessor`. Propagators are left to `OTEL_PROPAGATORS` (default `tracecontext,baggage`). If an SDK `TracerProvider` is already the global one, `init()` adds the processors to it (with a warning); a non-SDK provider is an error. Configuration comes only from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, ...) and:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -57,6 +57,8 @@ ctxflow_otel.init()  # idempotent; returns the TracerProvider
 | Baggage key / attribute | Type |
 |---|---|
 | `session.id`, `gen_ai.conversation.id`, `user.id` | string |
-| `ctxflow.turn` | `int` (a non-integer value is skipped, one warning logged) |
+| `ctxflow.turn` | `int` in [0, 2^63-1] (anything else is skipped, one warning logged) |
 
-With an existing `TracerProvider`, call `ctxflow_otel.add_processors(provider)` instead of `init()`.
+String values longer than 256 characters are skipped with one warning. Trust boundary: identity comes from incoming baggage, so it is as trustworthy as the caller that sent it. Do not use it for authorization.
+
+With an existing `TracerProvider`, call `ctxflow_otel.add_processors(provider)` instead of `init()` (idempotent per provider).
