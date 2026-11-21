@@ -683,10 +683,8 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "ctxflow-otel", extra = ["docling", "llamaindex", "mcp"] },
+    { name = "ctxflow-otel", extra = ["llamaindex", "mcp"] },
     { name = "jsonschema" },
-    { name = "llama-index-node-parser-docling" },
-    { name = "llama-index-readers-docling" },
     { name = "mypy" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pytest" },
@@ -695,6 +693,11 @@ dev = [
     { name = "types-jsonschema" },
     { name = "types-protobuf" },
     { name = "types-pyyaml" },
+]
+docling = [
+    { name = "ctxflow-otel", extra = ["docling"] },
+    { name = "llama-index-node-parser-docling" },
+    { name = "llama-index-readers-docling" },
 ]
 
 [package.metadata]
@@ -706,10 +709,8 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "ctxflow-otel", extras = ["docling", "llamaindex", "mcp"], editable = "packages/otel" },
+    { name = "ctxflow-otel", extras = ["llamaindex", "mcp"], editable = "packages/otel" },
     { name = "jsonschema", specifier = ">=4.26.0" },
-    { name = "llama-index-node-parser-docling" },
-    { name = "llama-index-readers-docling" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },
     { name = "pytest", specifier = ">=9.2.0" },
@@ -718,6 +719,11 @@ dev = [
     { name = "types-jsonschema", specifier = ">=4.26.0.20261006" },
     { name = "types-protobuf", specifier = ">=7.35.1.20260906" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20261113" },
+]
+docling = [
+    { name = "ctxflow-otel", extras = ["docling"], editable = "packages/otel" },
+    { name = "llama-index-node-parser-docling" },
+    { name = "llama-index-readers-docling" },
 ]
 
 [[package]]

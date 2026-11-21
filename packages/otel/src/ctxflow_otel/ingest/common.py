@@ -76,7 +76,7 @@ class ChunkSource:
     source_hash: str
 
 
-def sha256_hex(data: bytes | str) -> str:
+def sha256_hex(data: bytes | str | memoryview) -> str:
     """sha256 of the original document (text is hashed as UTF-8)."""
     raw = data.encode("utf-8") if isinstance(data, str) else data
     return hashlib.sha256(raw).hexdigest()
@@ -110,7 +110,7 @@ def relative_source(path: object) -> str | None:
     if not root or not isinstance(path, str | Path):
         return None
     try:
-        return Path(path).relative_to(root).as_posix()
+        return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
     except ValueError:
         return None
 

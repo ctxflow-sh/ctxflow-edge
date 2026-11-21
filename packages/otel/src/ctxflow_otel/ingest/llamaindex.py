@@ -108,7 +108,7 @@ from llama_index.core.node_parser import NodeParser
 from llama_index.core.schema import BaseNode, RelatedNodeInfo, TransformComponent
 from opentelemetry import context, trace
 from opentelemetry.trace import Span
-from pydantic import PrivateAttr
+from pydantic import BaseModel, PrivateAttr
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.ingest.common import (
@@ -194,6 +194,32 @@ def _docling_chunker(parser: NodeParser) -> object | None:
     return chunker if module.startswith("docling_core.") else None
 
 
+def _tokenizer_identity(tokenizer: Any) -> dict[str, Any]:
+    """Class, `max_tokens` and model of a Docling chunker's tokenizer (HF `name_or_path`, tiktoken
+    `name`); a tokenizer with neither counts by class only, with a one-time warning."""
+    inner = getattr(tokenizer, "tokenizer", None)
+    model = next(
+        (
+            str(v)
+            for attr in ("name_or_path", "name")
+            if (v := getattr(inner, attr, None)) is not None
+        ),
+        None,
+    )
+    if model is None:
+        warn_once(
+            "docling-tokenizer",
+            "Cannot read the model of Docling tokenizer %s: chunk ids will not change if you "
+            "switch its model",
+            type(tokenizer).__qualname__,
+        )
+    return {
+        "class": type(tokenizer).__qualname__,
+        "max_tokens": getattr(tokenizer, "max_tokens", None),
+        "model": model,
+    }
+
+
 def _docling_chunker_config(chunker: Any) -> dict[str, Any]:
     """Every field that shapes a Docling chunker's chunks (`max_tokens`, `merge_peers`, ...).
 
@@ -203,11 +229,11 @@ def _docling_chunker_config(chunker: Any) -> dict[str, Any]:
     for name in sorted(type(chunker).model_fields):
         value = getattr(chunker, name)
         if name == "tokenizer":
-            inner = getattr(value, "tokenizer", None)
+            config[name] = _tokenizer_identity(value)
+        elif isinstance(value, BaseModel):
             config[name] = {
                 "class": type(value).__qualname__,
-                "max_tokens": getattr(value, "max_tokens", None),
-                "model": getattr(inner, "name_or_path", None),
+                "fields": _clean_config(value.model_dump(exclude_none=True)),
             }
         else:
             config[name] = _clean_config(value)
