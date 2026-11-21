@@ -1,0 +1,51 @@
+contract: C1
+title: Source identity and version (ingest spans and chunk metadata)
+attributes:
+  - name: SOURCE_ID
+    key: ctxflow.source_id
+    type: string
+    brief: Stable id of the document in its source system.
+  - name: SOURCE_VERSION
+    key: ctxflow.source_version
+    type: string
+    brief: Version in which the current content of the document first appeared.
+  - name: SOURCE_HASH
+    key: ctxflow.source_hash
+    type: string
+    brief: sha256 of the original document.
+  - name: CHUNKER_VERSION
+    key: ctxflow.chunker_version
+    type: string
+    brief: Parser and splitter with their settings, e.g. docling-<ver>/llamaindex-<splitter>-<size>-<overlap>.
+  - name: EMBED_MODEL
+    key: ctxflow.embed_model
+    type: string
+    brief: Name of the embedding model.
+  - name: INGEST_SKIPPED
+    key: ctxflow.ingest.skipped
+    type: bool
+    brief: The document was left in the index unchanged.
+  - name: INGEST_SKIP_REASON
+    key: ctxflow.ingest.skip_reason
+    type: string
+    brief: Why the document was skipped.
+  - name: REINGEST
+    key: ctxflow.reingest
+    type: bool
+    brief: The run rebuilds an index that already had chunks.
+  - name: PARSE_CHARS
+    key: ctxflow.parse.chars
+    type: int
+    brief: Length of the parsed text, in characters.
+  - name: CHUNKS_COUNT
+    key: ctxflow.chunks.count
+    type: int
+    brief: Number of chunks a step produced or wrote.
+  - name: CHUNKS_IDS
+    key: ctxflow.chunks.ids
+    type: string[]
+    brief: Ids of the chunks a step produced or wrote.
+values:
+  - name: SKIP_REASON_UNCHANGED_HASH
+    value: unchanged_hash
+    brief: Skip reason when the source hash is already indexed.

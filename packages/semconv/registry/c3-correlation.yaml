@@ -1,0 +1,116 @@
+contract: C3
+title: Correlation keys (agent, MCP server and action spans)
+attributes:
+  - name: SESSION_ID
+    key: session.id
+    type: string
+    external: openinference
+    brief: Conversation id.
+  - name: GEN_AI_CONVERSATION_ID
+    key: gen_ai.conversation.id
+    type: string
+    external: otel-genai
+    brief: Conversation id, OTel GenAI name.
+  - name: USER_ID
+    key: user.id
+    type: string
+    external: openinference
+    brief: End user of the agent (pseudonymized).
+  - name: TURN
+    key: ctxflow.turn
+    type: int
+    brief: Index of the turn in the conversation.
+  - name: TOOL_NAME
+    key: tool.name
+    type: string
+    external: openinference
+    brief: Name of the tool called.
+  - name: ACTION_TARGET
+    key: ctxflow.action.target
+    type: string
+    brief: Destination of an action without content (collection name or recipient domain, never an address).
+  - name: ACTION_PARAMS_HASH
+    key: ctxflow.action.params_hash
+    type: string
+    brief: sha256 of the canonical action parameters.
+  - name: ACTION_STATUS
+    key: ctxflow.action.status
+    type: string
+    enum: ActionStatus
+    brief: Outcome of the action (server side).
+  - name: TOOL_STATUS
+    key: ctxflow.tool.status
+    type: string
+    enum: ActionStatus
+    brief: Outcome of the tool call (client side).
+  - name: AGENT_ID
+    key: ctxflow.agent.id
+    type: string
+    brief: Which agent or workflow, from the MCP gateway token.
+  - name: GEN_AI_AGENT_ID
+    key: gen_ai.agent.id
+    type: string
+    external: otel-genai
+    brief: Agent id, OTel GenAI name.
+  - name: AGENT_BACKEND
+    key: ctxflow.agent.backend
+    type: string
+    brief: Agent runtime that produced the turn (e.g. codex).
+  - name: AGENT_PROPAGATED
+    key: ctxflow.agent.propagated
+    type: bool
+    brief: Trace context and baggage were propagated to the MCP server.
+  - name: AGENT_TOOL_CALLS_SEEN
+    key: ctxflow.agent.tool_calls_seen
+    type: int
+    brief: Tool calls seen in the agent events of the turn.
+  - name: AGENT_EVENTS_INVALID
+    key: ctxflow.agent.events_invalid
+    type: int
+    brief: Agent events of the turn that could not be parsed.
+  - name: GEN_AI_OPERATION
+    key: gen_ai.operation.name
+    type: string
+    external: otel-genai
+    brief: OTel GenAI operation name.
+  - name: N8N_EXECUTION_ID
+    key: n8n.execution.id
+    type: string
+    external: n8n
+    brief: n8n execution id; join key of the n8n connector.
+templates:
+  - name: RETRIEVAL_DOC_ID_FMT
+    key: retrieval.documents.{i}.document.id
+    type: string
+    external: openinference
+    brief: Chunk id of the i-th retrieved document.
+  - name: RETRIEVAL_DOC_SCORE_FMT
+    key: retrieval.documents.{i}.document.score
+    type: double
+    external: openinference
+    brief: Retrieval score of the i-th retrieved document.
+  - name: RETRIEVAL_DOC_METADATA_FMT
+    key: retrieval.documents.{i}.document.metadata
+    type: string
+    external: openinference
+    brief: JSON metadata of the i-th retrieved document (C1 attributes, no content).
+values:
+  - name: ID_MODE_HEADER
+    value: x-ctxflow-id-mode
+    brief: HTTP header from the agent to the MCP server with the index to query.
+  - name: OPERATION_INVOKE_AGENT
+    value: invoke_agent
+    brief: gen_ai.operation.name of an agent invocation.
+  - name: OPERATION_EXECUTE_TOOL
+    value: execute_tool
+    brief: gen_ai.operation.name of a tool execution.
+enums:
+  - name: ActionStatus
+    brief: Outcome of an action or tool call.
+    members:
+      - name: OK
+        value: OK
+        brief: Succeeded.
+      - name: ERROR
+        value: ERROR
+        brief: Failed.
