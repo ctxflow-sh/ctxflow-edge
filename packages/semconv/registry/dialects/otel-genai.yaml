@@ -1,0 +1,38 @@
+dialect: otel-genai
+version: "0.1.0"
+spec: https://github.com/open-telemetry/semantic-conventions-genai/blob/v0.1.0/docs/registry/attributes/gen-ai.md
+reviewed: >-
+  2026-11-21. Version is the latest release of open-telemetry/semantic-conventions-genai (v0.1.0, released
+  2026-11-21). The GenAI conventions moved there; in open-telemetry/semantic-conventions v1.45.0 (latest) the
+  `gen_ai.*` registry entries only point to the new repository. Read all of docs/registry/attributes/gen-ai.md,
+  mcp.md, a2a.md, openai.md and aws.md at v0.1.0, and the deprecated `gen_ai.prompt` and `gen_ai.completion` in
+  semantic-conventions v1.45.0 model/gen-ai/deprecated. Left out on purpose: `gen_ai.tool.definitions`,
+  `gen_ai.tool.description`, `gen_ai.*_ref` (URIs of external storage, not content), `gen_ai.conversation.id`,
+  ids, counters and settings.
+content:
+  - pattern: gen_ai.input.messages
+    brief: Chat history given to the model (structured, any type).
+  - pattern: gen_ai.output.messages
+    brief: Messages returned by the model (structured, any type).
+  - pattern: gen_ai.system_instructions
+    brief: System message or instructions given to the model.
+  - pattern: gen_ai.tool.call.arguments
+    brief: Arguments passed to a tool call.
+  - pattern: gen_ai.tool.call.result
+    brief: Result returned by a tool call.
+  - pattern: gen_ai.retrieval.documents
+    brief: Documents returned by a retrieval.
+  - pattern: gen_ai.retrieval.query.text
+    brief: Query text of a retrieval.
+  - pattern: gen_ai.memory.query.text
+    brief: Query text used to search memories.
+  - pattern: gen_ai.memory.records
+    brief: Memory records stored or retrieved.
+  - pattern: gen_ai.prompt.variables
+    brief: Values passed to a prompt template.
+  - pattern: gen_ai.evaluation.explanation
+    brief: Free-form explanation of an evaluator; it can quote the evaluated content.
+  - pattern: gen_ai.prompt
+    brief: Deprecated and removed in the registry; older producers still send the prompt here.
+  - pattern: gen_ai.completion
+    brief: Deprecated and removed in the registry; older producers still send the completion here.

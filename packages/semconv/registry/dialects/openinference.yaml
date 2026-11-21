@@ -1,0 +1,97 @@
+dialect: openinference
+version: "0.1.46"
+spec: https://github.com/Arize-ai/openinference/blob/python-openinference-semantic-conventions-v0.1.46/spec/attributes/semantic-conventions.md
+reviewed: >-
+  2026-11-21. Version is the openinference-semantic-conventions Python package (tag
+  python-openinference-semantic-conventions-v0.1.46). Read every attribute of
+  python/.../semconv/trace/__init__.py and of spec/attributes/semantic-conventions.md (main, the spec is
+  not tagged) and spec/attributes/conventions.md for the flattening rules (`<list>.<i>.<item namespace>.<leaf>`).
+  Left out on purpose: `metadata`, `*.document.metadata`, `llm.invocation_parameters`, `llm.tools.*` and
+  `tool.*` (tool definitions, not content), `*.signature`, `session.id`, `user.id`, ids and counters.
+content:
+  - pattern: input.value
+    brief: Input of any span, usually the user question or tool arguments.
+  - pattern: output.value
+    brief: Output of any span.
+  - pattern: input.documents.*.document.content
+    brief: Text of a document passed to a span as input.
+  - pattern: input.documents.*.document.url
+    brief: URL of an input file document; can be a base64 data URI.
+  - pattern: output.documents.*.document.content
+    brief: Text of a document returned by a span.
+  - pattern: output.documents.*.document.url
+    brief: URL of an output file document; can be a base64 data URI.
+  - pattern: input.images.*.image.url
+    brief: Input image link or base64 data URI.
+  - pattern: output.images.*.image.url
+    brief: Output image link or base64 data URI.
+  - pattern: llm.input_messages.*.message.content
+    brief: Text of an input message.
+  - pattern: llm.input_messages.*.message.contents.*.message_content.text
+    brief: Text part of an input message, visible reasoning included.
+  - pattern: llm.input_messages.*.message.contents.*.message_content.data
+    brief: Opaque vendor data of an input message part (e.g. Anthropic redacted thinking).
+  - pattern: llm.input_messages.*.message.contents.*.message_content.encrypted_content
+    brief: Encrypted reasoning content of an input message part (OpenAI).
+  - pattern: llm.input_messages.*.message.contents.*.message_content.image.image.url
+    brief: Image part of an input message, link or base64 data URI.
+  - pattern: llm.input_messages.*.message.contents.*.message_content.audio.audio.url
+    brief: Audio part of an input message, link or base64 data URI.
+  - pattern: llm.input_messages.*.message.contents.*.message_content.audio.audio.transcript
+    brief: Transcript of an audio part of an input message.
+  - pattern: llm.input_messages.*.message.contents.*.message_content.video.video.url
+    brief: Video part of an input message, link or base64 data URI.
+  - pattern: llm.input_messages.*.message.contents.*.message_content.document.document.content
+    brief: Inline text document in an input message.
+  - pattern: llm.input_messages.*.message.contents.*.message_content.document.document.url
+    brief: File document in an input message, link or base64 data URI.
+  - pattern: llm.input_messages.*.message.tool_calls.*.tool_call.function.arguments
+    brief: Tool call arguments (JSON) of an input message.
+  - pattern: llm.input_messages.*.message.function_call_arguments_json
+    brief: Deprecated function call arguments of an input message.
+  - pattern: llm.output_messages.*.message.content
+    brief: Text of an output message.
+  - pattern: llm.output_messages.*.message.contents.*.message_content.text
+    brief: Text part of an output message, visible reasoning included.
+  - pattern: llm.output_messages.*.message.contents.*.message_content.data
+    brief: Opaque vendor data of an output message part (e.g. Anthropic redacted thinking).
+  - pattern: llm.output_messages.*.message.contents.*.message_content.encrypted_content
+    brief: Encrypted reasoning content of an output message part (OpenAI).
+  - pattern: llm.output_messages.*.message.contents.*.message_content.image.image.url
+    brief: Image part of an output message, link or base64 data URI.
+  - pattern: llm.output_messages.*.message.contents.*.message_content.audio.audio.url
+    brief: Audio part of an output message, link or base64 data URI.
+  - pattern: llm.output_messages.*.message.contents.*.message_content.audio.audio.transcript
+    brief: Transcript of an audio part of an output message.
+  - pattern: llm.output_messages.*.message.contents.*.message_content.video.video.url
+    brief: Video part of an output message, link or base64 data URI.
+  - pattern: llm.output_messages.*.message.contents.*.message_content.document.document.content
+    brief: Inline text document in an output message.
+  - pattern: llm.output_messages.*.message.contents.*.message_content.document.document.url
+    brief: File document in an output message, link or base64 data URI.
+  - pattern: llm.output_messages.*.message.tool_calls.*.tool_call.function.arguments
+    brief: Tool call arguments (JSON) of an output message.
+  - pattern: llm.output_messages.*.message.function_call_arguments_json
+    brief: Deprecated function call arguments of an output message.
+  - pattern: llm.function_call
+    brief: Deprecated function call object with its arguments.
+  - pattern: llm.prompts.*.prompt.text
+    brief: Prompt text of a completions API request.
+  - pattern: llm.choices.*.completion.text
+    brief: Choice text returned by a completions API.
+  - pattern: llm.prompt_template.template
+    brief: Prompt template text; can embed literal content.
+  - pattern: llm.prompt_template.variables
+    brief: Values applied to the prompt template (JSON).
+  - pattern: retrieval.documents.*.document.content
+    brief: Text of a retrieved document.
+  - pattern: reranker.query
+    brief: Query text of a reranker.
+  - pattern: reranker.input_documents.*.document.content
+    brief: Text of a document given to a reranker.
+  - pattern: reranker.output_documents.*.document.content
+    brief: Text of a document returned by a reranker.
+  - pattern: embedding.embeddings.*.embedding.text
+    brief: Text that was embedded.
+  - pattern: embedding.embeddings.*.embedding.vector
+    brief: Embedding vector; it can be inverted to its text.

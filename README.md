@@ -33,6 +33,8 @@ The registry in `packages/semconv/registry/` (YAML, format in its `README.md`) i
 |---|---|
 | `packages/semconv/src/ctxflow_semconv/_generated.py` | Python: `from ctxflow_semconv import SOURCE_ID, IdMode` |
 | `packages/semconv/src/ctxflow_semconv/schema/ctxflow-attributes.schema.json` | Validation of a span's `attributes` (`ctxflow_semconv.attributes_schema()`); unknown `ctxflow.*` keys are errors |
-| `packages/semconv/generated/ts/semconv.ts` | `ctxflow-core`, copied at a fixed tag |
+| `packages/semconv/generated/ts/semconv.ts` | `ctxflow-core`, copied at a fixed tag; also has the dialect maps |
+
+The dialect maps (`registry/dialects/`) list the keys of OpenInference, OTel GenAI and OpenLLMetry that carry content, each with a pinned convention version. They are generated as `DIALECTS` (Python and TS), and `ctxflow_semconv.is_content_key(key)` checks a key against them.
 
 Change the YAML, run `make gen` and commit the registry and the outputs together. Never edit the outputs by hand.
