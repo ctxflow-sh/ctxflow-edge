@@ -12,6 +12,7 @@ RUN CGO_ENABLED=0 builder --config builder-config.yaml
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /src/build/ctxflow-collector /ctxflow-collector
 COPY collector/config.gateway.yaml /etc/ctxflow/config.yaml
+COPY collector/generated/custody.yaml /etc/ctxflow/custody.yaml
 EXPOSE 4317 4318 13133
 ENTRYPOINT ["/ctxflow-collector"]
-CMD ["--config=/etc/ctxflow/config.yaml"]
+CMD ["--config=/etc/ctxflow/config.yaml", "--config=/etc/ctxflow/custody.yaml"]
