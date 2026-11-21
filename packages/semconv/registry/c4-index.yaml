@@ -1,0 +1,15 @@
+contract: C4
+title: Index observer events
+enums:
+  - name: IndexOp
+    brief: Kind of change seen by an observer (index, source or rows).
+    members:
+      - name: INSERT
+        value: insert
+        brief: First seen.
+      - name: UPDATE
+        value: update
+        brief: Content changed.
+      - name: DELETE
+        value: delete
+        brief: Removed.

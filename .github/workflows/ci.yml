@@ -16,3 +16,4 @@ jobs:
       - run: uv sync --all-packages --locked
       - run: make lint
       - run: make typecheck
+      - run: make gen-check
