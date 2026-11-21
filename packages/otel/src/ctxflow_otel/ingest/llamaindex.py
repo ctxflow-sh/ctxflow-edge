@@ -325,17 +325,24 @@ def stamp_chunks(
     """
     mode = IdMode.DETERMINISTIC if deterministic else IdMode.DEFAULT
     parents = {n.node_id: n for n in inputs or ()}
+    # Provenance stamped on the nodes the parser received, per document: a later parser with
+    # `include_metadata=False` copies none of it to its output.
+    prior: dict[str, Mapping[str, Any]] = {}
+    for received in inputs or ():
+        if received.metadata.get(CHUNKER_VERSION):
+            prior.setdefault(received.ref_doc_id or received.node_id, received.metadata)
     all_by_ref: dict[str, list[BaseNode]] = defaultdict(list)
     for node in nodes:
         all_by_ref[node.ref_doc_id or node.node_id].append(node)
     position = {id(n): i for group in all_by_ref.values() for i, n in enumerate(group)}
     page_hash: dict[str, str] = {}
     occurrence: dict[str, int] = {}
-    seen_pages: dict[str, int] = defaultdict(int)
+    seen_pages: dict[tuple[str, str], int] = defaultdict(int)  # per source, not per batch
     for ref, group in all_by_ref.items():
         page_hash[ref] = digest = sha256_hex("\n".join(n.get_content() for n in group))
-        occurrence[ref] = seen_pages[digest]
-        seen_pages[digest] += 1
+        page_sid = _source_id(group[0], _doc_meta(group[0], parents.get(ref)), ref)
+        occurrence[ref] = seen_pages[(page_sid, digest)]
+        seen_pages[(page_sid, digest)] += 1
 
     todo: list[BaseNode] = []
     restamped: set[str] = set()
@@ -372,7 +379,11 @@ def stamp_chunks(
                 ref,
             )
         # the chunk's own value is the one stamped before (restamp): kept, so it stays the same
-        given = group[0].metadata.get(SOURCE_HASH) or dmeta.get(SOURCE_HASH)
+        given = (
+            group[0].metadata.get(SOURCE_HASH)
+            or prior.get(ref, {}).get(SOURCE_HASH)
+            or dmeta.get(SOURCE_HASH)
+        )
         text = parent.get_content() if parent else "\n".join(n.get_content() for n in group)
         source_ids[ref], hashes[ref] = sid, str(given or sha256_hex(text))
         pages[sid].append(hashes[ref])
@@ -385,16 +396,17 @@ def stamp_chunks(
         sid, stable = source_ids[ref], not _is_random_id(ref)
         for node in group:
             fresh = node.node_id in restamped
+            known = {**prior.get(ref, {}), **node.metadata}
             det = deterministic or (
                 fresh and node.metadata.get(ID_MODE) == IdMode.DETERMINISTIC.value
             )
             node_mode = IdMode.DETERMINISTIC if det else IdMode.DEFAULT
-            carried = None if fresh else node.metadata.get(SOURCE_VERSION)
+            carried = None if fresh else known.get(SOURCE_VERSION)
             explicit = carried or metas[ref].get(SOURCE_VERSION) or version
             if not explicit:
                 warn_unversioned(sid)
             ver = str(explicit or fallback[sid])
-            chunker = _compose(node.metadata.get(CHUNKER_VERSION), own, chain, fresh)
+            chunker = _compose(known.get(CHUNKER_VERSION), own, chain, fresh)
             source = ChunkSource(sid, ver, hashes[ref])
             new: str | None = None
             if det:
