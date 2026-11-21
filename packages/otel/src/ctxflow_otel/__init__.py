@@ -13,13 +13,20 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 from ctxflow_otel.config import Config
+from ctxflow_otel.identity import IdentityProcessor
 
-__all__ = ["Config", "init"]
+__all__ = ["Config", "IdentityProcessor", "add_processors", "init"]
 
 DISTRO_NAME = "ctxflow-otel"
 
 _lock = threading.Lock()
 _provider: TracerProvider | None = None
+
+
+def add_processors(provider: TracerProvider, config: Config | None = None) -> None:
+    """Add the ctxflow span processors to an existing `TracerProvider` ("processors only")."""
+    del config  # reserved: the custody processor (T4) will read it
+    provider.add_span_processor(IdentityProcessor())
 
 
 def init(config: Config | None = None) -> TracerProvider:
@@ -38,7 +45,8 @@ def init(config: Config | None = None) -> TracerProvider:
             }
         )
         provider = TracerProvider(resource=resource)
-        _ = config or Config.from_env()  # reserved for the custody processor (T4)
+        # Processors run in order: identity first, so later ones and the exporter see it.
+        add_processors(provider, config or Config.from_env())
         provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
         trace.set_tracer_provider(provider)
         propagate.set_global_textmap(

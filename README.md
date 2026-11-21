@@ -36,3 +36,27 @@ The registry in `packages/semconv/registry/` (YAML, format in its `README.md`) i
 | `packages/semconv/generated/ts/semconv.ts` | `ctxflow-core`, copied at a fixed tag |
 
 Change the YAML, run `make gen` and commit the registry and the outputs together. Never edit the outputs by hand.
+
+## ctxflow-otel (Python)
+
+```python
+import ctxflow_otel
+
+ctxflow_otel.init()  # idempotent; returns the TracerProvider
+```
+
+`init()` installs a `TracerProvider` (resource with `service.name` plus `telemetry.distro.name/version`), W3C `tracecontext` + `baggage` propagators and an OTLP/HTTP exporter behind a `BatchSpanProcessor`. Configuration comes only from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, ...) and:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CTXFLOW_CUSTODY` | `on` | Content custody on/off (placeholder until the custody processor lands) |
+| `CTXFLOW_HMAC_KEY` | unset | Secret used to hash content under custody |
+
+`IdentityProcessor` copies these baggage entries to every span at start. The baggage key is the span attribute key:
+
+| Baggage key / attribute | Type |
+|---|---|
+| `session.id`, `gen_ai.conversation.id`, `user.id` | string |
+| `ctxflow.turn` | `int` (a non-integer value is skipped, one warning logged) |
+
+With an existing `TracerProvider`, call `ctxflow_otel.add_processors(provider)` instead of `init()`.
