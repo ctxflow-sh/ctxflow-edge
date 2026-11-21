@@ -1,0 +1,162 @@
+"""Framework for the ingestion extras: C1 chunk metadata, C2 chunk ids and `ingest.*` spans.
+
+Library-agnostic. The extras (`llamaindex`, ...) call these helpers from the extension points of
+their library. Spans carry ids, hashes and lengths only: chunk text is never an attribute (and the
+custody filters content keys anyway).
+"""
+
+import hashlib
+import os
+import uuid
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from importlib.metadata import version
+from typing import Final
+
+from ctxflow_semconv import (
+    CHUNKER_VERSION,
+    CHUNKS_COUNT,
+    CHUNKS_IDS,
+    EMBED_MODEL,
+    ID_MODE,
+    NAMESPACE_NAME,
+    PARSE_CHARS,
+    SOURCE_HASH,
+    SOURCE_ID,
+    SOURCE_VERSION,
+    IdMode,
+)
+from opentelemetry import trace
+from opentelemetry.trace import Span, Tracer
+from opentelemetry.util.types import AttributeValue
+
+__all__ = [
+    "NAMESPACE",
+    "SOURCE_VERSION_ENV",
+    "ChunkSource",
+    "chunk_id",
+    "chunk_ids",
+    "chunk_metadata",
+    "current_source_version",
+    "ingest_span",
+    "ingest_tracer",
+    "set_chunks",
+    "set_parse_chars",
+    "sha256_hex",
+    "source_version",
+]
+
+SOURCE_VERSION_ENV: Final = "CTXFLOW_SOURCE_VERSION"
+NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_DNS, NAMESPACE_NAME)  # ADR-012: seed "ctxflow"
+
+_source_version: ContextVar[str | None] = ContextVar("ctxflow_source_version", default=None)
+
+
+@dataclass(frozen=True, slots=True)
+class ChunkSource:
+    """The C1 identity of one document at one version."""
+
+    source_id: str
+    source_version: str
+    source_hash: str
+
+
+def sha256_hex(data: bytes | str) -> str:
+    """sha256 of the original document (text is hashed as UTF-8)."""
+    raw = data.encode("utf-8") if isinstance(data, str) else data
+    return hashlib.sha256(raw).hexdigest()
+
+
+@contextmanager
+def source_version(value: str) -> Iterator[None]:
+    """Label every document ingested inside the block with this source version."""
+    token = _source_version.set(value)
+    try:
+        yield
+    finally:
+        _source_version.reset(token)
+
+
+def current_source_version() -> str | None:
+    """The version set by `source_version()`, else `CTXFLOW_SOURCE_VERSION`, else None."""
+    return _source_version.get() or os.environ.get(SOURCE_VERSION_ENV) or None
+
+
+def chunk_id(source_id: str, source_version: str, chunker_version: str, index: int) -> str:
+    """Deterministic chunk id (C2): uuid5 of the chunk's coordinates, as a string."""
+    return str(uuid.uuid5(NAMESPACE, f"{source_id}|{source_version}|{chunker_version}|{index}"))
+
+
+def chunk_ids(source: ChunkSource, chunker_version: str, count: int) -> list[str]:
+    """Deterministic ids for the `count` chunks of one document, in order."""
+    return [
+        chunk_id(source.source_id, source.source_version, chunker_version, i) for i in range(count)
+    ]
+
+
+def chunk_metadata(
+    source: ChunkSource,
+    chunker_version: str,
+    *,
+    id_mode: IdMode = IdMode.DEFAULT,
+    embed_model: str | None = None,
+) -> dict[str, str]:
+    """C1 (and C2 `id_mode`) metadata for a chunk, with the registry keys."""
+    meta = {
+        SOURCE_ID: source.source_id,
+        SOURCE_VERSION: source.source_version,
+        SOURCE_HASH: source.source_hash,
+        CHUNKER_VERSION: chunker_version,
+        ID_MODE: id_mode.value,
+    }
+    if embed_model is not None:
+        meta[EMBED_MODEL] = embed_model
+    return meta
+
+
+def ingest_tracer() -> Tracer:
+    """Tracer of the ingestion extras (resolved on use, so it follows the global provider)."""
+    return trace.get_tracer("ctxflow_otel.ingest", version("ctxflow-otel"))
+
+
+@contextmanager
+def ingest_span(
+    name: str,
+    source: ChunkSource | None = None,
+    *,
+    chunker_version: str | None = None,
+    embed_model: str | None = None,
+    id_mode: IdMode | None = None,
+    attributes: dict[str, AttributeValue] | None = None,
+) -> Iterator[Span]:
+    """Current span `name` (one of the `ingest.*` spans) with the C1/C2 attributes that are given.
+
+    An exception inside the block marks the span as an error and propagates.
+    """
+    attrs: dict[str, AttributeValue] = {}
+    if source is not None:
+        attrs[SOURCE_ID] = source.source_id
+        attrs[SOURCE_VERSION] = source.source_version
+        attrs[SOURCE_HASH] = source.source_hash
+    if chunker_version is not None:
+        attrs[CHUNKER_VERSION] = chunker_version
+    if embed_model is not None:
+        attrs[EMBED_MODEL] = embed_model
+    if id_mode is not None:
+        attrs[ID_MODE] = id_mode.value
+    attrs.update(attributes or {})
+    with ingest_tracer().start_as_current_span(name, attributes=attrs) as span:
+        yield span
+
+
+def set_chunks(span: Span, ids: Sequence[str]) -> None:
+    """Record how many chunks a step produced or wrote, and their ids (never their text)."""
+    span.set_attribute(CHUNKS_COUNT, len(ids))
+    span.set_attribute(CHUNKS_IDS, list(ids))
+
+
+def set_parse_chars(span: Span, chars: int) -> None:
+    """Record the length of the parsed text (size only)."""
+    span.set_attribute(PARSE_CHARS, chars)

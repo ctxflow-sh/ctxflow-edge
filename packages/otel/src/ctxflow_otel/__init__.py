@@ -18,6 +18,7 @@ from ctxflow_otel.conversation import conversation
 from ctxflow_otel.custody import CustodySpanExporter
 from ctxflow_otel.distro import configure_sdk, custody_processor_factory, installed
 from ctxflow_otel.identity import IdentityProcessor
+from ctxflow_otel.ingest import instrument_ingest
 from ctxflow_otel.mcp import instrument_mcp
 
 __all__ = ["Config", "CustodySpanExporter", "IdentityProcessor", "attach", "conversation", "init"]
@@ -53,7 +54,8 @@ def init(config: Config | None = None) -> TracerProvider:
     variables (exporter, endpoint, service name, propagators...) and the `CTXFLOW_*` ones. If an
     SDK provider is already the global one, ctxflow is attached to it instead of creating a new
     provider; any other provider type is an error. If the `[mcp]` extra is installed, the MCP SDK
-    is instrumented so trace context and baggage travel in `params._meta`.
+    is instrumented so trace context and baggage travel in `params._meta`. The ingestion extras
+    installed (`[llamaindex]`) are enabled too (`instrument_ingest()`).
     """
     global _provider, _config
     cfg = config or Config.from_env()
@@ -90,4 +92,5 @@ def init(config: Config | None = None) -> TracerProvider:
             )
         _provider, _config = provider, cfg
         instrument_mcp()
+        instrument_ingest(cfg)
         return provider
