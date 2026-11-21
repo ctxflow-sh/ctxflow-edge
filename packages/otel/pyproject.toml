@@ -29,6 +29,9 @@ ctxflow-instrument = "ctxflow_otel.cli:main"
 [project.entry-points.opentelemetry_distro]
 ctxflow = "ctxflow_otel.distro:CtxflowDistro"
 
+[project.entry-points.opentelemetry_instrumentor]
+ctxflow_llamaindex_ingest = "ctxflow_otel.ingest.llamaindex:LlamaIndexIngestInstrumentor"
+
 [project.entry-points.opentelemetry_configurator]
 ctxflow = "ctxflow_otel.distro:CtxflowConfigurator"
 
@@ -36,6 +39,10 @@ ctxflow = "ctxflow_otel.distro:CtxflowConfigurator"
 mcp = [
     "mcp>=1.9,<2",
     "openinference-instrumentation-mcp>=1.3,<2",
+]
+
+llamaindex = [
+    "llama-index-core>=0.12,<0.15",
 ]
 
 [project.urls]
