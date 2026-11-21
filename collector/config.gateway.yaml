@@ -1,0 +1,39 @@
+# ctxflow collector, gateway mode: receives OTLP and forwards traces to ctxflow-core.
+# Env: CTXFLOW_CORE_ENDPOINT (e.g. https://core.example.com), CTXFLOW_API_KEY (project key).
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+  batch: {}
+  # T3 SLOT: custody processors (redaction, transform, attributes) go here,
+  # between memory_limiter and batch.
+
+exporters:
+  otlp_http/core:
+    endpoint: ${env:CTXFLOW_CORE_ENDPOINT}
+    tls:
+      insecure: false
+    headers:
+      Authorization: Bearer ${env:CTXFLOW_API_KEY}
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      # T3 SLOT: add custody processors between memory_limiter and batch.
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/core]

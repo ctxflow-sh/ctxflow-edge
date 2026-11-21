@@ -17,3 +17,13 @@ jobs:
       - run: make lint
       - run: make typecheck
       - run: make gen-check
+
+  collector:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: collector/builder-config.yaml
+      - run: make collector-validate
