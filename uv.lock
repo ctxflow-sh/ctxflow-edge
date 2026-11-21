@@ -457,7 +457,7 @@ source = { editable = "packages/worker" }
 
 [[package]]
 name = "ctxflow-otel"
-version = "0.0.0"
+version = "0.1.0"
 source = { editable = "packages/otel" }
 dependencies = [
     { name = "ctxflow-semconv" },
@@ -485,7 +485,7 @@ provides-extras = ["mcp"]
 
 [[package]]
 name = "ctxflow-semconv"
-version = "0.0.0"
+version = "0.1.0"
 source = { editable = "packages/semconv" }
 
 [[package]]

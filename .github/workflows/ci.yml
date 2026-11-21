@@ -8,15 +8,17 @@ on:
 jobs:
   gates:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.12', '3.13']
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
-      - run: uv sync --all-packages --locked
-      - run: make lint
-      - run: make typecheck
-      - run: make gen-check
+      - run: uv sync --all-packages --locked --python ${{ matrix.python-version }}
+      - run: make check
 
   collector:
     runs-on: ubuntu-latest
