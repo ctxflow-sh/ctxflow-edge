@@ -66,26 +66,69 @@ class LlamaIndexIngestInstrumentor(BaseInstrumentor):
             self._handler = None
 
 
+_PARTITIONERS = (
+    "md",
+    "text",
+    "html",
+    "csv",
+    "tsv",
+    "email",
+    "json",
+    "ndjson",
+    "rst",
+    "org",
+    "rtf",
+) + ("epub", "xml", "docx", "doc", "pptx", "ppt", "odt", "msg", "xlsx", "pdf", "image")
+# Targets of the Unstructured extra: module -> ("kind", names). Plain data: nothing is imported.
+_UNSTRUCTURED_TARGETS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "unstructured.partition.auto": ("parse", ("partition",)),
+    **{f"unstructured.partition.{m}": ("parse", (f"partition_{m}",)) for m in _PARTITIONERS},
+    "unstructured.chunking.dispatch": ("chunk", ("chunk",)),
+    "unstructured.chunking.title": ("chunk", ("chunk_by_title",)),
+    "unstructured.chunking.basic": ("chunk", ("chunk_elements",)),
+    "unstructured_ingest.pipeline.pipeline": ("pipeline", ("Pipeline.run",)),
+    "unstructured_ingest.pipeline.interfaces": (
+        "pipeline",
+        ("PipelineStep.run_async", "PipelineStep.asyncio_run", "BatchPipelineStep.run_batch"),
+    ),
+    "unstructured_ingest.processes.chunker": ("pipeline", ("Chunker.run",)),
+    "unstructured_ingest.processes.embedder": ("pipeline", ("Embedder.run",)),
+}
+
+
 class UnstructuredIngestInstrumentor(BaseInstrumentor):
     """Wraps Unstructured's partition/chunk functions and the `unstructured-ingest` pipeline.
 
-    Each target is wrapped when its module is (or gets) imported; the ingest pipeline part only
-    if `unstructured_ingest` is installed.
+    Each target is wrapped when its module is (or gets) imported; neither library is imported by
+    `instrument()`. The pipeline targets are only registered if `unstructured_ingest` is installed.
     """
 
     _active: bool = False
     _wrapped: list[tuple[Any, str]]
 
     def instrumentation_dependencies(self) -> Collection[str]:
-        """The Unstructured versions this extra is tested with."""
-        return ("unstructured >= 0.27, < 0.28",)
+        """The Unstructured versions this extra is tested with (and the pipeline, if installed)."""
+        deps = ["unstructured >= 0.27, < 0.28"]
+        if _installed("unstructured_ingest"):
+            deps.append("unstructured-ingest >= 1.12, < 1.13")
+        return deps
 
     def _wrap(self, module: Any, name: str, wrapper: Any) -> None:
         owner: Any = module
         *path, attr = name.split(".")
         for part in path:
             owner = getattr(owner, part)
-        if not hasattr(owner, attr) or isinstance(getattr(owner, attr), wrapt.ObjectProxy):
+        current = getattr(owner, attr, None)
+        if current is None:
+            return
+        if (owner, attr) in self._wrapped:
+            return
+        if isinstance(current, wrapt.ObjectProxy):
+            _log.warning(
+                "%s.%s is already wrapped by another instrumentation: not wrapped by ctxflow",
+                getattr(owner, "__name__", owner),
+                attr,
+            )
             return
         wrapt.wrap_function_wrapper(owner, attr, wrapper)
         self._wrapped.append((owner, attr))
@@ -97,28 +140,36 @@ class UnstructuredIngestInstrumentor(BaseInstrumentor):
         ).deterministic_ids
         self._active = True
         self._wrapped = []
+        wrappers: dict[str, Any] = {}
 
-        def hook(targets: dict[str, tuple[str, ...]], wrappers: Any) -> None:
-            for module_name, names in targets.items():
+        def wrapper_for(kind: str, name: str) -> Any:
+            if kind == "parse":
+                from ctxflow_otel.ingest import unstructured
 
-                def register(module: Any, names: tuple[str, ...] = names) -> None:
-                    if not self._active:
-                        return
-                    for name in names:
-                        self._wrap(module, name, wrappers(name))
+                return unstructured.wrap_parse
+            if kind == "chunk":
+                if "chunk" not in wrappers:
+                    from ctxflow_otel.ingest import unstructured
 
-                wrapt.register_post_import_hook(register, module_name)
+                    wrappers["chunk"] = unstructured.make_chunk_wrapper(deterministic)
+                return wrappers["chunk"]
+            if "pipeline" not in wrappers:
+                from ctxflow_otel.ingest import unstructured_pipeline
 
-        from ctxflow_otel.ingest import unstructured
+                wrappers["pipeline"] = unstructured_pipeline.make_pipeline_wrappers(deterministic)
+            return wrappers["pipeline"][name]
 
-        chunk_wrapper = unstructured.make_chunk_wrapper(deterministic)
-        hook(unstructured.PARSE_TARGETS, lambda _name: unstructured.wrap_parse)
-        hook(unstructured.CHUNK_TARGETS, lambda _name: chunk_wrapper)
-        if _installed("unstructured_ingest"):
-            from ctxflow_otel.ingest import unstructured_pipeline
+        for module_name, (kind, names) in _UNSTRUCTURED_TARGETS.items():
+            if kind == "pipeline" and not _installed("unstructured_ingest"):
+                continue
 
-            pipeline = unstructured_pipeline.make_pipeline_wrappers(deterministic)
-            hook(unstructured_pipeline.PIPELINE_TARGETS, lambda name: pipeline[name])
+            def register(module: Any, kind: str = kind, names: tuple[str, ...] = names) -> None:
+                if not self._active:
+                    return
+                for name in names:
+                    self._wrap(module, name, wrapper_for(kind, name))
+
+            wrapt.register_post_import_hook(register, module_name)
 
     def _uninstrument(self, **kwargs: Any) -> None:
         self._active = False
