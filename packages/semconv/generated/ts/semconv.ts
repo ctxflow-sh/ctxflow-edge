@@ -320,7 +320,7 @@ export const CUSTODY_STATUS_DESCRIPTION_LEN = "ctxflow.custody.len.status.descri
 /** Prefix of the key that holds the hex HMAC-SHA256 of a dropped content value; the rest of the key is the original key. */
 export const CUSTODY_HMAC_PREFIX = "ctxflow.custody.hmac.";
 
-/** Prefix of the key that holds the length in characters of a dropped content value; the rest of the key is the original key. */
+/** Prefix of the key that holds the length in UTF-8 bytes of a dropped content value; the rest of the key is the original key. */
 export const CUSTODY_LEN_PREFIX = "ctxflow.custody.len.";
 
 // --- Span names emitted by ctxflow components or read by the reconciler ---
