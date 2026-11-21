@@ -1,4 +1,4 @@
-.PHONY: install lint typecheck fmt gen gen-check check collector collector-validate collector-run
+.PHONY: install lint typecheck fmt gen gen-check check validate-spike collector collector-validate collector-run
 
 install:
 	uv sync --all-packages
@@ -38,3 +38,6 @@ collector-run: collector
 	@test -n "$$CTXFLOW_CORE_ENDPOINT" || { echo "CTXFLOW_CORE_ENDPOINT is empty"; exit 1; }
 	@test -n "$$CTXFLOW_API_KEY" || { echo "CTXFLOW_API_KEY is empty"; exit 1; }
 	$(COLLECTOR_BIN) --config collector/config.gateway.yaml
+
+validate-spike:
+	uv run python tools/validate_spike.py --known-defects
