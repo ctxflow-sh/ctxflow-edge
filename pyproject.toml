@@ -49,7 +49,7 @@ disallow_untyped_calls = false
 
 # `BaseInstrumentor` is untyped (same reason).
 [[tool.mypy.overrides]]
-module = ["ctxflow_otel.ingest.llamaindex"]
+module = ["ctxflow_otel.ingest"]
 disallow_subclassing_any = false
 
 [tool.ruff]

@@ -6,7 +6,9 @@ custody filters content keys anyway).
 """
 
 import hashlib
+import logging
 import os
+import threading
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -37,7 +39,7 @@ __all__ = [
     "SOURCE_VERSION_ENV",
     "ChunkSource",
     "chunk_id",
-    "chunk_ids",
+    "fallback_source_version",
     "chunk_metadata",
     "current_source_version",
     "ingest_span",
@@ -46,11 +48,15 @@ __all__ = [
     "set_parse_chars",
     "sha256_hex",
     "source_version",
+    "warn_unversioned",
 ]
 
 SOURCE_VERSION_ENV: Final = "CTXFLOW_SOURCE_VERSION"
 NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_DNS, NAMESPACE_NAME)  # ADR-012: seed "ctxflow"
 
+_log = logging.getLogger(__name__)
+_warn_lock = threading.Lock()
+_warned_unversioned = False
 _source_version: ContextVar[str | None] = ContextVar("ctxflow_source_version", default=None)
 
 
@@ -89,11 +95,24 @@ def chunk_id(source_id: str, source_version: str, chunker_version: str, index: i
     return str(uuid.uuid5(NAMESPACE, f"{source_id}|{source_version}|{chunker_version}|{index}"))
 
 
-def chunk_ids(source: ChunkSource, chunker_version: str, count: int) -> list[str]:
-    """Deterministic ids for the `count` chunks of one document, in order."""
-    return [
-        chunk_id(source.source_id, source.source_version, chunker_version, i) for i in range(count)
-    ]
+def fallback_source_version(content_hash: str) -> str:
+    """Version label `h:<12 hex>` derived from a content hash (used when no version is known)."""
+    return f"h:{content_hash[:12]}"
+
+
+def warn_unversioned(source_id: str) -> None:
+    """Log, once per process, that a source has no explicit version and got a content-hash one."""
+    global _warned_unversioned
+    with _warn_lock:
+        if _warned_unversioned:
+            return
+        _warned_unversioned = True
+    _log.warning(
+        "No source version for %s (and maybe others): using a content-hash version `h:<hash>`. "
+        "Set CTXFLOW_SOURCE_VERSION, `source_version()` or the `ctxflow.source_version` "
+        "document metadata to label them",
+        source_id,
+    )
 
 
 def chunk_metadata(
@@ -130,10 +149,12 @@ def ingest_span(
     embed_model: str | None = None,
     id_mode: IdMode | None = None,
     attributes: dict[str, AttributeValue] | None = None,
+    start_time: int | None = None,
 ) -> Iterator[Span]:
     """Current span `name` (one of the `ingest.*` spans) with the C1/C2 attributes that are given.
 
-    An exception inside the block marks the span as an error and propagates.
+    `start_time` (ns) backdates the span. An exception inside the block marks the span as an
+    error and propagates.
     """
     attrs: dict[str, AttributeValue] = {}
     if source is not None:
@@ -147,7 +168,9 @@ def ingest_span(
     if id_mode is not None:
         attrs[ID_MODE] = id_mode.value
     attrs.update(attributes or {})
-    with ingest_tracer().start_as_current_span(name, attributes=attrs) as span:
+    with ingest_tracer().start_as_current_span(
+        name, attributes=attrs, start_time=start_time
+    ) as span:
         yield span
 
 

@@ -690,7 +690,7 @@ mcp = [
 [package.metadata]
 requires-dist = [
     { name = "ctxflow-semconv", editable = "packages/semconv" },
-    { name = "llama-index-core", marker = "extra == 'llamaindex'", specifier = ">=0.12,<0.15" },
+    { name = "llama-index-core", marker = "extra == 'llamaindex'", specifier = ">=0.14,<0.15" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.9,<2" },
     { name = "openinference-instrumentation-mcp", marker = "extra == 'mcp'", specifier = ">=1.3,<2" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.40,<2" },

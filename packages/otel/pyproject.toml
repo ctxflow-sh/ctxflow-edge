@@ -30,7 +30,7 @@ ctxflow-instrument = "ctxflow_otel.cli:main"
 ctxflow = "ctxflow_otel.distro:CtxflowDistro"
 
 [project.entry-points.opentelemetry_instrumentor]
-ctxflow_llamaindex_ingest = "ctxflow_otel.ingest.llamaindex:LlamaIndexIngestInstrumentor"
+ctxflow_llamaindex_ingest = "ctxflow_otel.ingest:LlamaIndexIngestInstrumentor"
 
 [project.entry-points.opentelemetry_configurator]
 ctxflow = "ctxflow_otel.distro:CtxflowConfigurator"
@@ -42,7 +42,7 @@ mcp = [
 ]
 
 llamaindex = [
-    "llama-index-core>=0.12,<0.15",
+    "llama-index-core>=0.14,<0.15",
 ]
 
 [project.urls]
