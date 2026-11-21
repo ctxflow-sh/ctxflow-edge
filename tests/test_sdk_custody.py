@@ -16,7 +16,7 @@ from opentelemetry.exporter.otlp.proto.common.trace_encoder import encode_spans
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import Status, StatusCode
+from opentelemetry.trace import Link, SpanContext, Status, StatusCode, TraceFlags
 
 MARKER = "SECRET-MARKER-7c1d9e"
 KEY = b"sdk-custody-hmac-key-0123456789abcdef"
@@ -31,6 +31,7 @@ METADATA = (
     ' "text": "' + MARKER + '"}'
 )
 NOT_JSON = f"not a json object {MARKER}"
+LINK_VALUE = f"link content {MARKER}"
 
 
 def expected_hmac(value: str) -> str:
@@ -56,8 +57,15 @@ def test_no_content_leaves_the_sdk() -> None:
     provider.add_span_processor(SimpleSpanProcessor(CustodySpanExporter(inner, KEY)))
     tracer = provider.get_tracer("custody-test")
 
+    linked = SpanContext(
+        trace_id=0x0AF7651916CD43DD8448EB211C80319C,
+        span_id=0x00F067AA0BA902B7,
+        is_remote=True,
+        trace_flags=TraceFlags(TraceFlags.SAMPLED),
+    )
     with tracer.start_as_current_span(
         "agent.turn",
+        links=[Link(linked, {"input.value": LINK_VALUE, "kept": "ok"})],
         attributes={
             "input.value": INPUT,
             "metadata": METADATA,
@@ -111,6 +119,12 @@ def test_no_content_leaves_the_sdk() -> None:
         assert MARKER in value
         assert_redacted(exc_attrs, key, value)
     assert exc_attrs[CUSTODY_LEN_PREFIX + "exception.message"] == len(ERROR_TEXT)
+
+    # 5b. Links: attributes are redacted too.
+    (link,) = out.links
+    link_attrs = dict(link.attributes or {})
+    assert_redacted(link_attrs, "input.value", LINK_VALUE)
+    assert link_attrs["kept"] == "ok"
 
     # 6. Status: code kept, description cleared, its length recorded.
     assert out.status.status_code is StatusCode.ERROR

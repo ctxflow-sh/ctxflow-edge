@@ -3,27 +3,24 @@
 import hashlib
 import hmac
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 
 import pytest
-from conftest import HMAC_KEY, MARKER, Collector, scalar
-from ctxflow_otel.custody import redact_attributes
+from _support import HMAC_KEY, MARKER, Collector, attr, attrs_of, kvlist_attr
+from ctxflow_otel.custody import CustodySpanExporter
 from ctxflow_semconv import (
     CUSTODY_HMAC_PREFIX,
     CUSTODY_LEN_PREFIX,
     CUSTODY_STATUS_DESCRIPTION_LEN,
     content_kind,
 )
-from opentelemetry.proto.common.v1.common_pb2 import KeyValue
 from opentelemetry.proto.trace.v1.trace_pb2 import Status
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 HEX64 = re.compile(r"[0-9a-f]{64}")
 TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
-
-
-def attr(key: str, value: str) -> dict[str, object]:
-    """An OTLP/JSON string attribute."""
-    return {"key": key, "value": {"stringValue": value}}
 
 
 def json_span(
@@ -45,11 +42,6 @@ def json_span(
         "events": events or [],
         "status": status or {},
     }
-
-
-def attrs_of(attributes: Iterable[KeyValue]) -> dict[str, str | int | float | bool | bytes | None]:
-    """Decoded attribute map of a span or event (repeated KeyValue)."""
-    return {kv.key: scalar(kv.value) for kv in attributes}
 
 
 def expected_hmac(value: str) -> str:
@@ -94,6 +86,11 @@ def test_collector_strips_adversarial_content(collector: Collector) -> None:
             attr("llm.input_messages.40.message.content", far),  # index >= 32
             attr("metadata", metadata),
             attr("ctxflow.turn", "3"),
+            # Filter keys that cannot be filtered: index >= 32 and a sub-key of a filter key.
+            attr("retrieval.documents.40.document.metadata", f'{{"text": "{MARKER}"}}'),
+            attr("metadata.extra", f"extra {MARKER}"),
+            # A kvlist parent of an indexed pattern (`llm.input_messages.*.message.content`).
+            kvlist_attr("llm.input_messages.5", [attr("message.content", f"kv {MARKER}")]),
             # Injected custody keys: scratch, and a string where an int length belongs.
             attr("ctxflow.custody.tmp.s.metadata", f"scratch {MARKER}"),
             attr("ctxflow.custody.tmp.a.input.value", f"scratch {MARKER}"),
@@ -117,10 +114,23 @@ def test_collector_strips_adversarial_content(collector: Collector) -> None:
         ],
         status={"code": 2, "message": status_text},
     )
-    received = collector.send([span])
+    # `metadata` is not JSON, so no filtered copy exists: a client scratch copy must not be used.
+    scratch = json_span(
+        "scratch",
+        "00f067aa0ba902b8",
+        [
+            attr("metadata", f"not json {MARKER}"),
+            kvlist_attr("ctxflow.custody.tmp.a.metadata", [attr("ctxflow.turn", "9")]),
+        ],
+    )
+    received = collector.send([span, scratch])
 
     assert MARKER.encode() not in received.raw
-    (out,) = received.spans
+    by_span = {s.name: s for s in received.spans}
+    scratch_attrs = attrs_of(by_span["scratch"].attributes)
+    assert "metadata" not in scratch_attrs
+    assert not any(k.startswith("ctxflow.custody.tmp.") for k in scratch_attrs)
+    out = by_span["adversarial"]
     attrs = attrs_of(out.attributes)
     events = {e.name: attrs_of(e.attributes) for e in out.events}
 
@@ -132,6 +142,9 @@ def test_collector_strips_adversarial_content(collector: Collector) -> None:
     assert_redacted(attrs, "input.value", top)
     assert_redacted(attrs, "llm.input_messages.5.message.content", indexed)
     assert "llm.input_messages.40.message.content" not in attrs
+    assert "retrieval.documents.40.document.metadata" not in attrs
+    assert "metadata.extra" not in attrs
+    assert "llm.input_messages.5" not in attrs
     assert attrs["ctxflow.turn"] == "3"
     # The injected string length is not kept: no length at all for a key that is absent.
     assert CUSTODY_LEN_PREFIX + "output.value" not in attrs
@@ -170,7 +183,15 @@ def test_hmac_and_length_match_the_sdk(collector: Collector, name: str) -> None:
     (out,) = received.spans
     from_collector = attrs_of(out.attributes)
 
-    from_sdk = redact_attributes(dict.fromkeys(PARITY_KEYS, value), HMAC_KEY.encode())
+    inner = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(CustodySpanExporter(inner, HMAC_KEY.encode())))
+    with provider.get_tracer("parity").start_as_current_span(
+        "parity", attributes=dict.fromkeys(PARITY_KEYS, value)
+    ):
+        pass
+    (sdk_span,) = inner.get_finished_spans()
+    from_sdk = dict(sdk_span.attributes or {})
     assert set(from_sdk) == {
         prefix + key for key in PARITY_KEYS for prefix in (CUSTODY_HMAC_PREFIX, CUSTODY_LEN_PREFIX)
     }
