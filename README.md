@@ -41,3 +41,29 @@ The dialect maps (`registry/dialects/`) list the keys of OpenInference, OTel Gen
 `make validate-spike` exports `otel_spans` of the 4 spike databases to JSONL in a temp dir (`tools/validate_spike.py --out DIR` to choose it; `SPIKE_DB_URL_BASE` or `--db-url-base` for the server, default `postgresql://ctxobs:ctxobs@localhost:55432`), translates the `ctxobs.` prefix to `ctxflow.`, and validates attributes against the JSON Schema and span names against the registry. It also counts content attributes (expected 0). It fails on any error or content attribute. `--known-defects` (used by the make target) lists the documented spike defects separately; today only `ctxflow.turn` as a string.
 
 Change the YAML, run `make gen` and commit the registry and the outputs together. Never edit the outputs by hand.
+
+## ctxflow-otel (Python)
+
+```python
+import ctxflow_otel
+
+ctxflow_otel.init()  # idempotent; returns the TracerProvider
+```
+
+`init()` installs a `TracerProvider` (resource with `service.name` plus `telemetry.distro.name/version`), an OTLP/HTTP exporter behind a `BatchSpanProcessor`. Propagators are left to `OTEL_PROPAGATORS` (default `tracecontext,baggage`). If an SDK `TracerProvider` is already the global one, `init()` adds the processors to it (with a warning); a non-SDK provider is an error. Configuration comes only from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, ...) and:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CTXFLOW_CUSTODY` | `on` | Content custody on/off (placeholder until the custody processor lands) |
+| `CTXFLOW_HMAC_KEY` | unset | Secret used to hash content under custody |
+
+`IdentityProcessor` copies these baggage entries to every span at start. The baggage key is the span attribute key:
+
+| Baggage key / attribute | Type |
+|---|---|
+| `session.id`, `gen_ai.conversation.id`, `user.id` | string |
+| `ctxflow.turn` | `int` in [0, 2^63-1] (anything else is skipped, one warning logged) |
+
+String values longer than 256 characters are skipped with one warning. Trust boundary: identity comes from incoming baggage, so it is as trustworthy as the caller that sent it. Do not use it for authorization.
+
+With an existing `TracerProvider`, call `ctxflow_otel.add_processors(provider)` instead of `init()` (idempotent per provider).
