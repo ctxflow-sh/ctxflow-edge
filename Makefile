@@ -1,4 +1,4 @@
-.PHONY: install lint typecheck fmt gen gen-check check collector collector-run
+.PHONY: install lint typecheck fmt gen gen-check check collector collector-validate collector-run
 
 install:
 	uv sync --all-packages
@@ -22,6 +22,8 @@ gen-check:
 
 check: lint typecheck gen-check
 
+# Collector version: change together in this file, collector/builder-config.yaml
+# (dist.version and every gomod) and the OCB_VERSION ARG in collector/Dockerfile.
 OCB_VERSION := 0.165.0
 COLLECTOR_BIN := collector/build/ctxflow-collector
 
@@ -29,5 +31,10 @@ collector:
 	GOBIN=$(CURDIR)/collector/bin go install go.opentelemetry.io/collector/cmd/builder@v$(OCB_VERSION)
 	cd collector && bin/builder --config builder-config.yaml
 
+collector-validate: collector
+	CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x $(COLLECTOR_BIN) validate --config collector/config.gateway.yaml
+
 collector-run: collector
+	@test -n "$$CTXFLOW_CORE_ENDPOINT" || { echo "CTXFLOW_CORE_ENDPOINT is empty"; exit 1; }
+	@test -n "$$CTXFLOW_API_KEY" || { echo "CTXFLOW_API_KEY is empty"; exit 1; }
 	$(COLLECTOR_BIN) --config collector/config.gateway.yaml

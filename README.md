@@ -31,7 +31,8 @@ CI runs `make lint`, `make typecheck` and `make gen-check` on every push to `mai
 
 ```sh
 make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
-make collector-run   # runs it with collector/config.gateway.yaml
+make collector-run   # runs it with collector/config.gateway.yaml (fails if an env var is empty)
+make collector-validate  # validates the gateway config
 docker build -f collector/Dockerfile -t ctxflow-collector .   # optional, distroless
 ```
 
@@ -39,8 +40,14 @@ Gateway mode (`collector/config.gateway.yaml`): OTLP (gRPC `:4317`, HTTP `:4318`
 
 | Env var | Meaning |
 |---|---|
-| `CTXFLOW_CORE_ENDPOINT` | Base URL of ctxflow-core (OTLP/HTTP), e.g. `https://core.example.com` |
+| `CTXFLOW_CORE_ENDPOINT` | Base URL of ctxflow-core (OTLP/HTTP), e.g. `https://core.example.com`. `https://` is mandatory outside dev (`tls.insecure: false`) |
 | `CTXFLOW_API_KEY` | Project key, sent as `Authorization: Bearer <key>` |
+
+Operational notes:
+- Both variables must be non-empty. `make collector-run` checks this; the distroless image has no shell, so there you must check it yourself before `docker run`.
+- Run the gateway in a private network only: the OTLP receivers have no auth or TLS yet.
+- Give the container a memory limit (`docker run --memory ...`): `memory_limiter` uses `limit_percentage`, which needs a limit to be meaningful.
+- Collector version changes in three places together: `collector/builder-config.yaml`, `OCB_VERSION` in the `Makefile` and the `OCB_VERSION` ARG in `collector/Dockerfile`.
 
 ## Semantic conventions
 

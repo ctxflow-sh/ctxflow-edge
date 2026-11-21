@@ -22,8 +22,10 @@ processors:
   # between memory_limiter and batch.
 
 exporters:
-  otlphttp/core:
+  otlp_http/core:
     endpoint: ${env:CTXFLOW_CORE_ENDPOINT}
+    tls:
+      insecure: false
     headers:
       Authorization: Bearer ${env:CTXFLOW_API_KEY}
 
@@ -34,4 +36,4 @@ service:
       receivers: [otlp]
       # T3 SLOT: add custody processors between memory_limiter and batch.
       processors: [memory_limiter, batch]
-      exporters: [otlphttp/core]
+      exporters: [otlp_http/core]
