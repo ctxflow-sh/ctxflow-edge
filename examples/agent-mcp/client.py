@@ -6,15 +6,15 @@ Run it as `ctxflow-instrument python client.py stdio` (it spawns the server) or
 
 import argparse
 import asyncio
-import os
 import sys
 from pathlib import Path
 
+import ctxflow_otel
 from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
 from ctxflow_otel import conversation
+from ctxflow_otel.mcp import child_env
 from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
-from mcp.client.streamable_http import streamablehttp_client
+from mcp.client import stdio, streamable_http
 from mcp.shared.message import SessionMessage
 from mcp.types import TextContent
 from opentelemetry import trace
@@ -35,7 +35,11 @@ async def call_tool(
         return block.text if isinstance(block, TextContent) else ""
 
 
-async def run(transport: str) -> None:
+# Access the transports as module attributes (not `from ... import stdio_client`): the
+# instrumentation replaces them in their module, so a name imported before `init()` would be stale.
+
+
+async def run(transport: str, use_init: bool) -> None:
     """One agent turn: span + baggage identity + one MCP tool call."""
     with (
         conversation("conv-42", user_id="user-7", session_id="sess-1", turn=3),
@@ -43,25 +47,28 @@ async def run(transport: str) -> None:
     ):
         if transport == "stdio":
             server = Path(__file__).with_name("server.py")
-            # `stdio_client` passes only a small default environment: forward the OTEL_* and
-            # CTXFLOW_* variables. A stdio server is killed when the client closes, so export
-            # fast (default batch delay is 5 s and would lose the last spans).
-            env = {k: v for k, v in os.environ.items() if k.startswith(("OTEL_", "CTXFLOW_"))}
-            env.setdefault("OTEL_BSP_SCHEDULE_DELAY", "200")
+            # `child_env` forwards OTEL_*/CTXFLOW_* (secrets too: trusted server only) and sets a
+            # short export delay/timeout: on close the SDK waits 2 s, then SIGTERMs the server.
             params = StdioServerParameters(
-                command="ctxflow-instrument", args=[sys.executable, str(server)], env=env
+                command=sys.executable if use_init else "ctxflow-instrument",
+                args=[str(server), "--init"] if use_init else [sys.executable, str(server)],
+                env=child_env("agent-mcp-server"),
             )
-            async with stdio_client(params) as (read, write):
+            async with stdio.stdio_client(params) as (read, write):
                 print(await call_tool(read, write))
         else:
-            async with streamablehttp_client(HTTP_URL) as (read, write, _):
+            async with streamable_http.streamablehttp_client(HTTP_URL) as (read, write, _):
                 print(await call_tool(read, write))
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--init", action="store_true", help="ctxflow_otel.init() in process")
     parser.add_argument("transport", choices=["stdio", "http"])
-    asyncio.run(run(parser.parse_args().transport))
+    args = parser.parse_args()
+    if args.init:
+        ctxflow_otel.init()
+    asyncio.run(run(args.transport, args.init))
 
 
 if __name__ == "__main__":
