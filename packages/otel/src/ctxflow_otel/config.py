@@ -14,8 +14,10 @@ class Config:
     """ctxflow settings. Standard `OTEL_*` variables are handled by the OpenTelemetry SDK itself.
 
     Variables:
-        CTXFLOW_CUSTODY: `on` (default) or `off`. Placeholder until the custody processor exists.
-        CTXFLOW_HMAC_KEY: secret used to hash content under custody.
+        CTXFLOW_CUSTODY: `on` (default) or `off`. When on, content never leaves
+            the process (see `custody`).
+        CTXFLOW_HMAC_KEY: secret for the HMAC-SHA256 that replaces dropped content.
+            Without it only lengths are kept.
     """
 
     custody: bool = True

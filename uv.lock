@@ -284,8 +284,8 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "ctxflow-semconv", editable = "packages/semconv" },
-    { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.30,<2" },
-    { name = "opentelemetry-sdk", specifier = ">=1.30,<2" },
+    { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.40,<2" },
+    { name = "opentelemetry-sdk", specifier = ">=1.40,<2" },
 ]
 
 [[package]]
