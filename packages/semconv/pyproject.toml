@@ -1,0 +1,11 @@
+[project]
+name = "ctxflow-semconv"
+version = "0.0.0"
+description = "ctxflow semantic conventions: C1-C7 constants, JSON Schema and dialect maps."
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"

@@ -1,0 +1,32 @@
+[project]
+name = "ctxflow-edge"
+version = "0.0.0"
+description = "ctxflow edge: everything that runs in the customer's environment"
+requires-python = ">=3.12"
+dependencies = ["ctxflow-semconv", "ctxflow-otel", "ctxflow-edge-worker"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+ctxflow-semconv = { workspace = true }
+ctxflow-otel = { workspace = true }
+ctxflow-edge-worker = { workspace = true }
+
+[dependency-groups]
+dev = ["mypy>=2.4.1", "ruff>=0.17.5"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["packages"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
