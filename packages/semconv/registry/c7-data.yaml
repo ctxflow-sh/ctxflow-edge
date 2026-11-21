@@ -1,0 +1,114 @@
+contract: C7
+title: SQL and API reads (one span per read, ids and versions, never rows)
+attributes:
+  - name: DATA_KIND
+    key: ctxflow.data.kind
+    type: string
+    enum: DataKind
+    brief: Kind of client system the tool result came from.
+  - name: DATA_SOURCE
+    key: ctxflow.data.source
+    type: string
+    brief: Table or endpoint template, e.g. client.orders or GET /customers/{id}.
+  - name: DATA_RECORD_IDS
+    key: ctxflow.data.record_ids
+    type: string[]
+    brief: Primary keys or resource ids read.
+  - name: DATA_RECORD_VERSIONS
+    key: ctxflow.data.record_versions
+    type: string[]
+    brief: Row version or ETag of each record, same order as the ids.
+  - name: DATA_RECORD_TAGS
+    key: ctxflow.data.record_tags
+    type: string
+    brief: JSON object {id -> HMAC tags of its values}.
+  - name: DATA_RESULT_HASH
+    key: ctxflow.data.result_hash
+    type: string
+    brief: sha256 of the canonical result.
+  - name: DATA_QUERY_HASH
+    key: ctxflow.data.query_hash
+    type: string
+    brief: sha256 of the SQL text or the request line.
+  - name: DATA_ROW_COUNT
+    key: ctxflow.data.row_count
+    type: int
+    brief: Rows or resources returned.
+  - name: DATA_TRUNCATED
+    key: ctxflow.data.truncated
+    type: bool
+    brief: The row cap was hit.
+  - name: DATA_STATUS
+    key: ctxflow.data.status
+    type: string
+    enum: DataStatus
+    brief: Outcome of the read.
+  - name: USAGE_RECORD_IDS
+    key: ctxflow.usage.record_ids
+    type: string[]
+    brief: Record ids that the usage evaluator scored.
+  - name: USAGE_USED_RECORD_IDS
+    key: ctxflow.usage.used_record_ids
+    type: string[]
+    brief: Record ids with a score at or above the threshold.
+  - name: USAGE_STALE_RECORDS
+    key: ctxflow.usage.stale_records
+    type: string[]
+    brief: Records that changed before the turn ended, as <read span id>:<record id>.
+  - name: USAGE_UNKNOWN_RECORDS
+    key: ctxflow.usage.unknown_records
+    type: string[]
+    brief: Records whose currency could not be determined.
+values:
+  - name: USAGE_METHOD_VALUE_MATCH
+    value: value-match-v1
+    brief: Usage method for records.
+  - name: SQLCOMMENT_TRACEPARENT
+    value: traceparent
+    brief: Key of the sqlcommenter tag in the database log.
+enums:
+  - name: DataKind
+    brief: Kind of client system a tool result came from.
+    members:
+      - name: SQL
+        value: sql
+        brief: SQL database.
+      - name: API
+        value: api
+        brief: REST API.
+  - name: DataStatus
+    brief: Outcome of a data read.
+    members:
+      - name: OK
+        value: OK
+        brief: Succeeded with rows.
+      - name: EMPTY
+        value: EMPTY
+        brief: Succeeded without rows, or 404.
+      - name: DENIED
+        value: DENIED
+        brief: Permission denied (SQL privilege, HTTP 401/403).
+      - name: ERROR
+        value: ERROR
+        brief: Any other failure.
+  - name: DataOmissionKind
+    brief: C5 omissions of SQL and API tool results.
+    members:
+      - name: EMPTY_RESULT
+        value: empty_result
+        brief: The read succeeded and returned nothing.
+      - name: TRUNCATED_RESULT
+        value: truncated_result
+        brief: Row cap hit, the agent saw part of the data.
+      - name: PERMISSION_DENIED
+        value: permission_denied
+        brief: The role cannot read what the agent asked for.
+      - name: STALE_DATA
+        value: stale_data
+        brief: A record read changed before the turn ended.
+      - name: TOOL_FAILED
+        value: tool_failed
+        brief: The read failed for another reason.
+      - name: CONTEXT_IGNORED
+        value: context_ignored
+        brief: A record read whose values the answer never uses.

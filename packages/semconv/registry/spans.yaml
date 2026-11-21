@@ -1,0 +1,47 @@
+title: Span names emitted by ctxflow components or read by the reconciler
+spans:
+  - name: AGENT_TURN_SPAN
+    value: agent.turn
+    brief: One turn of the agent.
+  - name: AGENT_TOOL_CALL_SPAN
+    value: agent.tool_call
+    brief: Tool call seen on the agent side.
+  - name: RETRIEVAL_SPAN
+    value: retrieval
+    brief: Retrieval span (OpenInference RETRIEVER).
+  - name: MCP_TOOL_SPAN_FMT
+    value: mcp.tool {name}
+    brief: MCP server span of a tool call.
+  - name: INGRESS_SPAN
+    value: ingress.request
+    brief: Ingress proxy span; identity from the mapping file.
+  - name: N8N_EXECUTION_SPAN
+    value: ctxflow.n8n.execution
+    brief: n8n connector span with the identity of an execution.
+  - name: N8N_NODE_SPAN
+    value: node.execute
+    brief: n8n node span.
+  - name: N8N_WORKFLOW_SPAN
+    value: workflow.execute
+    brief: n8n workflow span.
+  - name: INGEST_RUN_SPAN
+    value: ingest.run
+    brief: One ingestion run over a corpus version.
+  - name: INGEST_DOCUMENT_SPAN
+    value: ingest.document
+    brief: Ingestion of one document.
+  - name: INGEST_PARSE_SPAN
+    value: ingest.parse
+    brief: Parse of one document.
+  - name: INGEST_CHUNK_SPAN
+    value: ingest.chunk
+    brief: Chunking of one document.
+  - name: INGEST_EMBED_SPAN
+    value: ingest.embed
+    brief: Embedding of the chunks of one document.
+  - name: INGEST_UPSERT_SPAN
+    value: ingest.upsert
+    brief: Write of the chunks of one document to the index.
+  - name: INGEST_DELETE_SPAN
+    value: ingest.delete
+    brief: Removal of the chunks of a deleted document.

@@ -1,0 +1,74 @@
+contract: C5
+title: Context usage and omissions
+attributes:
+  - name: USAGE_CHUNK_IDS
+    key: ctxflow.usage.chunk_ids
+    type: string[]
+    brief: Retrieved chunk ids that the usage evaluator scored.
+  - name: USAGE_SCORES
+    key: ctxflow.usage.scores
+    type: double[]
+    brief: Usage score of each id, same order as the ids.
+  - name: USAGE_USED_CHUNK_IDS
+    key: ctxflow.usage.used_chunk_ids
+    type: string[]
+    brief: Chunk ids with a score at or above the threshold.
+  - name: USAGE_METHOD
+    key: ctxflow.usage.method
+    type: string
+    brief: Usage scoring method and version.
+  - name: USAGE_THRESHOLD
+    key: ctxflow.usage.threshold
+    type: double
+    brief: Score at or above which a chunk or record counts as used.
+  - name: USAGE_COMPLETE
+    key: ctxflow.usage.complete
+    type: bool
+    brief: All expected retrievals of the turn were found.
+  - name: USAGE_EXPECTED_RETRIEVALS
+    key: ctxflow.usage.expected_retrievals
+    type: int
+    brief: Retrievals the agent reported in the turn.
+  - name: USAGE_FOUND_RETRIEVALS
+    key: ctxflow.usage.found_retrievals
+    type: int
+    brief: Retrievals the usage evaluator found.
+values:
+  - name: USAGE_METHOD_LEXICAL
+    value: lexical-overlap-v1
+    brief: Usage method for chunks.
+spans:
+  - name: USAGE_SPAN_NAME
+    value: ctxflow.usage
+    brief: Span emitted by the usage evaluator after each turn.
+enums:
+  - name: OmissionKind
+    brief: Observable context omissions computed from traces.
+    members:
+      - name: NO_RETRIEVAL
+        value: no_retrieval
+        brief: Turn without any retrieval span.
+      - name: CONTEXT_IGNORED
+        value: context_ignored
+        brief: Retrieved chunk with a score below the threshold.
+      - name: TOOL_FAILED
+        value: tool_failed
+        brief: Action span with status ERROR.
+      - name: STALE_CONTEXT
+        value: stale_context
+        brief: Retrieved chunk whose source changed before the turn (C6).
+      - name: UNATTRIBUTED
+        value: unattributed
+        brief: Retrieval or action span without session or user.
+  - name: Confidence
+    brief: Confidence of a reconstructed link.
+    members:
+      - name: VERIFIED
+        value: verified
+        brief: Ids match the C1 metadata of a chunk valid at t (DB log, traceparent).
+      - name: OBSERVED
+        value: observed
+        brief: Ids only match the observer history (DB log, time window).
+      - name: UNRESOLVED
+        value: unresolved
+        brief: Ids match nothing known.

@@ -1,0 +1,25 @@
+contract: C2
+title: Chunk id mode (ingest spans and chunk metadata)
+attributes:
+  - name: ID_MODE
+    key: ctxflow.id_mode
+    type: string
+    enum: IdMode
+    brief: How the chunk ids of the index are produced.
+values:
+  - name: NAMESPACE_NAME
+    value: ctxflow
+    brief: Seed of the uuid5 namespace for deterministic chunk ids.
+enums:
+  - name: IdMode
+    brief: Which index a chunk lives in, i.e. how its id is produced.
+    members:
+      - name: DEFAULT
+        value: default
+        brief: Ids from the ingestion framework defaults (random).
+      - name: DETERMINISTIC
+        value: deterministic
+        brief: uuid5 of source id, source version, chunker version and chunk index.
+      - name: UNSTRUCTURED
+        value: unstructured
+        brief: Ids from a third-party ingestion stack, not from us.

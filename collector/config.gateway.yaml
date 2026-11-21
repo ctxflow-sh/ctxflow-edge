@@ -1,0 +1,53 @@
+# ctxflow collector, gateway mode: receives OTLP and forwards traces to ctxflow-core.
+# Env: CTXFLOW_CORE_ENDPOINT (e.g. https://core.example.com), CTXFLOW_API_KEY (project key),
+# CTXFLOW_HMAC_KEY (custody HMAC key, at least 32 bytes; the collector does not start without it).
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+  batch: {}
+  # transform/custody_pre and transform/custody are defined in generated/custody.yaml (load it with
+  # a second --config).
+  # redaction/custody only turns the values of `ctxflow.custody.hmac.*` into hex HMAC-SHA256 (keyed).
+  # allow_all_keys keeps every key; no blocked_values or sanitizers are set, so no other value is
+  # touched. A value that is already 64 hex chars (an HMAC from the SDK custody) is left as is.
+  redaction/custody:
+    allow_all_keys: true
+    blocked_key_patterns: ['^ctxflow\.custody\.hmac\.']
+    allowed_values: ['^[0-9a-f]{64}$']
+    hash_function: hmac-sha256
+    hmac_key: ${env:CTXFLOW_HMAC_KEY}
+    summary: silent
+
+exporters:
+  otlp_http/core:
+    endpoint: ${env:CTXFLOW_CORE_ENDPOINT}
+    tls:
+      insecure: false
+    headers:
+      Authorization: Bearer ${env:CTXFLOW_API_KEY}
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      # Order matters: pre copies the values, redaction HMACs the copies, custody deletes content.
+      processors: [memory_limiter, transform/custody_pre, redaction/custody, transform/custody, batch]
+      exporters: [otlp_http/core]
+    # There is no logs or metrics pipeline. Any pipeline added here MUST list the custody chain
+    # (transform/custody_pre, redaction/custody, transform/custody) before batch. Log bodies and log
+    # attributes are not covered yet: the generated statements are for traces only.

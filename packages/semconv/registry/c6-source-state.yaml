@@ -1,0 +1,15 @@
+contract: C6
+title: Source publication and staleness
+enums:
+  - name: SourceState
+    brief: Is what the agent was shown still what the source had published at t?
+    members:
+      - name: CURRENT
+        value: current
+        brief: Published hash equals the chunk source hash.
+      - name: STALE
+        value: stale
+        brief: The source changed or was deleted after the chunk was built.
+      - name: UNKNOWN
+        value: unknown
+        brief: No publication seen at t, or the span has no source hash. Never inferred.
