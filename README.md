@@ -182,6 +182,8 @@ Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `param
 - `CTXFLOW_DETERMINISTIC_IDS=on` gives each node `uuid5("ctxflow", source id | version | chunker version | ordinal)`, so re-ingesting the same version keeps the ids. The ordinal is `<document id>:<position>` for stable document ids and `h:<content hash>:<k>:<position>` for random (uuid4) ones. The chunker version is `llamaindex-<kind>-<hash of the parser config>`, so any setting that moves chunk boundaries changes the ids. `source_id` and `load_documents` document ids keep the file extension (`a.md`, `a.txt`).
 - Spans: `ingest.run`, `ingest.document`, `ingest.parse` (`load_documents`), `ingest.chunk`, `ingest.embed` and `ingest.upsert`, with ids, hashes and lengths only. `ingest.upsert` runs from the last transformation to the end of the run (vector store write and docstore update). `ingest.delete` is not emitted. A transformation served from the `IngestionPipeline` cache emits no span.
 
+`pip install ctxflow-otel[docling]` (`docling>=2.150,<3`) adds `ingest.parse` for `DocumentConverter.convert`/`convert_all` with the sha256 of the original file, and gives `DoclingReader` documents (`llama-index-readers-docling`) the same C1 so the LlamaIndex extra stamps `DoclingNodeParser` chunks. See `packages/otel/README.md` for limits.
+
 ## Custody in `ctxflow-otel`
 
 `init()`, `ctxflow-instrument` and `attach()` wrap the exporter in `CustodySpanExporter` (on by default; `CTXFLOW_CUSTODY=off` disables it when a ctxflow collector in your network strips the content). Every span is rebuilt just before export, so no content attribute leaves the process:

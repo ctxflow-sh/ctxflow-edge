@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from importlib.metadata import version
+from pathlib import Path
 from typing import Final
 
 from ctxflow_semconv import (
@@ -36,16 +37,20 @@ from opentelemetry.util.types import AttributeValue
 
 __all__ = [
     "NAMESPACE",
+    "SOURCE_ROOT_ENV",
     "SOURCE_VERSION_ENV",
     "ChunkSource",
     "chunk_id",
     "fallback_source_version",
     "chunk_metadata",
     "current_source_version",
+    "is_random_id",
     "ingest_span",
     "ingest_tracer",
+    "relative_source",
     "set_chunks",
     "set_parse_chars",
+    "sha256_file",
     "sha256_hex",
     "source_version",
     "warn_once",
@@ -53,6 +58,7 @@ __all__ = [
 ]
 
 SOURCE_VERSION_ENV: Final = "CTXFLOW_SOURCE_VERSION"
+SOURCE_ROOT_ENV: Final = "CTXFLOW_SOURCE_ROOT"
 NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_DNS, NAMESPACE_NAME)  # ADR-012: seed "ctxflow"
 
 _log = logging.getLogger(__name__)
@@ -70,10 +76,43 @@ class ChunkSource:
     source_hash: str
 
 
-def sha256_hex(data: bytes | str) -> str:
+def sha256_hex(data: bytes | str | memoryview) -> str:
     """sha256 of the original document (text is hashed as UTF-8)."""
     raw = data.encode("utf-8") if isinstance(data, str) else data
     return hashlib.sha256(raw).hexdigest()
+
+
+def sha256_file(path: str | Path) -> str:
+    """sha256 of the bytes of a file (read in blocks)."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while block := handle.read(1 << 20):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def is_random_id(node_id: str) -> bool:
+    """True for a canonical uuid4 string (what LlamaIndex generates when no document id is given).
+
+    Hex digests, uuid5 and the non-canonical forms (braces, urn, no dashes, uppercase) do not
+    count. A uuid4 that the user stored as their own `id_` counts as random: the content ordinal
+    used for it is stable anyway.
+    """
+    try:
+        return uuid.UUID(node_id).version == 4 and str(uuid.UUID(node_id)) == node_id
+    except ValueError:
+        return False
+
+
+def relative_source(path: object) -> str | None:
+    """`path` relative to `CTXFLOW_SOURCE_ROOT` (POSIX, extension kept), or None."""
+    root = os.environ.get(SOURCE_ROOT_ENV)
+    if not root or not isinstance(path, str | Path):
+        return None
+    try:
+        return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
+    except ValueError:
+        return None
 
 
 @contextmanager
