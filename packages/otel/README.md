@@ -53,6 +53,18 @@ Limits:
 - `ingest.parse` is a root span: `load_documents` runs before the pipeline. No `ingest.delete` span (LlamaIndex has no hook).
 - Only llama-index-core 0.14.x is tested.
 
+## Ingestion (Docling)
+
+`pip install "ctxflow-otel[docling]"` (docling 2.150+, tested on 2.151.1). `init()` or `ctxflow-instrument` wraps, when Docling is imported, the public `DocumentConverter.convert_all` (`convert` calls it) and, if `llama-index-readers-docling` is installed, `DoclingReader.lazy_load_data`.
+
+- Each converted file gets an `ingest.parse` span: `ctxflow.source_id` (path relative to `CTXFLOW_SOURCE_ROOT`, extension kept; the file name if outside the root), `ctxflow.source_hash` (sha256 of the ORIGINAL file bytes, not of the converted text) and `ctxflow.parse.chars` (length of the Markdown export; size only). A failed conversion marks the span as an error.
+- With `DoclingReader` (markdown or JSON export) each Document gets `ctxflow.source_id` and `ctxflow.source_hash` in its metadata (hidden from embeddings and LLMs; your `extra_info` wins) and, if its id is random, the source id as its id. The LlamaIndex extra then stamps the chunks of `DoclingNodeParser` with the hash of the original file and, with `CTXFLOW_DETERMINISTIC_IDS=on`, stable ids. The chunker version is `llamaindex-docling-<chunker kind>-<hash>` (hash of `max_tokens`, tokenizer model, `merge_peers`... of the Docling chunker), joined with `/` to other parsers in a chain.
+
+Limits:
+- Without LlamaIndex nothing stamps the chunks of `HybridChunker` or other Docling chunkers: only `ingest.parse` is emitted. `ctxflow_otel.ingest.docling.source_metadata(path)` returns the C1 keys for your own chunks.
+- Sources that are URLs get the span without `source_id`/`source_hash`. `convert_string` and the pairing of results with sources inside ZIP archives are not covered.
+- `ctxflow.parse.chars` costs one extra Markdown export per document.
+
 ## Custody guarantee
 
 With custody on (default, `CTXFLOW_CUSTODY=on`), prompts, completions, messages, document text and tool arguments and results never leave the process towards ctxflow: the value is removed and only its length in bytes (plus an HMAC-SHA256 if `CTXFLOW_HMAC_KEY` is set) is sent. User JSON such as `metadata` keeps only allowed keys. A span that cannot be redacted is dropped (fail closed). This holds at all three levels. Other exporters of the same provider are not changed: set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`).
