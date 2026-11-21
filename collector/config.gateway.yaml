@@ -18,8 +18,7 @@ processors:
     limit_percentage: 80
     spike_limit_percentage: 25
   batch: {}
-  # T3 SLOT: custody processors (redaction, transform, attributes) go here,
-  # between memory_limiter and batch.
+  # transform/custody is defined in generated/custody.yaml (load it with a second --config).
 
 exporters:
   otlp_http/core:
@@ -34,6 +33,6 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      # T3 SLOT: add custody processors between memory_limiter and batch.
-      processors: [memory_limiter, batch]
+      # Every pipeline that leaves the gateway needs transform/custody before batch.
+      processors: [memory_limiter, transform/custody, batch]
       exporters: [otlp_http/core]
