@@ -1,0 +1,32 @@
+{
+  "metrics": {
+    "excess_docs.more_doc_than_code": 10,
+    "excess_docs.over_15_lines": 1,
+    "jscpd.clones": 2,
+    "jscpd.duplicated_pct": 0.33,
+    "pip_audit.vulns": 0,
+    "ruff.C901": 7,
+    "ruff.D101": 6,
+    "ruff.D102": 8,
+    "ruff.D103": 7,
+    "ruff.D105": 4,
+    "ruff.D107": 5,
+    "ruff.PERF401": 5,
+    "ruff.PLC0206": 1,
+    "ruff.PLC0415": 34,
+    "ruff.PLE0604": 1,
+    "ruff.PLR0912": 2,
+    "ruff.PLR0913": 8,
+    "ruff.PLR0915": 2,
+    "ruff.PLR0917": 5,
+    "ruff.PLR2004": 2,
+    "ruff.PLW0603": 1,
+    "ruff.PLW1510": 1,
+    "ruff.RUF005": 1,
+    "ruff.RUF022": 1,
+    "ruff.RUF036": 1,
+    "ruff.RUF100": 5,
+    "vulture.findings": 2
+  },
+  "vulnerabilities": []
+}
