@@ -80,16 +80,8 @@ run was checked, on the raw spans of the in-memory exporter, before any custody 
 - **M2 definition detail:** a single forced re-ingest of v1, as the spike did. The spike's 87 (not 88)
   is reproduced; I did not investigate which chunk is left out.
 
-## Findings (not fixed here, out of T5 scope)
+## Findings (library behaviour, not the extras)
 
-- **Circular import in the LlamaIndex extra:** after `ctxflow_otel.init()`, importing
-  `ctxflow_otel.ingest.llamaindex` before `llama_index.core` fails with `partially initialized module
-  ... has no attribute 'install_handler'` (the post-import hook of `llama_index.core` fires while
-  `ctxflow_otel.ingest.llamaindex` is still importing it). This is the order the README level 1
-  shows (`init()`, then `from ctxflow_otel.ingest.llamaindex import ctxflow_transformations`).
-  `run_llamaindex.py` imports `llama_index.core` first as a workaround.
-- `source_version` is imported from `ctxflow_otel.ingest.common`; it is not in
-  `ctxflow_otel.ingest.llamaindex.__all__`, although the README names it next to the LlamaIndex API.
 - `unstructured_ingest.processes.connectors` must be imported before `Pipeline.from_configs`
   (empty destination registry otherwise), and `destination_connection_config` must be left out of
   `from_configs` for the local destination (library behaviour, not the extra).

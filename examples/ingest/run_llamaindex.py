@@ -32,9 +32,6 @@ def main() -> None:
     import ctxflow_otel  # after the environment: init() reads it
 
     provider = ctxflow_otel.init()
-    # Import LlamaIndex before `ctxflow_otel.ingest.llamaindex`: the other order is a circular
-    # import in the extra (see RESULTS.md, "Findings").
-    import llama_index.core  # noqa: F401
     from ingest_metrics import Ledger, SpanCapture, vector_store_snapshot
     from ingest_pipeline import LocalIndex, ingest_version
 
