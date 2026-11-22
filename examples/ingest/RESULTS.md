@@ -13,7 +13,7 @@ uv run python examples/ingest/run_llamaindex.py --ids deterministic --level 0   
 The spike scenario (`make ingest-all`: v1, v1 again, v2, v3) on the corpus of
 `~/archive/ctxflow-spike/corpus` (copied to `corpus/`, 284 KB, invented content, no secrets; the
 archive is not modified). The pipeline code has no spans, no C1 metadata and no id code
-(`measure.py` greps it: 0 calls to `start_as_current_span`, `start_span` or `ingest_span`).
+(`measure.py` greps the pipeline code for span, tracer and C1 code, and checks that every `ingest.*` span has the extras' tracer as instrumentation scope).
 
 | File | Role |
 |---|---|
@@ -44,14 +44,21 @@ are still in the index, with the same id, after it / chunks of that version befo
 (1) Spike Unstructured scenario: md + pdf + docx, `source_version` = file mtime, pgvector. Not
 comparable (see differences).
 
-The LlamaIndex numbers equal the spike's exactly, including 88 live chunks after v3 and 87 chunks
-in the re-ingest of v1.
+The LlamaIndex numbers equal the spike's exactly, including 88 live chunks after v3 and the 87
+chunks of v1 in the re-ingest. `measure.py` exits 1 if any M1 is not 100 %, a deterministic M2 is
+not 100 %, a LlamaIndex row differs from the spike, there is a custody leak, an `ingest.*` span
+comes from another tracer than the extras (`ctxflow_otel.ingest`), or the pipeline code has span,
+tracer or C1 code.
 
-Spans per run (same in every LlamaIndex mode and level): `ingest.run` 4, `ingest.parse` 57,
-`ingest.chunk` 39, `ingest.embed` 4, `ingest.upsert` 4. Unstructured: `ingest.run` 4,
+Spans per run, LlamaIndex level 0 (same in every mode): `ingest.run` 4, `ingest.parse` 57,
+`ingest.chunk` 39, `ingest.embed` 4, `ingest.upsert` 4. Level 1 runs with the level-0 handler
+uninstalled, so only `ctxflow_transformations` stamps chunks: C1, ids and `ingest.chunk` (39) are
+the same, and `ingest.parse` (57) comes from `load_documents`. There are no `ingest.run`, `embed`
+or `upsert` spans, because those come from the level-0 handler. Unstructured: `ingest.run` 4,
 `ingest.parse` 49, `ingest.chunk` 49, `ingest.upsert` 49. Custody check: 0 content keys on any
-span and 0 spans whose values hold the first 40 characters of any chunk text (every chunk of every
-run was checked, on the raw spans of the in-memory exporter, before any custody exporter).
+span, event or link, and no value shares a 32-character window (overlapping, whitespace
+normalized) with the text of any chunk (every chunk of every run, on the raw spans of the in-memory
+exporter, before any custody exporter).
 
 ## Differences from the spike (honest notes)
 
@@ -77,8 +84,8 @@ run was checked, on the raw spans of the in-memory exporter, before any custody 
   (the version is in the id), which is why M1's denominator (263) is larger than the default one (109):
   the library's own default ids do not depend on the version. M2 is 100 % in default mode as well
   because the pipeline re-hashes ids from content (as measured in the Unstructured mini-spike).
-- **M2 definition detail:** a single forced re-ingest of v1, as the spike did. The spike's 87 (not 88)
-  is reproduced; I did not investigate which chunk is left out.
+- **87 and 88:** 87 is all the chunks of v1 in the index before the forced re-ingest of v1 (the
+  `before` snapshot). 88 is the number of live chunks after v3.
 
 ## Findings (library behaviour, not the extras)
 

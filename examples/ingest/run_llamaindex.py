@@ -32,6 +32,11 @@ def main() -> None:
     import ctxflow_otel  # after the environment: init() reads it
 
     provider = ctxflow_otel.init()
+    if args.level == 1:
+        # Level 1 alone: drop the level-0 handler so the rows prove `ctxflow_transformations`.
+        from ctxflow_otel.ingest import LlamaIndexIngestInstrumentor
+
+        LlamaIndexIngestInstrumentor().uninstrument()
     from ingest_metrics import Ledger, SpanCapture, vector_store_snapshot
     from ingest_pipeline import LocalIndex, ingest_version
 
@@ -72,6 +77,7 @@ def main() -> None:
                 "live_chunks": len(vector_store_snapshot(index.vector_path)),
                 "spans": capture.counts(),
                 "custody_leaks": capture.leaks(texts),
+                "span_scopes": capture.scopes(),
                 "m2_per_reingest": ledger.reingests,
             }
         )

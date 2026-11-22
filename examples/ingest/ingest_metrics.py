@@ -12,6 +12,7 @@ from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+WINDOW = 32  # characters of chunk text that must never appear in a span
 Snapshot = Mapping[str, Mapping[str, Any]]  # chunk id -> chunk metadata
 
 
@@ -53,6 +54,16 @@ def vector_store_snapshot(path: Path) -> Snapshot:
     return {chunk_id: metadata.get(chunk_id, {}) for chunk_id in stored["embedding_dict"]}
 
 
+def chunk_snapshot(chunks: Iterable[Mapping[str, Any]]) -> Snapshot:
+    """Chunks as written by Unstructured (element dicts): element id -> C1 metadata."""
+    return {
+        str(chunk["element_id"]): {
+            key: chunk["metadata"].get(key) for key in (SOURCE_ID, SOURCE_VERSION)
+        }
+        for chunk in chunks
+    }
+
+
 def format_ratio(hits: int, total: int) -> str:
     """`hits/total = pct %`."""
     return f"{hits}/{total} = {100 * hits / total:.1f} %" if total else "0/0"
@@ -74,17 +85,48 @@ class SpanCapture:
         names = Counter(s.name for s in self.spans() if s.name.startswith("ingest."))
         return dict(sorted(names.items()))
 
+    def scopes(self) -> list[str]:
+        """Instrumentation scope names of the `ingest.*` spans (one name: ctxflow's own tracer)."""
+        names = {
+            s.instrumentation_scope.name if s.instrumentation_scope else ""
+            for s in self.spans()
+            if s.name.startswith("ingest.")
+        }
+        return sorted(names)
+
     def leaks(self, chunk_texts: Iterable[str]) -> list[str]:
-        """Custody check: span keys that are content keys, or values that hold chunk text."""
-        probes = {t.strip()[:40] for t in chunk_texts if len(t.strip()) >= 20}
+        """Custody check over span, event and link attributes.
+
+        Reports content keys, and any value that shares a 32-character window (whitespace
+        normalized, windows overlap) with the text of any chunk.
+        """
+        windows: set[str] = set()
+        for text in chunk_texts:
+            flat = " ".join(text.split())
+            if len(flat) < WINDOW:
+                windows.add(flat)  # a whole short chunk
+            windows.update(flat[i : i + WINDOW] for i in range(len(flat) - WINDOW + 1))
+        windows.discard("")
         found: list[str] = []
         for span in self.spans():
-            for key, value in (span.attributes or {}).items():
-                if is_content_key(key):
-                    found.append(f"{span.name}: content key {key}")
-                strings = [value] if isinstance(value, str) else []
-                if isinstance(value, tuple):
-                    strings = [v for v in value if isinstance(v, str)]
-                if any(p in s for s in strings for p in probes):
-                    found.append(f"{span.name}: chunk text in {key}")
+            holders: list[tuple[str, Mapping[str, Any]]] = [(span.name, span.attributes or {})]
+            holders += [(f"{span.name} event {e.name}", e.attributes or {}) for e in span.events]
+            holders += [(f"{span.name} link", link.attributes or {}) for link in span.links]
+            for where, attributes in holders:
+                for key, value in attributes.items():
+                    if is_content_key(key):
+                        found.append(f"{where}: content key {key}")
+                    strings = [value] if isinstance(value, str) else []
+                    if isinstance(value, tuple):
+                        strings = [v for v in value if isinstance(v, str)]
+                    for string in strings:
+                        flat = " ".join(string.split())
+                        if (
+                            any(
+                                flat[i : i + WINDOW] in windows
+                                for i in range(len(flat) - WINDOW + 1)
+                            )
+                            or flat in windows
+                        ):
+                            found.append(f"{where}: chunk text in {key}")
         return found

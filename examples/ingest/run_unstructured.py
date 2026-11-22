@@ -87,7 +87,7 @@ def main() -> None:
     provider = ctxflow_otel.init()  # before the first `unstructured` import
 
     from ctxflow_otel.ingest.common import source_version
-    from ingest_metrics import Ledger, SpanCapture, format_ratio
+    from ingest_metrics import Ledger, SpanCapture, chunk_snapshot, format_ratio
 
     capture = SpanCapture(provider)
     ledger = Ledger()
@@ -101,13 +101,7 @@ def main() -> None:
                 run_pipeline(source, scratch / f"work-{step}", output)
             chunks = read_chunks(output)
             texts += [str(chunk["text"]) for chunk in chunks]
-            snapshot = {
-                str(chunk["element_id"]): {
-                    "ctxflow.source_id": chunk["metadata"].get("ctxflow.source_id"),
-                    "ctxflow.source_version": chunk["metadata"].get("ctxflow.source_version"),
-                }
-                for chunk in chunks
-            }
+            snapshot = chunk_snapshot(chunks)
             if rerun:
                 ledger.record_reingest(ledger.seen, snapshot, version)
             ledger.observe(snapshot)
@@ -122,6 +116,7 @@ def main() -> None:
                 "m1_text": format_ratio(m1_hits, m1_total),
                 "spans": capture.counts(),
                 "custody_leaks": capture.leaks(texts),
+                "span_scopes": capture.scopes(),
             }
         )
     )
