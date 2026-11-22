@@ -47,11 +47,9 @@ class BufferStats:
 
 
 def find_root(spans: Iterable[SpanRecord]) -> SpanRecord | None:
-    """The span that closes the turn, only if it is explicitly identifiable as the root.
+    """The turn's root: empty parent or remote-parent flag, else an `agent.turn` span.
 
-    That is a span with an empty parent or the remote-parent flag (a trace continued from another
-    service), with `agent.turn` spans as fallback. A span whose parent just has not arrived yet
-    is NOT a root: it would end the wait while the real root and answer are still to come.
+    A span whose parent has not arrived yet is not a root: it would end the wait too early.
     """
     records = list(spans)
     tops = [r for r in records if not r.parent_id or r.remote_parent]
