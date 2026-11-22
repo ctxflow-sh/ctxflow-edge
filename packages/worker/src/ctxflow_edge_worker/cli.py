@@ -8,7 +8,7 @@ import threading
 from collections.abc import Sequence
 from types import FrameType
 
-from ctxflow_edge_worker.config import ConfigError, WorkerConfig
+from ctxflow_edge_worker.config import ConfigError, UsageConfig, WorkerConfig
 from ctxflow_edge_worker.logs import configure_logging, log_fields
 from ctxflow_edge_worker.usage import runner
 
@@ -32,7 +32,7 @@ def _wait_for_signal() -> threading.Event:
 
 def _run_usage(worker: WorkerConfig) -> int:
     """Run the usage worker until a signal arrives, then flush and exit."""
-    return runner.run(worker, _wait_for_signal())
+    return runner.run(worker, UsageConfig.from_env(), _wait_for_signal())
 
 
 def main(argv: Sequence[str] | None = None) -> int:

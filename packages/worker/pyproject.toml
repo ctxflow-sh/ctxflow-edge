@@ -4,10 +4,20 @@ version = "0.0.0"
 description = "ctxflow edge worker: usage evaluator, observers, MCP gateway and connectors."
 license = "Apache-2.0"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "ctxflow-semconv",
+    "ctxflow-otel",
+    "opentelemetry-proto>=1.40,<2",
+    "opentelemetry-sdk>=1.40,<2",
+    "protobuf>=5",
+]
 
 [project.scripts]
 ctxflow-edge-worker = "ctxflow_edge_worker.cli:main"
+
+[tool.uv.sources]
+ctxflow-semconv = { workspace = true }
+ctxflow-otel = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]

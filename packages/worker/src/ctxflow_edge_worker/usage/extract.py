@@ -1,0 +1,174 @@
+"""Pull the answer text and the retrieved items out of one span's attributes.
+
+Reads the content keys of the dialect maps: OpenInference (`output.value`,
+`llm.output_messages.*`, `retrieval.documents.*`, `reranker.output_documents.*`), OTel GenAI
+(`gen_ai.output.messages`, `gen_ai.retrieval.documents`) and OpenLLMetry's `gen_ai.completion.*`.
+Only the compact result is buffered; the rest of the span is dropped at once.
+"""
+
+import json
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Final
+
+from ctxflow_semconv import GEN_AI_CONVERSATION_ID, SESSION_ID, TURN, USER_ID
+
+__all__ = ["Doc", "Identity", "RawSpan", "SpanRecord", "extract"]
+
+_DOC_KEY: Final = re.compile(
+    r"(?:retrieval\.documents|reranker\.output_documents)\.(\d+)\.document\.(id|content|score)"
+)
+_OI_CONTENT: Final = re.compile(
+    r"llm\.output_messages\.(\d+)\.message\.(?:content|contents\.(\d+)\.message_content\.text)"
+)
+_OLL_CONTENT: Final = re.compile(r"gen_ai\.completion\.(\d+)\.content")
+_NON_ANSWER_KINDS: Final = frozenset({"RETRIEVER", "RERANKER", "TOOL", "EMBEDDING"})
+_KIND_KEY: Final = "openinference.span.kind"
+
+
+@dataclass(frozen=True, slots=True)
+class RawSpan:
+    """A decoded OTLP span: ids as lowercase hex, `parent_id` empty for a root."""
+
+    trace_id: str
+    span_id: str
+    parent_id: str
+    end_ns: int
+    attributes: Mapping[str, object]
+
+
+@dataclass(frozen=True, slots=True)
+class Doc:
+    """A retrieved item: id, text (None if the span carried none) and retriever score."""
+
+    item_id: str
+    text: str | None
+    score: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class Identity:
+    """Turn identity found on a span; each field is optional."""
+
+    session_id: str | None = None
+    user_id: str | None = None
+    turn: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SpanRecord:
+    """What the worker keeps of a span. Empty `answer` and no `docs` for an irrelevant span."""
+
+    span_id: str
+    parent_id: str
+    end_ns: int
+    answer: str | None = None
+    docs: tuple[Doc, ...] = ()
+    identity: Identity = field(default_factory=Identity)
+
+    @property
+    def nbytes(self) -> int:
+        """Bytes of text this record holds (what the buffer limit counts)."""
+        total = len(self.answer.encode()) if self.answer else 0
+        return total + sum(len(d.text.encode()) for d in self.docs if d.text) + 64
+
+
+def _as_text(value: object) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _genai_text(raw: str) -> str | None:
+    """Text parts of a `gen_ai.output.messages` value (JSON: `[{"parts":[{"content":...}]}]`)."""
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return _as_text(raw)
+    texts: list[str] = []
+    for message in parsed if isinstance(parsed, list) else [parsed]:
+        if not isinstance(message, dict):
+            continue
+        parts = message.get("parts")
+        if isinstance(parts, list):
+            texts.extend(
+                t for p in parts if isinstance(p, dict) if (t := _as_text(p.get("content")))
+            )
+        elif t := _as_text(message.get("content")):
+            texts.append(t)
+    return "\n".join(texts) or None
+
+
+def _ordered(found: dict[tuple[int, int], str]) -> str | None:
+    return "\n".join(found[k] for k in sorted(found)) or None
+
+
+def _answer(attrs: Mapping[str, object]) -> str | None:
+    """Answer text of a span, by priority: message content, GenAI messages, `output.value`."""
+    found: dict[tuple[int, int], str] = {}
+    legacy: dict[tuple[int, int], str] = {}
+    for key, value in attrs.items():
+        text = _as_text(value)
+        if text is None:
+            continue
+        if m := _OI_CONTENT.fullmatch(key):
+            found[int(m[1]), int(m[2] or 0)] = text
+        elif m := _OLL_CONTENT.fullmatch(key):
+            legacy[int(m[1]), 0] = text
+    if found:
+        return _ordered(found)
+    if legacy:
+        return _ordered(legacy)
+    if isinstance(raw := attrs.get("gen_ai.output.messages"), str) and (t := _genai_text(raw)):
+        return t
+    if attrs.get(_KIND_KEY) not in _NON_ANSWER_KINDS:
+        return _as_text(attrs.get("output.value"))
+    return None
+
+
+def _score(value: object) -> float | None:
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
+def _indexed_docs(attrs: Mapping[str, object]) -> list[Doc]:
+    fields: dict[tuple[str, int], dict[str, object]] = {}
+    for key, value in attrs.items():
+        if m := _DOC_KEY.fullmatch(key):
+            prefix = key.split(".document.")[0].rsplit(".", 1)[0]
+            fields.setdefault((prefix, int(m[1])), {})[m[2]] = value
+    docs = []
+    for _, f in sorted(fields.items()):
+        if item_id := _as_text(f.get("id")):
+            docs.append(Doc(item_id, _as_text(f.get("content")), _score(f.get("score"))))
+    return docs
+
+
+def _genai_docs(raw: object) -> list[Doc]:
+    """Documents of `gen_ai.retrieval.documents` (JSON list of `{id, content, score}`)."""
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else None
+    except ValueError:
+        return []
+    docs = []
+    for entry in parsed if isinstance(parsed, list) else []:
+        if isinstance(entry, dict) and (item_id := _as_text(entry.get("id"))):
+            text = _as_text(entry.get("content")) or _as_text(entry.get("text"))
+            docs.append(Doc(item_id, text, _score(entry.get("score"))))
+    return docs
+
+
+def _identity(attrs: Mapping[str, object]) -> Identity:
+    turn = attrs.get(TURN)
+    return Identity(
+        _as_text(attrs.get(SESSION_ID)) or _as_text(attrs.get(GEN_AI_CONVERSATION_ID)),
+        _as_text(attrs.get(USER_ID)),
+        turn if isinstance(turn, int) and not isinstance(turn, bool) else None,
+    )
+
+
+def extract(span: RawSpan) -> SpanRecord:
+    """Compact record of `span`: answer candidate, retrieved docs and identity."""
+    attrs = span.attributes
+    docs = _indexed_docs(attrs) + _genai_docs(attrs.get("gen_ai.retrieval.documents"))
+    return SpanRecord(
+        span.span_id, span.parent_id, span.end_ns, _answer(attrs), tuple(docs), _identity(attrs)
+    )

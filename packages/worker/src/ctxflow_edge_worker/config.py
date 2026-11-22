@@ -4,7 +4,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-__all__ = ["ConfigError", "WorkerConfig"]
+__all__ = ["ConfigError", "UsageConfig", "WorkerConfig"]
 
 _LOG_LEVELS = ("debug", "info", "warning", "error")
 
@@ -48,4 +48,39 @@ class WorkerConfig:
         return cls(
             log_level=level,
             stats_interval_s=_read(source, "CTXFLOW_WORKER_STATS_INTERVAL_S", 30.0, float),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class UsageConfig:
+    """Settings of the `usage` subcommand (`CTXFLOW_WORKER_USAGE_*`; see the README table)."""
+
+    host: str = "127.0.0.1"
+    port: int = 4319
+    max_body_bytes: int = 16 * 1024 * 1024
+    threshold: float = 0.2
+    settle_s: float = 2.0
+    idle_timeout_s: float = 30.0
+    buffer_ttl_s: float = 300.0
+    buffer_max_traces: int = 1000
+    buffer_max_bytes: int = 64 * 1024 * 1024
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> "UsageConfig":
+        """Build the config from `env` (default: `os.environ`)."""
+        e = os.environ if env is None else env
+        p = "CTXFLOW_WORKER_USAGE_"
+        threshold = _read(e, p + "THRESHOLD", 0.2, float)
+        if threshold > 1:
+            raise ConfigError(f"{p}THRESHOLD must be at most 1")
+        return cls(
+            host=e.get(p + "HOST", "127.0.0.1").strip() or "127.0.0.1",
+            port=_read(e, p + "PORT", 4319, int),
+            max_body_bytes=_read(e, p + "MAX_BODY_BYTES", 16 * 1024 * 1024, int),
+            threshold=threshold,
+            settle_s=_read(e, p + "SETTLE_S", 2.0, float),
+            idle_timeout_s=_read(e, p + "IDLE_TIMEOUT_S", 30.0, float),
+            buffer_ttl_s=_read(e, p + "BUFFER_TTL_S", 300.0, float),
+            buffer_max_traces=_read(e, p + "BUFFER_MAX_TRACES", 1000, int),
+            buffer_max_bytes=_read(e, p + "BUFFER_MAX_BYTES", 64 * 1024 * 1024, int),
         )

@@ -858,6 +858,22 @@ docling = [
 name = "ctxflow-edge-worker"
 version = "0.0.0"
 source = { editable = "packages/worker" }
+dependencies = [
+    { name = "ctxflow-otel" },
+    { name = "ctxflow-semconv" },
+    { name = "opentelemetry-proto" },
+    { name = "opentelemetry-sdk" },
+    { name = "protobuf" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ctxflow-otel", editable = "packages/otel" },
+    { name = "ctxflow-semconv", editable = "packages/semconv" },
+    { name = "opentelemetry-proto", specifier = ">=1.40,<2" },
+    { name = "opentelemetry-sdk", specifier = ">=1.40,<2" },
+    { name = "protobuf", specifier = ">=5" },
+]
 
 [[package]]
 name = "ctxflow-otel"
