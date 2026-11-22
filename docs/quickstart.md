@@ -102,6 +102,30 @@ export CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"
 curl -s localhost:13133   # {"status":"Server available", ...}
 ```
 
+### Optional: run the edge worker next to the collector
+
+The worker (`ctxflow-edge-worker usage`) scores, inside your network, whether the agent used the context items it retrieved. The collector sends it a copy of the traces **with text**; the worker emits only ids and scores (`ctxflow.usage`), and the text never goes to ctxflow. The collector sends the core the usual copy without text. This is optional: without the worker config the collector works as above.
+
+Both run on one private network, with the worker **not published** (it receives raw prompts and documents and has no authentication). From a checkout of this repository:
+
+```sh
+export CTXFLOW_CORE_ENDPOINT=https://core.example.com CTXFLOW_API_KEY=API_KEY
+export CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"
+docker compose -f examples/compose/docker-compose.yml up --build
+```
+
+`examples/compose/docker-compose.yml` starts the collector with a third config file (`--config=/etc/ctxflow/worker.yaml`) and the worker image (`CTXFLOW_WORKER_USAGE_HOST=0.0.0.0` inside the network, no `ports:`). Apps still send to `http://localhost:4318`.
+
+| Variable | Where | Meaning |
+|---|---|---|
+| `CTXFLOW_WORKER_ENDPOINT` | collector | Where the content copy goes. Default `http://127.0.0.1:4319`; in compose `http://worker:4319`. Plain http: use loopback or a private network only. No key is sent |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | worker | The collector (`http://collector:4318`): the `ctxflow.usage` spans go back through it to the core |
+| `CTXFLOW_WORKER_USAGE_HOST`, `_PORT` | worker | Receiver address, default `127.0.0.1:4319`. Other worker settings: see the README |
+
+Without Docker (binary): `./ctxflow-collector --config config.gateway.yaml --config custody.yaml --config config.worker.yaml` and `ctxflow-edge-worker usage` on the same host.
+
+If the worker is down or slow, the collector drops the text copies after a short retry (10 s) and logs it; spans to the core keep flowing unchanged.
+
 ### Run the agent
 
 ```sh
