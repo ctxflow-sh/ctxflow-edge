@@ -6,11 +6,12 @@ from dataclasses import dataclass
 
 __all__ = ["ConfigError", "UsageConfig", "WorkerConfig"]
 
+_MAX_PORT = 65535
 _LOG_LEVELS = ("debug", "info", "warning", "error")
 
 
 class ConfigError(ValueError):
-    """A `CTXFLOW_WORKER_*` variable is missing or has an invalid value."""
+    """A `CTXFLOW_WORKER_*` variable is invalid, or the worker cannot start (bind, SDK init)."""
 
 
 def _read[T: (int, float)](env: Mapping[str, str], name: str, default: T, kind: type[T]) -> T:
@@ -24,6 +25,13 @@ def _read[T: (int, float)](env: Mapping[str, str], name: str, default: T, kind: 
     if value <= 0:
         raise ConfigError(f"{name} must be greater than 0")
     return value
+
+
+def _port(env: Mapping[str, str], name: str) -> int:
+    port = _read(env, name, 4319, int)
+    if port > _MAX_PORT:
+        raise ConfigError(f"{name} must be at most {_MAX_PORT}")
+    return port
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,11 +67,12 @@ class UsageConfig:
     port: int = 4319
     max_body_bytes: int = 16 * 1024 * 1024
     threshold: float = 0.2
-    settle_s: float = 2.0
+    settle_s: float = 8.0
     idle_timeout_s: float = 30.0
     buffer_ttl_s: float = 300.0
     buffer_max_traces: int = 1000
     buffer_max_bytes: int = 64 * 1024 * 1024
+    buffer_max_trace_bytes: int = 8 * 1024 * 1024
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "UsageConfig":
@@ -75,12 +84,13 @@ class UsageConfig:
             raise ConfigError(f"{p}THRESHOLD must be at most 1")
         return cls(
             host=e.get(p + "HOST", "127.0.0.1").strip() or "127.0.0.1",
-            port=_read(e, p + "PORT", 4319, int),
+            port=_port(e, p + "PORT"),
             max_body_bytes=_read(e, p + "MAX_BODY_BYTES", 16 * 1024 * 1024, int),
             threshold=threshold,
-            settle_s=_read(e, p + "SETTLE_S", 2.0, float),
+            settle_s=_read(e, p + "SETTLE_S", 8.0, float),
             idle_timeout_s=_read(e, p + "IDLE_TIMEOUT_S", 30.0, float),
             buffer_ttl_s=_read(e, p + "BUFFER_TTL_S", 300.0, float),
             buffer_max_traces=_read(e, p + "BUFFER_MAX_TRACES", 1000, int),
             buffer_max_bytes=_read(e, p + "BUFFER_MAX_BYTES", 64 * 1024 * 1024, int),
+            buffer_max_trace_bytes=_read(e, p + "BUFFER_MAX_TRACE_BYTES", 8 * 1024 * 1024, int),
         )

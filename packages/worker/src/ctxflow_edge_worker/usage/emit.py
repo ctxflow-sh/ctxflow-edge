@@ -9,6 +9,7 @@ from ctxflow_semconv import (
     TURN,
     USAGE_CHUNK_IDS,
     USAGE_COMPLETE,
+    USAGE_EXPECTED_RETRIEVALS,
     USAGE_FOUND_RETRIEVALS,
     USAGE_METHOD,
     USAGE_SCORES,
@@ -19,7 +20,15 @@ from ctxflow_semconv import (
 )
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, Tracer
+from opentelemetry.trace import (
+    Link,
+    NonRecordingSpan,
+    SpanContext,
+    Status,
+    StatusCode,
+    TraceFlags,
+    Tracer,
+)
 from opentelemetry.util.types import AttributeValue
 
 from ctxflow_edge_worker.usage.evaluate import TurnUsage
@@ -35,7 +44,7 @@ def init_pipeline() -> TracerProvider:
 
 
 class UsageEmitter:
-    """Turns a `TurnUsage` into a `ctxflow.usage` span, a child of the turn's root span."""
+    """Turns a `TurnUsage` into a `ctxflow.usage` span in the turn's trace (child of its root)."""
 
     def __init__(self, tracer: Tracer) -> None:
         """Use `tracer` (from the provider that has the custody exporter)."""
@@ -54,6 +63,7 @@ class UsageEmitter:
             USAGE_METHOD: METHOD,
             USAGE_THRESHOLD: usage.threshold,
             USAGE_COMPLETE: usage.complete,
+            USAGE_EXPECTED_RETRIEVALS: usage.expected_retrievals,
             USAGE_FOUND_RETRIEVALS: usage.found_retrievals,
         }
         ident = usage.identity
@@ -64,5 +74,13 @@ class UsageEmitter:
             attrs[USER_ID] = ident.user_id
         if ident.turn is not None:
             attrs[TURN] = ident.turn
-        with self._tracer.start_as_current_span(USAGE_SPAN_NAME, context=context, attributes=attrs):
-            pass
+        with self._tracer.start_as_current_span(
+            USAGE_SPAN_NAME,
+            context=context,
+            attributes=attrs,
+            links=[Link(parent)],
+            record_exception=False,
+            set_status_on_exception=False,
+        ) as span:
+            if not usage.complete:
+                span.set_status(Status(StatusCode.ERROR, "usage incomplete"))

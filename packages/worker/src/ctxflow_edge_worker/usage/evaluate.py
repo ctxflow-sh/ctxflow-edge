@@ -19,6 +19,7 @@ class TurnUsage:
     items: tuple[ItemScore, ...]
     threshold: float
     complete: bool
+    expected_retrievals: int
     found_retrievals: int
 
 
@@ -35,39 +36,27 @@ def _merge_docs(docs: list[Doc]) -> dict[str, Doc]:
     return merged
 
 
-def evaluate_trace(ready: ReadyTrace, threshold: float) -> TurnUsage | None:
-    """Score the retrieved items of a trace against its answer.
+def _is_json(text: str) -> bool:
+    return text.lstrip().startswith(("{", "["))
 
-    The answer is the root span's text if any, else the text of the span that ended last.
-    Returns `None` when there is no answer text or no span to hang the result on. An item
-    without text is left out of the scores and makes the turn incomplete. The turn is also
-    incomplete when the root span never ended.
+
+def _pick_answer(records: list[SpanRecord], root: SpanRecord | None) -> str | None:
+    """The turn's answer text.
+
+    A plain-text `output.value` on the root wins. Otherwise the output of the last model span
+    (a root `output.value` that is JSON is usually a whole agent state, with the retrieved
+    context inside, which would inflate every score). Otherwise any JSON root output, then the
+    `output.value` of the span that ended last.
     """
-    state = ready.state
-    records = state.records
-    root = state.root
-    answerers = [r for r in records if r.answer]
-    best = (
-        root
-        if root is not None and root.answer
-        else max(answerers, key=lambda r: r.end_ns, default=None)
-    )
-    anchor = root or max(records, key=lambda r: r.end_ns, default=None)
-    if best is None or best.answer is None or anchor is None:
-        return None
-    answer = best.answer
-    docs = _merge_docs([d for r in records for d in r.docs])
-    scorable = [(d.item_id, d.text) for d in docs.values() if d.text]
-    identity = _identity(records, root)
-    return TurnUsage(
-        trace_id=state.trace_id,
-        parent_span_id=anchor.span_id,
-        identity=identity,
-        items=tuple(score_items(answer, scorable, threshold)),
-        threshold=threshold,
-        complete=ready.complete and len(scorable) == len(docs),
-        found_retrievals=sum(1 for r in records if r.docs),
-    )
+    if root is not None and root.output_value and not _is_json(root.output_value):
+        return root.output_value
+    llm = max((r for r in records if r.llm_answer), key=lambda r: r.end_ns, default=None)
+    if llm is not None:
+        return llm.llm_answer
+    if root is not None and root.output_value:
+        return root.output_value
+    last = max((r for r in records if r.output_value), key=lambda r: r.end_ns, default=None)
+    return last.output_value if last else None
 
 
 def _identity(records: list[SpanRecord], root: SpanRecord | None) -> Identity:
@@ -77,4 +66,39 @@ def _identity(records: list[SpanRecord], root: SpanRecord | None) -> Identity:
         next((r.identity.session_id for r in ordered if r.identity.session_id), None),
         next((r.identity.user_id for r in ordered if r.identity.user_id), None),
         next((r.identity.turn for r in ordered if r.identity.turn is not None), None),
+    )
+
+
+def evaluate_trace(ready: ReadyTrace, threshold: float) -> TurnUsage | None:
+    """Score the retrieved items of a trace against its answer.
+
+    `expected_retrievals` counts the retrieval spans; `found_retrievals` those with item text
+    (or with no items at all).
+    The turn is complete when a root span was seen, nothing was truncated, and every expected
+    retrieval and item has text. Returns `None` when there is no answer text.
+    """
+    records = list(ready.state.spans.values())
+    root = ready.root
+    answer = _pick_answer(records, root)
+    anchor = root or max(records, key=lambda r: r.end_ns, default=None)
+    if answer is None or anchor is None:
+        return None
+    docs = _merge_docs([d for r in records for d in r.docs])
+    scorable = [(d.item_id, d.text) for d in docs.values() if d.text]
+    retrievals = [r for r in records if r.is_retrieval]
+    found = sum(1 for r in retrievals if not r.docs or any(d.text for d in r.docs))
+    return TurnUsage(
+        trace_id=ready.state.trace_id,
+        parent_span_id=anchor.span_id,
+        identity=_identity(records, root),
+        items=tuple(score_items(answer, scorable, threshold)),
+        threshold=threshold,
+        complete=(
+            root is not None
+            and not ready.state.truncated
+            and found >= len(retrievals)
+            and len(scorable) == len(docs)
+        ),
+        expected_retrievals=len(retrievals),
+        found_retrievals=found,
     )

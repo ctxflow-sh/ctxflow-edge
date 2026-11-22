@@ -8,11 +8,19 @@ Only the compact result is buffered; the rest of the span is dropped at once.
 
 import json
 import re
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Final
 
-from ctxflow_semconv import GEN_AI_CONVERSATION_ID, SESSION_ID, TURN, USER_ID
+from ctxflow_semconv import (
+    AGENT_TURN_SPAN,
+    GEN_AI_CONVERSATION_ID,
+    RETRIEVAL_SPAN,
+    SESSION_ID,
+    TURN,
+    USER_ID,
+)
 
 __all__ = ["Doc", "Identity", "RawSpan", "SpanRecord", "extract"]
 
@@ -23,18 +31,23 @@ _OI_CONTENT: Final = re.compile(
     r"llm\.output_messages\.(\d+)\.message\.(?:content|contents\.(\d+)\.message_content\.text)"
 )
 _OLL_CONTENT: Final = re.compile(r"gen_ai\.completion\.(\d+)\.content")
+_RETRIEVAL_KINDS: Final = frozenset({"RETRIEVER", "RERANKER"})
 _NON_ANSWER_KINDS: Final = frozenset({"RETRIEVER", "RERANKER", "TOOL", "EMBEDDING"})
 _KIND_KEY: Final = "openinference.span.kind"
+_RECORD_OVERHEAD: Final = 400
+_DOC_OVERHEAD: Final = 200
 
 
 @dataclass(frozen=True, slots=True)
 class RawSpan:
-    """A decoded OTLP span: ids as lowercase hex, `parent_id` empty for a root."""
+    """A decoded OTLP span: ids as lowercase hex, `parent_id` empty for a trace root."""
 
     trace_id: str
     span_id: str
     parent_id: str
     end_ns: int
+    name: str
+    remote_parent: bool
     attributes: Mapping[str, object]
 
 
@@ -58,32 +71,48 @@ class Identity:
 
 @dataclass(frozen=True, slots=True)
 class SpanRecord:
-    """What the worker keeps of a span. Empty `answer` and no `docs` for an irrelevant span."""
+    """What the worker keeps of a span.
+
+    `llm_answer` is text of a model output (message content, GenAI messages, completions);
+    `output_value` is a plain `output.value`. Every span is recorded (for the trace shape);
+    the text fields are empty on spans that carry none.
+    """
 
     span_id: str
     parent_id: str
     end_ns: int
-    answer: str | None = None
+    remote_parent: bool = False
+    is_agent: bool = False
+    is_retrieval: bool = False
+    llm_answer: str | None = None
+    output_value: str | None = None
     docs: tuple[Doc, ...] = ()
     identity: Identity = field(default_factory=Identity)
 
     @property
     def nbytes(self) -> int:
-        """Bytes of text this record holds (what the buffer limit counts)."""
-        total = len(self.answer.encode()) if self.answer else 0
-        return total + sum(len(d.text.encode()) for d in self.docs if d.text) + 64
+        """Estimated memory held by this record (strings via `sys.getsizeof`, plus overhead)."""
+        total = _RECORD_OVERHEAD + sys.getsizeof(self.span_id) + sys.getsizeof(self.parent_id)
+        for text in (self.llm_answer, self.output_value):
+            total += sys.getsizeof(text) if text else 0
+        for doc in self.docs:
+            total += _DOC_OVERHEAD + sys.getsizeof(doc.item_id)
+            total += sys.getsizeof(doc.text) if doc.text else 0
+        return total
 
 
 def _as_text(value: object) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
 
 
-def _genai_text(raw: str) -> str | None:
-    """Text parts of a `gen_ai.output.messages` value (JSON: `[{"parts":[{"content":...}]}]`)."""
-    try:
-        parsed = json.loads(raw)
-    except ValueError:
-        return _as_text(raw)
+def _genai_text(raw: object) -> str | None:
+    """Text parts of `gen_ai.output.messages`: a JSON string or an already structured value."""
+    parsed: object = raw
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            return _as_text(raw)
     texts: list[str] = []
     for message in parsed if isinstance(parsed, list) else [parsed]:
         if not isinstance(message, dict):
@@ -102,8 +131,8 @@ def _ordered(found: dict[tuple[int, int], str]) -> str | None:
     return "\n".join(found[k] for k in sorted(found)) or None
 
 
-def _answer(attrs: Mapping[str, object]) -> str | None:
-    """Answer text of a span, by priority: message content, GenAI messages, `output.value`."""
+def _llm_answer(attrs: Mapping[str, object]) -> str | None:
+    """Model output text: message content, GenAI messages or legacy completions."""
     found: dict[tuple[int, int], str] = {}
     legacy: dict[tuple[int, int], str] = {}
     for key, value in attrs.items():
@@ -114,15 +143,13 @@ def _answer(attrs: Mapping[str, object]) -> str | None:
             found[int(m[1]), int(m[2] or 0)] = text
         elif m := _OLL_CONTENT.fullmatch(key):
             legacy[int(m[1]), 0] = text
-    if found:
-        return _ordered(found)
-    if legacy:
-        return _ordered(legacy)
-    if isinstance(raw := attrs.get("gen_ai.output.messages"), str) and (t := _genai_text(raw)):
-        return t
-    if attrs.get(_KIND_KEY) not in _NON_ANSWER_KINDS:
-        return _as_text(attrs.get("output.value"))
-    return None
+    return _ordered(found) or _ordered(legacy) or _genai_text(attrs.get("gen_ai.output.messages"))
+
+
+def _output_value(attrs: Mapping[str, object]) -> str | None:
+    if attrs.get(_KIND_KEY) in _NON_ANSWER_KINDS:
+        return None
+    return _as_text(attrs.get("output.value"))
 
 
 def _score(value: object) -> float | None:
@@ -143,11 +170,13 @@ def _indexed_docs(attrs: Mapping[str, object]) -> list[Doc]:
 
 
 def _genai_docs(raw: object) -> list[Doc]:
-    """Documents of `gen_ai.retrieval.documents` (JSON list of `{id, content, score}`)."""
-    try:
-        parsed = json.loads(raw) if isinstance(raw, str) else None
-    except ValueError:
-        return []
+    """Documents of `gen_ai.retrieval.documents` (JSON string or native list of objects)."""
+    parsed: object = raw
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            return []
     docs = []
     for entry in parsed if isinstance(parsed, list) else []:
         if isinstance(entry, dict) and (item_id := _as_text(entry.get("id"))):
@@ -166,9 +195,23 @@ def _identity(attrs: Mapping[str, object]) -> Identity:
 
 
 def extract(span: RawSpan) -> SpanRecord:
-    """Compact record of `span`: answer candidate, retrieved docs and identity."""
+    """Compact record of `span`. A span whose content cannot be parsed yields no text."""
     attrs = span.attributes
-    docs = _indexed_docs(attrs) + _genai_docs(attrs.get("gen_ai.retrieval.documents"))
+    try:
+        docs = _indexed_docs(attrs) + _genai_docs(attrs.get("gen_ai.retrieval.documents"))
+        answer = _llm_answer(attrs)
+    except RecursionError:
+        docs, answer = [], None
+    kind = attrs.get(_KIND_KEY)
     return SpanRecord(
-        span.span_id, span.parent_id, span.end_ns, _answer(attrs), tuple(docs), _identity(attrs)
+        span_id=span.span_id,
+        parent_id=span.parent_id,
+        end_ns=span.end_ns,
+        remote_parent=span.remote_parent,
+        is_agent=kind == "AGENT" or span.name == AGENT_TURN_SPAN,
+        is_retrieval=bool(docs) or kind in _RETRIEVAL_KINDS or span.name == RETRIEVAL_SPAN,
+        llm_answer=answer,
+        output_value=_output_value(attrs),
+        docs=tuple(docs),
+        identity=_identity(attrs),
     )

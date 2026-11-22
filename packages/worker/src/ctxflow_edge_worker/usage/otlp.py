@@ -2,7 +2,6 @@
 
 import json
 import zlib
-from collections.abc import Mapping
 from typing import Final
 
 from google.protobuf.message import DecodeError
@@ -13,7 +12,8 @@ from ctxflow_edge_worker.usage.extract import RawSpan
 
 __all__ = ["DecodeFailure", "decode_request", "inflate"]
 
-_ANY_JSON_SCALARS: Final = ("stringValue", "boolValue", "doubleValue")
+_JSON_SCALARS: Final = ("stringValue", "boolValue", "doubleValue")
+_PARENT_IS_REMOTE: Final = 0x200  # SpanFlags.SPAN_FLAGS_PARENT_IS_REMOTE_MASK (OTLP)
 
 
 class DecodeFailure(ValueError):
@@ -39,6 +39,8 @@ def _proto_value(value: AnyValue) -> object:
     kind = value.WhichOneof("value")
     if kind == "array_value":
         return [_proto_value(v) for v in value.array_value.values]
+    if kind == "kvlist_value":
+        return {kv.key: _proto_value(kv.value) for kv in value.kvlist_value.values}
     if kind in ("string_value", "bool_value", "int_value", "double_value"):
         return getattr(value, kind)
     return None
@@ -60,6 +62,8 @@ def _from_protobuf(body: bytes) -> list[RawSpan]:
             s.span_id.hex(),
             s.parent_span_id.hex(),
             s.end_time_unix_nano,
+            s.name,
+            bool(s.flags & _PARENT_IS_REMOTE),
             _proto_attrs(list(s.attributes)),
         )
         for rs in request.resource_spans
@@ -71,30 +75,44 @@ def _from_protobuf(body: bytes) -> list[RawSpan]:
 def _json_value(value: object) -> object:
     if not isinstance(value, dict):
         return None
-    for key in _ANY_JSON_SCALARS:
+    for key in _JSON_SCALARS:
         if key in value:
             return value[key]
     if "intValue" in value:
         return int(value["intValue"])
-    if isinstance(array := value.get("arrayValue"), dict):
-        return [_json_value(v) for v in array.get("values", [])]
+    array, kvlist = value.get("arrayValue"), value.get("kvlistValue")
+    if isinstance(array, dict):
+        return [_json_value(v) for v in _as_list(array.get("values"))]
+    if isinstance(kvlist, dict):
+        return _json_attrs(kvlist.get("values"))
     return None
+
+
+def _as_list(value: object) -> list[object]:
+    return value if isinstance(value, list) else []
+
+
+def _as_dict(value: object) -> dict[str, object]:
+    return value if isinstance(value, dict) else {}
 
 
 def _json_attrs(pairs: object) -> dict[str, object]:
     return {
         str(p["key"]): _json_value(p.get("value"))
-        for p in (pairs if isinstance(pairs, list) else [])
+        for p in _as_list(pairs)
         if isinstance(p, dict) and "key" in p
     }
 
 
-def _json_span(raw: Mapping[str, object]) -> RawSpan:
+def _json_span(raw: dict[str, object]) -> RawSpan:
+    flags = int(str(raw.get("flags") or 0))
     return RawSpan(
         str(raw.get("traceId", "")).lower(),
         str(raw.get("spanId", "")).lower(),
         str(raw.get("parentSpanId", "")).lower(),
         int(str(raw.get("endTimeUnixNano", 0))),
+        str(raw.get("name", "")),
+        bool(flags & _PARENT_IS_REMOTE),
         _json_attrs(raw.get("attributes")),
     )
 
@@ -103,12 +121,12 @@ def _from_json(body: bytes) -> list[RawSpan]:
     try:
         doc = json.loads(body)
         return [
-            _json_span(s)
-            for rs in doc.get("resourceSpans", [])
-            for ss in rs.get("scopeSpans", [])
-            for s in ss.get("spans", [])
+            _json_span(_as_dict(s))
+            for rs in _as_list(_as_dict(doc).get("resourceSpans"))
+            for ss in _as_list(_as_dict(rs).get("scopeSpans"))
+            for s in _as_list(_as_dict(ss).get("spans"))
         ]
-    except (ValueError, AttributeError, TypeError) as exc:
+    except (ValueError, TypeError, RecursionError) as exc:
         raise DecodeFailure("invalid JSON body") from exc
 
 
