@@ -2,6 +2,10 @@
 
 Everything of ctxflow that runs in the customer's environment: semantic conventions, the OpenTelemetry distribution, the collector, the edge worker and deployment. Licensed under Apache-2.0.
 
+## Start here
+
+Customer? Go to **[docs/quickstart.md](docs/quickstart.md)**: install the SDK, run the collector (binary or Docker, no Go needed) and send a first trace. The rest of this README is reference and development material.
+
 ## Layout
 
 | Path | Package | What it is |
@@ -12,23 +16,9 @@ Everything of ctxflow that runs in the customer's environment: semantic conventi
 
 `tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
 
-## Run locally
-
-Requires [uv](https://docs.astral.sh/uv/) ≥ 0.12.
-
-```sh
-make install     # uv sync --all-packages
-make check       # lint + format check + mypy --strict + generated files up to date
-make fmt         # fix lint and format
-make gen         # regenerate the semconv outputs from the registry
-make validate-spike  # validate the ctxobs spike spans (Postgres in Docker) against the contracts
-```
-
-CI runs `make check` on Python 3.12 and 3.13 on every push to `main` and on every pull request, plus the collector validation.
-
 ## Collector
 
-`collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Requires Go.
+`collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Customers: run it as in [docs/quickstart.md](docs/quickstart.md). Building from source requires Go (development, see below).
 
 ```sh
 make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
@@ -90,6 +80,8 @@ Change the YAML, run `make gen` and commit the registry and the outputs together
 Adds identity (from baggage) and custody (content never leaves the process) to the OpenTelemetry SDK. Install the instrumentations you need (OpenInference, Traceloop...) yourself; ctxflow depends on none.
 
 ### Quickstart
+
+The step-by-step guide with a copy-paste agent is [docs/quickstart.md](docs/quickstart.md). Summary:
 
 ```sh
 pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP
@@ -200,28 +192,6 @@ The span name is not redacted: do not put content in it. If a span cannot be red
 
 Guarantee: everything that reaches ctxflow went through the custody. ctxflow does not change what other exporters of the same provider receive; for those, set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`). This holds in "processors only" mode (`attach`, or `init()` on an existing provider) too.
 
-## Code quality
-
-`make check` covers types, lint and format. `make quality` measures what it does not see and ratchets it against `quality-baseline.json`:
-
-| Metric | Tool (pinned) | Goal |
-|---|---|---|
-| Duplicated code (clones, % of lines) | jscpd 5.4.3 (`npx`, needs Node) | < 3 % |
-| Missing docs | ruff `D1`, google convention | 0 |
-| Excess docs (docstring > 15 lines or longer than its code) | `tools/quality.py` (AST) | 0 |
-| Probable bugs | ruff `B`, `SIM`, `PL`, `RUF`, `PERF` | 0, or suppressed with a reason on the line |
-| Complexity | ruff `C901`, max 10 | 0 |
-| Dead code | vulture, confidence >= 80 | 0 |
-| Vulnerable dependencies | pip-audit on the locked set | 0 high or critical |
-
-Scope: `packages/*/src`, `tools/`, `examples/`. Generated files (`_generated.py`, `generated/`) and `tests/` are excluded (tests are not held to docs and duplication rules). The extra ruff rules run in a separate `ruff check --select ...` call, so `make lint` is unchanged. pip-audit reports no severity, so any new advisory ID fails the run.
-
-- `make quality`: fails if any count is higher than the baseline or a new advisory appears. Prints the delta and the goal per metric. Writes `quality-report.json` (gitignored).
-- `make quality-update`: rewrites the baseline, only when no count went up.
-- CI (`make quality-ci`) also fails if the baseline is higher than the actual numbers: lower it in the same PR.
-
-Rule for agents (boy scout): in every task, do not raise any number. Fix the findings in the files you touch and lower the baseline in the same PR (`make quality-update`). When a metric reaches its goal, the goal becomes a hard limit.
-
 ## Compatibility and releases
 
 Tested on 2026-11-21: install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, `ctxflow_otel.init()` and a custody smoke (in-memory exporter behind `CustodySpanExporter`: content removed, length and HMAC kept). Every row had the `[mcp]` extra installed; versions are the ones the resolver picked, except the last row, which pins every minimum.
@@ -263,3 +233,41 @@ uv venv /tmp/v && uv pip install --python /tmp/v/bin/python --default-index http
 ```
 
 A version can be uploaded only once per index: bump it before the next upload.
+
+## Development
+
+Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.sh/uv/) ≥ 0.12.
+
+### Run locally
+
+```sh
+make install     # uv sync --all-packages
+make check       # lint + format check + mypy --strict + generated files up to date
+make fmt         # fix lint and format
+make gen         # regenerate the semconv outputs from the registry
+make validate-spike  # validate the ctxobs spike spans (Postgres in Docker) against the contracts
+```
+
+CI runs `make check` on Python 3.12 and 3.13 on every push to `main` and on every pull request, plus the collector validation.
+
+### Code quality
+
+`make check` covers types, lint and format. `make quality` measures what it does not see and ratchets it against `quality-baseline.json`:
+
+| Metric | Tool (pinned) | Goal |
+|---|---|---|
+| Duplicated code (clones, % of lines) | jscpd 5.4.3 (`npx`, needs Node) | < 3 % |
+| Missing docs | ruff `D1`, google convention | 0 |
+| Excess docs (docstring > 15 lines or longer than its code) | `tools/quality.py` (AST) | 0 |
+| Probable bugs | ruff `B`, `SIM`, `PL`, `RUF`, `PERF` | 0, or suppressed with a reason on the line |
+| Complexity | ruff `C901`, max 10 | 0 |
+| Dead code | vulture, confidence >= 80 | 0 |
+| Vulnerable dependencies | pip-audit on the locked set | 0 high or critical |
+
+Scope: `packages/*/src`, `tools/`, `examples/`. Generated files (`_generated.py`, `generated/`) and `tests/` are excluded (tests are not held to docs and duplication rules). The extra ruff rules run in a separate `ruff check --select ...` call, so `make lint` is unchanged. pip-audit reports no severity, so any new advisory ID fails the run.
+
+- `make quality`: fails if any count is higher than the baseline or a new advisory appears. Prints the delta and the goal per metric. Writes `quality-report.json` (gitignored).
+- `make quality-update`: rewrites the baseline, only when no count went up.
+- CI (`make quality-ci`) also fails if the baseline is higher than the actual numbers: lower it in the same PR.
+
+Rule for agents (boy scout): in every task, do not raise any number. Fix the findings in the files you touch and lower the baseline in the same PR (`make quality-update`). When a metric reaches its goal, the goal becomes a hard limit.
