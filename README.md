@@ -200,6 +200,28 @@ The span name is not redacted: do not put content in it. If a span cannot be red
 
 Guarantee: everything that reaches ctxflow went through the custody. ctxflow does not change what other exporters of the same provider receive; for those, set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`). This holds in "processors only" mode (`attach`, or `init()` on an existing provider) too.
 
+## Code quality
+
+`make check` covers types, lint and format. `make quality` measures what it does not see and ratchets it against `quality-baseline.json`:
+
+| Metric | Tool (pinned) | Goal |
+|---|---|---|
+| Duplicated code (clones, % of lines) | jscpd 5.4.3 (`npx`, needs Node) | < 3 % |
+| Missing docs | ruff `D1`, google convention | 0 |
+| Excess docs (docstring > 15 lines or longer than its code) | `tools/quality.py` (AST) | 0 |
+| Probable bugs | ruff `B`, `SIM`, `PL`, `RUF`, `PERF` | 0, or suppressed with a reason on the line |
+| Complexity | ruff `C901`, max 10 | 0 |
+| Dead code | vulture, confidence >= 80 | 0 |
+| Vulnerable dependencies | pip-audit on the locked set | 0 high or critical |
+
+Scope: `packages/*/src`, `tools/`, `examples/`. Generated files (`_generated.py`, `generated/`) and `tests/` are excluded (tests are not held to docs and duplication rules). The extra ruff rules run in a separate `ruff check --select ...` call, so `make lint` is unchanged. pip-audit reports no severity, so any new advisory ID fails the run.
+
+- `make quality`: fails if any count is higher than the baseline or a new advisory appears. Prints the delta and the goal per metric. Writes `quality-report.json` (gitignored).
+- `make quality-update`: rewrites the baseline, only when no count went up.
+- CI (`make quality-ci`) also fails if the baseline is higher than the actual numbers: lower it in the same PR.
+
+Rule for agents (boy scout): in every task, do not raise any number. Fix the findings in the files you touch and lower the baseline in the same PR (`make quality-update`). When a metric reaches its goal, the goal becomes a hard limit.
+
 ## Compatibility and releases
 
 Tested on 2026-11-21: install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, `ctxflow_otel.init()` and a custody smoke (in-memory exporter behind `CustodySpanExporter`: content removed, length and HMAC kept). Every row had the `[mcp]` extra installed; versions are the ones the resolver picked, except the last row, which pins every minimum.

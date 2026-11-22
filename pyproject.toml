@@ -21,6 +21,7 @@ dev = [
     "ctxflow-otel[llamaindex,mcp,unstructured]",
     "jsonschema>=4.26.0",
     "mypy>=2.4.1",
+    "pip-audit>=2.10.1",
     "psycopg[binary]>=3.3.9",
     "pypdf>=7.1.1",
     "pytest>=9.2.0",
@@ -29,6 +30,7 @@ dev = [
     "types-jsonschema>=4.26.0.20261006",
     "types-protobuf>=7.35.1.20260906",
     "types-pyyaml>=6.0.12.20261113",
+    "vulture>=2.16",
 ]
 # Not installed by default (it pulls torch). Local Docling verification:
 # `uv sync --all-packages --group docling`.
