@@ -13,7 +13,6 @@ import threading
 import time
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from io import BufferedIOBase
 from typing import Final
 
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceResponse
@@ -52,14 +51,23 @@ class _Server(ThreadingHTTPServer):
         _log.error("request failed", extra=log_fields(error=type(exc).__name__))
 
 
-def _read_body(rfile: BufferedIOBase, length: int, deadline: float) -> bytes | None:
-    """Read exactly `length` bytes, or None if the total deadline passes first."""
+def _read_body(handler: BaseHTTPRequestHandler, length: int, deadline: float) -> bytes | None:
+    """Read exactly `length` bytes; None if the total deadline passes or the client stalls.
+
+    Each read takes what is available (`read1`) under a socket timeout of the time left, so a
+    client that trickles bytes cannot outlast the deadline.
+    """
     parts: list[bytes] = []
     remaining = length
     while remaining > 0:
-        if time.monotonic() > deadline:
+        left = deadline - time.monotonic()
+        if left <= 0:
             return None
-        chunk = rfile.read(min(_CHUNK, remaining))
+        handler.connection.settimeout(min(left, _SOCKET_TIMEOUT_S))
+        try:
+            chunk = handler.rfile.read1(min(_CHUNK, remaining))
+        except TimeoutError:
+            return None
         if not chunk:
             return None
         parts.append(chunk)
@@ -129,7 +137,7 @@ class _Handler(BaseHTTPRequestHandler):
         length = self._length()
         if length is None:
             return
-        raw = _read_body(self.rfile, length, time.monotonic() + _REQUEST_DEADLINE_S)
+        raw = _read_body(self, length, time.monotonic() + _REQUEST_DEADLINE_S)
         if raw is None:
             self._reply(408)
             return

@@ -34,6 +34,7 @@ class UsageStats:
     skipped: int
     errors: int
     ignored_spans: int
+    identity_dropped: int
     dropped_capacity: int
     dropped_ttl: int
     dropped_late_spans: int
@@ -58,7 +59,7 @@ class UsageService:
         self._buffer = TraceBuffer(config)
         self._lock = threading.Lock()
         self._spans = self._evaluated = self._incomplete = 0
-        self._skipped = self._errors = self._ignored = 0
+        self._skipped = self._errors = self._ignored = self._identity_dropped = 0
         self._last_sweep = time.monotonic()
         self._latency_ms: deque[float] = deque(maxlen=_LATENCY_WINDOW)
 
@@ -66,16 +67,19 @@ class UsageService:
         """Buffer the relevant part of each span; returns how many spans were taken."""
         now = self._clock()
         count = 0
-        ignored = 0
+        ignored = dropped = 0
         for span in spans:
             if span.name == USAGE_SPAN_NAME:  # our own output coming back: never score it
                 ignored += 1
                 continue
-            self._buffer.add(span.trace_id, extract(span), now)
+            record = extract(span)
+            dropped += record.identity_dropped
+            self._buffer.add(span.trace_id, record, now)
             count += 1
         with self._lock:
             self._spans += count
             self._ignored += ignored
+            self._identity_dropped += dropped
         return count
 
     def sweep(self) -> int:
@@ -136,7 +140,8 @@ class UsageService:
             p95 = lat[min(len(lat) - 1, int(len(lat) * 0.95))] if lat else 0.0
             return UsageStats(
                 self._spans, buf.traces, buf.nbytes, self._evaluated, self._incomplete,
-                self._skipped, self._errors, self._ignored, buf.dropped_capacity,
+                self._skipped, self._errors, self._ignored, self._identity_dropped,
+                buf.dropped_capacity,
                 buf.dropped_ttl, buf.dropped_late_spans, buf.late_spans, round(p95, 3),
                 round(time.monotonic() - self._last_sweep, 1),
             )  # fmt: skip

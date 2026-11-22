@@ -22,7 +22,7 @@ from ctxflow_semconv import (
     USER_ID,
 )
 
-__all__ = ["Doc", "Identity", "RawSpan", "SpanRecord", "extract"]
+__all__ = ["MAX_IDENTITY_LEN", "Doc", "Identity", "RawSpan", "SpanRecord", "extract"]
 
 _DOC_KEY: Final = re.compile(
     r"(?:retrieval\.documents|reranker\.output_documents)\.(\d+)\.document\.(id|content|score)"
@@ -34,6 +34,7 @@ _OLL_CONTENT: Final = re.compile(r"gen_ai\.completion\.(\d+)\.content")
 _RETRIEVAL_KINDS: Final = frozenset({"RETRIEVER", "RERANKER"})
 _NON_ANSWER_KINDS: Final = frozenset({"RETRIEVER", "RERANKER", "TOOL", "EMBEDDING"})
 _KIND_KEY: Final = "openinference.span.kind"
+MAX_IDENTITY_LEN: Final = 256
 _RECORD_OVERHEAD: Final = 400
 _DOC_OVERHEAD: Final = 200
 
@@ -88,6 +89,7 @@ class SpanRecord:
     output_value: str | None = None
     docs: tuple[Doc, ...] = ()
     identity: Identity = field(default_factory=Identity)
+    identity_dropped: int = 0
 
     @property
     def nbytes(self) -> int:
@@ -95,6 +97,9 @@ class SpanRecord:
         total = _RECORD_OVERHEAD + sys.getsizeof(self.span_id) + sys.getsizeof(self.parent_id)
         for text in (self.llm_answer, self.output_value):
             total += sys.getsizeof(text) if text else 0
+        total += sum(
+            sys.getsizeof(v) for v in (self.identity.session_id, self.identity.user_id) if v
+        )
         for doc in self.docs:
             total += _DOC_OVERHEAD + sys.getsizeof(doc.item_id)
             total += sys.getsizeof(doc.text) if doc.text else 0
@@ -185,12 +190,19 @@ def _genai_docs(raw: object) -> list[Doc]:
     return docs
 
 
-def _identity(attrs: Mapping[str, object]) -> Identity:
+def _identity(attrs: Mapping[str, object]) -> tuple[Identity, int]:
+    """Identity of a span and how many values were dropped for exceeding `MAX_IDENTITY_LEN`."""
     turn = attrs.get(TURN)
-    return Identity(
-        _as_text(attrs.get(SESSION_ID)) or _as_text(attrs.get(GEN_AI_CONVERSATION_ID)),
-        _as_text(attrs.get(USER_ID)),
-        turn if isinstance(turn, int) and not isinstance(turn, bool) else None,
+    session = _as_text(attrs.get(SESSION_ID)) or _as_text(attrs.get(GEN_AI_CONVERSATION_ID))
+    user = _as_text(attrs.get(USER_ID))
+    dropped = sum(1 for v in (session, user) if v is not None and len(v) > MAX_IDENTITY_LEN)
+    return (
+        Identity(
+            None if session is not None and len(session) > MAX_IDENTITY_LEN else session,
+            None if user is not None and len(user) > MAX_IDENTITY_LEN else user,
+            turn if isinstance(turn, int) and not isinstance(turn, bool) else None,
+        ),
+        dropped,
     )
 
 
@@ -203,15 +215,17 @@ def extract(span: RawSpan) -> SpanRecord:
     except RecursionError:
         docs, answer = [], None
     kind = attrs.get(_KIND_KEY)
+    identity, identity_dropped = _identity(attrs)
     return SpanRecord(
         span_id=span.span_id,
         parent_id=span.parent_id,
         end_ns=span.end_ns,
         remote_parent=span.remote_parent,
-        is_agent=kind == "AGENT" or span.name == AGENT_TURN_SPAN,
+        is_agent=span.name == AGENT_TURN_SPAN,
         is_retrieval=bool(docs) or kind in _RETRIEVAL_KINDS or span.name == RETRIEVAL_SPAN,
         llm_answer=answer,
         output_value=_output_value(attrs),
         docs=tuple(docs),
-        identity=_identity(attrs),
+        identity=identity,
+        identity_dropped=identity_dropped,
     )
