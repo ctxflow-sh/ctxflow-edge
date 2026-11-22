@@ -52,12 +52,22 @@ Limitations (differences vs the SDK custody):
 | `CTXFLOW_CORE_ENDPOINT` | Base URL of ctxflow-core (OTLP/HTTP), e.g. `https://core.example.com`. `https://` is mandatory outside dev (`tls.insecure: false`) |
 | `CTXFLOW_API_KEY` | Project key, sent as `Authorization: Bearer <key>` |
 | `CTXFLOW_HMAC_KEY` | Custody HMAC key, at least 32 bytes. Use the same key as the SDK custody if you want equal HMACs. The collector does not start without it |
+| `CTXFLOW_WORKER_ENDPOINT` | Only with the worker route. Worker URL, default `http://127.0.0.1:4319`; plain http, private network only |
 
 Operational notes:
 - All variables must be non-empty. `make collector-run` checks this; the distroless image has no shell, so there you must check it yourself before `docker run`.
 - Run the gateway in a private network only: the OTLP receivers have no auth or TLS yet.
 - Give the container a memory limit (`docker run --memory ...`): `memory_limiter` uses `limit_percentage`, which needs a limit to be meaningful.
 - Collector version changes in three places together: `collector/builder-config.yaml`, `OCB_VERSION` in the `Makefile` and the `OCB_VERSION` ARG in `collector/Dockerfile`.
+
+### Worker route (optional)
+
+`collector/config.worker.yaml` adds a second traces pipeline from the same OTLP receiver, a **content copy for the local edge worker** (ADR-006): `memory_limiter` → `filter/worker_loop` → `batch/worker` → OTLP/HTTP to `CTXFLOW_WORKER_ENDPOINT` (default `http://127.0.0.1:4319`, the `ctxflow-edge-worker usage` receiver). Enable it with a third `--config` (`make collector-run WITH_WORKER=1`; the image holds it as `/etc/ctxflow/worker.yaml`); without it the collector has no worker route and the default deployment needs no worker. The pipeline to the core is unchanged and keeps the custody chain; the worker pipeline has **no custody processors on purpose**, so the text reaches the worker and never the core.
+
+- **Plain http, no key.** The worker endpoint is meant for loopback or a private network (same host, same compose network). Nothing is authenticated and no API key or header is sent to the worker. Never point it at ctxflow-core or at a public host: it would receive the text. `make collector-run WITH_WORKER=1` rejects hosts that are not loopback, a private address or a dotless service name.
+- **No loop.** The worker exports `ctxflow.usage` spans (ids and scores only) to the collector. `filter/worker_loop` drops spans named `ctxflow.usage` from the worker pipeline; the worker also ignores them. In the core pipeline they pass the custody chain unchanged (no content key to touch).
+- **Worker down or slow.** The worker exporter has its own `sending_queue` (32 MiB, never blocking) and a retry window of 10 s, separate from the core exporter. When the queue is full or the retries end, the content copies are dropped (a collector log line says so); the worker then scores those turns as incomplete or not at all. The core pipeline never waits for the worker, but both share one `memory_limiter`, so the worker queue is capped in bytes to keep a slow worker from using the shared memory budget.
+- Worker and collector deployment: see [docs/quickstart.md](docs/quickstart.md) and `examples/compose/docker-compose.yml` (worker without published ports).
 
 ## Semantic conventions
 

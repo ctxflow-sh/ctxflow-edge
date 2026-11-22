@@ -51,3 +51,5 @@ service:
     # There is no logs or metrics pipeline. Any pipeline added here MUST list the custody chain
     # (transform/custody_pre, redaction/custody, transform/custody) before batch. Log bodies and log
     # attributes are not covered yet: the generated statements are for traces only.
+    # The only allowed exception is `traces/worker` in config.worker.yaml (the content copy for the
+    # local edge worker, ADR-006): it must never export to otlp_http/core.

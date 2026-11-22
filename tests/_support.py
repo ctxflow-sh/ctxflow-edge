@@ -88,6 +88,10 @@ class Collector:
         self._url = f"http://127.0.0.1:{http_port}/v1/traces"
         self._raw_path = raw_path
 
+    def all_raw(self) -> bytes:
+        """Everything the stub core has received so far (all request bodies, decompressed)."""
+        return self._raw_path.read_bytes() if self._raw_path.exists() else b""
+
     def send(self, spans: list[dict[str, object]], timeout: float = 20.0) -> Received:
         """POST OTLP/JSON spans and wait until the stub has all of them."""
         offset = self._raw_path.stat().st_size if self._raw_path.exists() else 0

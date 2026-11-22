@@ -1,6 +1,7 @@
 **
 !collector/builder-config.yaml
 !collector/config.gateway.yaml
+!collector/config.worker.yaml
 !collector/generated/custody.yaml
 !pyproject.toml
 !uv.lock

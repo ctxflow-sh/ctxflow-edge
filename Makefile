@@ -34,6 +34,9 @@ OCB_VERSION := 0.165.0
 COLLECTOR_BIN := collector/build/ctxflow-collector
 # Base config plus the generated custody processor (confmap merges the two).
 COLLECTOR_CONFIG := --config collector/config.gateway.yaml --config collector/generated/custody.yaml
+# Add the optional content route to the local edge worker (see collector/config.worker.yaml).
+COLLECTOR_WORKER_CONFIG := --config collector/config.worker.yaml
+WITH_WORKER ?=
 
 collector:
 	GOBIN=$(CURDIR)/collector/bin go install go.opentelemetry.io/collector/cmd/builder@v$(OCB_VERSION)
@@ -41,12 +44,14 @@ collector:
 
 collector-validate: collector
 	CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x CTXFLOW_HMAC_KEY=ci-validate-key-ci-validate-key-0123 $(COLLECTOR_BIN) validate $(COLLECTOR_CONFIG)
+	CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x CTXFLOW_HMAC_KEY=ci-validate-key-ci-validate-key-0123 $(COLLECTOR_BIN) validate $(COLLECTOR_CONFIG) $(COLLECTOR_WORKER_CONFIG)
 
 collector-run: collector
 	@test -n "$$CTXFLOW_CORE_ENDPOINT" || { echo "CTXFLOW_CORE_ENDPOINT is empty"; exit 1; }
 	@test -n "$$CTXFLOW_API_KEY" || { echo "CTXFLOW_API_KEY is empty"; exit 1; }
 	@test -n "$$CTXFLOW_HMAC_KEY" || { echo "CTXFLOW_HMAC_KEY is empty"; exit 1; }
-	$(COLLECTOR_BIN) $(COLLECTOR_CONFIG)
+	$(if $(WITH_WORKER),@python3 tools/check_worker_endpoint.py)
+	$(COLLECTOR_BIN) $(COLLECTOR_CONFIG) $(if $(WITH_WORKER),$(COLLECTOR_WORKER_CONFIG))
 
 validate-spike:
 	uv run python tools/validate_spike.py --known-defects
