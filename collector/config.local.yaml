@@ -1,0 +1,8 @@
+# LOCAL TESTING ONLY. Optional third --config file for a local ctxflow-core behind a self-signed
+# https certificate (a plain http:// core works with the base config as is). It turns off
+# certificate verification for the exporter. The base config keeps `tls.insecure: false`; this file only sets `insecure_skip_verify`.
+# Never use this file in production.
+exporters:
+  otlp_http/core:
+    tls:
+      insecure_skip_verify: true
