@@ -200,6 +200,24 @@ The span name is not redacted: do not put content in it. If a span cannot be red
 
 Guarantee: everything that reaches ctxflow went through the custody. ctxflow does not change what other exporters of the same provider receive; for those, set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`). This holds in "processors only" mode (`attach`, or `init()` on an existing provider) too.
 
+## Edge worker (`ctxflow-edge-worker`)
+
+One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Only `usage` exists today. The image (`packages/worker/Dockerfile`, Python slim, non-root user 10001) is built from the repo root:
+
+```sh
+docker build -f packages/worker/Dockerfile -t ctxflow-edge-worker .
+docker run --rm ctxflow-edge-worker usage      # default command
+```
+
+Common configuration (environment only):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CTXFLOW_WORKER_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
+| `CTXFLOW_WORKER_STATS_INTERVAL_S` | `30` | Seconds between stats log lines |
+
+Logs are one JSON object per line on stderr (`ts`, `level`, `logger`, `msg` and fields). They carry counts and ids, never span content. `SIGTERM` and `SIGINT` stop the worker gracefully: it finishes what is buffered, flushes its spans and exits 0. A bad variable exits with code 2 and a message.
+
 ## Code quality
 
 `make check` covers types, lint and format. `make quality` measures what it does not see and ratchets it against `quality-baseline.json`:
