@@ -10,7 +10,8 @@ Unstructured wrappers in `ctxflow_otel.ingest.unstructured` and `.unstructured_p
 
 import importlib.util
 import logging
-from collections.abc import Collection
+import sys
+from collections.abc import Callable, Collection
 from typing import Any
 
 import wrapt
@@ -37,6 +38,7 @@ class LlamaIndexIngestInstrumentor(BaseInstrumentor):
     _handler: Any = None
     _active: bool = False
     _generation: int = 0  # a hook registered by an earlier instrument() must not run
+    _pending: Callable[[], None] | None = None  # install deferred by a re-entrant import
 
     def instrumentation_dependencies(self) -> Collection[str]:
         """The LlamaIndex versions this extra is tested with."""
@@ -54,14 +56,27 @@ class LlamaIndexIngestInstrumentor(BaseInstrumentor):
         def register(_module: object) -> None:
             if generation != self._generation or not self._active or self._handler is not None:
                 return
+            module = sys.modules.get("ctxflow_otel.ingest.llamaindex")
+            if module is not None and not hasattr(module, "install_handler"):
+                # This hook fired while `ctxflow_otel.ingest.llamaindex` is itself importing
+                # `llama_index.core`: that module finishes the install when its import ends.
+                self._pending = lambda: register(None)
+                return
             from ctxflow_otel.ingest import llamaindex
 
             self._handler = llamaindex.install_handler(deterministic)
 
         wrapt.register_post_import_hook(register, "llama_index.core")
 
+    def finish_pending_install(self) -> None:
+        """Install the handler that a re-entrant import of the llamaindex module deferred."""
+        pending, self._pending = self._pending, None
+        if pending is not None:
+            pending()
+
     def _uninstrument(self, **kwargs: Any) -> None:
         self._active = False
+        self._pending = None
         if self._handler is not None:
             from ctxflow_otel.ingest import llamaindex
 

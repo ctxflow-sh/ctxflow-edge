@@ -125,6 +125,7 @@ from ctxflow_otel.ingest.common import (
     set_chunks,
     set_parse_chars,
     sha256_hex,
+    source_version,
     warn_once,
     warn_unversioned,
 )
@@ -134,6 +135,7 @@ __all__ = [
     "CtxflowChunkMetadata",
     "ctxflow_transformations",
     "load_documents",
+    "source_version",
     "stamp_chunks",
 ]
 
@@ -830,3 +832,13 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
             set_parse_chars(span, sum(len(d.text) for d in loaded))
         documents.extend(loaded)
     return documents
+
+
+def _finish_deferred_install() -> None:
+    """Complete a handler install that fired while this module was still importing."""
+    from ctxflow_otel.ingest import LlamaIndexIngestInstrumentor
+
+    LlamaIndexIngestInstrumentor().finish_pending_install()
+
+
+_finish_deferred_install()
