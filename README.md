@@ -175,7 +175,7 @@ Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `param
 
 ### Ingestion extras
 
-`pip install ctxflow-otel[llamaindex]` adds the ingestion extra for LlamaIndex (`llama-index-core>=0.12,<0.15`; tested on 0.14.26). `init()` and `ctxflow-instrument` enable it (`ctxflow_otel.ingest.instrument_ingest()`; `attach()` does not, call it yourself). The shared helpers (C1 metadata, deterministic ids, `ingest.*` spans) are in `ctxflow_otel.ingest.common`.
+`pip install ctxflow-otel[llamaindex]` adds the ingestion extra for LlamaIndex (`llama-index-core>=0.14,<0.15`; tested on 0.14.0 and 0.14.26). `init()` and `ctxflow-instrument` enable it (`ctxflow_otel.ingest.instrument_ingest()`; `attach()` does not, call it yourself). The shared helpers (C1 metadata, deterministic ids, `ingest.*` spans) are in `ctxflow_otel.ingest.common`.
 
 - It uses the public instrumentation dispatcher of LlamaIndex (a span handler, no patching). The embedding spans (`ingest.embed`) find their scope by the names of LlamaIndex functions on the call stack (`embed_nodes`, `BaseEmbedding.__call__`), so they depend on those names: that is why the extra is pinned `<0.15`. Level 1 (`ctxflow_transformations`) is the explicit alternative for `arun` and `num_workers > 1`.
 - Every node gets `ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version` and `id_mode` (and `embed_model`) in its metadata, hidden from the embedding and LLM text. The source comes from the input documents: set `ctxflow.source_id`/`source_version`/`source_hash` in their metadata, or use `ctxflow_otel.ingest.llamaindex.load_documents(root, version)`, which hashes the original file. Without them: `file_path` or the document id, `source_version()` / `CTXFLOW_SOURCE_VERSION`, and the sha256 of the text.
@@ -212,7 +212,23 @@ Tested on 2026-11-21: install of the built wheels in a clean `uv` venv, `ctxflow
 | 3.13 | 1.45.2 | 0.66b2 | 1.30.0 | 1.3.3 | pass |
 | 3.13 | 1.40.0 | 0.61b0 | 1.9.0 | 1.3.0 | pass (all minimums) |
 
-Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.1,<0.2`; the version of each package is only in its `pyproject.toml`, and `make gen` writes the `ctxflow-semconv` version into the generated files (`SEMCONV_VERSION` in TS, schema `$id`, `content-keys.json`). Bump it, run `make gen` and commit both.
+Ingestion extras, tested on 2026-11-22 the same way (built wheels, clean `uv` venv, `ctxflow_otel.init()`, then the `examples/ingest` scenario: v1, v1 again, v2, v3, in default and deterministic id mode, with the `ctxflow_semconv` and `ctxflow-otel` 0.2.0 wheels; `opentelemetry-sdk` 1.45.2, `opentelemetry-instrumentation` 0.66b2). Pass means: C1 (`source_id` and `source_version`) on 100 % of the chunks, 100 % of the re-ingested chunks keep their id in deterministic mode, no content in any span (custody check) and no ingest span from another tracer.
+
+| Extra | Python | Library versions | Result |
+|---|---|---|---|
+| `[llamaindex]` | 3.12 | llama-index-core 0.14.0 (minimum) | pass |
+| `[llamaindex]` | 3.12 | llama-index-core 0.14.26 (latest) | pass |
+| `[llamaindex]` | 3.13 | llama-index-core 0.14.0 (minimum) | pass |
+| `[llamaindex]` | 3.13 | llama-index-core 0.14.26 (latest) | pass |
+| `[unstructured]` | 3.12 | unstructured 0.27.1 (minimum published), unstructured-ingest 1.12.0 (minimum) | pass |
+| `[unstructured]` | 3.12 | unstructured 0.27.37, unstructured-ingest 1.12.11 (latest) | pass |
+| `[unstructured]` | 3.13 | unstructured 0.27.1 (minimum published), unstructured-ingest 1.12.0 (minimum) | pass |
+| `[unstructured]` | 3.13 | unstructured 0.27.37, unstructured-ingest 1.12.11 (latest) | pass |
+| `[docling]` | 3.12 | docling 2.151.1, llama-index-core 0.14.26, llama-index-readers-docling 0.6.0, llama-index-node-parser-docling 0.6.0 (latest) | pass |
+| `[docling]` | 3.13 | not tested | not tested |
+| `[docling]` | any | docling older than 2.151.1 | not tested |
+
+The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once, on Python 3.12, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.1,<0.2`; the version of each package is only in its `pyproject.toml`, and `make gen` writes the `ctxflow-semconv` version into the generated files (`SEMCONV_VERSION` in TS, schema `$id`, `content-keys.json`). Bump it, run `make gen` and commit both.
 
 Release to TestPyPI (the upload is manual; there is no publish job in CI):
 
@@ -220,7 +236,7 @@ Release to TestPyPI (the upload is manual; there is no publish job in CI):
 make build                                  # wheels and sdists in dist/, then `twine check`
 UV_PUBLISH_TOKEN=pypi-... make publish-test # uv publish to https://test.pypi.org/legacy/
 # verify in a clean venv (deps come from PyPI, ctxflow from TestPyPI)
-uv venv /tmp/v && uv pip install --python /tmp/v/bin/python --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/ --index-strategy unsafe-best-match ctxflow-otel==0.1.0
+uv venv /tmp/v && uv pip install --python /tmp/v/bin/python --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/ --index-strategy unsafe-best-match ctxflow-otel==0.2.0
 /tmp/v/bin/python -c "from ctxflow_semconv import SOURCE_ID"
 ```
 
