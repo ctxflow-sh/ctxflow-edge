@@ -11,8 +11,8 @@
 #
 # Worker down or slow: the worker exporter has its own small queue and a short retry window; when
 # it is full or the retries end, the copies are dropped (the worker then scores nothing for those
-# turns, and they come out as incomplete). The core pipeline has its own exporter and queue and is
-# not affected: it never waits for the worker.
+# turns, and they come out as incomplete). The core pipeline has its own exporter and queue and
+# never waits for the worker. Both share one memory_limiter, hence the byte-sized queue below.
 processors:
   # Loop guard: the worker exports `ctxflow.usage` spans back to this collector. They must go to
   # the core pipeline (they carry ids and scores only) and must NOT come back to the worker.
@@ -21,6 +21,7 @@ processors:
     traces:
       span:
         - 'name == "ctxflow.usage"'
+        - 'resource.attributes["service.name"] == "ctxflow-edge-worker"'
   # Own batch instance: the worker copy never shares a batch with the core pipeline.
   batch/worker:
     send_batch_size: 256
@@ -40,7 +41,10 @@ exporters:
     sending_queue:
       enabled: true
       num_consumers: 2
-      queue_size: 64   # batches of at most 512 spans; the oldest data is not kept past this
+      # Sized in bytes so a slow worker cannot hold much memory: the queue counts against the
+      # process-wide memory_limiter, which would then refuse data for the core pipeline too.
+      sizer: bytes
+      queue_size: 33554432   # 32 MiB
       block_on_overflow: false   # a full queue drops the copy, it never blocks the receiver
 
 service:

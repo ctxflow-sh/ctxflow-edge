@@ -236,13 +236,24 @@ def test_content_copy_reaches_the_worker_and_not_the_core(
     core_usage = attrs_of(by_name[USAGE_SPAN_NAME].attributes)
     assert core_usage == {"ctxflow.usage.chunk_ids": "doc-1", "ctxflow.usage.scores": "0.9"}
 
-    # Worker side: the copy with the text arrives; the usage span does not (loop guard).
-    end = time.monotonic() + 20
-    while time.monotonic() < end and not (worker_raw.exists() and worker_raw.stat().st_size):
-        time.sleep(0.1)
-    time.sleep(1)  # let a late batch land, so the absence checks below are meaningful
-    worker_bytes = worker_raw.read_bytes()
+    # Worker side: the copy with the text arrives; the usage span does not (loop guard). Wait until
+    # both dumps are stable for longer than the worker batch timeout (2 s), so a late copy of the
+    # content on the core path would also be seen.
+    def snapshot() -> tuple[bytes, bytes]:
+        return collector.all_raw(), worker_raw.read_bytes() if worker_raw.exists() else b""
+
+    end = time.monotonic() + 30
+    last, stable_since = snapshot(), time.monotonic()
+    while time.monotonic() < end:
+        time.sleep(0.2)
+        now = snapshot()
+        if now != last:
+            last, stable_since = now, time.monotonic()
+        elif last[1] and time.monotonic() - stable_since > 3:
+            break
+    core_bytes, worker_bytes = last
     assert answer.encode() in worker_bytes
     assert document.encode() in worker_bytes
     assert USAGE_SPAN_NAME.encode() not in worker_bytes
     assert b"ctxflow.usage.chunk_ids" not in worker_bytes
+    assert MARKER.encode() not in core_bytes

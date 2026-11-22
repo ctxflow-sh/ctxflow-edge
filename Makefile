@@ -50,6 +50,7 @@ collector-run: collector
 	@test -n "$$CTXFLOW_CORE_ENDPOINT" || { echo "CTXFLOW_CORE_ENDPOINT is empty"; exit 1; }
 	@test -n "$$CTXFLOW_API_KEY" || { echo "CTXFLOW_API_KEY is empty"; exit 1; }
 	@test -n "$$CTXFLOW_HMAC_KEY" || { echo "CTXFLOW_HMAC_KEY is empty"; exit 1; }
+	$(if $(WITH_WORKER),@python3 tools/check_worker_endpoint.py)
 	$(COLLECTOR_BIN) $(COLLECTOR_CONFIG) $(if $(WITH_WORKER),$(COLLECTOR_WORKER_CONFIG))
 
 validate-spike:
