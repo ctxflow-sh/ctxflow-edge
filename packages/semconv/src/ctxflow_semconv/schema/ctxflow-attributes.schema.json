@@ -171,11 +171,11 @@
       "type": "boolean"
     },
     "ctxflow.usage.expected_retrievals": {
-      "description": "Retrievals the agent reported in the turn.",
+      "description": "Retrieval spans seen in the turn (the worker counts them in the trace).",
       "type": "integer"
     },
     "ctxflow.usage.found_retrievals": {
-      "description": "Retrievals the usage evaluator found.",
+      "description": "Retrieval spans of the turn whose item text the usage evaluator found (spans with no items count as found).",
       "type": "integer"
     },
     "ctxflow.data.kind": {

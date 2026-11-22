@@ -2,40 +2,13 @@
 
 Everything of ctxflow that runs in the customer's environment: semantic conventions, the OpenTelemetry distribution, the collector, the edge worker and deployment. Licensed under Apache-2.0.
 
-## Layout
+## Start here
 
-| Path | Package | What it is |
-|---|---|---|
-| `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C7), JSON Schema and dialect maps |
-| `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
-| `packages/worker/` | `ctxflow-edge-worker` | Edge worker: usage evaluator, observers, MCP gateway, connectors |
+Customer? Go to **[docs/quickstart.md](docs/quickstart.md)**. It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector and the edge worker (binary or Docker), networking, `CTXFLOW_CUSTODY=off` for usage analytics, and troubleshooting. The sections below are reference (collector, conventions, SDK, custody, worker settings); the last one, **Development**, is for contributors.
 
-`tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
+## Collector (reference)
 
-## Run locally
-
-Requires [uv](https://docs.astral.sh/uv/) ≥ 0.12.
-
-```sh
-make install     # uv sync --all-packages
-make check       # lint + format check + mypy --strict + generated files up to date
-make fmt         # fix lint and format
-make gen         # regenerate the semconv outputs from the registry
-make validate-spike  # validate the ctxobs spike spans (Postgres in Docker) against the contracts
-```
-
-CI runs `make check` on Python 3.12 and 3.13 on every push to `main` and on every pull request, plus the collector validation.
-
-## Collector
-
-`collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Requires Go.
-
-```sh
-make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
-make collector-run   # runs it with the base config + generated custody config (fails if an env var is empty)
-make collector-validate  # validates both files
-docker build -f collector/Dockerfile -t ctxflow-collector .   # optional, distroless
-```
+The ctxflow OpenTelemetry Collector distribution (built from upstream components only, no fork; manifest `collector/builder-config.yaml`). How to run it: [docs/quickstart.md](docs/quickstart.md).
 
 Gateway mode (`collector/config.gateway.yaml`): OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `transform/custody_pre` → `redaction/custody` → `transform/custody` → `batch` → OTLP/HTTP to ctxflow-core. Health check on `:13133`. The collector loads two files (`--config` twice, merged by confmap): the base config and `collector/generated/custody.yaml`, which defines `transform/custody_pre` and `transform/custody` (`redaction/custody` is in the base file). The Dockerfile `CMD` does the same.
 
@@ -62,12 +35,22 @@ Limitations (differences vs the SDK custody):
 | `CTXFLOW_CORE_ENDPOINT` | Base URL of ctxflow-core (OTLP/HTTP), e.g. `https://core.example.com`. `https://` is mandatory outside dev (`tls.insecure: false`) |
 | `CTXFLOW_API_KEY` | Project key, sent as `Authorization: Bearer <key>` |
 | `CTXFLOW_HMAC_KEY` | Custody HMAC key, at least 32 bytes. Use the same key as the SDK custody if you want equal HMACs. The collector does not start without it |
+| `CTXFLOW_WORKER_ENDPOINT` | Only with the worker route. Worker URL, default `http://127.0.0.1:4319`; plain http, private network only |
 
 Operational notes:
 - All variables must be non-empty. `make collector-run` checks this; the distroless image has no shell, so there you must check it yourself before `docker run`.
 - Run the gateway in a private network only: the OTLP receivers have no auth or TLS yet.
 - Give the container a memory limit (`docker run --memory ...`): `memory_limiter` uses `limit_percentage`, which needs a limit to be meaningful.
 - Collector version changes in three places together: `collector/builder-config.yaml`, `OCB_VERSION` in the `Makefile` and the `OCB_VERSION` ARG in `collector/Dockerfile`.
+
+### Worker route (optional)
+
+`collector/config.worker.yaml` adds a second traces pipeline from the same OTLP receiver, a **content copy for the local edge worker** (ADR-006): `memory_limiter` → `filter/worker_loop` → `batch/worker` → OTLP/HTTP to `CTXFLOW_WORKER_ENDPOINT` (default `http://127.0.0.1:4319`, the `ctxflow-edge-worker usage` receiver). Enable it with a third `--config` (`make collector-run WITH_WORKER=1`; the image holds it as `/etc/ctxflow/worker.yaml`); without it the collector has no worker route and the default deployment needs no worker. The pipeline to the core is unchanged and keeps the custody chain; the worker pipeline has **no custody processors on purpose**, so the text reaches the worker and never the core.
+
+- **Plain http, no key.** The worker endpoint is meant for loopback or a private network (same host, same compose network). Nothing is authenticated and no API key or header is sent to the worker. Never point it at ctxflow-core or at a public host: it would receive the text. `make collector-run WITH_WORKER=1` rejects hosts that are not loopback, a private address or a dotless service name.
+- **No loop.** The worker exports `ctxflow.usage` spans (ids and scores only) to the collector. `filter/worker_loop` drops spans named `ctxflow.usage` from the worker pipeline; the worker also ignores them. In the core pipeline they pass the custody chain unchanged (no content key to touch).
+- **Worker down or slow.** The worker exporter has its own `sending_queue` (32 MiB, never blocking) and a retry window of 10 s, separate from the core exporter. When the queue is full or the retries end, the content copies are dropped (a collector log line says so); the worker then scores those turns as incomplete or not at all. The core pipeline never waits for the worker, but both share one `memory_limiter`, so the worker queue is capped in bytes to keep a slow worker from using the shared memory budget.
+- Worker and collector deployment: see [docs/quickstart.md](docs/quickstart.md) and `examples/compose/docker-compose.yml` (worker without published ports).
 
 ## Semantic conventions
 
@@ -90,6 +73,8 @@ Change the YAML, run `make gen` and commit the registry and the outputs together
 Adds identity (from baggage) and custody (content never leaves the process) to the OpenTelemetry SDK. Install the instrumentations you need (OpenInference, Traceloop...) yourself; ctxflow depends on none.
 
 ### Quickstart
+
+The step-by-step guide with a copy-paste agent is [docs/quickstart.md](docs/quickstart.md). Summary:
 
 ```sh
 pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP
@@ -117,7 +102,7 @@ ctxflow_otel.init()  # idempotent; returns the TracerProvider
 ctxflow_otel.attach(provider)  # idempotent per provider
 ```
 
-**Collector option.** Point the endpoint at the ctxflow collector (see [Collector](#collector)) to get a second custody layer in your network. If you rely on it alone, set `CTXFLOW_CUSTODY=off` in the SDK; leave it on (default) if the SDK exports straight to ctxflow-core.
+**Collector option.** Point the endpoint at the ctxflow collector (see [Collector](#collector-reference)) to get a second custody layer in your network. Keep `CTXFLOW_CUSTODY` on (default) unless you also run the edge worker route: usage analytics needs the text to reach the worker, so set `CTXFLOW_CUSTODY=off` in the app, only when it exports to your own collector in a private network (see [docs/quickstart.md](docs/quickstart.md), section 4A).
 
 **Custody guarantee.** With custody on (default), prompts, completions, messages, document text and tool arguments and results never leave the process towards ctxflow: only their length (and an HMAC if you set a key) is sent. This holds at all three levels. Details and limits: [Custody in `ctxflow-otel`](#custody-in-ctxflow-otel).
 
@@ -200,29 +185,79 @@ The span name is not redacted: do not put content in it. If a span cannot be red
 
 Guarantee: everything that reaches ctxflow went through the custody. ctxflow does not change what other exporters of the same provider receive; for those, set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`). This holds in "processors only" mode (`attach`, or `init()` on an existing provider) too.
 
-## Code quality
+## Edge worker (`ctxflow-edge-worker`)
 
-`make check` covers types, lint and format. `make quality` measures what it does not see and ratchets it against `quality-baseline.json`:
+One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Only `usage` exists today. The image (`packages/worker/Dockerfile`, Python slim, non-root user 10001) is built from the repo root:
 
-| Metric | Tool (pinned) | Goal |
+```sh
+docker build -f packages/worker/Dockerfile -t ctxflow-edge-worker .
+docker run --rm ctxflow-edge-worker usage      # default command
+```
+
+Common configuration (environment only):
+
+| Variable | Default | Meaning |
 |---|---|---|
-| Duplicated code (clones, % of lines) | jscpd 5.4.3 (`npx`, needs Node) | < 3 % |
-| Missing docs | ruff `D1`, google convention | 0 |
-| Excess docs (docstring > 15 lines or longer than its code) | `tools/quality.py` (AST) | 0 |
-| Probable bugs | ruff `B`, `SIM`, `PL`, `RUF`, `PERF` | 0, or suppressed with a reason on the line |
-| Complexity | ruff `C901`, max 10 | 0 |
-| Dead code | vulture, confidence >= 80 | 0 |
-| Vulnerable dependencies | pip-audit on the locked set | 0 high or critical |
+| `CTXFLOW_WORKER_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
+| `CTXFLOW_WORKER_STATS_INTERVAL_S` | `30` | Seconds between stats log lines |
 
-Scope: `packages/*/src`, `tools/`, `examples/`. Generated files (`_generated.py`, `generated/`) and `tests/` are excluded (tests are not held to docs and duplication rules). The extra ruff rules run in a separate `ruff check --select ...` call, so `make lint` is unchanged. pip-audit reports no severity, so any new advisory ID fails the run.
+Logs are one JSON object per line on stderr (`ts`, `level`, `logger`, `msg` and fields). They carry counts and ids, never span content. `SIGTERM` and `SIGINT` stop the worker gracefully: it finishes what is buffered, flushes its spans and exits 0. A bad variable exits with code 2 and a message.
 
-- `make quality`: fails if any count is higher than the baseline or a new advisory appears. Prints the delta and the goal per metric. Writes `quality-report.json` (gitignored).
-- `make quality-update`: rewrites the baseline, only when no count went up.
-- CI (`make quality-ci`) also fails if the baseline is higher than the actual numbers: lower it in the same PR.
+### `usage`
 
-Rule for agents (boy scout): in every task, do not raise any number. Fix the findings in the files you touch and lower the baseline in the same PR (`make quality-update`). When a metric reaches its goal, the goal becomes a hard limit.
+Answers one question per turn: did the agent use the context items it retrieved? It receives the content-bearing copy of the traces over OTLP/HTTP, compares the answer with the text of each retrieved item, and emits one `ctxflow.usage` span per turn with item ids, scores, used flags, method (`lexical-overlap-v1`), threshold and `complete`. **No text is emitted**: the text is dropped as soon as the turn is scored, and the span goes through `ctxflow_otel.init()` with custody forced on.
 
-## Compatibility and releases
+```sh
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # where ctxflow.usage spans go (collector or core)
+export CTXFLOW_HMAC_KEY=...                                # optional, as in any ctxflow-otel process
+ctxflow-edge-worker usage                                  # receiver on 127.0.0.1:4319
+```
+
+**Security.** The receiver (`POST /v1/traces`, protobuf or JSON, gzip; `GET /healthz` returns the counters) has **no authentication** and receives raw prompts and documents. It binds to `127.0.0.1` by default. In a container set `CTXFLOW_WORKER_USAGE_HOST=0.0.0.0` and publish the port only on a private network or loopback; never expose it. Uploads need `Content-Length` (chunked gets 411), at most 8 posts are handled at once (503 beyond), and `GET /healthz` returns 503 if the sweeper stalls. This text must not reach ctxflow: only the worker may receive it.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CTXFLOW_WORKER_USAGE_HOST`, `_PORT` | `127.0.0.1`, `4319` | Receiver address |
+| `CTXFLOW_WORKER_USAGE_MAX_BODY_BYTES` | 16 MiB | Largest request body, compressed and decompressed |
+| `CTXFLOW_WORKER_USAGE_THRESHOLD` | `0.2` | Score at or above which an item counts as used |
+| `CTXFLOW_WORKER_USAGE_SETTLE_S` | `8` | Quiet time before a turn with a root span is scored: covers the app's batch span processor delay plus the collector batch |
+| `CTXFLOW_WORKER_USAGE_IDLE_TIMEOUT_S` | `30` | A trace with no new span for this long is scored as incomplete |
+| `CTXFLOW_WORKER_USAGE_BUFFER_TTL_S` | `300` | A trace older than this and still not ready is dropped |
+| `CTXFLOW_WORKER_USAGE_BUFFER_MAX_TRACES`, `_MAX_BYTES` | `1000`, 64 MiB | Buffer limits (memory estimate, ids included); the least recently updated trace is dropped, and its later spans are dropped too |
+| `CTXFLOW_WORKER_USAGE_BUFFER_MAX_TRACE_BYTES` | 8 MiB | Cap per trace: past it, new text is dropped and the turn is incomplete |
+
+How it works:
+
+- **Turn = trace.** The root is the span with no parent in the trace, a remote parent, or (as fallback) an AGENT span, so traces continued from another service work. The answer is the root's plain-text `output.value`; if that is JSON (often a whole agent state, which would inflate scores) or missing, the output of the last model span (`llm.output_messages.*`, `gen_ai.output.messages`, `gen_ai.completion.*`). Items are the `retrieval.documents.*` and `reranker.output_documents.*` entries (OpenInference) and `gen_ai.retrieval.documents` (OTel GenAI) with an id and a text, deduplicated by id. Limits: a trace that holds several user turns, or several parallel LLM calls, is scored as one turn against one answer (the last model output); keep one turn per trace.
+- **Buffer.** Only the relevant text of each span is kept, in memory, with the limits above. A trace is scored once it has a root span and `SETTLE_S` passed with no new span, or after `IDLE_TIMEOUT_S` without spans. `complete` is true when a root was seen, nothing was truncated, and `found_retrievals >= expected_retrievals` (retrieval and reranker spans; a span counts as found if it has item text or no items) with text for every item. An incomplete span has status ERROR. Traces with no answer text are skipped. Spans of an already scored or dropped trace are ignored and counted. `ctxflow.usage` spans that come back are ignored (loop guard).
+- **Method.** `lexical-overlap-v1`: share of the answer's word 3-grams found in the item text, lowercase and without accents; used when `score >= threshold`. It cannot tell paraphrase from non-use, so read a low score as "no overlap detected", not as "ignored".
+- **Counters** (logged every `STATS_INTERVAL_S`, on stop, and at `/healthz`): spans received, spans whose text was removed upstream (`content_stripped`: custody markers and no text; one warning is logged per 5 minutes telling to set `CTXFLOW_CUSTODY=off` in the app), buffered traces and bytes, evaluated, incomplete, skipped, emit errors, dropped by capacity and by TTL, late spans and evaluation p95.
+
+## Development
+
+Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.sh/uv/) >= 0.12.
+
+### Layout
+
+| Path | Package | What it is |
+|---|---|---|
+| `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C7), JSON Schema and dialect maps |
+| `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
+| `packages/worker/` | `ctxflow-edge-worker` | Edge worker: usage evaluator, observers, MCP gateway, connectors |
+
+`tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
+
+### Build the collector
+`collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Customers do not need this: run the image or the binary as in [docs/quickstart.md](docs/quickstart.md). Building from source requires Go.
+
+```sh
+make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
+make collector-run   # runs it with the base config + generated custody config (fails if an env var is empty)
+make collector-validate  # validates both files
+docker build -f collector/Dockerfile -t ctxflow-collector .   # optional, distroless
+```
+
+### Compatibility and releases
 
 Tested on 2026-11-21: install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, `ctxflow_otel.init()` and a custody smoke (in-memory exporter behind `CustodySpanExporter`: content removed, length and HMAC kept). Every row had the `[mcp]` extra installed; versions are the ones the resolver picked, except the last row, which pins every minimum.
 
@@ -263,3 +298,38 @@ uv venv /tmp/v && uv pip install --python /tmp/v/bin/python --default-index http
 ```
 
 A version can be uploaded only once per index: bump it before the next upload.
+
+
+### Run locally
+
+```sh
+make install     # uv sync --all-packages
+make check       # lint + format check + mypy --strict + generated files up to date
+make fmt         # fix lint and format
+make gen         # regenerate the semconv outputs from the registry
+make validate-spike  # validate the ctxobs spike spans (Postgres in Docker) against the contracts
+```
+
+CI runs `make check` on Python 3.12 and 3.13 on every push to `main` and on every pull request, plus the collector validation.
+
+### Code quality
+
+`make check` covers types, lint and format. `make quality` measures what it does not see and ratchets it against `quality-baseline.json`:
+
+| Metric | Tool (pinned) | Goal |
+|---|---|---|
+| Duplicated code (clones, % of lines) | jscpd 5.4.3 (`npx`, needs Node) | < 3 % |
+| Missing docs | ruff `D1`, google convention | 0 |
+| Excess docs (docstring > 15 lines or longer than its code) | `tools/quality.py` (AST) | 0 |
+| Probable bugs | ruff `B`, `SIM`, `PL`, `RUF`, `PERF` | 0, or suppressed with a reason on the line |
+| Complexity | ruff `C901`, max 10 | 0 |
+| Dead code | vulture, confidence >= 80 | 0 |
+| Vulnerable dependencies | pip-audit on the locked set | 0 high or critical |
+
+Scope: `packages/*/src`, `tools/`, `examples/`. Generated files (`_generated.py`, `generated/`) and `tests/` are excluded (tests are not held to docs and duplication rules). The extra ruff rules run in a separate `ruff check --select ...` call, so `make lint` is unchanged. pip-audit reports no severity, so any new advisory ID fails the run.
+
+- `make quality`: fails if any count is higher than the baseline or a new advisory appears. Prints the delta and the goal per metric. Writes `quality-report.json` (gitignored).
+- `make quality-update`: rewrites the baseline, only when no count went up.
+- CI (`make quality-ci`) also fails if the baseline is higher than the actual numbers: lower it in the same PR.
+
+Rule for agents (boy scout): in every task, do not raise any number. Fix the findings in the files you touch and lower the baseline in the same PR (`make quality-update`). When a metric reaches its goal, the goal becomes a hard limit.

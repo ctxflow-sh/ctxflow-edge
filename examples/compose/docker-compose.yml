@@ -1,0 +1,41 @@
+# Collector + edge worker on one private network. No checkout needed: it uses the images.
+#   CTXFLOW_CORE_ENDPOINT=https://core.example.com CTXFLOW_API_KEY=... CTXFLOW_HMAC_KEY=$(openssl rand -hex 32) \
+#     docker compose -f examples/compose/docker-compose.yml up -d
+# Image tag: CTXFLOW_TAG (default `latest`). Both images are named ctxflow-collector and ctxflow-edge-worker.
+# Building from a repository checkout instead: uncomment the `build:` blocks and run
+#   docker compose -f examples/compose/docker-compose.yml up --build
+# Apps send to http://localhost:4318. The worker has no `ports:`: only the collector reaches it.
+services:
+  collector:
+    image: ctxflow-collector:${CTXFLOW_TAG:-latest}
+    # build:                              # repo checkouts only (context: the repository root)
+    #   context: ../..
+    #   dockerfile: collector/Dockerfile
+    # The image CMD plus the optional content route to the worker.
+    command:
+      - --config=/etc/ctxflow/config.yaml
+      - --config=/etc/ctxflow/custody.yaml
+      - --config=/etc/ctxflow/worker.yaml
+    environment:
+      CTXFLOW_CORE_ENDPOINT: ${CTXFLOW_CORE_ENDPOINT:?set the core URL}
+      CTXFLOW_API_KEY: ${CTXFLOW_API_KEY:?set the project key}
+      CTXFLOW_HMAC_KEY: ${CTXFLOW_HMAC_KEY:?set a key of at least 32 bytes}
+      CTXFLOW_WORKER_ENDPOINT: http://worker:4319
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+      - "127.0.0.1:13133:13133"
+    mem_limit: 512m
+    depends_on:
+      - worker
+  worker:
+    image: ctxflow-edge-worker:${CTXFLOW_TAG:-latest}
+    # build:                              # repo checkouts only (context: the repository root)
+    #   context: ../..
+    #   dockerfile: packages/worker/Dockerfile
+    command: ["usage"]
+    environment:
+      CTXFLOW_WORKER_USAGE_HOST: 0.0.0.0   # reachable inside the compose network only
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318   # ctxflow.usage spans go back to the collector
+    mem_limit: 512m
+    # No `ports:` on purpose: the worker receives raw prompts and documents and has no auth.

@@ -13,6 +13,8 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /src/build/ctxflow-collector /ctxflow-collector
 COPY collector/config.gateway.yaml /etc/ctxflow/config.yaml
 COPY collector/generated/custody.yaml /etc/ctxflow/custody.yaml
+# Optional worker route: add --config=/etc/ctxflow/worker.yaml to the command to enable it.
+COPY collector/config.worker.yaml /etc/ctxflow/worker.yaml
 EXPOSE 4317 4318 13133
 ENTRYPOINT ["/ctxflow-collector"]
 CMD ["--config=/etc/ctxflow/config.yaml", "--config=/etc/ctxflow/custody.yaml"]
