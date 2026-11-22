@@ -121,7 +121,7 @@ ctxflow_otel.attach(provider)  # idempotent per provider
 
 **Custody guarantee.** With custody on (default), prompts, completions, messages, document text and tool arguments and results never leave the process towards ctxflow: only their length (and an HMAC if you set a key) is sent. This holds at all three levels. Details and limits: [Custody in `ctxflow-otel`](#custody-in-ctxflow-otel).
 
-- `ctxflow-instrument` is `opentelemetry-instrument` with `OTEL_PYTHON_DISTRO=ctxflow` and `OTEL_PYTHON_CONFIGURATOR=ctxflow`. It loads every installed `opentelemetry_instrumentor`. `init()` loads none, except MCP when the `[mcp]` extra is installed (see below): call the other instrumentors yourself. Setting either variable to another value disables the custody (a warning is logged). With bare `opentelemetry-instrument`, the first installed distro/configurator entry point wins, so select ctxflow explicitly.
+- `ctxflow-instrument` is `opentelemetry-instrument` with `OTEL_PYTHON_DISTRO=ctxflow` and `OTEL_PYTHON_CONFIGURATOR=ctxflow`. It loads every installed `opentelemetry_instrumentor`. `init()` loads none, except MCP and the ingestion extras when their extras are installed (see below): call the other instrumentors yourself. Setting either variable to another value disables the custody (a warning is logged). With bare `opentelemetry-instrument`, the first installed distro/configurator entry point wins, so select ctxflow explicitly.
 - `init()` and `ctxflow-instrument` share one code path, `CtxflowConfigurator`, a subclass of the SDK's `_OTelSDKConfigurator` (private by name, but the extension point upstream documents for distros). It installs a `TracerProvider` (resource with `service.name` plus `telemetry.distro.name/version`), `IdentityProcessor`, and the exporter chosen by `OTEL_TRACES_EXPORTER` behind a `BatchSpanProcessor` over the custody. If `ctxflow-instrument` already configured the SDK, `init()` adopts that provider (no second export) and warns if the config you pass differs.
 - Defaults, written to `os.environ` (user values win): `OTEL_TRACES_EXPORTER=otlp_proto_http`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, `OTEL_METRICS_EXPORTER=none`, `OTEL_LOGS_EXPORTER=none`. Only traces get custody: a metrics or logs exporter set by you is not redacted (a warning is logged). `OTEL_SDK_DISABLED=true` makes the configurator do nothing.
 - `OTEL_CONFIG_FILE` is not supported (declarative configuration ignores the ctxflow processors). `init()` raises. With `ctxflow-instrument` the error is logged and the app runs without telemetry (fail closed).
@@ -133,6 +133,8 @@ Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `
 |---|---|---|
 | `CTXFLOW_CUSTODY` | `on` | Content custody on/off (see below) |
 | `CTXFLOW_HMAC_KEY` | unset | Secret used to hash content under custody |
+| `CTXFLOW_DETERMINISTIC_IDS` | `off` | Deterministic chunk ids in the ingestion extras |
+| `CTXFLOW_SOURCE_VERSION` | unset | Default source version of ingested documents |
 
 `IdentityProcessor` copies these baggage entries to every span at start. The baggage key is the span attribute key:
 
@@ -171,6 +173,17 @@ Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `param
 - Baggage, `user.id` included, travels in `_meta` to every MCP server you call, third-party ones too. Do not put in `conversation()` what those servers must not see.
 - Stdio servers get a minimal environment from the MCP SDK. `ctxflow_otel.mcp.child_env("my-server")` builds one that forwards `OTEL_*` and `CTXFLOW_*` (secrets included: only for trusted servers). The SDK closes the server's stdin, waits 2 s and then sends SIGTERM, so for stdio servers set `OTEL_EXPORTER_OTLP_TIMEOUT` below 2000 and a low `OTEL_BSP_SCHEDULE_DELAY` (`child_env` defaults to 1500 and 200) or the last spans are lost.
 
+### Ingestion extras
+
+`pip install ctxflow-otel[llamaindex]` adds the ingestion extra for LlamaIndex (`llama-index-core>=0.14,<0.15`; tested on 0.14.0 and 0.14.26). `init()` and `ctxflow-instrument` enable it (`ctxflow_otel.ingest.instrument_ingest()`; `attach()` does not, call it yourself). The shared helpers (C1 metadata, deterministic ids, `ingest.*` spans) are in `ctxflow_otel.ingest.common`.
+
+- It uses the public instrumentation dispatcher of LlamaIndex (a span handler, no patching). The embedding spans (`ingest.embed`) find their scope by the names of LlamaIndex functions on the call stack (`embed_nodes`, `BaseEmbedding.__call__`), so they depend on those names: that is why the extra is pinned `<0.15`. Level 1 (`ctxflow_transformations`) is the explicit alternative for `arun` and `num_workers > 1`.
+- Every node gets `ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version` and `id_mode` (and `embed_model`) in its metadata, hidden from the embedding and LLM text. The source comes from the input documents: set `ctxflow.source_id`/`source_version`/`source_hash` in their metadata, or use `ctxflow_otel.ingest.llamaindex.load_documents(root, version)`, which hashes the original file. Without them: `file_path` or the document id, `source_version()` / `CTXFLOW_SOURCE_VERSION`, and the sha256 of the text.
+- `CTXFLOW_DETERMINISTIC_IDS=on` gives each node `uuid5("ctxflow", source id | version | chunker version | ordinal)`, so re-ingesting the same version keeps the ids. The ordinal is `<document id>:<position>` for stable document ids and `h:<content hash>:<k>:<position>` for random (uuid4) ones. The chunker version is `llamaindex-<kind>-<hash of the parser config>`, so any setting that moves chunk boundaries changes the ids. `source_id` and `load_documents` document ids keep the file extension (`a.md`, `a.txt`).
+- Spans: `ingest.run`, `ingest.document`, `ingest.parse` (`load_documents`), `ingest.chunk`, `ingest.embed` and `ingest.upsert`, with ids, hashes and lengths only. `ingest.upsert` runs from the last transformation to the end of the run (vector store write and docstore update). `ingest.delete` is not emitted. A transformation served from the `IngestionPipeline` cache emits no span.
+
+`pip install ctxflow-otel[docling]` (`docling>=2.150,<3`) adds `ingest.parse` for `DocumentConverter.convert`/`convert_all` with the sha256 of the original file, and gives `DoclingReader` documents (`llama-index-readers-docling`) the same C1 so the LlamaIndex extra stamps `DoclingNodeParser` chunks. See `packages/otel/README.md` for limits.
+
 ## Custody in `ctxflow-otel`
 
 `init()`, `ctxflow-instrument` and `attach()` wrap the exporter in `CustodySpanExporter` (on by default; `CTXFLOW_CUSTODY=off` disables it when a ctxflow collector in your network strips the content). Every span is rebuilt just before export, so no content attribute leaves the process:
@@ -187,6 +200,28 @@ The span name is not redacted: do not put content in it. If a span cannot be red
 
 Guarantee: everything that reaches ctxflow went through the custody. ctxflow does not change what other exporters of the same provider receive; for those, set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`). This holds in "processors only" mode (`attach`, or `init()` on an existing provider) too.
 
+## Code quality
+
+`make check` covers types, lint and format. `make quality` measures what it does not see and ratchets it against `quality-baseline.json`:
+
+| Metric | Tool (pinned) | Goal |
+|---|---|---|
+| Duplicated code (clones, % of lines) | jscpd 5.4.3 (`npx`, needs Node) | < 3 % |
+| Missing docs | ruff `D1`, google convention | 0 |
+| Excess docs (docstring > 15 lines or longer than its code) | `tools/quality.py` (AST) | 0 |
+| Probable bugs | ruff `B`, `SIM`, `PL`, `RUF`, `PERF` | 0, or suppressed with a reason on the line |
+| Complexity | ruff `C901`, max 10 | 0 |
+| Dead code | vulture, confidence >= 80 | 0 |
+| Vulnerable dependencies | pip-audit on the locked set | 0 high or critical |
+
+Scope: `packages/*/src`, `tools/`, `examples/`. Generated files (`_generated.py`, `generated/`) and `tests/` are excluded (tests are not held to docs and duplication rules). The extra ruff rules run in a separate `ruff check --select ...` call, so `make lint` is unchanged. pip-audit reports no severity, so any new advisory ID fails the run.
+
+- `make quality`: fails if any count is higher than the baseline or a new advisory appears. Prints the delta and the goal per metric. Writes `quality-report.json` (gitignored).
+- `make quality-update`: rewrites the baseline, only when no count went up.
+- CI (`make quality-ci`) also fails if the baseline is higher than the actual numbers: lower it in the same PR.
+
+Rule for agents (boy scout): in every task, do not raise any number. Fix the findings in the files you touch and lower the baseline in the same PR (`make quality-update`). When a metric reaches its goal, the goal becomes a hard limit.
+
 ## Compatibility and releases
 
 Tested on 2026-11-21: install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, `ctxflow_otel.init()` and a custody smoke (in-memory exporter behind `CustodySpanExporter`: content removed, length and HMAC kept). Every row had the `[mcp]` extra installed; versions are the ones the resolver picked, except the last row, which pins every minimum.
@@ -199,7 +234,23 @@ Tested on 2026-11-21: install of the built wheels in a clean `uv` venv, `ctxflow
 | 3.13 | 1.45.2 | 0.66b2 | 1.30.0 | 1.3.3 | pass |
 | 3.13 | 1.40.0 | 0.61b0 | 1.9.0 | 1.3.0 | pass (all minimums) |
 
-Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.1,<0.2`; the version of each package is only in its `pyproject.toml`, and `make gen` writes the `ctxflow-semconv` version into the generated files (`SEMCONV_VERSION` in TS, schema `$id`, `content-keys.json`). Bump it, run `make gen` and commit both.
+Ingestion extras, tested on 2026-11-22 the same way (built wheels, clean `uv` venv, `ctxflow_otel.init()`, then the `examples/ingest` scenario: v1, v1 again, v2, v3, in default and deterministic id mode, with the `ctxflow_semconv` and `ctxflow-otel` 0.2.0 wheels; `opentelemetry-sdk` 1.45.2, `opentelemetry-instrumentation` 0.66b2). Pass means: C1 (`source_id` and `source_version`) on 100 % of the chunks, 100 % of the re-ingested chunks keep their id in deterministic mode, no content in any span (custody check) and no ingest span from another tracer.
+
+| Extra | Python | Library versions | Result |
+|---|---|---|---|
+| `[llamaindex]` | 3.12 | llama-index-core 0.14.0 (minimum) | pass |
+| `[llamaindex]` | 3.12 | llama-index-core 0.14.26 (latest) | pass |
+| `[llamaindex]` | 3.13 | llama-index-core 0.14.0 (minimum) | pass |
+| `[llamaindex]` | 3.13 | llama-index-core 0.14.26 (latest) | pass |
+| `[unstructured]` | 3.12 | unstructured 0.27.1 (minimum published), unstructured-ingest 1.12.0 (minimum) | pass |
+| `[unstructured]` | 3.12 | unstructured 0.27.37, unstructured-ingest 1.12.11 (latest) | pass |
+| `[unstructured]` | 3.13 | unstructured 0.27.1 (minimum published), unstructured-ingest 1.12.0 (minimum) | pass |
+| `[unstructured]` | 3.13 | unstructured 0.27.37, unstructured-ingest 1.12.11 (latest) | pass |
+| `[docling]` | 3.12 | docling 2.151.1, llama-index-core 0.14.26, llama-index-readers-docling 0.6.0, llama-index-node-parser-docling 0.6.0 (latest) | pass |
+| `[docling]` | 3.13 | not tested | not tested |
+| `[docling]` | any | docling older than 2.151.1 | not tested |
+
+The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once, on Python 3.12, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.1,<0.2`; the version of each package is only in its `pyproject.toml`, and `make gen` writes the `ctxflow-semconv` version into the generated files (`SEMCONV_VERSION` in TS, schema `$id`, `content-keys.json`). Bump it, run `make gen` and commit both.
 
 Release to TestPyPI (the upload is manual; there is no publish job in CI):
 
@@ -207,7 +258,7 @@ Release to TestPyPI (the upload is manual; there is no publish job in CI):
 make build                                  # wheels and sdists in dist/, then `twine check`
 UV_PUBLISH_TOKEN=pypi-... make publish-test # uv publish to https://test.pypi.org/legacy/
 # verify in a clean venv (deps come from PyPI, ctxflow from TestPyPI)
-uv venv /tmp/v && uv pip install --python /tmp/v/bin/python --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/ --index-strategy unsafe-best-match ctxflow-otel==0.1.0
+uv venv /tmp/v && uv pip install --python /tmp/v/bin/python --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/ --index-strategy unsafe-best-match ctxflow-otel==0.2.0
 /tmp/v/bin/python -c "from ctxflow_semconv import SOURCE_ID"
 ```
 

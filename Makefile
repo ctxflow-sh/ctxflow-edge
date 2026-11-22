@@ -1,4 +1,4 @@
-.PHONY: test build publish-test install lint typecheck fmt gen gen-check check validate-spike collector collector-validate collector-run
+.PHONY: test build publish-test install lint typecheck fmt gen gen-check check validate-spike collector collector-validate collector-run quality quality-ci quality-update
 
 install:
 	uv sync --all-packages
@@ -66,3 +66,14 @@ publish-test:
 	@test -n "$$UV_PUBLISH_TOKEN" || { echo "UV_PUBLISH_TOKEN is empty"; exit 1; }
 	$(MAKE) build
 	uv publish --publish-url $(TESTPYPI_URL) --check-url https://test.pypi.org/simple/ dist/*
+
+# Code quality ratchet (see README, "Code quality"). Fails if any count rises over quality-baseline.json.
+quality:
+	uv run python tools/quality.py check
+
+# CI variant: also fails when the committed baseline is higher than the actual numbers.
+quality-ci:
+	uv run python tools/quality.py check --fail-stale
+
+quality-update:
+	uv run python tools/quality.py update

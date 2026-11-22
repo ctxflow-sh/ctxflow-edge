@@ -1,0 +1,844 @@
+"""LlamaIndex ingestion extra (`ctxflow-otel[llamaindex]`, llama-index-core 0.14.x).
+
+Two levels, one stamping core.
+
+Level 0 (`init()` / `ctxflow-instrument`, no code). One span handler on the global instrumentation
+dispatcher of `llama_index.core.instrumentation`. `TransformComponent` is a `DispatcherSpanMixin`,
+so every `NodeParser.__call__` is a dispatcher span; when it exits, the handler gets the parser
+(`instance`) and its output nodes (`result`, a mutable list, before any embedding) and stamps C1
+there and, in deterministic mode, replaces the ids (C2). Nothing is patched and
+`pipeline.transformations` is never touched. Covered: `IngestionPipeline.run`,
+`run_transformations`, `VectorStoreIndex.from_documents` (with or without `transformations=`),
+`index.insert`, chained parsers, `HierarchicalNodeParser`, custom `NodeParser` subclasses and
+parsers created before `init()`.
+
+Spans: `IngestionPipeline.run/arun` -> `ingest.run`; each `NodeParser.__call__` -> `ingest.chunk`
+(one per source); `BaseEmbedding.get_text_embedding_batch` -> `ingest.embed` (only inside a run,
+a pipeline embed stage or an index insert/build, not for other embedding calls);
+`ingest.upsert` runs
+from the exit of the last transformation to the end of the run (vector store write, docstore).
+`BaseEmbedding.__call__` also records `ctxflow.embed_model` in the chunk metadata.
+
+Not covered at level 0: `IngestionPipeline.arun` (`NodeParser.acall` is not a dispatcher span, so
+no C1/ids; the run and embed spans still appear), `num_workers > 1` (the work happens in other
+processes) and calling `parser.get_nodes_from_documents(docs)` directly (it is not a dispatcher
+span; `parser(docs)` is). Use level 1 for the first two; call `parser(docs)` for the third. ANY
+`IngestionCache`, including the default in-memory one of each pipeline, keeps the chunks (and the
+source version) of its first run at level 0, because the cache key knows nothing about the
+version: use level 1 when the version changes while a cache lives.
+
+Level 1 (explicit, one line). `ctxflow_transformations(transformations)` returns a new list with a
+`CtxflowChunkMetadata` stage after each `NodeParser`. The stage is a picklable
+`TransformComponent` that uses the same stamping core, so it works under `arun` and
+`num_workers > 1`; its fields (chunker version, source version, deterministic flag) are part of
+the `IngestionPipeline` cache key. The real parsers are untouched. With both levels active, the
+level-0 handler does not stamp (and emits no `ingest.chunk`) for a pipeline that contains the stage:
+the stage does. A stage skips chunks that are already stamped with its version (and deterministic
+ids, if it asks for them), and stamps again (without repeating the chunker chain) a stale cached
+output of another version.
+
+Identity (C1). `source_id`: `ctxflow.source_id` metadata, else the path of `file_path` relative to
+`CTXFLOW_SOURCE_ROOT` (extension kept; never the absolute path), else the document id (a
+warning if it is random and ids are deterministic). The chunk's document (its `ref_doc_id`
+metadata) is consulted when the chunk has no metadata of its own (`include_metadata=False`).
+`source_version` lives on the chunk only: `ctxflow.source_version` metadata, else
+`source_version()` (context manager), else `CTXFLOW_SOURCE_VERSION`, else `h:<12 hex>` of the
+content hash (one-time warning; content-derived, not a corpus version, and it can differ between
+levels). `source_hash`: metadata, else sha256 of the document text (level 0) or of the chunk
+texts (level 1). C1 keys are hidden from embedding models and LLMs through the chunk's own
+`excluded_embed_metadata_keys` / `excluded_llm_metadata_keys` (copies; the user's Document is
+never mutated).
+
+Ids (C2, deterministic mode): `uuid5(NS, source_id|source_version|chunker_version|ordinal)`.
+If the document id is stable (not a canonical uuid4: `load_documents`, or the user's `id_`), the
+ordinal is `<ref_doc_id>:<i>`, `i` being the chunk position within that document (all its chunks,
+also when only some are restamped; for chained parsers, within the document the parser received),
+so pages inserted one by one, split across workers or re-ingested after one changed page never
+collide. If the document id is random (canonical uuid4; a uuid4 the user stored counts as random,
+which is harmless) the ordinal is content-based: `h:<16 hex of the sha256 of the document's chunk
+texts>:<k>:<i>`, `k` being how many documents with that same content came before in the call
+(identical pages of one source stay apart) and `i` the position in the document. It is stable
+across runs and does not depend on the call, so one-by-one inserts and workers never collide.
+Limit: two identical pages with random ids of one source that land in different workers (or
+calls) share `k=0` and collide; give them stable ids. Chunker version: `llamaindex-<kind>-<10
+hex>`, a hash of the parser's serialized config (see `chunker_version`), composed with `/` for
+chained parsers (`llamaindex-markdown-<h>/llamaindex-sentence-<h>`). `source_hash` on a restamp
+is the one already stamped on the chunk (the cache key guarantees the same input). All
+relationships (previous, next, parent, child) inside the produced set are rewritten, so none is
+left dangling.
+
+Spans carry ids, hashes and lengths only, never chunk text.
+"""
+
+import inspect
+import json
+import logging
+import sys
+import threading
+import time
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from contextvars import ContextVar, Token
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Final
+
+from ctxflow_semconv import (
+    CHUNKER_VERSION,
+    CHUNKS_COUNT,
+    EMBED_MODEL,
+    ID_MODE,
+    INGEST_CHUNK_SPAN,
+    INGEST_EMBED_SPAN,
+    INGEST_PARSE_SPAN,
+    INGEST_RUN_SPAN,
+    INGEST_UPSERT_SPAN,
+    SOURCE_HASH,
+    SOURCE_ID,
+    SOURCE_VERSION,
+    IdMode,
+)
+from llama_index.core import Document, SimpleDirectoryReader
+from llama_index.core.base.embeddings.base import BaseEmbedding
+from llama_index.core.ingestion import IngestionPipeline
+from llama_index.core.instrumentation import get_dispatcher  # type: ignore[attr-defined]
+from llama_index.core.instrumentation.span import BaseSpan
+from llama_index.core.instrumentation.span_handlers import BaseSpanHandler
+from llama_index.core.node_parser import NodeParser
+from llama_index.core.schema import BaseNode, RelatedNodeInfo, TransformComponent
+from opentelemetry import context, trace
+from opentelemetry.trace import Span
+from pydantic import BaseModel, PrivateAttr
+
+from ctxflow_otel.config import Config
+from ctxflow_otel.ingest.common import (
+    SOURCE_ROOT_ENV,
+    ChunkSource,
+    chunk_id,
+    chunk_metadata,
+    current_source_version,
+    fallback_source_version,
+    ingest_span,
+    ingest_tracer,
+    is_random_id,
+    relative_source,
+    set_chunks,
+    set_parse_chars,
+    sha256_hex,
+    source_version,
+    warn_once,
+    warn_unversioned,
+)
+
+__all__ = [
+    "SOURCE_ROOT_ENV",
+    "CtxflowChunkMetadata",
+    "ctxflow_transformations",
+    "load_documents",
+    "source_version",
+    "stamp_chunks",
+]
+
+_log = logging.getLogger(__name__)
+_CALL_SUFFIXES: Final = (".__call__", ".acall")
+
+
+# --- Stamping core (shared by the dispatcher handler and the explicit stage) ----------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Stamped:
+    """What `stamp_chunks` did for one source: its C1 identity, chunker version and final ids."""
+
+    source: ChunkSource
+    chunker_version: str
+    ids: list[str] = field(default_factory=list)
+
+
+_DROPPED_CONFIG_KEYS: Final = frozenset({"id_func", "callback_manager", "callbacks", "class_name"})
+_CALLABLE_ATTRS: Final = (
+    "_tokenizer",
+    "tokenizer",
+    "chunking_tokenizer_fn",
+    "_chunking_tokenizer_fn",
+)
+
+
+def _callable_name(fn: object) -> str:
+    module = getattr(fn, "__module__", "") or ""
+    return f"{module}.{getattr(fn, '__qualname__', type(fn).__qualname__)}"
+
+
+def _clean_config(value: Any) -> Any:
+    """Deterministic, JSON-ready view of a parser config: no callbacks or id functions.
+
+    An embedding model counts by its `model_name` only (its other fields do not move boundaries).
+    """
+    if isinstance(value, Mapping):
+        if "model_name" in value and "embed_batch_size" in value:
+            return {"model_name": value["model_name"]}
+        return {
+            str(k): _clean_config(v)
+            for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))
+            if k not in _DROPPED_CONFIG_KEYS
+        }
+    if isinstance(value, list | tuple):
+        return [_clean_config(v) for v in value]
+    if isinstance(value, str | int | float | bool) or value is None:
+        return value
+    return type(value).__qualname__  # never a repr: it can carry a memory address
+
+
+def _docling_chunker(parser: NodeParser) -> object | None:
+    """The Docling chunker of a `DoclingNodeParser`-like parser (duck-typed: no docling import)."""
+    chunker = getattr(parser, "chunker", None)
+    module = type(chunker).__module__ if chunker is not None else ""
+    return chunker if module.startswith("docling_core.") else None
+
+
+def _tokenizer_identity(tokenizer: Any) -> dict[str, Any]:
+    """Class, `max_tokens` and model of a Docling chunker's tokenizer (HF `name_or_path`, tiktoken
+    `name`); a tokenizer with neither counts by class only, with a one-time warning."""
+    inner = getattr(tokenizer, "tokenizer", None)
+    model = next(
+        (
+            str(v)
+            for attr in ("name_or_path", "name")
+            if (v := getattr(inner, attr, None)) is not None
+        ),
+        None,
+    )
+    if model is None:
+        warn_once(
+            "docling-tokenizer",
+            "Cannot read the model of Docling tokenizer %s: chunk ids will not change if you "
+            "switch its model",
+            type(tokenizer).__qualname__,
+        )
+    return {
+        "class": type(tokenizer).__qualname__,
+        "max_tokens": getattr(tokenizer, "max_tokens", None),
+        "model": model,
+    }
+
+
+def _docling_chunker_config(chunker: Any) -> dict[str, Any]:
+    """Every field that shapes a Docling chunker's chunks (`max_tokens`, `merge_peers`, ...).
+
+    The tokenizer counts by its class, `max_tokens` and model name; other objects by class name.
+    """
+    config: dict[str, Any] = {"class": f"{type(chunker).__module__}.{type(chunker).__qualname__}"}
+    for name in sorted(type(chunker).model_fields):
+        value = getattr(chunker, name)
+        if name == "tokenizer":
+            config[name] = _tokenizer_identity(value)
+        elif isinstance(value, BaseModel):
+            config[name] = {
+                "class": type(value).__qualname__,
+                "fields": _clean_config(value.model_dump(exclude_none=True)),
+            }
+        else:
+            config[name] = _clean_config(value)
+    return config
+
+
+def chunker_version(parser: NodeParser) -> str:
+    """`llamaindex-<kind>-<hash>`: parser kind plus a hash of everything that shapes its chunks.
+
+    The hash covers the parser's serialized config (`to_dict()`: sizes, overlap, separators,
+    regexes, window, thresholds, nested parsers, `include_metadata`...) minus callbacks and
+    `id_func`, the parser's class and the names of its tokenizer functions. For a semantic
+    splitter the embedding model counts by its `model_name`. Same config, same version, in any
+    process.
+    """
+    kind = type(parser).__name__.removesuffix("Splitter").removesuffix("NodeParser").lower()
+    config = _clean_config(parser.to_dict())
+    docling = _docling_chunker(parser)
+    if docling is not None:
+        kind = f"{kind}-{type(docling).__name__.removesuffix('Chunker').lower()}"
+        config["chunker"] = _docling_chunker_config(docling)
+    payload = {
+        "class": f"{type(parser).__module__}.{type(parser).__qualname__}",
+        "config": config,
+        "callables": {
+            a: _callable_name(getattr(parser, a)) for a in _CALLABLE_ATTRS if hasattr(parser, a)
+        },
+    }
+    digest = sha256_hex(json.dumps(payload, sort_keys=True, separators=(",", ":")))[:10]
+    return f"llamaindex-{kind or 'parser'}-{digest}"
+
+
+def _ends_with(chunker: str, tail: str) -> bool:
+    """True if `chunker` ends with the `/`-separated segments `tail`."""
+    return chunker == tail or chunker.endswith("/" + tail)
+
+
+def _compose(prev: str | None, own: str, chain: str | None, restamp: bool) -> str:
+    """Chunker version of a node: the previous stamp, if any, followed by this parser.
+
+    A node that is already stamped for `chain` (`restamp`) keeps its chunker version.
+    """
+    if not prev:
+        return chain or own
+    if restamp:
+        return prev
+    if chain and chain != own:
+        prefix = chain[: -len(own) - 1]
+        return f"{prev}/{own}" if _ends_with(prev, prefix) else f"{prev}/{chain}"
+    return f"{prev}/{own}"
+
+
+def _doc_meta(node: BaseNode, parent: BaseNode | None) -> Mapping[str, Any]:
+    """Metadata of the document a chunk came from (also when `include_metadata=False`)."""
+    if parent is not None:
+        return parent.metadata
+    source = node.source_node
+    return source.metadata if source is not None else {}
+
+
+def _source_id(node: BaseNode, doc_meta: Mapping[str, Any], ref: str) -> str:
+    """The C1 `source_id` of a chunk (see the module docstring for the precedence)."""
+    for meta in (node.metadata, doc_meta):
+        if value := meta.get(SOURCE_ID):
+            return str(value)
+    for meta in (node.metadata, doc_meta):
+        if relative := relative_source(meta.get("file_path")):
+            return relative
+    return ref
+
+
+def _retarget(info: RelatedNodeInfo, new_id: Mapping[str, str]) -> RelatedNodeInfo:
+    target = new_id.get(info.node_id)
+    return info if target is None else info.model_copy(update={"node_id": target})
+
+
+def _rewrite_links(nodes: Sequence[BaseNode], new_id: Mapping[str, str]) -> None:
+    """Point every relationship (single or list) that targets a renamed node at its new id."""
+    if not new_id:
+        return
+    for node in nodes:
+        rewritten: dict[Any, Any] = {}
+        for rel, value in node.relationships.items():
+            if isinstance(value, list):
+                rewritten[rel] = [_retarget(v, new_id) for v in value]
+            else:
+                rewritten[rel] = _retarget(value, new_id)
+        node.relationships = rewritten
+
+
+def _hide(node: BaseNode, keys: Iterable[str]) -> None:
+    """Keep ctxflow keys out of embedding and LLM text (new lists: nothing is shared)."""
+    wanted = list(keys)
+    embed, llm = node.excluded_embed_metadata_keys, node.excluded_llm_metadata_keys
+    node.excluded_embed_metadata_keys = [*embed, *(k for k in wanted if k not in embed)]
+    node.excluded_llm_metadata_keys = [*llm, *(k for k in wanted if k not in llm)]
+
+
+def stamp_chunks(
+    nodes: Sequence[BaseNode],
+    own: str,
+    *,
+    deterministic: bool,
+    version: str | None,
+    inputs: Sequence[BaseNode] | None = None,
+    chain: str | None = None,
+) -> list[Stamped]:
+    """Stamp C1 (and C2 ids) on the chunks one parser call produced, in place.
+
+    `own` is the chunker version of the parser; `version` the ambient source version
+    (`source_version()` / env) used when neither the chunk nor its document has one. `inputs` are
+    the nodes the parser received (document text and metadata); `chain` is the full chunker chain
+    up to this parser (explicit stage only): chunks already stamped for it with the same version
+    and id mode are left alone, stale ones (a cached output of another version) are stamped
+    again. Returns one summary per source.
+
+    Ids (deterministic): a document with a stable id numbers its chunks itself
+    (`<ref_doc_id>:<i>`); a document with a random id uses a content ordinal
+    `h:<page hash>:<k>:<i>` (see the module docstring). `i` is the position among ALL the chunks of
+    the document in `nodes`, also when only some of them are stamped (restamp). `source_hash` is
+    the metadata value, else (carried from the first stamp on a restamp) the hash of the document
+    text (level 0) or of its chunk texts (level 1).
+    """
+    mode = IdMode.DETERMINISTIC if deterministic else IdMode.DEFAULT
+    parents = {n.node_id: n for n in inputs or ()}
+    # Provenance stamped on the nodes the parser received, per document: a later parser with
+    # `include_metadata=False` copies none of it to its output.
+    prior: dict[str, Mapping[str, Any]] = {}
+    for received in inputs or ():
+        if received.metadata.get(CHUNKER_VERSION):
+            prior.setdefault(received.ref_doc_id or received.node_id, received.metadata)
+    all_by_ref: dict[str, list[BaseNode]] = defaultdict(list)
+    for node in nodes:
+        all_by_ref[node.ref_doc_id or node.node_id].append(node)
+    position = {id(n): i for group in all_by_ref.values() for i, n in enumerate(group)}
+    page_hash: dict[str, str] = {}
+    occurrence: dict[str, int] = {}
+    seen_pages: dict[tuple[str, str], int] = defaultdict(int)  # per source, not per batch
+    for ref, group in all_by_ref.items():
+        page_hash[ref] = digest = sha256_hex("\n".join(n.get_content() for n in group))
+        page_sid = _source_id(group[0], _doc_meta(group[0], parents.get(ref)), ref)
+        occurrence[ref] = seen_pages[(page_sid, digest)]
+        seen_pages[(page_sid, digest)] += 1
+
+    todo: list[BaseNode] = []
+    restamped: set[str] = set()
+    for node in nodes:
+        cv = node.metadata.get(CHUNKER_VERSION)
+        if not (chain and cv and _ends_with(str(cv), chain)):
+            todo.append(node)
+            continue
+        ref = node.ref_doc_id or node.node_id
+        expected = _doc_meta(node, parents.get(ref)).get(SOURCE_VERSION) or version
+        upgrade = deterministic and node.metadata.get(ID_MODE) != mode.value
+        if upgrade or (expected and node.metadata.get(SOURCE_VERSION) != expected):
+            todo.append(node)
+            restamped.add(node.node_id)
+    if not todo:
+        return []
+    by_ref: dict[str, list[BaseNode]] = defaultdict(list)
+    for node in todo:
+        by_ref[node.ref_doc_id or node.node_id].append(node)
+
+    metas: dict[str, Mapping[str, Any]] = {}
+    source_ids: dict[str, str] = {}
+    hashes: dict[str, str] = {}
+    pages: dict[str, list[str]] = defaultdict(list)  # source_id -> page hashes, in order
+    for ref, group in by_ref.items():
+        parent = parents.get(ref)
+        metas[ref] = dmeta = _doc_meta(group[0], parent)
+        sid = _source_id(group[0], dmeta, ref)
+        if sid == ref and deterministic and is_random_id(ref):
+            warn_once(
+                "random-source",
+                "Deterministic ids need a stable source id, but %s only has a random document id. "
+                "Set `ctxflow.source_id` in the metadata, `CTXFLOW_SOURCE_ROOT` or `id_=`",
+                ref,
+            )
+        # the chunk's own value is the one stamped before (restamp): kept, so it stays the same
+        given = (
+            group[0].metadata.get(SOURCE_HASH)
+            or prior.get(ref, {}).get(SOURCE_HASH)
+            or dmeta.get(SOURCE_HASH)
+        )
+        text = parent.get_content() if parent else "\n".join(n.get_content() for n in group)
+        source_ids[ref], hashes[ref] = sid, str(given or sha256_hex(text))
+        pages[sid].append(hashes[ref])
+    fallback = {sid: fallback_source_version(sha256_hex("|".join(h))) for sid, h in pages.items()}
+
+    renamed: dict[str, str] = {}
+    summary: dict[str, Stamped] = {}
+    plans: list[tuple[BaseNode, dict[str, str], str | None]] = []
+    for ref, group in by_ref.items():
+        sid, stable = source_ids[ref], not is_random_id(ref)
+        for node in group:
+            fresh = node.node_id in restamped
+            known = {**prior.get(ref, {}), **node.metadata}
+            det = deterministic or (
+                fresh and node.metadata.get(ID_MODE) == IdMode.DETERMINISTIC.value
+            )
+            node_mode = IdMode.DETERMINISTIC if det else IdMode.DEFAULT
+            carried = None if fresh else known.get(SOURCE_VERSION)
+            explicit = carried or metas[ref].get(SOURCE_VERSION) or version
+            if not explicit:
+                warn_unversioned(sid)
+            ver = str(explicit or fallback[sid])
+            chunker = _compose(known.get(CHUNKER_VERSION), own, chain, fresh)
+            source = ChunkSource(sid, ver, hashes[ref])
+            new: str | None = None
+            if det:
+                i = position[id(node)]
+                ordinal = (
+                    f"{ref}:{i}" if stable else f"h:{page_hash[ref][:16]}:{occurrence[ref]}:{i}"
+                )
+                new = chunk_id(sid, ver, chunker, ordinal)
+                renamed[node.node_id] = new
+            plans.append((node, chunk_metadata(source, chunker, id_mode=node_mode), new))
+            summary.setdefault(sid, Stamped(source, chunker)).ids.append(new or node.node_id)
+
+    _rewrite_links(todo, renamed)
+    for node, meta, new in plans:
+        node.metadata = {**node.metadata, **meta}
+        _hide(node, meta)
+        if new is not None:
+            node.id_ = new
+    return list(summary.values())
+
+
+def _emit_chunk_spans(
+    stamped: Sequence[Stamped], deterministic: bool, start_ns: int | None
+) -> None:
+    """One `ingest.chunk` span per source, with C1/C2 attributes and the chunk ids."""
+    mode = IdMode.DETERMINISTIC if deterministic else IdMode.DEFAULT
+    for item in stamped:
+        with ingest_span(
+            INGEST_CHUNK_SPAN,
+            item.source,
+            chunker_version=item.chunker_version,
+            id_mode=mode,
+            start_time=start_ns,
+        ) as span:
+            set_chunks(span, item.ids)
+
+
+# --- Level 1: explicit stage ----------------------------------------------------------------------
+
+
+class CtxflowChunkMetadata(TransformComponent):
+    """Stage placed after a `NodeParser` that stamps C1 (and C2 ids) on the parser's chunks.
+
+    Build it with `ctxflow_transformations`. Its fields take part in the pipeline cache key, so a
+    new version or another chunker never reuses cached chunks. It is picklable (multiprocessing).
+    """
+
+    parser_chunker: str
+    chain: str
+    source_version: str | None = None
+    deterministic: bool = False
+
+    def _stamp(self, nodes: Sequence[BaseNode]) -> Sequence[BaseNode]:
+        stamped = stamp_chunks(
+            nodes,
+            self.parser_chunker,
+            deterministic=self.deterministic,
+            version=self.source_version,
+            chain=self.chain,
+        )
+        _emit_chunk_spans(stamped, self.deterministic, None)
+        return nodes
+
+    def __call__(self, nodes: Sequence[BaseNode], **kwargs: Any) -> Sequence[BaseNode]:
+        return self._stamp(nodes)
+
+    async def acall(self, nodes: Sequence[BaseNode], **kwargs: Any) -> Sequence[BaseNode]:
+        return self._stamp(nodes)
+
+
+def ctxflow_transformations(
+    transformations: Sequence[TransformComponent],
+    *,
+    source_version: str | None = None,
+    deterministic: bool | None = None,
+) -> list[TransformComponent]:
+    """Return a new list with a C1/C2 stage after every `NodeParser` (the input is not changed).
+
+    `source_version` defaults to `source_version()` / `CTXFLOW_SOURCE_VERSION` at this call (it is
+    part of the cache key); `deterministic` defaults to `CTXFLOW_DETERMINISTIC_IDS`. Use it for
+    `IngestionPipeline.arun` and `num_workers > 1`, which level 0 does not cover.
+    """
+    version = source_version or current_source_version()
+    det = Config.from_env().deterministic_ids if deterministic is None else deterministic
+    out: list[TransformComponent] = []
+    segments: list[str] = []
+    for step in transformations:
+        out.append(step)
+        if isinstance(step, NodeParser):
+            segments.append(chunker_version(step))
+            out.append(
+                CtxflowChunkMetadata(
+                    parser_chunker=segments[-1],
+                    chain="/".join(segments),
+                    source_version=version,
+                    deterministic=det,
+                )
+            )
+    return out
+
+
+# --- Level 0: dispatcher span handler -------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class _RunState:
+    """One open `IngestionPipeline.run/arun`: its span, activation tokens and the pipeline."""
+
+    pipeline: IngestionPipeline
+    span: Span
+    token: object
+    run_token: Token[Any] | None = None
+    upsert: Span | None = None
+    upsert_token: object | None = None
+
+    def open_upsert(self, nodes: Sequence[BaseNode]) -> None:
+        """Start `ingest.upsert` for the nodes the vector store receives (those with embeddings)."""
+        span = ingest_tracer().start_span(INGEST_UPSERT_SPAN)
+        set_chunks(span, [n.node_id for n in nodes if n.embedding is not None])
+        self.upsert = span
+        self.upsert_token = context.attach(trace.set_span_in_context(span))
+
+    def end(self, error: BaseException | None) -> None:
+        """End `ingest.upsert` (if open) and `ingest.run`; an error marks both."""
+        for span, token in ((self.upsert, self.upsert_token), (self.span, self.token)):
+            if span is None:
+                continue
+            if token is not None:
+                context.detach(token)  # type: ignore[arg-type]
+            if error is not None:
+                span.record_exception(error)
+                span.set_status(trace.Status(trace.StatusCode.ERROR))
+            span.end()
+
+
+@dataclass(slots=True)
+class _OpenSpan:
+    """What the handler keeps per open dispatcher span it cares about."""
+
+    kind: str  # "run" | "chunk" | "embed"
+    start_ns: int = 0
+    run: _RunState | None = None
+    span: Span | None = None
+    token: object | None = None
+
+
+_EMBED_CALLERS: Final = frozenset({"embed_nodes", "async_embed_nodes"})
+_EMBED_STAGE_CALLS: Final = frozenset({"BaseEmbedding.__call__", "BaseEmbedding.acall"})
+
+
+def _in_ingest_scope(depth: int = 25) -> bool:
+    """True if an embedding batch belongs to ingestion: inside a pipeline run, a pipeline embed
+    stage (`BaseEmbedding.__call__/acall`) or an index insert/build (`embed_nodes`).
+
+    Other callers (queries, ad-hoc embedding) get no `ingest.embed` span.
+    """
+    if _current_run.get() is not None:
+        return True
+    frame = sys._getframe(2)
+    for _ in range(depth):
+        code = frame.f_code
+        if code.co_name in _EMBED_CALLERS and "llama_index" in code.co_filename:
+            return True
+        if code.co_qualname in _EMBED_STAGE_CALLS:
+            return True
+        if frame.f_back is None:
+            return False
+        frame = frame.f_back
+    return False
+
+
+_current_run: ContextVar[_RunState | None] = ContextVar("ctxflow_ingest_run", default=None)
+
+
+class _IngestHandler(BaseSpanHandler[BaseSpan]):
+    """The only moving part of level 0 (see the module docstring). Stateless but for `_open`."""
+
+    _deterministic: bool = PrivateAttr(default=False)
+    _open: dict[str, _OpenSpan] = PrivateAttr(default_factory=dict)
+    _guard: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+
+    @classmethod
+    def class_name(cls) -> str:
+        """Class name."""
+        return "CtxflowIngestSpanHandler"
+
+    # -- dispatcher entry points (never raise into the user's ingestion) --
+
+    def new_span(
+        self,
+        id_: str,
+        bound_args: inspect.BoundArguments,
+        instance: Any | None = None,
+        parent_span_id: str | None = None,
+        tags: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> BaseSpan | None:
+        try:
+            self._enter(id_, instance)
+        except Exception:
+            _log.warning("ctxflow ingest: could not open a span", exc_info=True)
+        return None  # the dispatcher must not track it: we keep our own map
+
+    def prepare_to_exit_span(
+        self,
+        id_: str,
+        bound_args: inspect.BoundArguments,
+        instance: Any | None = None,
+        result: Any | None = None,
+        **kwargs: Any,
+    ) -> BaseSpan | None:
+        try:
+            self._exit(id_, bound_args, instance, result, None)
+        except Exception:
+            _log.warning("ctxflow ingest: could not process a span", exc_info=True)
+        return None
+
+    def prepare_to_drop_span(
+        self,
+        id_: str,
+        bound_args: inspect.BoundArguments,
+        instance: Any | None = None,
+        err: BaseException | None = None,
+        **kwargs: Any,
+    ) -> BaseSpan | None:
+        try:
+            self._exit(id_, bound_args, instance, None, err)
+        except Exception:
+            _log.warning("ctxflow ingest: could not drop a span", exc_info=True)
+        return None
+
+    # -- logic --
+
+    def _enter(self, id_: str, instance: Any | None) -> None:
+        name = id_.split("-", 1)[0]
+        record: _OpenSpan | None = None
+        if isinstance(instance, IngestionPipeline) and name.endswith((".run", ".arun")):
+            mode = IdMode.DETERMINISTIC if self._deterministic else IdMode.DEFAULT
+            span = ingest_tracer().start_span(INGEST_RUN_SPAN, attributes={ID_MODE: mode.value})
+            state = _RunState(instance, span, context.attach(trace.set_span_in_context(span)))
+            state.run_token = _current_run.set(state)
+            record = _OpenSpan("run", run=state)
+        elif isinstance(instance, NodeParser) and name.endswith(".__call__"):
+            record = _OpenSpan("chunk", start_ns=time.time_ns())
+        elif (
+            isinstance(instance, BaseEmbedding)
+            and name.endswith((".get_text_embedding_batch", ".aget_text_embedding_batch"))
+            and _in_ingest_scope()
+        ):
+            span = ingest_tracer().start_span(
+                INGEST_EMBED_SPAN, attributes={EMBED_MODEL: instance.model_name}
+            )
+            token = context.attach(trace.set_span_in_context(span))
+            record = _OpenSpan("embed", span=span, token=token)
+        if record is not None:
+            with self._guard:
+                self._open[id_] = record
+
+    def _exit(
+        self,
+        id_: str,
+        bound_args: inspect.BoundArguments,
+        instance: Any | None,
+        result: Any | None,
+        error: BaseException | None,
+    ) -> None:
+        with self._guard:
+            record = self._open.pop(id_, None)
+        if record is not None and record.kind == "run" and record.run is not None:
+            self._end_run(record.run, error)
+        elif record is not None and record.kind == "embed" and record.span is not None:
+            if record.token is not None:
+                context.detach(record.token)  # type: ignore[arg-type]
+            if error is not None:
+                record.span.record_exception(error)
+                record.span.set_status(trace.Status(trace.StatusCode.ERROR))
+            elif isinstance(result, Sequence):
+                record.span.set_attribute(CHUNKS_COUNT, len(result))
+            record.span.end()
+        if error is not None or not isinstance(result, list):
+            return
+        name = id_.split("-", 1)[0]
+        if not (isinstance(instance, TransformComponent) and name.endswith(_CALL_SUFFIXES)):
+            return
+        run = _current_run.get()
+        if isinstance(instance, NodeParser) and name.endswith(".__call__"):
+            if run is not None and any(
+                isinstance(t, CtxflowChunkMetadata) for t in run.pipeline.transformations
+            ):
+                return  # the explicit stage of this pipeline stamps (and reports) the chunks
+            inputs = bound_args.arguments.get("nodes")
+            stamped = stamp_chunks(
+                result,
+                chunker_version(instance),
+                deterministic=self._deterministic,
+                version=current_source_version(),
+                inputs=inputs if isinstance(inputs, Sequence) else None,
+            )
+            start = record.start_ns if record is not None else None
+            _emit_chunk_spans(stamped, self._deterministic, start)
+        elif isinstance(instance, BaseEmbedding):
+            for node in result:
+                if isinstance(node, BaseNode) and SOURCE_ID in node.metadata:
+                    node.metadata = {**node.metadata, EMBED_MODEL: instance.model_name}
+                    _hide(node, [EMBED_MODEL])
+        if run is not None and run.upsert is None:
+            steps = run.pipeline.transformations
+            if steps and steps[-1] is instance:
+                run.open_upsert(result)
+
+    @staticmethod
+    def _end_run(state: _RunState, error: BaseException | None) -> None:
+        if state.run_token is not None:
+            try:
+                _current_run.reset(state.run_token)
+            except ValueError:  # exited in another context (cancelled task): just clear it
+                _current_run.set(None)
+        state.end(error)
+
+
+def install_handler(deterministic: bool) -> BaseSpanHandler[BaseSpan]:
+    """Register the handler on the global LlamaIndex dispatcher and return it."""
+    handler = _IngestHandler()
+    handler._deterministic = deterministic
+    get_dispatcher().add_span_handler(handler)
+    return handler
+
+
+def uninstall_handler(handler: BaseSpanHandler[BaseSpan]) -> None:
+    """Remove a handler returned by `install_handler` (no-op if it is gone)."""
+    handlers = get_dispatcher().span_handlers
+    if handler in handlers:
+        handlers.remove(handler)
+
+
+# --- Reading files --------------------------------------------------------------------------------
+
+
+def _visible_files(base: Path) -> list[Path]:
+    """Files under `base`, sorted, skipping anything inside a hidden (dot) file or directory."""
+    return sorted(
+        p
+        for p in base.rglob("*")
+        if p.is_file() and not any(part.startswith(".") for part in p.relative_to(base).parts)
+    )
+
+
+def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
+    """Read the files under `root` with `SimpleDirectoryReader`, ready for an ingestion pipeline.
+
+    Each document gets `ctxflow.source_id` (path relative to `root`, POSIX separators, extension
+    kept) and `ctxflow.source_hash` (sha256 of the file bytes) in its metadata. The source version
+    is not put on the document (it would change `Document.hash` and re-embed on upserts):
+    set it with `source_version()` or `CTXFLOW_SOURCE_VERSION`. The document id is the relative
+    path WITH its extension (one document per file) or `<path>#i` (several, e.g. PDF pages), so
+    re-reads keep their ids and `a.md` and `a.txt` never share one.
+    Hidden files are skipped. One `ingest.parse` span per file records the parsed text length
+    (never the text). Extra keyword arguments go to the reader; a `file_metadata` callable among
+    them is still called and merged (the ctxflow keys win).
+    """
+    base = Path(root)
+    user_metadata = reader_kwargs.pop("file_metadata", None)
+    documents: list[Document] = []
+    for file in _visible_files(base):
+        relative = file.relative_to(base).as_posix()
+        source_id = relative
+        meta = {SOURCE_ID: source_id, SOURCE_HASH: sha256_hex(file.read_bytes())}
+
+        def file_metadata(path: str, extra: dict[str, str] = meta) -> dict[str, Any]:
+            return {**(user_metadata(path) if user_metadata else {}), **extra}
+
+        with ingest_span(INGEST_PARSE_SPAN, attributes={SOURCE_ID: source_id}) as span:
+            reader = SimpleDirectoryReader(
+                input_files=[str(file)], file_metadata=file_metadata, **reader_kwargs
+            )
+            loaded = reader.load_data()
+            for i, document in enumerate(loaded):
+                document.id_ = relative if len(loaded) == 1 else f"{relative}#{i}"
+                document.excluded_embed_metadata_keys = [
+                    *document.excluded_embed_metadata_keys,
+                    *meta,
+                ]
+                document.excluded_llm_metadata_keys = [
+                    *document.excluded_llm_metadata_keys,
+                    *meta,
+                ]
+            set_parse_chars(span, sum(len(d.text) for d in loaded))
+        documents.extend(loaded)
+    return documents
+
+
+def _finish_deferred_install() -> None:
+    """Complete a handler install that fired while this module was still importing."""
+    from ctxflow_otel.ingest import LlamaIndexIngestInstrumentor
+
+    LlamaIndexIngestInstrumentor().finish_pending_install()
+
+
+_finish_deferred_install()

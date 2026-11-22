@@ -5,3 +5,5 @@ __pycache__/
 dist/
 collector/bin/
 collector/build/
+quality-report.json
+node_modules/

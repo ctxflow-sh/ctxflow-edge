@@ -1,6 +1,6 @@
 [project]
 name = "ctxflow-otel"
-version = "0.1.0"
+version = "0.2.0"
 description = "ctxflow OpenTelemetry distribution for Python."
 readme = "README.md"
 license = "Apache-2.0"
@@ -29,6 +29,11 @@ ctxflow-instrument = "ctxflow_otel.cli:main"
 [project.entry-points.opentelemetry_distro]
 ctxflow = "ctxflow_otel.distro:CtxflowDistro"
 
+[project.entry-points.opentelemetry_instrumentor]
+ctxflow_llamaindex_ingest = "ctxflow_otel.ingest:LlamaIndexIngestInstrumentor"
+ctxflow_docling_ingest = "ctxflow_otel.ingest:DoclingIngestInstrumentor"
+ctxflow_unstructured_ingest = "ctxflow_otel.ingest:UnstructuredIngestInstrumentor"
+
 [project.entry-points.opentelemetry_configurator]
 ctxflow = "ctxflow_otel.distro:CtxflowConfigurator"
 
@@ -36,6 +41,19 @@ ctxflow = "ctxflow_otel.distro:CtxflowConfigurator"
 mcp = [
     "mcp>=1.9,<2",
     "openinference-instrumentation-mcp>=1.3,<2",
+]
+
+llamaindex = [
+    "llama-index-core>=0.14,<0.15",
+]
+
+docling = [
+    "docling>=2.150,<3",
+]
+
+unstructured = [
+    "unstructured[md]>=0.27,<0.28",
+    "unstructured-ingest>=1.12,<1.13",
 ]
 
 [project.urls]
