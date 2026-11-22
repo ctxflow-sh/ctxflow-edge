@@ -15,6 +15,9 @@ from typing import Final
 
 from ctxflow_semconv import (
     AGENT_TURN_SPAN,
+    CUSTODY_HMAC_PREFIX,
+    CUSTODY_LEN_PREFIX,
+    CUSTODY_STATUS_DESCRIPTION_LEN,
     GEN_AI_CONVERSATION_ID,
     RETRIEVAL_SPAN,
     SESSION_ID,
@@ -90,6 +93,7 @@ class SpanRecord:
     docs: tuple[Doc, ...] = ()
     identity: Identity = field(default_factory=Identity)
     identity_dropped: int = 0
+    content_stripped: bool = False
 
     @property
     def nbytes(self) -> int:
@@ -206,6 +210,15 @@ def _identity(attrs: Mapping[str, object]) -> tuple[Identity, int]:
     )
 
 
+def _custody_marked(attrs: Mapping[str, object]) -> bool:
+    """True if the span carries custody markers of removed content (not only the status text)."""
+    return any(
+        k.startswith((CUSTODY_LEN_PREFIX, CUSTODY_HMAC_PREFIX))
+        and k != CUSTODY_STATUS_DESCRIPTION_LEN
+        for k in attrs
+    )
+
+
 def extract(span: RawSpan) -> SpanRecord:
     """Compact record of `span`. A span whose content cannot be parsed yields no text."""
     attrs = span.attributes
@@ -216,6 +229,13 @@ def extract(span: RawSpan) -> SpanRecord:
         docs, answer = [], None
     kind = attrs.get(_KIND_KEY)
     identity, identity_dropped = _identity(attrs)
+    output_value = _output_value(attrs)
+    stripped = (
+        _custody_marked(attrs)
+        and answer is None
+        and output_value is None
+        and not any(d.text for d in docs)
+    )
     return SpanRecord(
         span_id=span.span_id,
         parent_id=span.parent_id,
@@ -224,8 +244,9 @@ def extract(span: RawSpan) -> SpanRecord:
         is_agent=span.name == AGENT_TURN_SPAN,
         is_retrieval=bool(docs) or kind in _RETRIEVAL_KINDS or span.name == RETRIEVAL_SPAN,
         llm_answer=answer,
-        output_value=_output_value(attrs),
+        output_value=output_value,
         docs=tuple(docs),
         identity=identity,
         identity_dropped=identity_dropped,
+        content_stripped=stripped,
     )

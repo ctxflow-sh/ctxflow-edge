@@ -59,7 +59,65 @@ provider.shutdown()  # flush before the process exits
 
 `conversation(id, user_id=..., session_id=..., turn=...)` sets the identity on every span started inside it. Values must be non-empty, at most 256 characters; `turn` is an integer >= 0.
 
+### Instrument retrieval, tools and the answer (RAG)
+
+The minimal agent shows only a model call. To see which documents the agent retrieved, whether it used them, tool failures and tokens, the turn needs this shape: one trace per user turn, with a root span `agent.turn`, a retriever span, a tool span and a model span. `rag_agent.py` below is a complete example with a fake LLM (40 lines). It uses the public constants of `ctxflow_semconv` (imported as `sc`); there are no other helpers.
+
+```python
+import json
+
+import ctxflow_otel
+import ctxflow_semconv as sc
+from opentelemetry import trace
+
+provider = ctxflow_otel.init()
+tracer = trace.get_tracer("my-rag-agent")
+KB = [("kb/shipping", "v3", "Shipping takes 3 to 5 days."), ("kb/warranty", "v1", "Two years.")]
+
+
+def answer(question: str) -> str:
+    with tracer.start_as_current_span(sc.AGENT_TURN_SPAN) as turn:  # one trace = one turn
+        turn.set_attribute("openinference.span.kind", "AGENT")
+        with tracer.start_as_current_span(sc.RETRIEVAL_SPAN) as span:
+            span.set_attribute("openinference.span.kind", "RETRIEVER")
+            for i, (doc_id, version, text) in enumerate(KB):
+                meta = json.dumps({sc.SOURCE_ID: doc_id, sc.SOURCE_VERSION: version})
+                span.set_attribute(sc.RETRIEVAL_DOC_ID_FMT.format(i=i), doc_id)
+                span.set_attribute(f"retrieval.documents.{i}.document.content", text)
+                span.set_attribute(sc.RETRIEVAL_DOC_SCORE_FMT.format(i=i), 0.9 - i / 10)
+                span.set_attribute(sc.RETRIEVAL_DOC_METADATA_FMT.format(i=i), meta)
+        try:  # an exception inside the span sets its status to ERROR: that marks the failure
+            with tracer.start_as_current_span(f"{sc.OPERATION_EXECUTE_TOOL} order_status") as tool:
+                tool.set_attribute("openinference.span.kind", "TOOL")
+                tool.set_attribute(sc.TOOL_NAME, "order_status")
+                raise TimeoutError("order service down")
+        except TimeoutError:
+            pass
+        with tracer.start_as_current_span("chat fake-model") as llm:
+            llm.set_attribute("gen_ai.usage.input_tokens", 120)
+            llm.set_attribute("gen_ai.usage.output_tokens", 18)
+        reply = "Shipping takes 3 to 5 days."  # fake LLM answer
+        turn.set_attribute("output.value", reply)  # plain-text answer: the worker reads it
+        return reply
+
+
+with ctxflow_otel.conversation("conv-rag-1", user_id="u1", turn=0):
+    answer("How long does shipping take?")
+provider.shutdown()
+```
+
+What each part does:
+
+- **Root `agent.turn`** (`openinference.span.kind=AGENT`): `output.value` is the plain-text answer. The worker compares it with the retrieved documents. Without it the turn is skipped.
+- **Retriever span** (`retrieval`, kind `RETRIEVER`): `retrieval.documents.N.document.{id,content,score,metadata}`. `metadata` is a JSON string with `ctxflow.source_id` and `ctxflow.source_version`: they identify the source of each document in the core catalog. `content` (the text) only reaches the worker, never the core.
+- **Tool span** (`execute_tool <name>`, kind `TOOL`, `tool.name`): the failure is the **span status ERROR**. An exception that leaves the `with tracer.start_as_current_span(...)` block sets it for you; otherwise call `span.set_status(StatusCode.ERROR)`. `ctxflow.tool.status` (`OK` or `ERROR`) is **optional**: the core reads it first if present, and falls back to the span status. You do not need it.
+- **Tokens**: `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` on the model span.
+
+Using LangChain or LlamaIndex? With the OpenInference instrumentation (`openinference-instrumentation-langchain` or `-llama-index`, calling its `Instrumentor().instrument()` after `ctxflow_otel.init()`) these spans, with these attributes, are created for you. You only add the identity (`ctxflow_otel.conversation(...)`) and, for the catalog, the `ctxflow.source_id` and `ctxflow.source_version` keys in the document metadata.
+
 ## 4A. Topology A: SDK → collector → core
+
+> **Usage analytics needs the text to reach the worker.** With the worker route, set `CTXFLOW_CUSTODY=off` **in the app**. By default the SDK removes the text before it leaves the process (safe default), so the worker receives only lengths and hashes, evaluates nothing, and `used` and `assessed` stay at 0 (the worker only logs a warning). With custody off in the SDK, the collector removes the text before the core: the core never receives it. Set it only when the app exports to **your own** collector, in a private network. The worker warns once if spans arrive without text, and `/healthz` shows `content_stripped`.
 
 ### Run the collector
 
@@ -73,16 +131,17 @@ The collector reads three variables:
 
 Ports: `4317` OTLP gRPC, `4318` OTLP HTTP, `13133` health check. The collector has no auth or TLS on these ports: run it in a private network.
 
-**Docker image.** Release images will be published (pending; see "Distribution"). Until then build it once from a checkout of this repository. The build runs Go inside Docker, so you need no Go on your machine:
+**Docker image.** Release images will be published (pending; see "Distribution"). Until then build the images once from a checkout of this repository (the build runs Go inside Docker, you need no Go). After that you do not need the checkout. Tag them as the compose file expects (`ctxflow-collector:latest`, `ctxflow-edge-worker:latest`):
 
 ```sh
-docker build -f collector/Dockerfile -t ctxflow-collector .
+docker build -f collector/Dockerfile -t ctxflow-collector:latest .
+docker build -f packages/worker/Dockerfile -t ctxflow-edge-worker:latest .   # only for the worker
 docker run -d --name ctxflow-collector --memory 512m \
   -p 4317:4317 -p 4318:4318 -p 13133:13133 \
   -e CTXFLOW_CORE_ENDPOINT=https://core.example.com \
   -e CTXFLOW_API_KEY=API_KEY \
   -e CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)" \
-  ctxflow-collector
+  ctxflow-collector:latest
 ```
 
 The image already holds both config files (`/etc/ctxflow/config.yaml` and `/etc/ctxflow/custody.yaml`). The image has no shell, so check that no variable is empty before `docker run`. `--memory` is needed: the memory limiter works on a percentage of the container limit.
@@ -106,23 +165,47 @@ curl -s localhost:13133   # {"status":"Server available", ...}
 
 The worker (`ctxflow-edge-worker usage`) scores, inside your network, whether the agent used the context items it retrieved. The collector sends it a copy of the traces **with text**; the worker emits only ids and scores (`ctxflow.usage`), and the text never goes to ctxflow. The collector sends the core the usual copy without text. This is optional: without the worker config the collector works as above.
 
-Both run on one private network, with the worker **not published** (it receives raw prompts and documents and has no authentication). From a checkout of this repository:
+Both run on one private network, with the worker **not published** (it receives raw prompts and documents and has no authentication). Save this as `docker-compose.yml` (it is `examples/compose/docker-compose.yml` of the repository, which also documents an optional `build:` for repository checkouts) and set `CTXFLOW_TAG` if your images are not `latest`:
+
+```yaml
+services:
+  collector:
+    image: ctxflow-collector:${CTXFLOW_TAG:-latest}
+    command: [--config=/etc/ctxflow/config.yaml, --config=/etc/ctxflow/custody.yaml, --config=/etc/ctxflow/worker.yaml]
+    environment:
+      CTXFLOW_CORE_ENDPOINT: ${CTXFLOW_CORE_ENDPOINT:?set the core URL}
+      CTXFLOW_API_KEY: ${CTXFLOW_API_KEY:?set the project key}
+      CTXFLOW_HMAC_KEY: ${CTXFLOW_HMAC_KEY:?set a key of at least 32 bytes}
+      CTXFLOW_WORKER_ENDPOINT: http://worker:4319
+    ports: ["127.0.0.1:4317:4317", "127.0.0.1:4318:4318", "127.0.0.1:13133:13133"]
+    mem_limit: 512m
+    depends_on: [worker]
+  worker:
+    image: ctxflow-edge-worker:${CTXFLOW_TAG:-latest}
+    command: ["usage"]
+    environment:
+      CTXFLOW_WORKER_USAGE_HOST: 0.0.0.0   # reachable inside the compose network only
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+    mem_limit: 512m                        # no `ports:` on purpose
+```
 
 ```sh
 export CTXFLOW_CORE_ENDPOINT=https://core.example.com CTXFLOW_API_KEY=API_KEY
 export CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"
-docker compose -f examples/compose/docker-compose.yml up --build
+docker compose up -d
 ```
 
-`examples/compose/docker-compose.yml` starts the collector with a third config file (`--config=/etc/ctxflow/worker.yaml`) and the worker image (`CTXFLOW_WORKER_USAGE_HOST=0.0.0.0` inside the network, no `ports:`). Apps still send to `http://localhost:4318`.
+The collector starts with a third config file (`--config=/etc/ctxflow/worker.yaml`). Apps send to `http://localhost:4318` (same host) or to the host name of the collector. Remember `CTXFLOW_CUSTODY=off` in the app (box above).
 
 | Variable | Where | Meaning |
 |---|---|---|
 | `CTXFLOW_WORKER_ENDPOINT` | collector | Where the content copy goes. Default `http://127.0.0.1:4319`; in compose `http://worker:4319`. Plain http: use loopback or a private network only. No key is sent |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | worker | The collector (`http://collector:4318`): the `ctxflow.usage` spans go back through it to the core |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | worker | Where the `ctxflow.usage` spans go: the collector. **Needed only if the collector is not at the default `http://localhost:4318`** (for example in compose or another host: `http://collector:4318`). The worker on the host network next to the collector needs nothing |
 | `CTXFLOW_WORKER_USAGE_HOST`, `_PORT` | worker | Receiver address, default `127.0.0.1:4319`. Other worker settings: see the README |
 
 Without Docker (binary): `./ctxflow-collector --config config.gateway.yaml --config custody.yaml --config config.worker.yaml` and `ctxflow-edge-worker usage` on the same host.
+
+**When does data appear?** The worker waits about 8 s of quiet (`CTXFLOW_WORKER_USAGE_SETTLE_S`) after the last span of a turn before it scores it, then the `ctxflow.usage` span goes through the collector and the core normalizer processes it: expect roughly 10 to 30 s after the agent ends before `used` and omissions show up. The turn itself (without usage) shows earlier. `curl` the worker `/healthz` from inside the network (`docker compose exec worker python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:4319/healthz').read().decode())"`): `spans_received` and `evaluated` grow, and `content_stripped` greater than 0 means the SDK removed the text (custody on).
 
 If the worker is down or slow, the collector drops the text copies after a short retry (10 s) and logs it; spans to the core keep flowing unchanged.
 
@@ -131,10 +214,10 @@ If the worker is down or slow, the collector drops the text copies after a short
 ```sh
 export OTEL_SERVICE_NAME=my-agent
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318   # the collector; the SDK adds /v1/traces
-python agent.py
+python agent.py   # or rag_agent.py
 ```
 
-No API key in the app: the collector adds it. Optional: `CTXFLOW_HMAC_KEY` in the app (use the same value as the collector) gives equal HMACs from both layers.
+With the worker route, add `export CTXFLOW_CUSTODY=off` to the app (box above). No API key in the app: the collector adds it. Optional: `CTXFLOW_HMAC_KEY` in the app (use the same value as the collector) gives equal HMACs from both layers.
 
 ## 4B. Topology B: SDK → core directly
 
@@ -148,7 +231,7 @@ export CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"   # optional: keyed hash of ea
 python agent.py
 ```
 
-Leave `CTXFLOW_CUSTODY` at its default (`on`): the SDK is the only place where content is removed. In topology A you can set `CTXFLOW_CUSTODY=off` in the SDK only if you trust the collector alone.
+Leave `CTXFLOW_CUSTODY` at its default (`on`): the SDK is the only place where content is removed. In topology A with the worker you set `CTXFLOW_CUSTODY=off` on purpose (see the box in section 4A); without the worker, leave it on.
 
 ## 5. Local testing with a local core
 
@@ -185,6 +268,18 @@ docker run -d --name ctxflow-collector --memory 512m \
   --config=/etc/ctxflow/config.yaml --config=/etc/ctxflow/custody.yaml --config=/etc/ctxflow/config.local.yaml
 ```
 
+### Networking: reach the core from the container
+
+The collector in Docker must reach `CTXFLOW_CORE_ENDPOINT`. Pick the address by where the core runs:
+
+| Core runs | Use |
+|---|---|
+| Public or company URL | `https://core.example.com`. Nothing else to do |
+| On the Docker host, default bridge network | `http://host.docker.internal:3310` plus `--add-host=host.docker.internal:host-gateway` (needed on Linux) |
+| On the Docker host, **user-defined network** (compose, `docker network create`) | `host.docker.internal` may not be reachable from there, for example because of the host firewall. Reliable alternatives: put the core in the same network and use its service name; or on Linux run the collector and the worker with `--network host` and set `CTXFLOW_CORE_ENDPOINT=http://localhost:3310` (with `--network host`, `-p` is ignored; the worker and the collector then reach each other on `localhost`) |
+
+The collector health check (`curl localhost:13133`) only says the collector is up. It does **not** test the connection to the core: a wrong address shows only later, in the collector log, as `context deadline exceeded` (the exporter retries for a few seconds and then drops the batch). Check it with `docker logs ctxflow-collector`.
+
 ## 6. Check that it worked
 
 Ingestion accepts an empty OTLP request with a valid key. This proves URL and key without the SDK:
@@ -204,6 +299,9 @@ Troubleshooting:
 | Agent log: `401 Unauthorized` | Missing or wrong API key (topology B: the header; topology A: `CTXFLOW_API_KEY` in the collector) |
 | Collector exits at start with an error about `hmac_key` | `CTXFLOW_HMAC_KEY` empty or shorter than 32 bytes |
 | Collector log: `x509: certificate signed by unknown authority` | Self-signed core certificate; local only: use the override (section 5) |
+| Collector log: `context deadline exceeded` when exporting | The collector cannot reach the core: wrong address or network (see "Networking"). The health check stays green |
+| Worker `/healthz`: `skipped` grows, `evaluated` stays 0, `content_stripped` > 0; worker log warns "spans arrive without text" | The SDK removed the text: set `CTXFLOW_CUSTODY=off` in the app (box in section 4A) |
+| Turn visible, but no `used` and no omissions after a minute | Same as above, or the worker is not receiving: check `spans_received` in `/healthz` and `CTXFLOW_WORKER_ENDPOINT` in the collector |
 | No spans after the script ends | Call `provider.shutdown()` (or `force_flush()`) before exit |
 
 ## Distribution
