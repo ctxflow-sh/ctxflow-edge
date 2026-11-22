@@ -192,6 +192,54 @@ The span name is not redacted: do not put content in it. If a span cannot be red
 
 Guarantee: everything that reaches ctxflow went through the custody. ctxflow does not change what other exporters of the same provider receive; for those, set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`). This holds in "processors only" mode (`attach`, or `init()` on an existing provider) too.
 
+## Edge worker (`ctxflow-edge-worker`)
+
+One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Only `usage` exists today. The image (`packages/worker/Dockerfile`, Python slim, non-root user 10001) is built from the repo root:
+
+```sh
+docker build -f packages/worker/Dockerfile -t ctxflow-edge-worker .
+docker run --rm ctxflow-edge-worker usage      # default command
+```
+
+Common configuration (environment only):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CTXFLOW_WORKER_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
+| `CTXFLOW_WORKER_STATS_INTERVAL_S` | `30` | Seconds between stats log lines |
+
+Logs are one JSON object per line on stderr (`ts`, `level`, `logger`, `msg` and fields). They carry counts and ids, never span content. `SIGTERM` and `SIGINT` stop the worker gracefully: it finishes what is buffered, flushes its spans and exits 0. A bad variable exits with code 2 and a message.
+
+### `usage`
+
+Answers one question per turn: did the agent use the context items it retrieved? It receives the content-bearing copy of the traces over OTLP/HTTP, compares the answer with the text of each retrieved item, and emits one `ctxflow.usage` span per turn with item ids, scores, used flags, method (`lexical-overlap-v1`), threshold and `complete`. **No text is emitted**: the text is dropped as soon as the turn is scored, and the span goes through `ctxflow_otel.init()` with custody forced on.
+
+```sh
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # where ctxflow.usage spans go (collector or core)
+export CTXFLOW_HMAC_KEY=...                                # optional, as in any ctxflow-otel process
+ctxflow-edge-worker usage                                  # receiver on 127.0.0.1:4319
+```
+
+**Security.** The receiver (`POST /v1/traces`, protobuf or JSON, gzip; `GET /healthz` returns the counters) has **no authentication** and receives raw prompts and documents. It binds to `127.0.0.1` by default. In a container set `CTXFLOW_WORKER_USAGE_HOST=0.0.0.0` and publish the port only on a private network or loopback; never expose it. Uploads need `Content-Length` (chunked gets 411), at most 8 posts are handled at once (503 beyond), and `GET /healthz` returns 503 if the sweeper stalls. This text must not reach ctxflow: only the worker may receive it.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CTXFLOW_WORKER_USAGE_HOST`, `_PORT` | `127.0.0.1`, `4319` | Receiver address |
+| `CTXFLOW_WORKER_USAGE_MAX_BODY_BYTES` | 16 MiB | Largest request body, compressed and decompressed |
+| `CTXFLOW_WORKER_USAGE_THRESHOLD` | `0.2` | Score at or above which an item counts as used |
+| `CTXFLOW_WORKER_USAGE_SETTLE_S` | `8` | Quiet time before a turn with a root span is scored: covers the app's batch span processor delay plus the collector batch |
+| `CTXFLOW_WORKER_USAGE_IDLE_TIMEOUT_S` | `30` | A trace with no new span for this long is scored as incomplete |
+| `CTXFLOW_WORKER_USAGE_BUFFER_TTL_S` | `300` | A trace older than this and still not ready is dropped |
+| `CTXFLOW_WORKER_USAGE_BUFFER_MAX_TRACES`, `_MAX_BYTES` | `1000`, 64 MiB | Buffer limits (memory estimate, ids included); the least recently updated trace is dropped, and its later spans are dropped too |
+| `CTXFLOW_WORKER_USAGE_BUFFER_MAX_TRACE_BYTES` | 8 MiB | Cap per trace: past it, new text is dropped and the turn is incomplete |
+
+How it works:
+
+- **Turn = trace.** The root is the span with no parent in the trace, a remote parent, or (as fallback) an AGENT span, so traces continued from another service work. The answer is the root's plain-text `output.value`; if that is JSON (often a whole agent state, which would inflate scores) or missing, the output of the last model span (`llm.output_messages.*`, `gen_ai.output.messages`, `gen_ai.completion.*`). Items are the `retrieval.documents.*` and `reranker.output_documents.*` entries (OpenInference) and `gen_ai.retrieval.documents` (OTel GenAI) with an id and a text, deduplicated by id. Limits: a trace that holds several user turns, or several parallel LLM calls, is scored as one turn against one answer (the last model output); keep one turn per trace.
+- **Buffer.** Only the relevant text of each span is kept, in memory, with the limits above. A trace is scored once it has a root span and `SETTLE_S` passed with no new span, or after `IDLE_TIMEOUT_S` without spans. `complete` is true when a root was seen, nothing was truncated, and `found_retrievals >= expected_retrievals` (retrieval and reranker spans; a span counts as found if it has item text or no items) with text for every item. An incomplete span has status ERROR. Traces with no answer text are skipped. Spans of an already scored or dropped trace are ignored and counted. `ctxflow.usage` spans that come back are ignored (loop guard).
+- **Method.** `lexical-overlap-v1`: share of the answer's word 3-grams found in the item text, lowercase and without accents; used when `score >= threshold`. It cannot tell paraphrase from non-use, so read a low score as "no overlap detected", not as "ignored".
+- **Counters** (logged every `STATS_INTERVAL_S`, on stop, and at `/healthz`): spans received, buffered traces and bytes, evaluated, incomplete, skipped, emit errors, dropped by capacity and by TTL, late spans and evaluation p95.
+
 ## Compatibility and releases
 
 Tested on 2026-11-21: install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, `ctxflow_otel.init()` and a custody smoke (in-memory exporter behind `CustodySpanExporter`: content removed, length and HMAC kept). Every row had the `[mcp]` extra installed; versions are the ones the resolver picked, except the last row, which pins every minimum.

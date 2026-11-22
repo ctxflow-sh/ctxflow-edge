@@ -2,3 +2,8 @@
 !collector/builder-config.yaml
 !collector/config.gateway.yaml
 !collector/generated/custody.yaml
+!pyproject.toml
+!uv.lock
+!packages/**
+packages/**/__pycache__
+packages/**/.venv

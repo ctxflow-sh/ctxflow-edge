@@ -172,10 +172,10 @@ export const USAGE_THRESHOLD = "ctxflow.usage.threshold";
 /** All expected retrievals of the turn were found. */
 export const USAGE_COMPLETE = "ctxflow.usage.complete";
 
-/** Retrievals the agent reported in the turn. */
+/** Retrieval spans seen in the turn (the worker counts them in the trace). */
 export const USAGE_EXPECTED_RETRIEVALS = "ctxflow.usage.expected_retrievals";
 
-/** Retrievals the usage evaluator found. */
+/** Retrieval spans of the turn whose item text the usage evaluator found (spans with no items count as found). */
 export const USAGE_FOUND_RETRIEVALS = "ctxflow.usage.found_retrievals";
 
 /** Usage method for chunks. */

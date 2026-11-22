@@ -28,11 +28,11 @@ attributes:
   - name: USAGE_EXPECTED_RETRIEVALS
     key: ctxflow.usage.expected_retrievals
     type: int
-    brief: Retrievals the agent reported in the turn.
+    brief: Retrieval spans seen in the turn (the worker counts them in the trace).
   - name: USAGE_FOUND_RETRIEVALS
     key: ctxflow.usage.found_retrievals
     type: int
-    brief: Retrievals the usage evaluator found.
+    brief: Retrieval spans of the turn whose item text the usage evaluator found (spans with no items count as found).
 values:
   - name: USAGE_METHOD_LEXICAL
     value: lexical-overlap-v1

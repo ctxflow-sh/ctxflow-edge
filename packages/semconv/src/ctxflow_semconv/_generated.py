@@ -238,9 +238,10 @@ USAGE_METHOD: Final[str] = "ctxflow.usage.method"
 USAGE_THRESHOLD: Final[str] = "ctxflow.usage.threshold"
 # All expected retrievals of the turn were found.
 USAGE_COMPLETE: Final[str] = "ctxflow.usage.complete"
-# Retrievals the agent reported in the turn.
+# Retrieval spans seen in the turn (the worker counts them in the trace).
 USAGE_EXPECTED_RETRIEVALS: Final[str] = "ctxflow.usage.expected_retrievals"
-# Retrievals the usage evaluator found.
+# Retrieval spans of the turn whose item text the usage evaluator found (spans with no items
+# count as found).
 USAGE_FOUND_RETRIEVALS: Final[str] = "ctxflow.usage.found_retrievals"
 # Usage method for chunks.
 USAGE_METHOD_LEXICAL: Final[str] = "lexical-overlap-v1"
