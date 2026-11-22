@@ -4,28 +4,11 @@ Everything of ctxflow that runs in the customer's environment: semantic conventi
 
 ## Start here
 
-Customer? Go to **[docs/quickstart.md](docs/quickstart.md)**: install the SDK, run the collector (binary or Docker, no Go needed) and send a first trace. The rest of this README is reference and development material.
+Customer? Go to **[docs/quickstart.md](docs/quickstart.md)**. It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector and the edge worker (binary or Docker), networking, `CTXFLOW_CUSTODY=off` for usage analytics, and troubleshooting. The sections below are reference (collector, conventions, SDK, custody, worker settings); the last one, **Development**, is for contributors.
 
-## Layout
+## Collector (reference)
 
-| Path | Package | What it is |
-|---|---|---|
-| `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C7), JSON Schema and dialect maps |
-| `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
-| `packages/worker/` | `ctxflow-edge-worker` | Edge worker: usage evaluator, observers, MCP gateway, connectors |
-
-`tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
-
-## Collector
-
-`collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Customers: run it as in [docs/quickstart.md](docs/quickstart.md). Building from source requires Go (development, see below).
-
-```sh
-make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
-make collector-run   # runs it with the base config + generated custody config (fails if an env var is empty)
-make collector-validate  # validates both files
-docker build -f collector/Dockerfile -t ctxflow-collector .   # optional, distroless
-```
+The ctxflow OpenTelemetry Collector distribution (built from upstream components only, no fork; manifest `collector/builder-config.yaml`). How to run it: [docs/quickstart.md](docs/quickstart.md).
 
 Gateway mode (`collector/config.gateway.yaml`): OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `transform/custody_pre` → `redaction/custody` → `transform/custody` → `batch` → OTLP/HTTP to ctxflow-core. Health check on `:13133`. The collector loads two files (`--config` twice, merged by confmap): the base config and `collector/generated/custody.yaml`, which defines `transform/custody_pre` and `transform/custody` (`redaction/custody` is in the base file). The Dockerfile `CMD` does the same.
 
@@ -119,7 +102,7 @@ ctxflow_otel.init()  # idempotent; returns the TracerProvider
 ctxflow_otel.attach(provider)  # idempotent per provider
 ```
 
-**Collector option.** Point the endpoint at the ctxflow collector (see [Collector](#collector)) to get a second custody layer in your network. If you rely on it alone, set `CTXFLOW_CUSTODY=off` in the SDK; leave it on (default) if the SDK exports straight to ctxflow-core.
+**Collector option.** Point the endpoint at the ctxflow collector (see [Collector](#collector-reference)) to get a second custody layer in your network. Keep `CTXFLOW_CUSTODY` on (default) unless you also run the edge worker route: usage analytics needs the text to reach the worker, so set `CTXFLOW_CUSTODY=off` in the app, only when it exports to your own collector in a private network (see [docs/quickstart.md](docs/quickstart.md), section 4A).
 
 **Custody guarantee.** With custody on (default), prompts, completions, messages, document text and tool arguments and results never leave the process towards ctxflow: only their length (and an HMAC if you set a key) is sent. This holds at all three levels. Details and limits: [Custody in `ctxflow-otel`](#custody-in-ctxflow-otel).
 
@@ -248,9 +231,33 @@ How it works:
 - **Turn = trace.** The root is the span with no parent in the trace, a remote parent, or (as fallback) an AGENT span, so traces continued from another service work. The answer is the root's plain-text `output.value`; if that is JSON (often a whole agent state, which would inflate scores) or missing, the output of the last model span (`llm.output_messages.*`, `gen_ai.output.messages`, `gen_ai.completion.*`). Items are the `retrieval.documents.*` and `reranker.output_documents.*` entries (OpenInference) and `gen_ai.retrieval.documents` (OTel GenAI) with an id and a text, deduplicated by id. Limits: a trace that holds several user turns, or several parallel LLM calls, is scored as one turn against one answer (the last model output); keep one turn per trace.
 - **Buffer.** Only the relevant text of each span is kept, in memory, with the limits above. A trace is scored once it has a root span and `SETTLE_S` passed with no new span, or after `IDLE_TIMEOUT_S` without spans. `complete` is true when a root was seen, nothing was truncated, and `found_retrievals >= expected_retrievals` (retrieval and reranker spans; a span counts as found if it has item text or no items) with text for every item. An incomplete span has status ERROR. Traces with no answer text are skipped. Spans of an already scored or dropped trace are ignored and counted. `ctxflow.usage` spans that come back are ignored (loop guard).
 - **Method.** `lexical-overlap-v1`: share of the answer's word 3-grams found in the item text, lowercase and without accents; used when `score >= threshold`. It cannot tell paraphrase from non-use, so read a low score as "no overlap detected", not as "ignored".
-- **Counters** (logged every `STATS_INTERVAL_S`, on stop, and at `/healthz`): spans received, buffered traces and bytes, evaluated, incomplete, skipped, emit errors, dropped by capacity and by TTL, late spans and evaluation p95.
+- **Counters** (logged every `STATS_INTERVAL_S`, on stop, and at `/healthz`): spans received, spans whose text was removed upstream (`content_stripped`: custody markers and no text; one warning is logged per 5 minutes telling to set `CTXFLOW_CUSTODY=off` in the app), buffered traces and bytes, evaluated, incomplete, skipped, emit errors, dropped by capacity and by TTL, late spans and evaluation p95.
 
-## Compatibility and releases
+## Development
+
+Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.sh/uv/) >= 0.12.
+
+### Layout
+
+| Path | Package | What it is |
+|---|---|---|
+| `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C7), JSON Schema and dialect maps |
+| `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
+| `packages/worker/` | `ctxflow-edge-worker` | Edge worker: usage evaluator, observers, MCP gateway, connectors |
+
+`tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
+
+### Build the collector
+`collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Customers do not need this: run the image or the binary as in [docs/quickstart.md](docs/quickstart.md). Building from source requires Go.
+
+```sh
+make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
+make collector-run   # runs it with the base config + generated custody config (fails if an env var is empty)
+make collector-validate  # validates both files
+docker build -f collector/Dockerfile -t ctxflow-collector .   # optional, distroless
+```
+
+### Compatibility and releases
 
 Tested on 2026-11-21: install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, `ctxflow_otel.init()` and a custody smoke (in-memory exporter behind `CustodySpanExporter`: content removed, length and HMAC kept). Every row had the `[mcp]` extra installed; versions are the ones the resolver picked, except the last row, which pins every minimum.
 
@@ -292,9 +299,6 @@ uv venv /tmp/v && uv pip install --python /tmp/v/bin/python --default-index http
 
 A version can be uploaded only once per index: bump it before the next upload.
 
-## Development
-
-Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.sh/uv/) ≥ 0.12.
 
 ### Run locally
 

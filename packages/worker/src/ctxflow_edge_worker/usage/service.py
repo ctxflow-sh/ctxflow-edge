@@ -20,6 +20,11 @@ __all__ = ["UsageService", "UsageStats"]
 _log = logging.getLogger("ctxflow_edge_worker.usage")
 _SWEEP_S = 0.5
 _LATENCY_WINDOW = 2000
+_STRIPPED_WARN_PERIOD_S = 300.0
+_STRIPPED_WARNING = (
+    "spans arrive without text (custody on in the SDK?): set CTXFLOW_CUSTODY=off in the app "
+    "when it exports to a ctxflow collector with the worker route"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +40,7 @@ class UsageStats:
     errors: int
     ignored_spans: int
     identity_dropped: int
+    content_stripped: int
     dropped_capacity: int
     dropped_ttl: int
     dropped_late_spans: int
@@ -60,6 +66,8 @@ class UsageService:
         self._lock = threading.Lock()
         self._spans = self._evaluated = self._incomplete = 0
         self._skipped = self._errors = self._ignored = self._identity_dropped = 0
+        self._stripped = 0
+        self._last_stripped_warn: float | None = None
         self._last_sweep = time.monotonic()
         self._latency_ms: deque[float] = deque(maxlen=_LATENCY_WINDOW)
 
@@ -67,19 +75,29 @@ class UsageService:
         """Buffer the relevant part of each span; returns how many spans were taken."""
         now = self._clock()
         count = 0
-        ignored = dropped = 0
+        ignored = dropped = stripped = 0
         for span in spans:
             if span.name == USAGE_SPAN_NAME:  # our own output coming back: never score it
                 ignored += 1
                 continue
             record = extract(span)
             dropped += record.identity_dropped
+            stripped += record.content_stripped
             self._buffer.add(span.trace_id, record, now)
             count += 1
         with self._lock:
             self._spans += count
             self._ignored += ignored
             self._identity_dropped += dropped
+            self._stripped += stripped
+            warn = stripped > 0 and (
+                self._last_stripped_warn is None
+                or now - self._last_stripped_warn >= _STRIPPED_WARN_PERIOD_S
+            )
+            if warn:
+                self._last_stripped_warn = now
+        if warn:
+            _log.warning(_STRIPPED_WARNING)
         return count
 
     def sweep(self) -> int:
@@ -140,7 +158,7 @@ class UsageService:
             p95 = lat[min(len(lat) - 1, int(len(lat) * 0.95))] if lat else 0.0
             return UsageStats(
                 self._spans, buf.traces, buf.nbytes, self._evaluated, self._incomplete,
-                self._skipped, self._errors, self._ignored, self._identity_dropped,
+                self._skipped, self._errors, self._ignored, self._identity_dropped, self._stripped,
                 buf.dropped_capacity,
                 buf.dropped_ttl, buf.dropped_late_spans, buf.late_spans, round(p95, 3),
                 round(time.monotonic() - self._last_sweep, 1),
