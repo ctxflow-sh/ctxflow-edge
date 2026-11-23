@@ -366,6 +366,9 @@ class SourceState(StrEnum):
     STALE = "stale"
     # No publication seen at t, or the span has no source hash. Never inferred.
     UNKNOWN = "unknown"
+    # The evidence does not decide at t (t inside the poll window of the deciding event, a
+    # resync gap, or two sources disagree). Never counted as current or stale.
+    AMBIGUOUS = "ambiguous"
 
 
 # --- C7: SQL and API reads (one span per read, ids and versions, never rows) ---
