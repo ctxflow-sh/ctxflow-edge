@@ -137,6 +137,55 @@
       "description": "n8n execution id; join key of the n8n connector.",
       "type": "string"
     },
+    "ctxflow.observe.index": {
+      "description": "Name of the observed index (the adapter name). Present on every `index.change` span.",
+      "type": "string"
+    },
+    "ctxflow.observe.chunk_id": {
+      "description": "Id of the chunk as the index stores it. Absent on a resync marker.",
+      "type": "string"
+    },
+    "ctxflow.observe.op": {
+      "description": "Change seen (C4). Absent on a resync marker, which is not a change of one chunk.",
+      "type": "string",
+      "enum": [
+        "insert",
+        "update",
+        "delete"
+      ]
+    },
+    "ctxflow.observe.version": {
+      "description": "Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen.",
+      "type": "string"
+    },
+    "ctxflow.observe.text_hash": {
+      "description": "sha256 of the chunk text, computed inside the customer's database (level N2 only).",
+      "type": "string"
+    },
+    "ctxflow.observe.level": {
+      "description": "Observation level that produced the span.",
+      "type": "string",
+      "enum": [
+        "N1",
+        "N2"
+      ]
+    },
+    "ctxflow.observe.observed_at": {
+      "description": "UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it.",
+      "type": "string"
+    },
+    "ctxflow.observe.poll_interval_s": {
+      "description": "Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity).",
+      "type": "number"
+    },
+    "ctxflow.observe.config_version": {
+      "description": "Adapter that produced the span: `<name>@<version>+<digest>` (digest = first 16 hex of the sha256 of its canonical JSON).",
+      "type": "string"
+    },
+    "ctxflow.observe.resync": {
+      "description": "Baseline marker. The observer had no usable state (first run, lost state file, changed mapping), so it took a new snapshot and emitted no per-chunk events. Changes between the previous poll and this one are not observable; `ctxflow.chunks.count` is the number of chunks in the baseline.",
+      "type": "boolean"
+    },
     "ctxflow.usage.chunk_ids": {
       "description": "Retrieved chunk ids that the usage evaluator scored.",
       "type": "array",
@@ -176,6 +225,22 @@
     },
     "ctxflow.usage.found_retrievals": {
       "description": "Retrieval spans of the turn whose item text the usage evaluator found (spans with no items count as found).",
+      "type": "integer"
+    },
+    "ctxflow.observe.source": {
+      "description": "Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1).",
+      "type": "string"
+    },
+    "ctxflow.observe.etag": {
+      "description": "Native checksum of the original as the store reports it (S3 ETag). Level N1.",
+      "type": "string"
+    },
+    "ctxflow.observe.last_modified": {
+      "description": "Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1.",
+      "type": "string"
+    },
+    "ctxflow.observe.size": {
+      "description": "Size of the original in bytes. Level N1.",
       "type": "integer"
     },
     "ctxflow.data.kind": {
@@ -326,6 +391,20 @@
           "ctxflow.id_mode",
           "ctxflow.ingest.skip_reason",
           "ctxflow.ingest.skipped",
+          "ctxflow.observe.chunk_id",
+          "ctxflow.observe.config_version",
+          "ctxflow.observe.etag",
+          "ctxflow.observe.index",
+          "ctxflow.observe.last_modified",
+          "ctxflow.observe.level",
+          "ctxflow.observe.observed_at",
+          "ctxflow.observe.op",
+          "ctxflow.observe.poll_interval_s",
+          "ctxflow.observe.resync",
+          "ctxflow.observe.size",
+          "ctxflow.observe.source",
+          "ctxflow.observe.text_hash",
+          "ctxflow.observe.version",
           "ctxflow.parse.chars",
           "ctxflow.reingest",
           "ctxflow.source_hash",

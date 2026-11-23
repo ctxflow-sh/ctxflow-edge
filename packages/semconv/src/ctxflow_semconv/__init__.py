@@ -10,7 +10,13 @@ from ctxflow_semconv._generated import *  # noqa: F403
 from ctxflow_semconv._generated import DIALECTS, ContentKind
 from ctxflow_semconv._generated import __all__ as _generated_all
 
-__all__ = [*_generated_all, "attributes_schema", "content_kind", "is_content_key"]
+__all__ = [
+    *_generated_all,
+    "adapter_schema",
+    "attributes_schema",
+    "content_kind",
+    "is_content_key",
+]
 
 _MATCHERS: Final[tuple[tuple[re.Pattern[str], ContentKind], ...]] = tuple(
     (re.compile(c.regex), c.kind) for d in DIALECTS for c in d.content
@@ -20,6 +26,11 @@ _MATCHERS: Final[tuple[tuple[re.Pattern[str], ContentKind], ...]] = tuple(
 def attributes_schema() -> Traversable:
     """Path to the JSON Schema of a span's `attributes` object."""
     return files(__package__).joinpath("schema", "ctxflow-attributes.schema.json")
+
+
+def adapter_schema() -> Traversable:
+    """Path to the JSON Schema of a declarative index adapter."""
+    return files(__package__).joinpath("schema", "adapter.schema.json")
 
 
 @lru_cache(maxsize=4096)

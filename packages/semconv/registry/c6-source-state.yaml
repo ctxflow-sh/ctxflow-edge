@@ -1,5 +1,22 @@
 contract: C6
 title: Source publication and staleness
+attributes:
+  - name: OBSERVE_SOURCE
+    key: ctxflow.observe.source
+    type: string
+    brief: Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1).
+  - name: OBSERVE_ETAG
+    key: ctxflow.observe.etag
+    type: string
+    brief: Native checksum of the original as the store reports it (S3 ETag). Level N1.
+  - name: OBSERVE_LAST_MODIFIED
+    key: ctxflow.observe.last_modified
+    type: string
+    brief: Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1.
+  - name: OBSERVE_SIZE
+    key: ctxflow.observe.size
+    type: int
+    brief: Size of the original in bytes. Level N1.
 enums:
   - name: SourceState
     brief: Is what the agent was shown still what the source had published at t?

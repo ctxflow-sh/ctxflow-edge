@@ -141,6 +141,36 @@ export type ActionStatus = (typeof ActionStatus)[keyof typeof ActionStatus];
 
 // --- C4: Index observer events ---
 
+/** Name of the observed index (the adapter name). Present on every `index.change` span. */
+export const OBSERVE_INDEX = "ctxflow.observe.index";
+
+/** Id of the chunk as the index stores it. Absent on a resync marker. */
+export const OBSERVE_CHUNK_ID = "ctxflow.observe.chunk_id";
+
+/** Change seen (C4). Absent on a resync marker, which is not a change of one chunk. */
+export const OBSERVE_OP = "ctxflow.observe.op";
+
+/** Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen. */
+export const OBSERVE_VERSION = "ctxflow.observe.version";
+
+/** sha256 of the chunk text, computed inside the customer's database (level N2 only). */
+export const OBSERVE_TEXT_HASH = "ctxflow.observe.text_hash";
+
+/** Observation level that produced the span. */
+export const OBSERVE_LEVEL = "ctxflow.observe.level";
+
+/** UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it. */
+export const OBSERVE_OBSERVED_AT = "ctxflow.observe.observed_at";
+
+/** Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity). */
+export const OBSERVE_POLL_INTERVAL_S = "ctxflow.observe.poll_interval_s";
+
+/** Adapter that produced the span: `<name>@<version>+<digest>` (digest = first 16 hex of the sha256 of its canonical JSON). */
+export const OBSERVE_CONFIG_VERSION = "ctxflow.observe.config_version";
+
+/** Baseline marker. The observer had no usable state (first run, lost state file, changed mapping), so it took a new snapshot and emitted no per-chunk events. Changes between the previous poll and this one are not observable; `ctxflow.chunks.count` is the number of chunks in the baseline. */
+export const OBSERVE_RESYNC = "ctxflow.observe.resync";
+
 /** Kind of change seen by an observer (index, source or rows). */
 export const IndexOp = {
   /** First seen. */
@@ -151,6 +181,15 @@ export const IndexOp = {
   DELETE: "delete",
 } as const;
 export type IndexOp = (typeof IndexOp)[keyof typeof IndexOp];
+
+/** What an observer reads from the customer's system (core-architecture 2.4). Never content. */
+export const ObserveLevel = {
+  /** Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source). */
+  N1: "N1",
+  /** Adds a hash computed inside the customer's system (text_hash of a chunk, sha256 of an original). */
+  N2: "N2",
+} as const;
+export type ObserveLevel = (typeof ObserveLevel)[keyof typeof ObserveLevel];
 
 // --- C5: Context usage and omissions ---
 
@@ -211,6 +250,18 @@ export const Confidence = {
 export type Confidence = (typeof Confidence)[keyof typeof Confidence];
 
 // --- C6: Source publication and staleness ---
+
+/** Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1). */
+export const OBSERVE_SOURCE = "ctxflow.observe.source";
+
+/** Native checksum of the original as the store reports it (S3 ETag). Level N1. */
+export const OBSERVE_ETAG = "ctxflow.observe.etag";
+
+/** Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1. */
+export const OBSERVE_LAST_MODIFIED = "ctxflow.observe.last_modified";
+
+/** Size of the original in bytes. Level N1. */
+export const OBSERVE_SIZE = "ctxflow.observe.size";
 
 /** Is what the agent was shown still what the source had published at t? */
 export const SourceState = {
@@ -369,6 +420,12 @@ export const INGEST_UPSERT_SPAN = "ingest.upsert";
 
 /** Removal of the chunks of a deleted document. */
 export const INGEST_DELETE_SPAN = "ingest.delete";
+
+/** One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,poll_interval_s,config_version}, the C1 keys of the chunk. With ctxflow.observe.resync=true it is a baseline marker instead (no chunk_id, no op). */
+export const INDEX_CHANGE_SPAN = "index.change";
+
+/** One publication of one original seen by the source observer (C6). Attributes: ctxflow.observe.{source,op,version,level,observed_at,poll_interval_s,config_version,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (level N2). */
+export const SOURCE_VERSION_SPAN = "source.version";
 
 // --- Dialects: keys of other conventions that carry content ---
 
@@ -550,6 +607,20 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.id_mode",
   "ctxflow.ingest.skip_reason",
   "ctxflow.ingest.skipped",
+  "ctxflow.observe.chunk_id",
+  "ctxflow.observe.config_version",
+  "ctxflow.observe.etag",
+  "ctxflow.observe.index",
+  "ctxflow.observe.last_modified",
+  "ctxflow.observe.level",
+  "ctxflow.observe.observed_at",
+  "ctxflow.observe.op",
+  "ctxflow.observe.poll_interval_s",
+  "ctxflow.observe.resync",
+  "ctxflow.observe.size",
+  "ctxflow.observe.source",
+  "ctxflow.observe.text_hash",
+  "ctxflow.observe.version",
   "ctxflow.parse.chars",
   "ctxflow.reingest",
   "ctxflow.source_hash",

@@ -25,6 +25,8 @@ DIALECTS_DIR = REGISTRY / "dialects"
 PY_OUT = SEMCONV / "src" / "ctxflow_semconv" / "_generated.py"
 CONTENT_OUT = SEMCONV / "src" / "ctxflow_semconv" / "schema" / "content-keys.json"
 SCHEMA_OUT = SEMCONV / "src" / "ctxflow_semconv" / "schema" / "ctxflow-attributes.schema.json"
+ADAPTER_SRC = REGISTRY / "schema" / "adapter.yaml"
+ADAPTER_OUT = SEMCONV / "src" / "ctxflow_semconv" / "schema" / "adapter.schema.json"
 TS_OUT = SEMCONV / "generated" / "ts" / "semconv.ts"
 
 PREFIX = "ctxflow."
@@ -666,6 +668,21 @@ def render_ts(sections: list[Section], dialects: list[Dialect], version: str) ->
     return "\n".join(out) + "\n"
 
 
+def render_adapter_schema(sections: list[Section], version: str) -> str:
+    """JSON Schema of the declarative index adapter; its C1 keys must be registered attributes."""
+    doc = _mapping(yaml.safe_load(ADAPTER_SRC.read_text(encoding="utf-8")), ADAPTER_SRC.name)
+    registered = {a.key for s in sections for a in s.attributes}
+    c1 = _mapping(_mapping(doc["properties"], "properties")["c1"], "c1")
+    keys = _mapping(c1["propertyNames"], "propertyNames")["enum"]
+    if not isinstance(keys, list):
+        raise RegistryError(f"{ADAPTER_SRC.name}: c1 propertyNames.enum must be a list")
+    for key in keys:
+        if key not in registered:
+            raise RegistryError(f"{ADAPTER_SRC.name}: c1 key {key} is not a registered attribute")
+    doc = {"$id": f"urn:ctxflow:semconv:{version}:adapter", **doc}
+    return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+
+
 def render_content_json(sections: list[Section], dialects: list[Dialect], version: str) -> str:
     """The content-key data as JSON, for tools that are not Python or TS (the collector config)."""
     keys, key_patterns = filter_allowed(sections)
@@ -712,6 +729,7 @@ def render_all() -> dict[Path, str]:
         PY_OUT: _ruff_format(render_python(sections, dialects), PY_OUT),
         SCHEMA_OUT: render_schema(sections, dialects, version),
         TS_OUT: render_ts(sections, dialects, version),
+        ADAPTER_OUT: render_adapter_schema(sections, version),
         CONTENT_OUT: render_content_json(sections, dialects, version),
     }
 
