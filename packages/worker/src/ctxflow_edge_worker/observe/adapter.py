@@ -97,6 +97,8 @@ def _build(doc: Mapping[str, object]) -> Adapter:
         k: doc.get(k)
         for k in ("level", "table", "view", "id_column", "version_from", "c1", "connection")
     }
+    if level == "N2":  # the hash is part of the fingerprint only at N2; N1 scopes stay as they were
+        scope_fields["text_column"] = doc.get("text_column")
     return Adapter(
         name=str(doc["name"]),
         version=str(doc["version"]),

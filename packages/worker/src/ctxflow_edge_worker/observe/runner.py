@@ -23,7 +23,7 @@ import threading
 from datetime import UTC, datetime
 
 import psycopg
-from ctxflow_semconv import IndexOp
+from ctxflow_semconv import OBSERVE_TEXT_HASH, IndexOp
 
 from ctxflow_edge_worker.config import ConfigError, ObserveConfig, WorkerConfig
 from ctxflow_edge_worker.logs import log_fields
@@ -56,7 +56,10 @@ def system_name(adapter: Adapter) -> str:
 
 
 def _stored(row: IndexRow) -> Stored:
-    return Stored(row.fingerprint, row.version, row.c1)
+    attrs = dict(row.c1)
+    if row.text_hash is not None:
+        attrs[OBSERVE_TEXT_HASH] = row.text_hash  # emitted with the C1 keys, kept for deletes
+    return Stored(row.fingerprint, row.version, attrs)
 
 
 def _changes(resync: bool, previous: dict[str, Stored], entries: dict[str, Stored]) -> list[Change]:
@@ -177,8 +180,6 @@ def run_index(
         raise ConfigError(f"{config.adapters_dir}: no adapter files (*.yaml)")
     for adapter in adapters:
         config.dsn(adapter.connection)
-        if adapter.level != "N1":
-            raise ConfigError(f"adapter {adapter.name}: level {adapter.level} is not supported yet")
     try:
         store = StateStore(config.state_path)
     except (OSError, sqlite3.Error) as exc:
