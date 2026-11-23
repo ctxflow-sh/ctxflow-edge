@@ -42,8 +42,9 @@ from ctxflow_edge_worker.observe.emit import (
 )
 from ctxflow_edge_worker.observe.index import IndexRow, connect_readonly, read_snapshot
 from ctxflow_edge_worker.observe.state import Meta, Queued, StateStore, Stored
+from ctxflow_edge_worker.observe.view import render_view
 
-__all__ = ["poll_index", "run_index"]
+__all__ = ["poll_index", "print_views", "run_index"]
 
 _log = logging.getLogger("ctxflow_edge_worker.observe")
 _KIND = "index"
@@ -156,6 +157,15 @@ def _poll_once(
             duplicate_ids=snap.duplicate_ids,
         ),
     )
+
+
+def print_views(config: ObserveConfig, only: str | None) -> int:
+    """Print the view SQL of the adapters (all, or the one named `only`). Needs no database."""
+    adapters = [a for a in load_adapters(config.adapters_dir) if only in (None, a.name)]
+    if not adapters:
+        raise ConfigError("no adapter to print")
+    print("\n".join(render_view(a) for a in adapters))
+    return 0
 
 
 def run_index(

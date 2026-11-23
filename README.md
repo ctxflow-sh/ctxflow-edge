@@ -235,14 +235,17 @@ How it works:
 
 ### `observe index` (level N1)
 
-`ctxflow-edge-worker observe index [--once]` polls a Postgres/pgvector table and emits one `index.change` span per chunk that was added (`insert`), removed (`delete`) or whose version or C1 keys changed (`update`). It reads only the chunk id, a version and the C1 keys named by an adapter, through a read-only transaction. Spans go to the OTLP exporter (`OTEL_EXPORTER_OTLP_*`) with custody forced on. N1 cannot see a text change that does not change the version; that is the limit of the level.
+`ctxflow-edge-worker observe index [--once]` polls an index in Postgres/pgvector and emits one `index.change` span per chunk that was added (`insert`), removed (`delete`) or whose version or C1 keys changed (`update`). Spans go to the OTLP exporter (`OTEL_EXPORTER_OTLP_*`) with custody forced on. N1 cannot see a text change that does not change the version; that is the limit of the level.
 
-An adapter is a declarative YAML file validated by `ctxflow_semconv.adapter_schema()` (`kind: index`): table, id column, `version_from`, C1 mapping (`column` / `path` / `regex` / `const`), level, optional `text_column` and a **connection name**. It never holds credentials or code. Adapters are read from a local directory (no signature; signed download comes with the control plane). They are treated as untrusted:
+**The worker reads a view, never the table.** `ctxflow-edge-worker observe index --print-view [--adapter NAME]` prints, from the adapter, the SQL of a view that exposes only `id`, `version` and one text column per mapped C1 key (JSON paths are resolved in the view and only a string, number or boolean comes out). The customer reviews it, creates it, and grants the worker's role `SELECT` on **the view only**; the role has no privilege on the base table, so no adapter can reach chunk text. This is the same model as level N2, which will add a `text_hash` column to the same view.
 
-- Before each poll the table is resolved (`to_regclass`, same `search_path` as the SELECT) and only its own columns are checked: a JSON/JSONB column needs a `path`, the `text_column` (and any column of an unknown type such as `vector`) cannot be mapped. A failing adapter is rejected and logged, not run.
-- With a `path`, SQL returns only a string, number or boolean (never an object or array). Every value is capped at 256 characters; longer values are dropped and counted (`dropped_values` in the log). `regex` is bounded (200 chars) and runs with a timeout.
+An adapter is a declarative YAML file validated by `ctxflow_semconv.adapter_schema()` (`kind: index`): `table` (base table, used only to generate the view), `view`, `id_column`, `version_from`, C1 mapping (`column` / `path` / `regex` / `const`), level, optional `text_column` and a **connection name**. It never holds credentials or code. Adapters are read from a local directory (no signature; signed download comes with the control plane). They are treated as untrusted:
+
+- Before each poll the view is resolved (`to_regclass`, same `search_path` as the SELECT) and checked: it must be a view or materialized view (a table is refused), and the columns the observer reads must exist and be text. No mapping may use the `text_column`.
+- Every value is capped at 256 characters; longer values are dropped and counted (`dropped_values` in the log). `regex` is bounded (200 chars) and runs in the worker with a timeout.
 - Duplicate ids are counted (`duplicate_ids`); the row with the smallest fingerprint wins, so the result does not oscillate.
 - The connection has `connect_timeout` 10 s and `statement_timeout` 60 s.
+- The observer's tracer has explicit attribute limits and an always-on sampler (`OTEL_*` limits and `OTEL_TRACES_SAMPLER` are ignored), and a batch fails if any span lost or changed an attribute.
 
 ```yaml
 kind: index
@@ -251,6 +254,7 @@ version: "1"
 connection: spike          # DSN in CTXFLOW_WORKER_OBSERVE_DSN_SPIKE
 level: N1
 table: data_chunks_deterministic
+view: ctxflow_observe_chunks
 id_column: node_id
 text_column: text
 version_from: {column: metadata_, path: [ctxobs.source_version]}

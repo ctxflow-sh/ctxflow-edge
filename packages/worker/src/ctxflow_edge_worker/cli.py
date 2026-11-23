@@ -55,10 +55,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     observe_sub = observe.add_subparsers(dest="target", required=True)
     index = observe_sub.add_parser("index", help="poll an index table and emit index.change spans")
     index.add_argument("--once", action="store_true", help="poll once and exit")
+    index.add_argument(
+        "--print-view",
+        action="store_true",
+        help="print the SQL of the view each adapter needs (for the customer to review) and exit",
+    )
+    index.add_argument("--adapter", help="with --print-view: only the adapter of this name")
     args = parser.parse_args(argv)
     try:
         worker = WorkerConfig.from_env()
         configure_logging(worker.log_level)
+        if str(args.command) == "observe" and bool(args.print_view):
+            return observe_runner.print_views(
+                ObserveConfig.from_env(), None if args.adapter is None else str(args.adapter)
+            )
         if str(args.command) == "observe":
             return _run_observe_index(worker, bool(args.once))
         return _run_usage(worker)

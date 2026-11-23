@@ -36,13 +36,14 @@ class C1Mapping:
 
 @dataclass(frozen=True, slots=True)
 class Adapter:
-    """One observed index table. `digest` identifies the file content (see `config_version`)."""
+    """One observed index: a customer-reviewed `view` over `table` (digest: `config_version`)."""
 
     name: str
     version: str
     connection: str
     level: Literal["N1", "N2"]
     table: str
+    view: str
     id_column: str
     version_from: C1Mapping
     text_column: str | None
@@ -92,16 +93,14 @@ def _build(doc: Mapping[str, object]) -> Adapter:
     level = doc["level"]
     # The fingerprint of a chunk depends on these fields only: another name, version or
     # connection with the same layout keeps the state (see `state.py`).
-    scope_fields = {
-        k: doc.get(k)
-        for k in ("level", "table", "id_column", "version_from", "text_column", "c1", "connection")
-    }
+    scope_fields = {k: doc.get(k) for k in ("level", "view", "version_from", "c1", "connection")}
     return Adapter(
         name=str(doc["name"]),
         version=str(doc["version"]),
         connection=str(doc["connection"]),
         level="N2" if level == "N2" else "N1",
         table=str(doc["table"]),
+        view=str(doc["view"]),
         id_column=str(doc["id_column"]),
         version_from=_mapping("version_from", _dict(doc["version_from"])),
         text_column=str(doc["text_column"]) if "text_column" in doc else None,
@@ -125,7 +124,12 @@ def load_adapter(path: Path) -> Adapter:
     if error is not None:
         where = ".".join(str(p) for p in error.absolute_path) or "<root>"
         raise ConfigError(f"{path.name}: {where}: {error.message[:200]}")
-    return _build(doc)
+    adapter = _build(doc)
+    mapped = [adapter.id_column, adapter.version_from.column]
+    mapped += [m.column for m in adapter.c1.values()]
+    if adapter.text_column is not None and adapter.text_column in mapped:
+        raise ConfigError(f"{path.name}: the text column cannot be mapped")
+    return adapter
 
 
 def load_adapters(directory: Path) -> list[Adapter]:

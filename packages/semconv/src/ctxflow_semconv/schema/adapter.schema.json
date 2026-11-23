@@ -97,6 +97,7 @@
         "connection",
         "level",
         "table",
+        "view",
         "id_column",
         "version_from"
       ],
@@ -127,7 +128,11 @@
           ]
         },
         "table": {
-          "description": "Table to read (N1) or the base table of the N2 view. Optionally schema-qualified.",
+          "description": "Base table the view is generated from (`observe index --print-view`). The observer never reads it; its role needs no privilege on it.",
+          "$ref": "#/$defs/relation"
+        },
+        "view": {
+          "description": "View the observer reads, at every level. The customer reviews and creates it; the observer's role gets SELECT only on it. It exposes `id`, `version` and one column per mapped C1 key (`source_id`, ...) as text, plus `text_hash` at N2. The observer checks the target is a view.",
           "$ref": "#/$defs/relation"
         },
         "id_column": {
@@ -138,12 +143,8 @@
           "$ref": "#/$defs/column_mapping"
         },
         "text_column": {
-          "description": "Column that holds the chunk text. The observer never reads it and rejects any mapping to it. At N2 the generated view hashes it.",
+          "description": "Column that holds the chunk text. No mapping may use it. Required at N2, where the generated view hashes it.",
           "$ref": "#/$defs/identifier"
-        },
-        "view": {
-          "description": "N2 view the observer reads (id, version, C1 columns and `text_hash`). Optionally schema-qualified.",
-          "$ref": "#/$defs/relation"
         },
         "c1": {
           "description": "C1/C2 key to where it comes from. Keys are registered ctxflow attributes.",
@@ -177,7 +178,6 @@
           },
           "then": {
             "required": [
-              "view",
               "text_column"
             ]
           }

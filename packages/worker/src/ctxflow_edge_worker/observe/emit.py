@@ -38,7 +38,7 @@ from ctxflow_semconv import (
 )
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
+from opentelemetry.sdk.trace import ReadableSpan, SpanLimits, SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 from opentelemetry.trace import Tracer
@@ -56,6 +56,8 @@ __all__ = [
 from ctxflow_edge_worker.observe.state import Queued, Scalar
 
 BATCH_SIZE: Final = 512
+# Explicit limits, so `OTEL_ATTRIBUTE_*` and `OTEL_SPAN_*` variables cannot truncate an event.
+_LIMITS: Final = SpanLimits(max_span_attributes=128, max_span_attribute_length=4096)
 _SEPARATOR: Final = "\x1f"
 
 
@@ -141,7 +143,9 @@ class ObserveEmitter:
         self._collector = _Collector()
         service = os.environ.get("OTEL_SERVICE_NAME", "ctxflow-edge-worker")
         provider = TracerProvider(
-            sampler=ALWAYS_ON, resource=Resource.create({"service.name": service})
+            sampler=ALWAYS_ON,
+            span_limits=_LIMITS,
+            resource=Resource.create({"service.name": service}),
         )
         provider.add_span_processor(self._collector)
         self._tracer: Tracer = provider.get_tracer("ctxflow.edge.observe")
@@ -158,6 +162,10 @@ class ObserveEmitter:
         self._collector.spans = []
         if len(spans) != len(events):
             raise ExportError(f"{len(events)} events made {len(spans)} spans")
+        if any(
+            dict(s.attributes or {}) != dict(e.attrs) for s, e in zip(spans, events, strict=True)
+        ):
+            raise ExportError("a span lost or changed attributes (attribute limits?)")
         if self._exporter.export(spans) is not SpanExportResult.SUCCESS:
             raise ExportError(f"exporter did not take {len(spans)} spans")
 
