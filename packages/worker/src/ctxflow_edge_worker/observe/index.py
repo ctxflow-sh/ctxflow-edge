@@ -7,6 +7,7 @@ Chunk text and whole JSON columns cannot leave through a mapping.
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Final
@@ -24,6 +25,7 @@ _CONNECT_TIMEOUT_S = 10
 _STATEMENT_TIMEOUT_MS = 60_000
 _REGEX_TIMEOUT_S = 0.05
 MAX_VALUE_CHARS: Final = 256
+_TYPE_ARGS: Final = re.compile(r"\(.*\)")  # `character varying(255)` -> `character varying`
 _JSON_TYPES: Final = frozenset({"json", "jsonb"})
 _TEXT_TYPES: Final = frozenset({"text", "character varying", "character"})
 _SCALAR_TYPES: Final = frozenset(
@@ -71,19 +73,27 @@ def _relation(name: str) -> sql.Composable:
     return sql.SQL(".").join(sql.Identifier(part) for part in name.split("."))
 
 
+def _quoted(name: str) -> str:
+    """`schema.table` as a quoted identifier string that `to_regclass` resolves."""
+    return ".".join('"' + part.replace('"', '""') + '"' for part in name.split("."))
+
+
 def _column_types(conn: psycopg.Connection, table: str) -> dict[str, str]:
-    """`{column: data_type}` of the columns of `table` this role can see."""
-    schema, _, name = table.rpartition(".")
-    if schema:
-        query = "table_schema = %s AND table_name = %s"
-        params: tuple[str, ...] = (schema, name)
-    else:
-        query = "table_schema = ANY (current_schemas(false)) AND table_name = %s"
-        params = (name,)
+    """`{column: data_type}` of the ONE relation the SELECT will read.
+
+    The relation is resolved first with `to_regclass`, which follows the same `search_path` as the
+    SELECT, and only its own columns are inspected: same-named tables in other schemas never mix.
+    """
+    found = conn.execute("SELECT to_regclass(%s)::oid", (_quoted(table),)).fetchone()
+    oid = found[0] if found else None
+    if oid is None:
+        raise ConfigError(f"table {table!r} not found or not readable")
     rows = conn.execute(
-        "SELECT column_name, data_type FROM information_schema.columns WHERE " + query, params
+        "SELECT attname, format_type(atttypid, atttypmod) FROM pg_attribute "
+        "WHERE attrelid = %s AND attnum > 0 AND NOT attisdropped",
+        (oid,),
     ).fetchall()
-    return {str(r[0]): str(r[1]) for r in rows}
+    return {str(r[0]): _TYPE_ARGS.sub("", str(r[1])) for r in rows}
 
 
 def check_adapter(types: Mapping[str, str], adapter: Adapter) -> None:

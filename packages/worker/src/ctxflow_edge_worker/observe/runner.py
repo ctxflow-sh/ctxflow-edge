@@ -8,10 +8,13 @@ Their `observed_at` is only an upper bound of when the chunk appeared. No count-
 emitted: the per-chunk events already say how many chunks the baseline holds and keep the history
 of C4 complete. What changed while the state was missing cannot be known.
 
-Delivery. A poll exports its spans in checked batches (see `emit.py`) and only then commits the new
-state in one SQLite transaction. A failed export or a crash re-emits the poll next time (at least
-once); `ctxflow.observe.event_id` lets the core dedupe. A genuine baseline after a lost state
-repeats the event ids of an earlier baseline for chunks that did not change in between.
+Delivery (transactional outbox). A poll writes its new snapshot and its events (with attributes and
+event ids fixed) to the SQLite state in ONE transaction. The outbox is then delivered in checked
+batches and each batch is deleted only after the exporter took it. Every poll drains the outbox
+first; if that fails, no new snapshot is read, so no event is ever computed from a later state than
+the one that produced it and none is lost. A batch exported but not yet deleted is sent again with
+the same `ctxflow.observe.event_id`; the core dedupes. A genuine baseline after a lost state repeats
+the event ids of an earlier baseline for chunks that did not change in between.
 """
 
 import logging
@@ -27,16 +30,18 @@ from ctxflow_edge_worker.logs import log_fields
 from ctxflow_edge_worker.observe.adapter import Adapter, load_adapters
 from ctxflow_edge_worker.observe.diff import Change, diff_snapshots
 from ctxflow_edge_worker.observe.emit import (
+    BATCH_SIZE,
     ExportError,
     IndexEvent,
     ObserveEmitter,
     PollContext,
     event_id,
+    index_event,
     make_emitter,
     rfc3339,
 )
 from ctxflow_edge_worker.observe.index import IndexRow, connect_readonly, read_snapshot
-from ctxflow_edge_worker.observe.state import Meta, StateStore, Stored
+from ctxflow_edge_worker.observe.state import Meta, Queued, StateStore, Stored
 
 __all__ = ["poll_index", "run_index"]
 
@@ -66,20 +71,18 @@ def _changes(resync: bool, previous: dict[str, Stored], entries: dict[str, Store
 
 
 def poll_index(
-    adapter: Adapter,
-    snapshot: dict[str, IndexRow],
-    store: StateStore,
-    emitter: ObserveEmitter,
-    ctx: PollContext,
+    adapter: Adapter, snapshot: dict[str, IndexRow], store: StateStore, ctx: PollContext
 ) -> int:
-    """Emit the events of `snapshot` against the saved state, then commit the state.
+    """Write `snapshot` and its events to the state in ONE transaction. Returns the event count.
 
-    Raises `ExportError` (state not committed) if a batch was not taken. Returns the event count.
+    The events go to the outbox with their attributes fixed (`observed_at`, `since`, event id);
+    `drain` delivers them. Nothing is exported here.
     """
     system = system_name(adapter)
     entries = {key: _stored(row) for key, row in snapshot.items()}
     previous = store.load(system)
     changes = _changes(ctx.resync, previous, entries)
+    queued: list[Queued] = []
     for change in changes:
         old, new = previous.get(change.key), entries.get(change.key)
         shown = old if change.op is IndexOp.DELETE else new
@@ -90,12 +93,11 @@ def poll_index(
         key = event_id(
             _KIND, adapter.name, change.key, change.op.value, ctx.since or "", prev, fresh
         )
-        emitter.index_change(
-            ctx, IndexEvent(change.key, change.op, shown.version, shown.attrs, key)
-        )
-    emitter.flush()
+        event = IndexEvent(change.key, change.op, shown.version, shown.attrs, key)
+        queued.append(index_event(ctx, event))
     meta = Meta(adapter.scope, ctx.started_at)
     with store.transaction():
+        store.enqueue(queued)
         if ctx.resync:
             store.replace(system, meta, entries)
         else:
@@ -105,12 +107,26 @@ def poll_index(
                 [c.key for c in changes if c.op is IndexOp.DELETE],
                 {c.key: entries[c.key] for c in changes if c.op is not IndexOp.DELETE},
             )
-    return len(changes)
+    return len(queued)
+
+
+def drain(store: StateStore, emitter: ObserveEmitter) -> int:
+    """Deliver the outbox in batches, acknowledging each batch only after it was exported.
+
+    Raises `ExportError` at the first failed batch; what is left stays for the next attempt.
+    """
+    sent = 0
+    while batch := store.pending(BATCH_SIZE):
+        emitter.send([event for _, event in batch])
+        store.ack(seq for seq, _ in batch)
+        sent += len(batch)
+    return sent
 
 
 def _poll_once(
     adapter: Adapter, config: ObserveConfig, store: StateStore, emitter: ObserveEmitter
 ) -> None:
+    drain(store, emitter)  # events of earlier polls first; if this fails, no new snapshot
     started = datetime.now(UTC)
     with connect_readonly(config.dsn(adapter.connection)) as conn:
         snap = read_snapshot(conn, adapter)
@@ -127,7 +143,8 @@ def _poll_once(
         resync=resync,
         started_at=rfc3339(started),
     )
-    events = poll_index(adapter, snap.rows, store, emitter, ctx)
+    events = poll_index(adapter, snap.rows, store, ctx)
+    drain(store, emitter)
     _log.info(
         "index polled",
         extra=log_fields(
@@ -172,13 +189,11 @@ def run_index(
                     _poll_once(adapter, config, store, emitter)
                 except ConfigError as exc:  # adapter rejected: the message names columns only
                     failed = True
-                    emitter.discard()
                     _log.error(
                         "adapter rejected", extra=log_fields(index=adapter.name, reason=str(exc))
                     )
                 except (psycopg.Error, sqlite3.Error, OSError, ExportError, ValueError) as exc:
                     failed = True
-                    emitter.discard()
                     _log.error(
                         "index poll failed",
                         extra=log_fields(index=adapter.name, error=type(exc).__name__),

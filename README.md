@@ -239,7 +239,7 @@ How it works:
 
 An adapter is a declarative YAML file validated by `ctxflow_semconv.adapter_schema()` (`kind: index`): table, id column, `version_from`, C1 mapping (`column` / `path` / `regex` / `const`), level, optional `text_column` and a **connection name**. It never holds credentials or code. Adapters are read from a local directory (no signature; signed download comes with the control plane). They are treated as untrusted:
 
-- Before each poll the columns are checked against `information_schema`: a JSON/JSONB column needs a `path`, the `text_column` (and any column of an unknown type such as `vector`) cannot be mapped. A failing adapter is rejected and logged, not run.
+- Before each poll the table is resolved (`to_regclass`, same `search_path` as the SELECT) and only its own columns are checked: a JSON/JSONB column needs a `path`, the `text_column` (and any column of an unknown type such as `vector`) cannot be mapped. A failing adapter is rejected and logged, not run.
 - With a `path`, SQL returns only a string, number or boolean (never an object or array). Every value is capped at 256 characters; longer values are dropped and counted (`dropped_values` in the log). `regex` is bounded (200 chars) and runs with a timeout.
 - Duplicate ids are counted (`duplicate_ids`); the row with the smallest fingerprint wins, so the result does not oscillate.
 - The connection has `connect_timeout` 10 s and `statement_timeout` 60 s.
@@ -271,7 +271,7 @@ c1:
 
 **Baseline (`resync`).** If the state file is missing, or the adapter's level, table, columns, C1 mapping or connection changed, the observer emits an `insert` with `resync=true` for every existing chunk (and a `delete` with `resync=true` for chunks of an old state that are gone) instead of treating them as new publications; their `observed_at` is only an upper bound. Changes between a lost state and the baseline are not observable.
 
-**Delivery.** Spans are exported in batches of 512 and the poll waits for each one. If any batch fails, the poll fails (exit code 1 with `--once`), its state is not committed and the next poll repeats it; the core dedupes by `event_id`. State is one SQLite transaction per poll (keys are namespaced `index:<name>`). The snapshot is complete per poll and held in memory: it does not scale to millions of chunks.
+**Delivery (transactional outbox).** A poll writes its snapshot and its events (attributes, `observed_at`, `since` and `event_id` fixed) to SQLite in one transaction, then delivers them in batches of 512 and deletes each batch only after the exporter took it. Every poll drains the outbox first; if that fails, no new snapshot is read (the poll fails, exit code 1 with `--once`) and nothing is lost. A batch exported but not yet deleted is sent again with the same `event_id`, so the core dedupes. The observer's tracer is always-on (`OTEL_TRACES_SAMPLER` is ignored) and a batch fails if events and spans differ in number. State keys are namespaced `index:<name>`. The snapshot is complete per poll and held in memory: it does not scale to millions of chunks.
 
 ## Development
 

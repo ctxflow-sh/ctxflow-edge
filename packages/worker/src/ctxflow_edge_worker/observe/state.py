@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-__all__ = ["Meta", "StateStore", "Stored"]
+__all__ = ["Meta", "Queued", "Scalar", "StateStore", "Stored"]
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -22,7 +22,19 @@ CREATE TABLE IF NOT EXISTS meta (
 CREATE TABLE IF NOT EXISTS entries (
     system TEXT NOT NULL, key TEXT NOT NULL, fingerprint TEXT NOT NULL,
     version TEXT NOT NULL, attrs TEXT NOT NULL, PRIMARY KEY (system, key)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL);
 """
+
+
+type Scalar = str | bool | int | float
+
+
+@dataclass(frozen=True, slots=True)
+class Queued:
+    """An event written to the outbox: the span attributes and start time, fixed at write time."""
+
+    start_ns: int
+    attrs: Mapping[str, Scalar]
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,8 +67,28 @@ def _attrs(raw: object) -> dict[str, str]:
     return out
 
 
+def _queued(raw: object) -> Queued:
+    """Validate the stored JSON of an outbox event."""
+    parsed: object = json.loads(str(raw))
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("start_ns"), int):
+        raise ValueError("outbox event is malformed")
+    attrs = parsed.get("attrs")
+    if not isinstance(attrs, dict):
+        raise ValueError("outbox event has no attrs")
+    out: dict[str, Scalar] = {}
+    for key, value in attrs.items():
+        if not isinstance(value, str | bool | int | float):
+            raise ValueError("outbox attribute is not a scalar")
+        out[str(key)] = value
+    return Queued(int(parsed["start_ns"]), out)
+
+
 class StateStore:
-    """SQLite store of `{key: Stored}` per observed system."""
+    """SQLite store of `{key: Stored}` per observed system, plus the outbox of undelivered events.
+
+    A poll writes its snapshot and its events in ONE transaction; events leave the outbox only
+    after the exporter took them, so a failure never loses an event (see `runner.py`).
+    """
 
     def __init__(self, path: Path) -> None:
         """Open (and create) the file at `path`, creating its directory."""
@@ -108,6 +140,26 @@ class StateStore:
         )
         self._set_meta(system, meta)
         self._upsert(system, upserts.items())
+
+    def enqueue(self, events: Iterable[Queued]) -> None:
+        """Append events to the outbox. Call inside the same `transaction()` as the snapshot."""
+        self._db.executemany(
+            "INSERT INTO outbox (payload) VALUES (?)",
+            [
+                (json.dumps({"start_ns": e.start_ns, "attrs": dict(e.attrs)}, sort_keys=True),)
+                for e in events
+            ],
+        )
+
+    def pending(self, limit: int) -> list[tuple[int, Queued]]:
+        """The oldest `limit` undelivered events with their sequence numbers."""
+        rows = self._db.execute("SELECT seq, payload FROM outbox ORDER BY seq LIMIT ?", (limit,))
+        return [(int(seq), _queued(payload)) for seq, payload in rows]
+
+    def ack(self, seqs: Iterable[int]) -> None:
+        """Remove delivered events from the outbox."""
+        with self.transaction():
+            self._db.executemany("DELETE FROM outbox WHERE seq = ?", [(q,) for q in seqs])
 
     def _set_meta(self, system: str, meta: Meta) -> None:
         self._db.execute(
