@@ -277,6 +277,8 @@ export const SourceState = {
   STALE: "stale",
   /** No publication seen at t, or the span has no source hash. Never inferred. */
   UNKNOWN: "unknown",
+  /** The evidence does not decide at t (t inside the poll window of the deciding event, a resync gap, or two sources disagree). Never counted as current or stale. */
+  AMBIGUOUS: "ambiguous",
 } as const;
 export type SourceState = (typeof SourceState)[keyof typeof SourceState];
 
