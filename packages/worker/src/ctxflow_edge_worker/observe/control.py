@@ -10,6 +10,7 @@ alone (see `feed.py`).
 import base64
 import binascii
 import hashlib
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -139,7 +140,7 @@ class ControlClient:
             if exc.code == 304:  # noqa: PLR2004
                 return None
             raise FetchError(f"control plane answered HTTP {exc.code}") from None
-        except (urllib.error.URLError, OSError) as exc:
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
             raise FetchError(f"control plane unreachable ({type(exc).__name__})") from None
         if len(body) > _MAX_BODY:
             raise FetchError("control plane answer is too large")

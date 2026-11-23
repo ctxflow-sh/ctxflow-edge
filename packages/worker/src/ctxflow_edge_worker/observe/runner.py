@@ -311,11 +311,17 @@ def _run_loop(
         next_poll = 0.0
         while not stop.is_set():
             adapters = feed.refresh()
+            try:
+                drain(store, emitter)  # whatever the adapter set is, pending events leave
+            except (ExportError, sqlite3.Error) as exc:
+                failed = True
+                _log.error("outbox delivery failed", extra=log_fields(error=type(exc).__name__))
             if time.monotonic() >= next_poll:
                 failures = poll(adapters, store, emitter)
                 failed = bool(failures)
                 next_poll = time.monotonic() + config.interval_s
             if once:
+                failed = failed or bool(store.pending(1))
                 break
             stop.wait(max(0.0, min(next_poll, feed.next_due) - time.monotonic()))
     finally:

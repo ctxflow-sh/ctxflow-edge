@@ -81,6 +81,7 @@ class ControlFeed:
     def __init__(self, config: ObserveConfig, kind: Kind, store: StateStore) -> None:
         """Pin the key (`ConfigError` if malformed) and load the last good set from the state."""
         self.kind: Kind = kind
+        self._config = config
         self._store = store
         self._pinned: Pinned = load_pinned_key(config.adapter_public_key)
         self._client = ControlClient(config.core_endpoint, config.api_key)
@@ -120,28 +121,41 @@ class ControlFeed:
             _log.debug("adapters not modified")
             return
         new: dict[str, _Applied] = {}
-        hints: set[str] = set()  # names of rejected entries: their previous version stays
+        rejected = False  # an unverifiable entry is never evidence that an adapter was removed
         for entry in response.entries:
-            hint = entry.get("name")
             try:
                 adapter = verify_entry(entry, self._pinned)
             except ConfigError as exc:
                 _log.error("adapter rejected", extra=log_fields(reason=str(exc)))
-                if isinstance(hint, str):
-                    hints.add(hint)
+                rejected = True
                 continue
             if not _is_kind(adapter, self.kind):
+                continue
+            try:
+                self._check_connection(adapter)
+            except ConfigError as exc:
+                _log.error("adapter rejected", extra=log_fields(reason=str(exc)))
+                rejected = True
                 continue
             if adapter.name in new:
                 _log.error(
                     "adapter rejected", extra=log_fields(reason=f"{adapter.name}: duplicate")
                 )
+                rejected = True
                 continue
             new[adapter.name] = _Applied(adapter, json.dumps(entry, sort_keys=True))
-        for name in hints & self._applied.keys() - new.keys():
-            new[name] = self._applied[name]
+        if rejected:  # removal only when the whole response verified
+            for name in self._applied.keys() - new.keys():
+                new[name] = self._applied[name]
         self._commit(new)
         self._etag = response.etag
+
+    def _check_connection(self, adapter: Adapter | SourceAdapter) -> None:
+        """Raise `ConfigError` if the connection the adapter names is not configured."""
+        if isinstance(adapter, SourceAdapter):
+            self._config.source_root(adapter.connection)
+        else:
+            self._config.dsn(adapter.connection)
 
     def _commit(self, new: dict[str, _Applied]) -> None:
         old = self._applied
