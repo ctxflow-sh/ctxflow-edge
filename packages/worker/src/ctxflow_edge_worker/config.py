@@ -1,5 +1,6 @@
 """Typed worker configuration read from the environment (`CTXFLOW_WORKER_*`)."""
 
+import math
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -23,8 +24,8 @@ def _read[T: (int, float)](env: Mapping[str, str], name: str, default: T, kind: 
         value = kind(raw.strip())
     except ValueError:
         raise ConfigError(f"{name}={raw!r} is not a valid {kind.__name__}") from None
-    if value <= 0:
-        raise ConfigError(f"{name} must be greater than 0")
+    if value <= 0 or not math.isfinite(value):
+        raise ConfigError(f"{name} must be a finite number greater than 0")
     return value
 
 

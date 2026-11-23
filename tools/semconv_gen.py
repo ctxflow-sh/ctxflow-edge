@@ -672,7 +672,8 @@ def render_adapter_schema(sections: list[Section], version: str) -> str:
     """JSON Schema of the declarative index adapter; its C1 keys must be registered attributes."""
     doc = _mapping(yaml.safe_load(ADAPTER_SRC.read_text(encoding="utf-8")), ADAPTER_SRC.name)
     registered = {a.key for s in sections for a in s.attributes}
-    c1 = _mapping(_mapping(doc["properties"], "properties")["c1"], "c1")
+    index = _mapping(_mapping(doc["$defs"], "$defs")["index_adapter"], "index_adapter")
+    c1 = _mapping(_mapping(index["properties"], "properties")["c1"], "c1")
     keys = _mapping(c1["propertyNames"], "propertyNames")["enum"]
     if not isinstance(keys, list):
         raise RegistryError(f"{ADAPTER_SRC.name}: c1 propertyNames.enum must be a list")

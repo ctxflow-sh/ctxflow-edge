@@ -20,6 +20,10 @@ Every file has the same optional sections:
 - No attribute here carries content (P1). Content attributes of other conventions live in
   `dialects/`.
 
+## Adapter schema
+
+`schema/adapter.yaml` is a JSON Schema (draft 2020-12, written as YAML) of the declarative adapter an observer reads (`kind: index` today; `kind: source` is added to `oneOf` later). It is not a registry section: `tools/semconv_gen.py` turns it into `ctxflow_semconv/schema/adapter.schema.json` (`adapter_schema()`), adds `$id`, and fails if a C1 key it lists is not a registered attribute. The digest of an adapter (`config_version` = `<name>@<version>+<digest>`) is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS). The schema carries names only, never credentials or code.
+
 ## Dialects
 
 `dialects/<name>.yaml` (`openinference`, `otel-genai`, `openllmetry`, `otel-core`) lists the attribute keys of one

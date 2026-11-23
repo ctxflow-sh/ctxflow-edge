@@ -1,9 +1,10 @@
 """Persistent observer state: the last snapshot of each observed system, in a SQLite file.
 
-The file lives on a volume of the worker. A poll writes its result in ONE transaction, after its
-events were handed to the exporter, so a crash in between re-emits the poll (at least once); the
-core stores events idempotently. A missing file or a changed fingerprint scope means "no usable
-state": the runner takes a new baseline and marks it `resync` (see `runner.py`).
+Systems are namespaced by the caller (`index:<name>`, later `source:<name>`). The file lives on a
+volume of the worker. A poll writes its result in ONE transaction, after all its events were
+exported, so a crash in between re-emits the poll (at least once; `ctxflow.observe.event_id` lets
+the core dedupe). A missing file or a changed fingerprint scope means "no usable state": the
+runner takes a new baseline (see `runner.py`).
 """
 
 import json
@@ -13,11 +14,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-__all__ = ["StateStore", "Stored"]
+__all__ = ["Meta", "StateStore", "Stored"]
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
-    system TEXT PRIMARY KEY, scope TEXT NOT NULL, baselined_at TEXT NOT NULL);
+    system TEXT PRIMARY KEY, scope TEXT NOT NULL, polled_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS entries (
     system TEXT NOT NULL, key TEXT NOT NULL, fingerprint TEXT NOT NULL,
     version TEXT NOT NULL, attrs TEXT NOT NULL, PRIMARY KEY (system, key)) WITHOUT ROWID;
@@ -33,8 +34,29 @@ class Stored:
     attrs: Mapping[str, str]
 
 
+@dataclass(frozen=True, slots=True)
+class Meta:
+    """Baseline facts of one system: its fingerprint scope and when its last poll started."""
+
+    scope: str
+    polled_at: str
+
+
+def _attrs(raw: object) -> dict[str, str]:
+    """Validate the stored JSON of an entry: an object of strings."""
+    parsed: object = json.loads(str(raw))
+    if not isinstance(parsed, dict):
+        raise ValueError("state entry attrs is not an object")
+    out: dict[str, str] = {}
+    for key, value in parsed.items():
+        if not isinstance(value, str):
+            raise ValueError("state entry attrs holds a non-string value")
+        out[str(key)] = value
+    return out
+
+
 class StateStore:
-    """SQLite store of `{key: Stored}` per observed system (an index, later a source)."""
+    """SQLite store of `{key: Stored}` per observed system."""
 
     def __init__(self, path: Path) -> None:
         """Open (and create) the file at `path`, creating its directory."""
@@ -46,17 +68,19 @@ class StateStore:
         """Close the file."""
         self._db.close()
 
-    def scope(self, system: str) -> str | None:
-        """Fingerprint scope of the saved baseline, or `None` if there is none."""
-        row = self._db.execute("SELECT scope FROM meta WHERE system = ?", (system,)).fetchone()
-        return str(row[0]) if row else None
+    def meta(self, system: str) -> Meta | None:
+        """Scope and last poll time of the saved baseline, or `None` if there is none."""
+        row = self._db.execute(
+            "SELECT scope, polled_at FROM meta WHERE system = ?", (system,)
+        ).fetchone()
+        return Meta(str(row[0]), str(row[1])) if row else None
 
     def load(self, system: str) -> dict[str, Stored]:
         """The saved snapshot of `system`."""
         rows = self._db.execute(
             "SELECT key, fingerprint, version, attrs FROM entries WHERE system = ?", (system,)
         )
-        return {k: Stored(f, v, json.loads(a)) for k, f, v, a in rows}
+        return {str(k): Stored(str(f), str(v), _attrs(a)) for k, f, v, a in rows}
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
@@ -69,22 +93,26 @@ class StateStore:
             raise
         self._db.execute("COMMIT")
 
-    def replace(
-        self, system: str, scope: str, baselined_at: str, entries: Mapping[str, Stored]
-    ) -> None:
+    def replace(self, system: str, meta: Meta, entries: Mapping[str, Stored]) -> None:
         """Make `entries` the baseline of `system`. Call inside `transaction()`."""
         self._db.execute("DELETE FROM entries WHERE system = ?", (system,))
-        self._db.execute(
-            "INSERT OR REPLACE INTO meta VALUES (?, ?, ?)", (system, scope, baselined_at)
-        )
+        self._set_meta(system, meta)
         self._upsert(system, entries.items())
 
-    def apply(self, system: str, removed: Iterable[str], upserts: Mapping[str, Stored]) -> None:
-        """Delete `removed` keys and upsert `upserts`. Call inside `transaction()`."""
+    def apply(
+        self, system: str, meta: Meta, removed: Iterable[str], upserts: Mapping[str, Stored]
+    ) -> None:
+        """Delete `removed` keys, upsert `upserts`, record the poll. Call inside `transaction()`."""
         self._db.executemany(
             "DELETE FROM entries WHERE system = ? AND key = ?", [(system, k) for k in removed]
         )
+        self._set_meta(system, meta)
         self._upsert(system, upserts.items())
+
+    def _set_meta(self, system: str, meta: Meta) -> None:
+        self._db.execute(
+            "INSERT OR REPLACE INTO meta VALUES (?, ?, ?)", (system, meta.scope, meta.polled_at)
+        )
 
     def _upsert(self, system: str, entries: Iterable[tuple[str, Stored]]) -> None:
         self._db.executemany(

@@ -2,17 +2,19 @@
 
 import hashlib
 import json
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal
 
+import regex
 import yaml
 from ctxflow_semconv import adapter_schema
 from jsonschema import Draft202012Validator
+from jsonschema.exceptions import best_match
 
 from ctxflow_edge_worker.config import ConfigError
+from ctxflow_edge_worker.observe.jcs import canonical_json
 
 __all__ = ["Adapter", "C1Mapping", "load_adapters"]
 
@@ -28,7 +30,7 @@ class C1Mapping:
 
     column: str | None
     path: tuple[str, ...]
-    regex: re.Pattern[str] | None
+    pattern: "regex.Pattern[str] | None"
     const: str | None
 
 
@@ -43,6 +45,7 @@ class Adapter:
     table: str
     id_column: str
     version_from: C1Mapping
+    text_column: str | None
     c1: Mapping[str, C1Mapping]
     digest: str
     scope: str
@@ -51,10 +54,6 @@ class Adapter:
     def config_version(self) -> str:
         """`<name>@<version>+<digest>`: the adapter that produced an event (reproducible, P6)."""
         return f"{self.name}@{self.version}+{self.digest}"
-
-
-def _canonical(doc: object) -> str:
-    return json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 def _sha(text: str) -> str:
@@ -67,13 +66,13 @@ def _mapping(key: str, raw: Mapping[str, object]) -> C1Mapping:
     if not isinstance(path, list) or not all(isinstance(p, str) for p in path):
         raise ConfigError(f"c1 {key}: path must be a list of strings")
     try:
-        regex = re.compile(pattern) if isinstance(pattern, str) else None
-    except re.error as exc:
+        compiled = regex.compile(pattern) if isinstance(pattern, str) else None
+    except regex.error as exc:
         raise ConfigError(f"c1 {key}: invalid regex: {exc}") from None
     return C1Mapping(
         column=column if isinstance(column, str) else None,
         path=tuple(str(p) for p in path),
-        regex=regex,
+        pattern=compiled,
         const=const if isinstance(const, str) else None,
     )
 
@@ -93,7 +92,10 @@ def _build(doc: Mapping[str, object]) -> Adapter:
     level = doc["level"]
     # The fingerprint of a chunk depends on these fields only: another name, version or
     # connection with the same layout keeps the state (see `state.py`).
-    scope_fields = {k: doc.get(k) for k in ("level", "table", "id_column", "version_from", "c1")}
+    scope_fields = {
+        k: doc.get(k)
+        for k in ("level", "table", "id_column", "version_from", "text_column", "c1", "connection")
+    }
     return Adapter(
         name=str(doc["name"]),
         version=str(doc["version"]),
@@ -102,9 +104,10 @@ def _build(doc: Mapping[str, object]) -> Adapter:
         table=str(doc["table"]),
         id_column=str(doc["id_column"]),
         version_from=_mapping("version_from", _dict(doc["version_from"])),
+        text_column=str(doc["text_column"]) if "text_column" in doc else None,
         c1=c1,
-        digest=_sha(_canonical(doc))[:_DIGEST_LEN],
-        scope=_sha(_canonical(scope_fields)),
+        digest=_sha(canonical_json(doc))[:_DIGEST_LEN],
+        scope=_sha(canonical_json(scope_fields)),
     )
 
 
@@ -114,10 +117,14 @@ def load_adapter(path: Path) -> Adapter:
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise ConfigError(f"{path.name}: cannot read adapter: {type(exc).__name__}") from None
-    errors = sorted(_SCHEMA.iter_errors(doc), key=lambda e: list(e.path))
-    if errors:
-        where = ".".join(str(p) for p in errors[0].path) or "<root>"
-        raise ConfigError(f"{path.name}: {where}: {errors[0].message}")
+    try:
+        canonical_json(doc)
+    except ValueError as exc:
+        raise ConfigError(f"{path.name}: {exc}") from None
+    error = best_match(_SCHEMA.iter_errors(doc))
+    if error is not None:
+        where = ".".join(str(p) for p in error.absolute_path) or "<root>"
+        raise ConfigError(f"{path.name}: {where}: {error.message[:200]}")
     return _build(doc)
 
 

@@ -1,97 +1,115 @@
 # JSON Schema (draft 2020-12) of the declarative adapter that tells an observer how to read one
-# index table. Written here as YAML; `tools/semconv_gen.py` turns it into
+# observed system. Written here as YAML; `tools/semconv_gen.py` turns it into
 # `ctxflow_semconv/schema/adapter.schema.json` and adds `$id` (with the semconv version).
+#
 # Declarative only: names of tables, columns and a connection, never credentials or code.
+# Adapters may arrive over the network, so the observer treats them as untrusted: besides this
+# schema it checks the columns against the database catalog (no JSON column without `path`, no
+# text column) and caps every value it reads.
+#
+# Digest of an adapter (`config_version` = `<name>@<version>+<digest>`): first 16 hex chars of the
+# sha256 of the adapter document (the JSON object this schema validates) canonicalized with
+# RFC 8785 (JCS), UTF-8. The control plane signs the same canonical bytes.
+#
+# `kind` selects the branch. Only `index` exists; the `source` branch is added to `oneOf` and to
+# the `kind` enum without touching the index branch.
 $schema: https://json-schema.org/draft/2020-12/schema
-title: ctxflow index adapter
-description: How an observer reads chunk ids, versions and C1 keys from one Postgres/pgvector table.
+title: ctxflow observer adapter
+description: >-
+  How an observer reads one observed system. Declarative only; never credentials or code.
+  Digest of an adapter (the `+<digest>` of `config_version`): first 16 hex chars of the sha256 of the
+  adapter document canonicalized with RFC 8785 (JCS), UTF-8.
 type: object
-additionalProperties: false
-required: [name, version, connection, level, table, id_column, version_from]
+required: [kind]
+properties:
+  kind:
+    enum: [index]
+oneOf:
+  - $ref: "#/$defs/index_adapter"
 $defs:
   identifier:
     type: string
     pattern: "^[A-Za-z_][A-Za-z0-9_]*$"
     maxLength: 63
-  c1_mapping:
-    description: Where one C1 key comes from, exactly one of `column` or `const`.
-    type: object
-    additionalProperties: false
-    oneOf:
-      - required: [column]
-        not: {required: [const]}
-      - required: [const]
-        not: {anyOf: [{required: [column]}, {required: [path]}, {required: [regex]}]}
-    properties:
-      column:
-        $ref: "#/$defs/identifier"
-      path:
-        description: Keys inside a JSON column. Only the value at the path is read, never the column.
-        type: array
-        minItems: 1
-        items: {type: string, minLength: 1}
-      regex:
-        description: Applied to the value; the first group of the first match is the C1 value.
-        type: string
-        minLength: 1
-      const:
-        type: string
-properties:
-  name:
-    description: Name of the index. Identity of the observed index in events and state.
-    type: string
-    pattern: "^[a-z][a-z0-9_-]{0,62}$"
-  version:
-    description: Version of this adapter, free text without spaces or `+`.
-    type: string
-    pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
-  connection:
-    description: Name of a connection. The worker reads its DSN from the environment; the adapter never carries it.
-    type: string
-    pattern: "^[a-z][a-z0-9_]{0,62}$"
-  level:
-    description: N1 reads id, version and C1 keys. N2 adds a text hash computed by a view in the customer's database.
-    enum: [N1, N2]
-  table:
-    description: Table to read (N1) or the base table of the N2 view. Optionally schema-qualified.
+  relation:
     type: string
     pattern: "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
-  id_column:
-    $ref: "#/$defs/identifier"
-  version_from:
-    description: Where the version of a chunk comes from, a column and optionally a JSON path inside it. Text of a changed chunk is not seen at N1, so a chunk that changes must change this value.
+    maxLength: 127
+  json_path:
+    description: Keys inside a JSON column. Only the scalar at the path is read, never the column.
+    type: array
+    minItems: 1
+    maxItems: 8
+    items: {type: string, minLength: 1, maxLength: 128}
+  regex:
+    description: Applied to the value; the first group of the first match is the result. Bounded and matched with a timeout.
+    type: string
+    minLength: 1
+    maxLength: 200
+  column_mapping:
     type: object
     additionalProperties: false
     required: [column]
     properties:
-      column:
-        $ref: "#/$defs/identifier"
-      path:
-        type: array
-        minItems: 1
-        items: {type: string, minLength: 1}
-      regex:
-        type: string
-        minLength: 1
-  text_column:
-    description: Column the N2 view hashes. Used only to generate the view; the observer never selects it.
-    $ref: "#/$defs/identifier"
-  view:
-    description: N2 view the observer reads (id, version, C1 columns and `text_hash`). Optionally schema-qualified.
-    type: string
-    pattern: "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
-  c1:
-    description: C1/C2 key to where it comes from. Keys are registered ctxflow attributes.
+      column: {$ref: "#/$defs/identifier"}
+      path: {$ref: "#/$defs/json_path"}
+      regex: {$ref: "#/$defs/regex"}
+  c1_mapping:
+    description: Where one C1 key comes from, exactly one of a column mapping or `const`.
+    oneOf:
+      - $ref: "#/$defs/column_mapping"
+      - type: object
+        additionalProperties: false
+        required: [const]
+        properties:
+          const: {type: string, maxLength: 256}
+  index_adapter:
+    description: Postgres/pgvector table of chunks.
     type: object
-    propertyNames:
-      enum:
-        - ctxflow.source_id
-        - ctxflow.source_version
-        - ctxflow.source_hash
-        - ctxflow.id_mode
-        - ctxflow.chunker_version
-        - ctxflow.embed_model
-    additionalProperties: {$ref: "#/$defs/c1_mapping"}
-allOf:
-  - if: {properties: {level: {const: N2}}, required: [level]}
-    then: {required: [view, text_column]}
+    additionalProperties: false
+    required: [kind, name, version, connection, level, table, id_column, version_from]
+    properties:
+      kind: {const: index}
+      name:
+        description: Name of the index. Identity of the observed index in events and state.
+        type: string
+        pattern: "^[a-z][a-z0-9_-]{0,62}$"
+      version:
+        description: Version of this adapter, free text without spaces or `+`.
+        type: string
+        pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      connection:
+        description: Name of a connection. The worker reads its DSN from the environment; the adapter never carries it.
+        type: string
+        pattern: "^[a-z][a-z0-9_]{0,62}$"
+      level:
+        description: N1 reads id, version and C1 keys. N2 adds a text hash computed by a view in the customer's database.
+        enum: [N1, N2]
+      table:
+        description: Table to read (N1) or the base table of the N2 view. Optionally schema-qualified.
+        $ref: "#/$defs/relation"
+      id_column: {$ref: "#/$defs/identifier"}
+      version_from:
+        description: Where the version of a chunk comes from. A chunk that changes must change this value, because N1 does not see text.
+        $ref: "#/$defs/column_mapping"
+      text_column:
+        description: Column that holds the chunk text. The observer never reads it and rejects any mapping to it. At N2 the generated view hashes it.
+        $ref: "#/$defs/identifier"
+      view:
+        description: N2 view the observer reads (id, version, C1 columns and `text_hash`). Optionally schema-qualified.
+        $ref: "#/$defs/relation"
+      c1:
+        description: C1/C2 key to where it comes from. Keys are registered ctxflow attributes.
+        type: object
+        propertyNames:
+          enum:
+            - ctxflow.source_id
+            - ctxflow.source_version
+            - ctxflow.source_hash
+            - ctxflow.id_mode
+            - ctxflow.chunker_version
+            - ctxflow.embed_model
+        additionalProperties: {$ref: "#/$defs/c1_mapping"}
+    allOf:
+      - if: {properties: {level: {const: N2}}, required: [level]}
+        then: {required: [view, text_column]}

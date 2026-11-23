@@ -1,14 +1,17 @@
 """Wire and run `observe index`: poll each adapter, diff against the saved state, emit spans.
 
-Resync. The observer needs a previous snapshot to tell what changed. When it has none (first run,
-lost state file) or the adapter's fingerprint scope changed (level, table, columns or C1 mapping),
-the new snapshot becomes the baseline and ONE `index.change` span with `ctxflow.observe.resync=true`
-is emitted: no `op`, no `chunk_id`, `ctxflow.chunks.count` = chunks in the baseline. Inserts are not
-emitted for rows that already existed, and whatever changed while the state was missing cannot be
-known. Consumers treat the marker as a gap in the history of that index.
+Baseline (`resync`). The observer needs a previous snapshot to tell what changed. When it has none
+(first run, lost state file) or the adapter's scope changed (level, table, columns, C1 mapping or
+connection), the new snapshot is the baseline: one `insert` per chunk that exists and, if an old
+state is there, one `delete` per chunk that is gone, every event with `ctxflow.observe.resync=true`.
+Their `observed_at` is only an upper bound of when the chunk appeared. No count-only marker is
+emitted: the per-chunk events already say how many chunks the baseline holds and keep the history
+of C4 complete. What changed while the state was missing cannot be known.
 
-Delivery. A poll hands its spans to the exporter, waits for the flush and only then commits the
-new state in one SQLite transaction. A crash in between re-emits that poll (at least once).
+Delivery. A poll exports its spans in checked batches (see `emit.py`) and only then commits the new
+state in one SQLite transaction. A failed export or a crash re-emits the poll next time (at least
+once); `ctxflow.observe.event_id` lets the core dedupe. A genuine baseline after a lost state
+repeats the event ids of an earlier baseline for chunks that did not change in between.
 """
 
 import logging
@@ -22,23 +25,44 @@ from ctxflow_semconv import IndexOp
 from ctxflow_edge_worker.config import ConfigError, ObserveConfig, WorkerConfig
 from ctxflow_edge_worker.logs import log_fields
 from ctxflow_edge_worker.observe.adapter import Adapter, load_adapters
-from ctxflow_edge_worker.observe.diff import diff_snapshots
-from ctxflow_edge_worker.observe.emit import ObserveEmitter, PollContext, rfc3339
+from ctxflow_edge_worker.observe.diff import Change, diff_snapshots
+from ctxflow_edge_worker.observe.emit import (
+    ExportError,
+    IndexEvent,
+    ObserveEmitter,
+    PollContext,
+    event_id,
+    make_emitter,
+    rfc3339,
+)
 from ctxflow_edge_worker.observe.index import IndexRow, connect_readonly, read_snapshot
-from ctxflow_edge_worker.observe.state import StateStore, Stored
-from ctxflow_edge_worker.usage.emit import init_pipeline
+from ctxflow_edge_worker.observe.state import Meta, StateStore, Stored
 
 __all__ = ["poll_index", "run_index"]
 
 _log = logging.getLogger("ctxflow_edge_worker.observe")
+_KIND = "index"
 
 
-class PollError(RuntimeError):
-    """A poll could not finish; its state was not committed, so the next poll retries it."""
+def system_name(adapter: Adapter) -> str:
+    """Namespaced key of an adapter in the state file (`source:` is for the source observer)."""
+    return f"{_KIND}:{adapter.name}"
 
 
 def _stored(row: IndexRow) -> Stored:
     return Stored(row.fingerprint, row.version, row.c1)
+
+
+def _changes(resync: bool, previous: dict[str, Stored], entries: dict[str, Stored]) -> list[Change]:
+    """Events of a poll: a diff, or for a baseline every present chunk plus every vanished one."""
+    if not resync:
+        return diff_snapshots(
+            {k: s.fingerprint for k, s in previous.items()},
+            {k: s.fingerprint for k, s in entries.items()},
+        )
+    changes = [Change(k, IndexOp.INSERT) for k in entries]
+    changes += [Change(k, IndexOp.DELETE) for k in previous.keys() - entries.keys()]
+    return sorted(changes, key=lambda c: c.key)
 
 
 def poll_index(
@@ -48,36 +72,39 @@ def poll_index(
     emitter: ObserveEmitter,
     ctx: PollContext,
 ) -> int:
-    """Diff `snapshot` against the saved state, emit the spans, commit the state.
+    """Emit the events of `snapshot` against the saved state, then commit the state.
 
-    Returns the number of changes emitted (0 for a baseline: its marker is not a change).
+    Raises `ExportError` (state not committed) if a batch was not taken. Returns the event count.
     """
+    system = system_name(adapter)
     entries = {key: _stored(row) for key, row in snapshot.items()}
-    if store.scope(adapter.name) != adapter.scope:
-        emitter.index_resync(ctx, chunks=len(entries))
-        if not emitter.flush():
-            raise PollError("exporter did not take the resync marker")
-        with store.transaction():
-            store.replace(adapter.name, adapter.scope, rfc3339(ctx.observed_at), entries)
-        return 0
-    previous = store.load(adapter.name)
-    changes = diff_snapshots(
-        {k: s.fingerprint for k, s in previous.items()},
-        {k: r.fingerprint for k, r in snapshot.items()},
-    )
+    previous = store.load(system)
+    changes = _changes(ctx.resync, previous, entries)
     for change in changes:
-        source = previous[change.key] if change.op is IndexOp.DELETE else entries[change.key]
+        old, new = previous.get(change.key), entries.get(change.key)
+        shown = old if change.op is IndexOp.DELETE else new
+        if shown is None:
+            continue
+        prev = old.fingerprint if old and not ctx.resync else ""
+        fresh = new.fingerprint if new else ""
+        key = event_id(
+            _KIND, adapter.name, change.key, change.op.value, ctx.since or "", prev, fresh
+        )
         emitter.index_change(
-            ctx, chunk_id=change.key, op=change.op, version=source.version, c1=source.attrs
+            ctx, IndexEvent(change.key, change.op, shown.version, shown.attrs, key)
         )
-    if changes and not emitter.flush():
-        raise PollError("exporter did not take the events")
+    emitter.flush()
+    meta = Meta(adapter.scope, ctx.started_at)
     with store.transaction():
-        store.apply(
-            adapter.name,
-            [c.key for c in changes if c.op is IndexOp.DELETE],
-            {c.key: entries[c.key] for c in changes if c.op is not IndexOp.DELETE},
-        )
+        if ctx.resync:
+            store.replace(system, meta, entries)
+        else:
+            store.apply(
+                system,
+                meta,
+                [c.key for c in changes if c.op is IndexOp.DELETE],
+                {c.key: entries[c.key] for c in changes if c.op is not IndexOp.DELETE},
+            )
     return len(changes)
 
 
@@ -85,15 +112,32 @@ def _poll_once(
     adapter: Adapter, config: ObserveConfig, store: StateStore, emitter: ObserveEmitter
 ) -> None:
     started = datetime.now(UTC)
-    ctx = PollContext(
-        adapter.name, adapter.level, started, config.interval_s, adapter.config_version
-    )
     with connect_readonly(config.dsn(adapter.connection)) as conn:
-        snapshot = read_snapshot(conn, adapter)
-    changes = poll_index(adapter, snapshot, store, emitter, ctx)
+        snap = read_snapshot(conn, adapter)
+    observed_at = datetime.now(UTC)  # after the read: the change is at or before this instant
+    meta = store.meta(system_name(adapter))
+    resync = meta is None or meta.scope != adapter.scope
+    ctx = PollContext(
+        index=adapter.name,
+        level=adapter.level,
+        observed_at=observed_at,
+        since=meta.polled_at if meta else None,
+        poll_interval_s=config.interval_s,
+        config_version=adapter.config_version,
+        resync=resync,
+        started_at=rfc3339(started),
+    )
+    events = poll_index(adapter, snap.rows, store, emitter, ctx)
     _log.info(
         "index polled",
-        extra=log_fields(index=adapter.name, chunks=len(snapshot), changes=changes),
+        extra=log_fields(
+            index=adapter.name,
+            chunks=len(snap.rows),
+            events=events,
+            resync=resync,
+            dropped_values=snap.dropped_values,
+            duplicate_ids=snap.duplicate_ids,
+        ),
     )
 
 
@@ -109,11 +153,10 @@ def run_index(
         if adapter.level != "N1":
             raise ConfigError(f"adapter {adapter.name}: level {adapter.level} is not supported yet")
     try:
-        provider = init_pipeline()
-        emitter = ObserveEmitter(provider, provider.get_tracer("ctxflow.edge.observe"))
         store = StateStore(config.state_path)
     except (OSError, sqlite3.Error) as exc:
         raise ConfigError(f"cannot open the state file {config.state_path}: {exc}") from exc
+    emitter = make_emitter()
     failed = False
     _log.info(
         "observe index started",
@@ -123,20 +166,27 @@ def run_index(
     )
     try:
         while not stop.is_set():
+            failed = False
             for adapter in adapters:
                 try:
                     _poll_once(adapter, config, store, emitter)
-                except (psycopg.Error, sqlite3.Error, OSError, PollError) as exc:
+                except ConfigError as exc:  # adapter rejected: the message names columns only
                     failed = True
+                    emitter.discard()
+                    _log.error(
+                        "adapter rejected", extra=log_fields(index=adapter.name, reason=str(exc))
+                    )
+                except (psycopg.Error, sqlite3.Error, OSError, ExportError, ValueError) as exc:
+                    failed = True
+                    emitter.discard()
                     _log.error(
                         "index poll failed",
                         extra=log_fields(index=adapter.name, error=type(exc).__name__),
                     )
             if once:
                 break
-            failed = False
             stop.wait(config.interval_s)
     finally:
-        provider.shutdown()
+        emitter.shutdown()
         store.close()
     return 1 if failed else 0

@@ -138,15 +138,15 @@
       "type": "string"
     },
     "ctxflow.observe.index": {
-      "description": "Name of the observed index (the adapter name). Present on every `index.change` span.",
+      "description": "Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`.",
       "type": "string"
     },
     "ctxflow.observe.chunk_id": {
-      "description": "Id of the chunk as the index stores it. Absent on a resync marker.",
+      "description": "Id of the chunk as the index stores it.",
       "type": "string"
     },
     "ctxflow.observe.op": {
-      "description": "Change seen (C4). Absent on a resync marker, which is not a change of one chunk.",
+      "description": "Change seen (C4).",
       "type": "string",
       "enum": [
         "insert",
@@ -179,12 +179,20 @@
       "type": "number"
     },
     "ctxflow.observe.config_version": {
-      "description": "Adapter that produced the span: `<name>@<version>+<digest>` (digest = first 16 hex of the sha256 of its canonical JSON).",
+      "description": "Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value.",
       "type": "string"
     },
     "ctxflow.observe.resync": {
-      "description": "Baseline marker. The observer had no usable state (first run, lost state file, changed mapping), so it took a new snapshot and emitted no per-chunk events. Changes between the previous poll and this one are not observable; `ctxflow.chunks.count` is the number of chunks in the baseline.",
+      "description": "The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time.",
       "type": "boolean"
+    },
+    "ctxflow.observe.since": {
+      "description": "Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll.",
+      "type": "string"
+    },
+    "ctxflow.observe.event_id": {
+      "description": "Idempotency key, sha256 hex of (kind, index, chunk_id, op, since, previous fingerprint, new fingerprint). A poll re-emitted after a crash repeats the same ids; a later genuine delete or insert of the same chunk and version has another `since`, so another id. Fingerprints are internal hashes, never sent.",
+      "type": "string"
     },
     "ctxflow.usage.chunk_ids": {
       "description": "Retrieved chunk ids that the usage evaluator scored.",
@@ -394,6 +402,7 @@
           "ctxflow.observe.chunk_id",
           "ctxflow.observe.config_version",
           "ctxflow.observe.etag",
+          "ctxflow.observe.event_id",
           "ctxflow.observe.index",
           "ctxflow.observe.last_modified",
           "ctxflow.observe.level",
@@ -401,6 +410,7 @@
           "ctxflow.observe.op",
           "ctxflow.observe.poll_interval_s",
           "ctxflow.observe.resync",
+          "ctxflow.observe.since",
           "ctxflow.observe.size",
           "ctxflow.observe.source",
           "ctxflow.observe.text_hash",

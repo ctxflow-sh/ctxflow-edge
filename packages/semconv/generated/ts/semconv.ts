@@ -141,13 +141,13 @@ export type ActionStatus = (typeof ActionStatus)[keyof typeof ActionStatus];
 
 // --- C4: Index observer events ---
 
-/** Name of the observed index (the adapter name). Present on every `index.change` span. */
+/** Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`. */
 export const OBSERVE_INDEX = "ctxflow.observe.index";
 
-/** Id of the chunk as the index stores it. Absent on a resync marker. */
+/** Id of the chunk as the index stores it. */
 export const OBSERVE_CHUNK_ID = "ctxflow.observe.chunk_id";
 
-/** Change seen (C4). Absent on a resync marker, which is not a change of one chunk. */
+/** Change seen (C4). */
 export const OBSERVE_OP = "ctxflow.observe.op";
 
 /** Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen. */
@@ -165,11 +165,17 @@ export const OBSERVE_OBSERVED_AT = "ctxflow.observe.observed_at";
 /** Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity). */
 export const OBSERVE_POLL_INTERVAL_S = "ctxflow.observe.poll_interval_s";
 
-/** Adapter that produced the span: `<name>@<version>+<digest>` (digest = first 16 hex of the sha256 of its canonical JSON). */
+/** Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value. */
 export const OBSERVE_CONFIG_VERSION = "ctxflow.observe.config_version";
 
-/** Baseline marker. The observer had no usable state (first run, lost state file, changed mapping), so it took a new snapshot and emitted no per-chunk events. Changes between the previous poll and this one are not observable; `ctxflow.chunks.count` is the number of chunks in the baseline. */
+/** The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time. */
 export const OBSERVE_RESYNC = "ctxflow.observe.resync";
+
+/** Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll. */
+export const OBSERVE_SINCE = "ctxflow.observe.since";
+
+/** Idempotency key, sha256 hex of (kind, index, chunk_id, op, since, previous fingerprint, new fingerprint). A poll re-emitted after a crash repeats the same ids; a later genuine delete or insert of the same chunk and version has another `since`, so another id. Fingerprints are internal hashes, never sent. */
+export const OBSERVE_EVENT_ID = "ctxflow.observe.event_id";
 
 /** Kind of change seen by an observer (index, source or rows). */
 export const IndexOp = {
@@ -421,10 +427,10 @@ export const INGEST_UPSERT_SPAN = "ingest.upsert";
 /** Removal of the chunks of a deleted document. */
 export const INGEST_DELETE_SPAN = "ingest.delete";
 
-/** One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,poll_interval_s,config_version}, the C1 keys of the chunk. With ctxflow.observe.resync=true it is a baseline marker instead (no chunk_id, no op). */
+/** One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the C1 keys of the chunk. A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true. */
 export const INDEX_CHANGE_SPAN = "index.change";
 
-/** One publication of one original seen by the source observer (C6). Attributes: ctxflow.observe.{source,op,version,level,observed_at,poll_interval_s,config_version,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (level N2). */
+/** One publication of one original seen by the source observer (C6). Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (level N2). */
 export const SOURCE_VERSION_SPAN = "source.version";
 
 // --- Dialects: keys of other conventions that carry content ---
@@ -610,6 +616,7 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.observe.chunk_id",
   "ctxflow.observe.config_version",
   "ctxflow.observe.etag",
+  "ctxflow.observe.event_id",
   "ctxflow.observe.index",
   "ctxflow.observe.last_modified",
   "ctxflow.observe.level",
@@ -617,6 +624,7 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.observe.op",
   "ctxflow.observe.poll_interval_s",
   "ctxflow.observe.resync",
+  "ctxflow.observe.since",
   "ctxflow.observe.size",
   "ctxflow.observe.source",
   "ctxflow.observe.text_hash",

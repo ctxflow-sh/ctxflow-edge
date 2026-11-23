@@ -235,17 +235,24 @@ How it works:
 
 ### `observe index` (level N1)
 
-`ctxflow-edge-worker observe index [--once]` polls a Postgres/pgvector table and emits one `index.change` span per chunk that was added (`insert`), removed (`delete`) or whose version or C1 keys changed (`update`). It reads only the chunk id, a version and the C1 keys named by an adapter (by column or JSON path, never the whole JSON column, never the text), through a read-only transaction. Spans go through the ctxflow-otel pipeline (`OTEL_EXPORTER_OTLP_*`, custody on). N1 cannot see a text change that does not change the version; that is the limit of the level.
+`ctxflow-edge-worker observe index [--once]` polls a Postgres/pgvector table and emits one `index.change` span per chunk that was added (`insert`), removed (`delete`) or whose version or C1 keys changed (`update`). It reads only the chunk id, a version and the C1 keys named by an adapter, through a read-only transaction. Spans go to the OTLP exporter (`OTEL_EXPORTER_OTLP_*`) with custody forced on. N1 cannot see a text change that does not change the version; that is the limit of the level.
 
-An adapter is a declarative YAML file validated by `ctxflow_semconv.adapter_schema()`: table, id column, `version_from`, C1 mapping (`column` / `path` / `regex` / `const`), level and a **connection name**. It never holds credentials or code. Adapters are read from a local directory (no signature; signed download comes with the control plane).
+An adapter is a declarative YAML file validated by `ctxflow_semconv.adapter_schema()` (`kind: index`): table, id column, `version_from`, C1 mapping (`column` / `path` / `regex` / `const`), level, optional `text_column` and a **connection name**. It never holds credentials or code. Adapters are read from a local directory (no signature; signed download comes with the control plane). They are treated as untrusted:
+
+- Before each poll the columns are checked against `information_schema`: a JSON/JSONB column needs a `path`, the `text_column` (and any column of an unknown type such as `vector`) cannot be mapped. A failing adapter is rejected and logged, not run.
+- With a `path`, SQL returns only a string, number or boolean (never an object or array). Every value is capped at 256 characters; longer values are dropped and counted (`dropped_values` in the log). `regex` is bounded (200 chars) and runs with a timeout.
+- Duplicate ids are counted (`duplicate_ids`); the row with the smallest fingerprint wins, so the result does not oscillate.
+- The connection has `connect_timeout` 10 s and `statement_timeout` 60 s.
 
 ```yaml
+kind: index
 name: llamaindex_deterministic
 version: "1"
 connection: spike          # DSN in CTXFLOW_WORKER_OBSERVE_DSN_SPIKE
 level: N1
 table: data_chunks_deterministic
 id_column: node_id
+text_column: text
 version_from: {column: metadata_, path: [ctxobs.source_version]}
 c1:
   ctxflow.source_id: {column: metadata_, path: [ctxobs.source_id]}
@@ -258,9 +265,13 @@ c1:
 | `CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR` | required | Directory with the adapter files |
 | `CTXFLOW_WORKER_OBSERVE_DSN_<CONNECTION>` | required per connection | DSN of a connection an adapter names. Use a role with `SELECT` only |
 | `CTXFLOW_WORKER_OBSERVE_STATE_PATH` | `observe-state.sqlite` | SQLite state file; put it on a volume |
-| `CTXFLOW_WORKER_OBSERVE_INTERVAL_S` | `60` | Seconds between polls; recorded in each event as `ctxflow.observe.poll_interval_s` |
+| `CTXFLOW_WORKER_OBSERVE_INTERVAL_S` | `60` | Seconds between polls (finite, greater than 0); recorded in each event as `ctxflow.observe.poll_interval_s` |
 
-State. The last snapshot is kept in SQLite and each poll commits in one transaction, after its spans were flushed (a crash in between re-emits that poll). If the state file is missing, or the adapter's layout or C1 mapping changed, the observer takes a new baseline and emits **one** `index.change` span with `ctxflow.observe.resync=true` (no `op`, no `chunk_id`, `ctxflow.chunks.count` = chunks in the baseline) instead of an `insert` per existing row. Changes between the lost state and the baseline are not observable. The snapshot is complete per poll and held in memory: it does not scale to millions of chunks.
+**Events.** Besides the C1 keys of the chunk, each span has `ctxflow.observe.{index, chunk_id, op, version, level, observed_at, since, poll_interval_s, config_version, event_id}` and, in a baseline, `resync=true`. `observed_at` is taken after the read. `since` is the start of the previous successful poll, so the change happened in (`since`, `observed_at`], which is the real granularity after downtime. `event_id` is a deterministic idempotency key: a poll re-emitted after a failure repeats the same ids. `config_version` is `<name>@<version>+<digest>`, the digest being the first 16 hex chars of the sha256 of the adapter canonicalized with RFC 8785 (JCS).
+
+**Baseline (`resync`).** If the state file is missing, or the adapter's level, table, columns, C1 mapping or connection changed, the observer emits an `insert` with `resync=true` for every existing chunk (and a `delete` with `resync=true` for chunks of an old state that are gone) instead of treating them as new publications; their `observed_at` is only an upper bound. Changes between a lost state and the baseline are not observable.
+
+**Delivery.** Spans are exported in batches of 512 and the poll waits for each one. If any batch fails, the poll fails (exit code 1 with `--once`), its state is not committed and the next poll repeats it; the core dedupes by `event_id`. State is one SQLite transaction per poll (keys are namespaced `index:<name>`). The snapshot is complete per poll and held in memory: it does not scale to millions of chunks.
 
 ## Development
 
