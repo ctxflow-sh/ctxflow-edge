@@ -141,6 +141,42 @@ export type ActionStatus = (typeof ActionStatus)[keyof typeof ActionStatus];
 
 // --- C4: Index observer events ---
 
+/** Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`. */
+export const OBSERVE_INDEX = "ctxflow.observe.index";
+
+/** Id of the chunk as the index stores it. */
+export const OBSERVE_CHUNK_ID = "ctxflow.observe.chunk_id";
+
+/** Change seen (C4). */
+export const OBSERVE_OP = "ctxflow.observe.op";
+
+/** Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen. */
+export const OBSERVE_VERSION = "ctxflow.observe.version";
+
+/** sha256 of the chunk text, computed inside the customer's database (level N2 only). */
+export const OBSERVE_TEXT_HASH = "ctxflow.observe.text_hash";
+
+/** Observation level that produced the span. */
+export const OBSERVE_LEVEL = "ctxflow.observe.level";
+
+/** UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it. */
+export const OBSERVE_OBSERVED_AT = "ctxflow.observe.observed_at";
+
+/** Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity). */
+export const OBSERVE_POLL_INTERVAL_S = "ctxflow.observe.poll_interval_s";
+
+/** Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value. */
+export const OBSERVE_CONFIG_VERSION = "ctxflow.observe.config_version";
+
+/** The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time. */
+export const OBSERVE_RESYNC = "ctxflow.observe.resync";
+
+/** Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll. */
+export const OBSERVE_SINCE = "ctxflow.observe.since";
+
+/** Idempotency key, sha256 hex of (kind, index, chunk_id, op, anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the poll time when there is no previous poll. A poll re-emitted after a crash repeats the same ids (the outbox stores them); a later genuine delete or insert of the same chunk and version, or a baseline after a lost state, has another anchor, so another id. Fingerprints are internal hashes, never sent. */
+export const OBSERVE_EVENT_ID = "ctxflow.observe.event_id";
+
 /** Kind of change seen by an observer (index, source or rows). */
 export const IndexOp = {
   /** First seen. */
@@ -151,6 +187,15 @@ export const IndexOp = {
   DELETE: "delete",
 } as const;
 export type IndexOp = (typeof IndexOp)[keyof typeof IndexOp];
+
+/** What an observer reads from the customer's system (core-architecture 2.4). Never content. */
+export const ObserveLevel = {
+  /** Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source). */
+  N1: "N1",
+  /** Adds a hash computed inside the customer's system (text_hash of a chunk, sha256 of an original). */
+  N2: "N2",
+} as const;
+export type ObserveLevel = (typeof ObserveLevel)[keyof typeof ObserveLevel];
 
 // --- C5: Context usage and omissions ---
 
@@ -211,6 +256,18 @@ export const Confidence = {
 export type Confidence = (typeof Confidence)[keyof typeof Confidence];
 
 // --- C6: Source publication and staleness ---
+
+/** Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1). */
+export const OBSERVE_SOURCE = "ctxflow.observe.source";
+
+/** Native checksum of the original as the store reports it (S3 ETag). Level N1. */
+export const OBSERVE_ETAG = "ctxflow.observe.etag";
+
+/** Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1. */
+export const OBSERVE_LAST_MODIFIED = "ctxflow.observe.last_modified";
+
+/** Size of the original in bytes. Level N1. */
+export const OBSERVE_SIZE = "ctxflow.observe.size";
 
 /** Is what the agent was shown still what the source had published at t? */
 export const SourceState = {
@@ -369,6 +426,12 @@ export const INGEST_UPSERT_SPAN = "ingest.upsert";
 
 /** Removal of the chunks of a deleted document. */
 export const INGEST_DELETE_SPAN = "ingest.delete";
+
+/** One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the C1 keys of the chunk. A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true. */
+export const INDEX_CHANGE_SPAN = "index.change";
+
+/** One publication of one original seen by the source observer (C6). Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (level N2). */
+export const SOURCE_VERSION_SPAN = "source.version";
 
 // --- Dialects: keys of other conventions that carry content ---
 
@@ -550,6 +613,22 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.id_mode",
   "ctxflow.ingest.skip_reason",
   "ctxflow.ingest.skipped",
+  "ctxflow.observe.chunk_id",
+  "ctxflow.observe.config_version",
+  "ctxflow.observe.etag",
+  "ctxflow.observe.event_id",
+  "ctxflow.observe.index",
+  "ctxflow.observe.last_modified",
+  "ctxflow.observe.level",
+  "ctxflow.observe.observed_at",
+  "ctxflow.observe.op",
+  "ctxflow.observe.poll_interval_s",
+  "ctxflow.observe.resync",
+  "ctxflow.observe.since",
+  "ctxflow.observe.size",
+  "ctxflow.observe.source",
+  "ctxflow.observe.text_hash",
+  "ctxflow.observe.version",
   "ctxflow.parse.chars",
   "ctxflow.reingest",
   "ctxflow.source_hash",

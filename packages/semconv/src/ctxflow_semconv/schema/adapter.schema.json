@@ -1,0 +1,263 @@
+{
+  "$id": "urn:ctxflow:semconv:0.1.0:adapter",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ctxflow observer adapter",
+  "description": "How an observer reads one observed system. Declarative only; never credentials or code. Digest of an adapter (the `+<digest>` of `config_version`): first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), UTF-8.",
+  "type": "object",
+  "required": [
+    "kind"
+  ],
+  "properties": {
+    "kind": {
+      "enum": [
+        "index",
+        "source"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/index_adapter"
+    },
+    {
+      "$ref": "#/$defs/source_adapter"
+    }
+  ],
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+      "maxLength": 63
+    },
+    "relation": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$",
+      "maxLength": 127
+    },
+    "json_path": {
+      "description": "Keys inside a JSON column. Only the scalar at the path is read, never the column.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      }
+    },
+    "regex": {
+      "description": "Applied to the value; the first group of the first match is the result. Bounded and matched with a timeout.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "column_mapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "column"
+      ],
+      "properties": {
+        "column": {
+          "$ref": "#/$defs/identifier"
+        },
+        "path": {
+          "$ref": "#/$defs/json_path"
+        },
+        "regex": {
+          "$ref": "#/$defs/regex"
+        }
+      }
+    },
+    "c1_mapping": {
+      "description": "Where one C1 key comes from, exactly one of a column mapping or `const`.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/column_mapping"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "const"
+          ],
+          "properties": {
+            "const": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        }
+      ]
+    },
+    "index_adapter": {
+      "description": "Postgres/pgvector table of chunks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "name",
+        "version",
+        "connection",
+        "level",
+        "table",
+        "view",
+        "id_column",
+        "version_from"
+      ],
+      "properties": {
+        "kind": {
+          "const": "index"
+        },
+        "name": {
+          "description": "Name of the index. Identity of the observed index in events and state.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+        },
+        "version": {
+          "description": "Version of this adapter, free text without spaces or `+`.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "connection": {
+          "description": "Name of a connection. The worker reads its DSN from the environment; the adapter never carries it.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$"
+        },
+        "level": {
+          "description": "N1 reads id, version and C1 keys. N2 adds a text hash computed by a view in the customer's database.",
+          "enum": [
+            "N1",
+            "N2"
+          ]
+        },
+        "table": {
+          "description": "Base table the view is generated from (`observe index --print-view`). The observer never reads it; its role needs no privilege on it.",
+          "$ref": "#/$defs/relation"
+        },
+        "view": {
+          "description": "View the observer reads, at every level. The customer reviews and creates it; the observer's role gets SELECT only on it. It exposes `id`, `version` and one column per mapped C1 key (`source_id`, ...) as text, plus `text_hash` at N2. The observer checks the target is a view.",
+          "$ref": "#/$defs/relation"
+        },
+        "id_column": {
+          "$ref": "#/$defs/identifier"
+        },
+        "version_from": {
+          "description": "Where the version of a chunk comes from. A chunk that changes must change this value, because N1 does not see text.",
+          "$ref": "#/$defs/column_mapping"
+        },
+        "text_column": {
+          "description": "Column that holds the chunk text. No mapping may use it. Required at N2, where the generated view hashes it.",
+          "$ref": "#/$defs/identifier"
+        },
+        "c1": {
+          "description": "C1/C2 key to where it comes from. Keys are registered ctxflow attributes.",
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "ctxflow.source_id",
+              "ctxflow.source_version",
+              "ctxflow.source_hash",
+              "ctxflow.id_mode",
+              "ctxflow.chunker_version",
+              "ctxflow.embed_model"
+            ]
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/c1_mapping"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "level": {
+                "const": "N2"
+              }
+            },
+            "required": [
+              "level"
+            ]
+          },
+          "then": {
+            "required": [
+              "text_column"
+            ]
+          }
+        }
+      ]
+    },
+    "source_adapter": {
+      "description": "Directory or S3 bucket of original documents (C6).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "name",
+        "version",
+        "connection",
+        "backend",
+        "level"
+      ],
+      "properties": {
+        "kind": {
+          "const": "source"
+        },
+        "name": {
+          "description": "Name of the source. Identity of the observed source in events and state.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,62}$"
+        },
+        "version": {
+          "description": "Version of this adapter, free text without spaces or `+`.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "connection": {
+          "description": "Name of a connection. The worker reads the root of the source (a directory, or a bucket name) from the environment (`CTXFLOW_WORKER_OBSERVE_SOURCE_<CONNECTION>`); the adapter never carries it. S3 credentials and endpoint come from the standard AWS environment of the worker.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$"
+        },
+        "backend": {
+          "description": "`dir` is a directory the worker can read; `s3` is an S3 (or S3-compatible) bucket.",
+          "enum": [
+            "dir",
+            "s3"
+          ]
+        },
+        "level": {
+          "description": "N1 reads native metadata only (S3 ETag, lastModified, size; for a directory mtime and size). N2 adds the sha256 of the original, computed by the worker next to the source; only the hash leaves.",
+          "enum": [
+            "N1",
+            "N2"
+          ]
+        },
+        "prefix": {
+          "description": "Folder inside the root (key prefix in S3). Documents outside it are not seen. Relative, without `..`.",
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9._ -]+(/[A-Za-z0-9._ -]+)*/?$",
+          "not": {
+            "pattern": "(^|/)\\.\\.(/|$)"
+          }
+        },
+        "include": {
+          "description": "Globs of the paths (relative to `prefix`) to observe. `*` also matches `/`. Default every document.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "id_without_suffix": {
+          "description": "Drop the file extension from the document id (`politicas/vacaciones.md` becomes `politicas/vacaciones`), to match an ingestion that does so.",
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

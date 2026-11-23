@@ -13,3 +13,63 @@ enums:
       - name: DELETE
         value: delete
         brief: Removed.
+  - name: ObserveLevel
+    brief: What an observer reads from the customer's system (core-architecture 2.4). Never content.
+    members:
+      - name: N1
+        value: N1
+        brief: Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source).
+      - name: N2
+        value: N2
+        brief: Adds a hash computed inside the customer's system (text_hash of a chunk, sha256 of an original).
+attributes:
+  - name: OBSERVE_INDEX
+    key: ctxflow.observe.index
+    type: string
+    brief: Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`.
+  - name: OBSERVE_CHUNK_ID
+    key: ctxflow.observe.chunk_id
+    type: string
+    brief: Id of the chunk as the index stores it. 
+  - name: OBSERVE_OP
+    key: ctxflow.observe.op
+    type: string
+    enum: IndexOp
+    brief: Change seen (C4). 
+  - name: OBSERVE_VERSION
+    key: ctxflow.observe.version
+    type: string
+    brief: Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen.
+  - name: OBSERVE_TEXT_HASH
+    key: ctxflow.observe.text_hash
+    type: string
+    brief: sha256 of the chunk text, computed inside the customer's database (level N2 only).
+  - name: OBSERVE_LEVEL
+    key: ctxflow.observe.level
+    type: string
+    enum: ObserveLevel
+    brief: Observation level that produced the span.
+  - name: OBSERVE_OBSERVED_AT
+    key: ctxflow.observe.observed_at
+    type: string
+    brief: UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it.
+  - name: OBSERVE_POLL_INTERVAL_S
+    key: ctxflow.observe.poll_interval_s
+    type: double
+    brief: Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity).
+  - name: OBSERVE_CONFIG_VERSION
+    key: ctxflow.observe.config_version
+    type: string
+    brief: "Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value."
+  - name: OBSERVE_RESYNC
+    key: ctxflow.observe.resync
+    type: bool
+    brief: "The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time."
+  - name: OBSERVE_SINCE
+    key: ctxflow.observe.since
+    type: string
+    brief: "Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll."
+  - name: OBSERVE_EVENT_ID
+    key: ctxflow.observe.event_id
+    type: string
+    brief: "Idempotency key, sha256 hex of (kind, index, chunk_id, op, anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the poll time when there is no previous poll. A poll re-emitted after a crash repeats the same ids (the outbox stores them); a later genuine delete or insert of the same chunk and version, or a baseline after a lost state, has another anchor, so another id. Fingerprints are internal hashes, never sent."
