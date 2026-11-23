@@ -174,7 +174,7 @@ export const OBSERVE_RESYNC = "ctxflow.observe.resync";
 /** Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll. */
 export const OBSERVE_SINCE = "ctxflow.observe.since";
 
-/** Idempotency key, sha256 hex of (kind, index, chunk_id, op, since, previous fingerprint, new fingerprint). A poll re-emitted after a crash repeats the same ids; a later genuine delete or insert of the same chunk and version has another `since`, so another id. Fingerprints are internal hashes, never sent. */
+/** Idempotency key, sha256 hex of (kind, index, chunk_id, op, anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the poll time when there is no previous poll. A poll re-emitted after a crash repeats the same ids (the outbox stores them); a later genuine delete or insert of the same chunk and version, or a baseline after a lost state, has another anchor, so another id. Fingerprints are internal hashes, never sent. */
 export const OBSERVE_EVENT_ID = "ctxflow.observe.event_id";
 
 /** Kind of change seen by an observer (index, source or rows). */

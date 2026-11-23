@@ -1,4 +1,4 @@
-"""Wire and run `observe index`: poll each adapter, diff against the saved state, emit spans.
+"""Wire and run `observe index` and `observe source`: poll each adapter, diff, emit spans.
 
 Baseline (`resync`). The observer needs a previous snapshot to tell what changed. When it has none
 (first run, lost state file) or the adapter's scope changed (level, table, columns, C1 mapping or
@@ -13,21 +13,30 @@ event ids fixed) to the SQLite state in ONE transaction. The outbox is then deli
 batches and each batch is deleted only after the exporter took it. Every poll drains the outbox
 first; if that fails, no new snapshot is read, so no event is ever computed from a later state than
 the one that produced it and none is lost. A batch exported but not yet deleted is sent again with
-the same `ctxflow.observe.event_id`; the core dedupes. A genuine baseline after a lost state repeats
-the event ids of an earlier baseline for chunks that did not change in between.
+the same `ctxflow.observe.event_id`; the core dedupes. A baseline after a lost state gets new event
+ids (anchored on its own poll time), so the core never drops it as a duplicate of an earlier one.
 """
+
+from __future__ import annotations
 
 import logging
 import sqlite3
 import threading
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import psycopg
 from ctxflow_semconv import OBSERVE_TEXT_HASH, IndexOp
 
 from ctxflow_edge_worker.config import ConfigError, ObserveConfig, WorkerConfig
 from ctxflow_edge_worker.logs import log_fields
-from ctxflow_edge_worker.observe.adapter import Adapter, load_adapters
+from ctxflow_edge_worker.observe.adapter import (
+    Adapter,
+    SourceAdapter,
+    load_adapters,
+    load_source_adapters,
+)
 from ctxflow_edge_worker.observe.diff import Change, diff_snapshots
 from ctxflow_edge_worker.observe.emit import (
     BATCH_SIZE,
@@ -35,24 +44,34 @@ from ctxflow_edge_worker.observe.emit import (
     IndexEvent,
     ObserveEmitter,
     PollContext,
+    SourceEvent,
     event_id,
     index_event,
     make_emitter,
     rfc3339,
+    source_event,
 )
 from ctxflow_edge_worker.observe.index import IndexRow, connect_readonly, read_snapshot
+from ctxflow_edge_worker.observe.source import SourceError, read_source, s3_client
 from ctxflow_edge_worker.observe.state import Meta, Queued, StateStore, Stored
 from ctxflow_edge_worker.observe.view import render_view
 
-__all__ = ["poll_index", "print_views", "run_index"]
+__all__ = ["poll_index", "poll_source", "print_views", "run_index", "run_source"]
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3.client import S3Client
 
 _log = logging.getLogger("ctxflow_edge_worker.observe")
 _KIND = "index"
+_SOURCE_KIND = "source"
+
+type EventBuilder = Callable[[str, IndexOp, Stored, str], Queued]
 
 
-def system_name(adapter: Adapter) -> str:
-    """Namespaced key of an adapter in the state file (`source:` is for the source observer)."""
-    return f"{_KIND}:{adapter.name}"
+def system_name(adapter: Adapter | SourceAdapter) -> str:
+    """Namespaced key of an adapter in the state file (`index:<name>` or `source:<name>`)."""
+    kind = _SOURCE_KIND if isinstance(adapter, SourceAdapter) else _KIND
+    return f"{kind}:{adapter.name}"
 
 
 def _stored(row: IndexRow) -> Stored:
@@ -62,7 +81,9 @@ def _stored(row: IndexRow) -> Stored:
     return Stored(row.fingerprint, row.version, attrs)
 
 
-def _changes(resync: bool, previous: dict[str, Stored], entries: dict[str, Stored]) -> list[Change]:
+def _changes(
+    resync: bool, previous: Mapping[str, Stored], entries: Mapping[str, Stored]
+) -> list[Change]:
     """Events of a poll: a diff, or for a baseline every present chunk plus every vanished one."""
     if not resync:
         return diff_snapshots(
@@ -74,16 +95,21 @@ def _changes(resync: bool, previous: dict[str, Stored], entries: dict[str, Store
     return sorted(changes, key=lambda c: c.key)
 
 
-def poll_index(
-    adapter: Adapter, snapshot: dict[str, IndexRow], store: StateStore, ctx: PollContext
+def poll_system(
+    adapter: Adapter | SourceAdapter,
+    entries: Mapping[str, Stored],
+    store: StateStore,
+    ctx: PollContext,
+    build: EventBuilder,
 ) -> int:
-    """Write `snapshot` and its events to the state in ONE transaction. Returns the event count.
+    """Write `entries` and the events they cause to the state in ONE transaction.
 
-    The events go to the outbox with their attributes fixed (`observed_at`, `since`, event id);
-    `drain` delivers them. Nothing is exported here.
+    Returns the event count. `build(key, op, shown, event_id)` makes the outbox event of one
+    change. The events go to the outbox with their attributes fixed (`observed_at`, `since`, event
+    id); `drain` delivers them. Nothing is exported here.
     """
     system = system_name(adapter)
-    entries = {key: _stored(row) for key, row in snapshot.items()}
+    kind = system.partition(":")[0]
     previous = store.load(system)
     changes = _changes(ctx.resync, previous, entries)
     queued: list[Queued] = []
@@ -94,11 +120,12 @@ def poll_index(
             continue
         prev = old.fingerprint if old and not ctx.resync else ""
         fresh = new.fingerprint if new else ""
-        key = event_id(
-            _KIND, adapter.name, change.key, change.op.value, ctx.since or "", prev, fresh
-        )
-        event = IndexEvent(change.key, change.op, shown.version, shown.attrs, key)
-        queued.append(index_event(ctx, event))
+        # Without a previous poll the anchor is this poll's own time, so a baseline after a lost
+        # state never repeats the ids of an earlier one. Ids stay stable across redelivery because
+        # the outbox stores them.
+        anchor = ctx.since or rfc3339(ctx.observed_at)
+        key = event_id(kind, adapter.name, change.key, change.op.value, anchor, prev, fresh)
+        queued.append(build(change.key, change.op, shown, key))
     meta = Meta(adapter.scope, ctx.started_at)
     with store.transaction():
         store.enqueue(queued)
@@ -114,6 +141,28 @@ def poll_index(
     return len(queued)
 
 
+def poll_index(
+    adapter: Adapter, snapshot: dict[str, IndexRow], store: StateStore, ctx: PollContext
+) -> int:
+    """Write an index snapshot and its `index.change` events to the state. Returns the count."""
+
+    def build(key: str, op: IndexOp, shown: Stored, event: str) -> Queued:
+        return index_event(ctx, IndexEvent(key, op, shown.version, shown.attrs, event))
+
+    return poll_system(adapter, {k: _stored(r) for k, r in snapshot.items()}, store, ctx, build)
+
+
+def poll_source(
+    adapter: SourceAdapter, entries: Mapping[str, Stored], store: StateStore, ctx: PollContext
+) -> int:
+    """Write a source snapshot and its `source.version` events to the state. Returns the count."""
+
+    def build(key: str, op: IndexOp, shown: Stored, event: str) -> Queued:
+        return source_event(ctx, SourceEvent(key, op, shown.version, shown.attrs, event))
+
+    return poll_system(adapter, entries, store, ctx, build)
+
+
 def drain(store: StateStore, emitter: ObserveEmitter) -> int:
     """Deliver the outbox in batches, acknowledging each batch only after it was exported.
 
@@ -127,6 +176,26 @@ def drain(store: StateStore, emitter: ObserveEmitter) -> int:
     return sent
 
 
+def _context(
+    adapter: Adapter | SourceAdapter,
+    meta: Meta | None,
+    started: datetime,
+    observed_at: datetime,
+    interval_s: float,
+) -> PollContext:
+    """What the events of one poll share; a missing or other-scope state makes a baseline."""
+    return PollContext(
+        name=adapter.name,
+        level=adapter.level,
+        observed_at=observed_at,
+        since=meta.polled_at if meta else None,
+        poll_interval_s=interval_s,
+        config_version=adapter.config_version,
+        resync=meta is None or meta.scope != adapter.scope,
+        started_at=rfc3339(started),
+    )
+
+
 def _poll_once(
     adapter: Adapter, config: ObserveConfig, store: StateStore, emitter: ObserveEmitter
 ) -> None:
@@ -136,17 +205,7 @@ def _poll_once(
         snap = read_snapshot(conn, adapter)
     observed_at = datetime.now(UTC)  # after the read: the change is at or before this instant
     meta = store.meta(system_name(adapter))
-    resync = meta is None or meta.scope != adapter.scope
-    ctx = PollContext(
-        index=adapter.name,
-        level=adapter.level,
-        observed_at=observed_at,
-        since=meta.polled_at if meta else None,
-        poll_interval_s=config.interval_s,
-        config_version=adapter.config_version,
-        resync=resync,
-        started_at=rfc3339(started),
-    )
+    ctx = _context(adapter, meta, started, observed_at, config.interval_s)
     events = poll_index(adapter, snap.rows, store, ctx)
     drain(store, emitter)
     _log.info(
@@ -155,9 +214,44 @@ def _poll_once(
             index=adapter.name,
             chunks=len(snap.rows),
             events=events,
-            resync=resync,
+            resync=ctx.resync,
             dropped_values=snap.dropped_values,
             duplicate_ids=snap.duplicate_ids,
+        ),
+    )
+
+
+def _poll_source_once(
+    adapter: SourceAdapter,
+    config: ObserveConfig,
+    store: StateStore,
+    emitter: ObserveEmitter,
+    client: S3Client | None,
+) -> None:
+    drain(store, emitter)  # events of earlier polls first; if this fails, no new snapshot
+    started = datetime.now(UTC)
+    system = system_name(adapter)
+    meta = store.meta(system)
+    usable = meta is not None and meta.scope == adapter.scope
+    snap = read_source(
+        adapter,
+        config.source_root(adapter.connection),
+        client,
+        store.load(system) if usable else {},
+    )
+    observed_at = datetime.now(UTC)  # after the read: the change is at or before this instant
+    ctx = _context(adapter, meta, started, observed_at, config.interval_s)
+    events = poll_source(adapter, snap.entries, store, ctx)
+    drain(store, emitter)
+    _log.info(
+        "source polled",
+        extra=log_fields(
+            source=adapter.name,
+            documents=len(snap.entries),
+            events=events,
+            resync=ctx.resync,
+            duplicate_ids=snap.duplicate_ids,
+            vanished=snap.vanished,
         ),
     )
 
@@ -171,44 +265,35 @@ def print_views(config: ObserveConfig, only: str | None) -> int:
     return 0
 
 
-def run_index(
-    worker: WorkerConfig, config: ObserveConfig, stop: threading.Event, once: bool
+def _run_loop(
+    adapters: Sequence[Adapter | SourceAdapter],
+    config: ObserveConfig,
+    stop: threading.Event,
+    poll: Callable[[StateStore, ObserveEmitter], list[tuple[str, str]]],
+    *,
+    once: bool,
 ) -> int:
-    """Poll every adapter until `stop` is set (or once). Exit code 1 if a poll failed in `once`."""
-    adapters = load_adapters(config.adapters_dir)
-    if not adapters:
-        raise ConfigError(f"{config.adapters_dir}: no adapter files (*.yaml)")
-    for adapter in adapters:
-        config.dsn(adapter.connection)
+    """Open the state and the emitter, call `poll` until `stop` is set (or once), clean up.
+
+    `poll` polls every adapter and returns the `(name, reason)` of those that failed.
+    """
     try:
         store = StateStore(config.state_path)
     except (OSError, sqlite3.Error) as exc:
         raise ConfigError(f"cannot open the state file {config.state_path}: {exc}") from exc
     emitter = make_emitter()
     failed = False
+    label = _SOURCE_KIND if isinstance(adapters[0], SourceAdapter) else _KIND
     _log.info(
-        "observe index started",
+        f"observe {label} started",
         extra=log_fields(
             adapters=[a.config_version for a in adapters], interval_s=config.interval_s
         ),
     )
     try:
         while not stop.is_set():
-            failed = False
-            for adapter in adapters:
-                try:
-                    _poll_once(adapter, config, store, emitter)
-                except ConfigError as exc:  # adapter rejected: the message names columns only
-                    failed = True
-                    _log.error(
-                        "adapter rejected", extra=log_fields(index=adapter.name, reason=str(exc))
-                    )
-                except (psycopg.Error, sqlite3.Error, OSError, ExportError, ValueError) as exc:
-                    failed = True
-                    _log.error(
-                        "index poll failed",
-                        extra=log_fields(index=adapter.name, error=type(exc).__name__),
-                    )
+            failures = poll(store, emitter)
+            failed = bool(failures)
             if once:
                 break
             stop.wait(config.interval_s)
@@ -216,3 +301,66 @@ def run_index(
         emitter.shutdown()
         store.close()
     return 1 if failed else 0
+
+
+def run_index(
+    worker: WorkerConfig, config: ObserveConfig, stop: threading.Event, once: bool
+) -> int:
+    """Poll every adapter until `stop` is set (or once). Exit code 1 if a poll failed in `once`."""
+    adapters = load_adapters(config.adapters_dir)
+    if not adapters:
+        raise ConfigError(f"{config.adapters_dir}: no index adapter files (*.yaml)")
+    for adapter in adapters:
+        config.dsn(adapter.connection)
+
+    def poll(store: StateStore, emitter: ObserveEmitter) -> list[tuple[str, str]]:
+        failures: list[tuple[str, str]] = []
+        for adapter in adapters:
+            try:
+                _poll_once(adapter, config, store, emitter)
+            except ConfigError as exc:  # adapter rejected: the message names columns only
+                failures.append((adapter.name, "rejected"))
+                _log.error(
+                    "adapter rejected", extra=log_fields(index=adapter.name, reason=str(exc))
+                )
+            except (psycopg.Error, sqlite3.Error, OSError, ExportError, ValueError) as exc:
+                failures.append((adapter.name, type(exc).__name__))
+                _log.error(
+                    "index poll failed",
+                    extra=log_fields(index=adapter.name, error=type(exc).__name__),
+                )
+        return failures
+
+    return _run_loop(adapters, config, stop, poll, once=once)
+
+
+def run_source(
+    worker: WorkerConfig, config: ObserveConfig, stop: threading.Event, once: bool
+) -> int:
+    """Poll every source adapter until `stop` is set (or once). Exit code 1 if a poll failed."""
+    adapters = load_source_adapters(config.adapters_dir)
+    if not adapters:
+        raise ConfigError(f"{config.adapters_dir}: no source adapter files (*.yaml)")
+    for adapter in adapters:
+        config.source_root(adapter.connection)
+    client = s3_client() if any(a.backend == "s3" for a in adapters) else None
+
+    def poll(store: StateStore, emitter: ObserveEmitter) -> list[tuple[str, str]]:
+        failures: list[tuple[str, str]] = []
+        for adapter in adapters:
+            try:
+                _poll_source_once(adapter, config, store, emitter, client)
+            except ConfigError as exc:
+                failures.append((adapter.name, "rejected"))
+                _log.error(
+                    "adapter rejected", extra=log_fields(source=adapter.name, reason=str(exc))
+                )
+            except (sqlite3.Error, SourceError, OSError, ExportError, ValueError) as exc:
+                failures.append((adapter.name, type(exc).__name__))
+                _log.error(
+                    "source poll failed",
+                    extra=log_fields(source=adapter.name, error=type(exc).__name__),
+                )
+        return failures
+
+    return _run_loop(adapters, config, stop, poll, once=once)

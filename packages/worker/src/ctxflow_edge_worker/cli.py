@@ -41,6 +41,11 @@ def _run_observe_index(worker: WorkerConfig, once: bool) -> int:
     return observe_runner.run_index(worker, ObserveConfig.from_env(), _wait_for_signal(), once)
 
 
+def _run_observe_source(worker: WorkerConfig, once: bool) -> int:
+    """Poll the observed sources until a signal arrives (or once), then flush and exit."""
+    return observe_runner.run_source(worker, ObserveConfig.from_env(), _wait_for_signal(), once)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point of `ctxflow-edge-worker`. Returns the process exit code."""
     parser = argparse.ArgumentParser(
@@ -61,10 +66,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="print the SQL of the view each adapter needs (for the customer to review) and exit",
     )
     index.add_argument("--adapter", help="with --print-view: only the adapter of this name")
+    source = observe_sub.add_parser(
+        "source", help="poll a directory or S3 bucket of documents and emit source.version spans"
+    )
+    source.add_argument("--once", action="store_true", help="poll once and exit")
     args = parser.parse_args(argv)
     try:
         worker = WorkerConfig.from_env()
         configure_logging(worker.log_level)
+        if str(args.command) == "observe" and str(args.target) == "source":
+            return _run_observe_source(worker, bool(args.once))
         if str(args.command) == "observe" and bool(args.print_view):
             return observe_runner.print_views(
                 ObserveConfig.from_env(), None if args.adapter is None else str(args.adapter)

@@ -16,7 +16,7 @@ from jsonschema.exceptions import best_match
 from ctxflow_edge_worker.config import ConfigError
 from ctxflow_edge_worker.observe.jcs import canonical_json
 
-__all__ = ["Adapter", "C1Mapping", "load_adapters"]
+__all__ = ["Adapter", "C1Mapping", "SourceAdapter", "load_adapters", "load_source_adapters"]
 
 _SCHEMA: Final[Draft202012Validator] = Draft202012Validator(
     json.loads(adapter_schema().read_text(encoding="utf-8"))
@@ -48,6 +48,27 @@ class Adapter:
     version_from: C1Mapping
     text_column: str | None
     c1: Mapping[str, C1Mapping]
+    digest: str
+    scope: str
+
+    @property
+    def config_version(self) -> str:
+        """`<name>@<version>+<digest>`: the adapter that produced an event (reproducible, P6)."""
+        return f"{self.name}@{self.version}+{self.digest}"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceAdapter:
+    """One observed source: documents of a directory or bucket (digest: `config_version`)."""
+
+    name: str
+    version: str
+    connection: str
+    backend: Literal["dir", "s3"]
+    level: Literal["N1", "N2"]
+    prefix: str
+    include: tuple[str, ...]
+    id_without_suffix: bool
     digest: str
     scope: str
 
@@ -115,8 +136,28 @@ def _build(doc: Mapping[str, object]) -> Adapter:
     )
 
 
-def load_adapter(path: Path) -> Adapter:
-    """Parse and validate one adapter file. Raises `ConfigError` with the schema violation."""
+def _build_source(doc: Mapping[str, object]) -> SourceAdapter:
+    include = doc.get("include", ["*"])
+    scope_fields = {
+        k: doc.get(k)
+        for k in ("level", "backend", "connection", "prefix", "include", "id_without_suffix")
+    }
+    return SourceAdapter(
+        name=str(doc["name"]),
+        version=str(doc["version"]),
+        connection=str(doc["connection"]),
+        backend="s3" if doc["backend"] == "s3" else "dir",
+        level="N2" if doc["level"] == "N2" else "N1",
+        prefix=str(doc.get("prefix", "")).strip("/"),
+        include=tuple(str(g) for g in include) if isinstance(include, list) else ("*",),
+        id_without_suffix=doc.get("id_without_suffix") is True,
+        digest=_sha(canonical_json(doc))[:_DIGEST_LEN],
+        scope=_sha(canonical_json(scope_fields)),
+    )
+
+
+def _validated(path: Path) -> dict[str, object]:
+    """Read one adapter file and check it against the schema. Raises `ConfigError`."""
     try:
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
@@ -129,6 +170,14 @@ def load_adapter(path: Path) -> Adapter:
     if error is not None:
         where = ".".join(str(p) for p in error.absolute_path) or "<root>"
         raise ConfigError(f"{path.name}: {where}: {error.message[:200]}")
+    return _dict(doc)
+
+
+def load_adapter(path: Path) -> Adapter | SourceAdapter:
+    """Parse and validate one adapter file. Raises `ConfigError` with the schema violation."""
+    doc = _validated(path)
+    if doc["kind"] == "source":
+        return _build_source(doc)
     adapter = _build(doc)
     mapped = [adapter.id_column, adapter.version_from.column]
     mapped += [m.column for m in adapter.c1.values()]
@@ -137,12 +186,24 @@ def load_adapter(path: Path) -> Adapter:
     return adapter
 
 
-def load_adapters(directory: Path) -> list[Adapter]:
-    """Load every `*.yaml` / `*.yml` file of a local directory (local mode, no signature)."""
-    adapters = [
-        load_adapter(p) for p in sorted([*directory.glob("*.yaml"), *directory.glob("*.yml")])
-    ]
+def _load_all(directory: Path) -> list[Adapter | SourceAdapter]:
+    """Every `*.yaml` / `*.yml` file of a local directory (local mode, no signature)."""
+    paths = sorted([*directory.glob("*.yaml"), *directory.glob("*.yml")])
+    return [load_adapter(p) for p in paths]
+
+
+def _unique[T: (Adapter, SourceAdapter)](directory: Path, adapters: list[T]) -> list[T]:
     names = [a.name for a in adapters]
     if len(names) != len(set(names)):
         raise ConfigError(f"{directory}: two adapters have the same name")
     return adapters
+
+
+def load_adapters(directory: Path) -> list[Adapter]:
+    """The `kind: index` adapters of a directory (source adapters are skipped)."""
+    return _unique(directory, [a for a in _load_all(directory) if isinstance(a, Adapter)])
+
+
+def load_source_adapters(directory: Path) -> list[SourceAdapter]:
+    """The `kind: source` adapters of a directory (index adapters are skipped)."""
+    return _unique(directory, [a for a in _load_all(directory) if isinstance(a, SourceAdapter)])
