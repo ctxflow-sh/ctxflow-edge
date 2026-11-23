@@ -310,8 +310,6 @@ def run_index(
         raise ConfigError(f"{config.adapters_dir}: no index adapter files (*.yaml)")
     for adapter in adapters:
         config.dsn(adapter.connection)
-        if adapter.level != "N1":
-            raise ConfigError(f"adapter {adapter.name}: level {adapter.level} is not supported yet")
 
     def poll(store: StateStore, emitter: ObserveEmitter) -> list[tuple[str, str]]:
         failures: list[tuple[str, str]] = []

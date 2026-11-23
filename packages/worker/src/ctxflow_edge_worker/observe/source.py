@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 __all__ = ["SourceError", "SourceSnapshot", "read_source", "s3_client"]
 
 _CHUNK = 1024 * 1024
+_GONE: Final = frozenset({"NoSuchKey", "404"})
 _S3_TIMEOUT_S: Final = 30
 
 
@@ -122,8 +123,14 @@ def _read_dir(adapter: SourceAdapter, root: str) -> SourceSnapshot:
     return snap
 
 
-def _sha256_object(client: S3Client, bucket: str, key: str) -> str:
-    body = client.get_object(Bucket=bucket, Key=key)["Body"]
+def _sha256_object(client: S3Client, bucket: str, key: str) -> str | None:
+    """sha256 of an object, or `None` if it was deleted since it was listed."""
+    try:
+        body = client.get_object(Bucket=bucket, Key=key)["Body"]
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") in _GONE:
+            return None
+        raise
     digest = hashlib.sha256()
     try:
         for block in body.iter_chunks(_CHUNK):
@@ -160,7 +167,11 @@ def _read_s3(
                 if old is not None and old.attrs.get(OBSERVE_ETAG) == etag and etag:
                     attrs[SOURCE_HASH] = old.attrs.get(SOURCE_HASH) or ""
                 if not attrs.get(SOURCE_HASH):
-                    attrs[SOURCE_HASH] = _sha256_object(client, bucket, key)
+                    digest = _sha256_object(client, bucket, key)
+                    if digest is None:  # deleted between listing and download
+                        snap.vanished += 1
+                        continue
+                    attrs[SOURCE_HASH] = digest
             digest = attrs.get(SOURCE_HASH)
             _add(snap, doc_id, Stored(digest or native, digest or etag or native, attrs))
     return snap
