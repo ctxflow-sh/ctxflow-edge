@@ -94,6 +94,8 @@ def answer(question: str) -> str:
         except TimeoutError:
             pass
         with tracer.start_as_current_span("chat fake-model") as llm:
+            llm.set_attribute("gen_ai.operation.name", "chat")  # marks the span as a model call
+            llm.set_attribute("gen_ai.request.model", "fake-model")
             llm.set_attribute("gen_ai.usage.input_tokens", 120)
             llm.set_attribute("gen_ai.usage.output_tokens", 18)
         reply = "Shipping takes 3 to 5 days."  # fake LLM answer
@@ -111,7 +113,7 @@ What each part does:
 - **Root `agent.turn`** (`openinference.span.kind=AGENT`): `output.value` is the plain-text answer. The worker compares it with the retrieved documents. Without it the turn is skipped.
 - **Retriever span** (`retrieval`, kind `RETRIEVER`): `retrieval.documents.N.document.{id,content,score,metadata}`. `metadata` is a JSON string with `ctxflow.source_id` and `ctxflow.source_version`: they identify the source of each document in the core catalog. `content` (the text) only reaches the worker, never the core.
 - **Tool span** (`execute_tool <name>`, kind `TOOL`, `tool.name`): the failure is the **span status ERROR**. An exception that leaves the `with tracer.start_as_current_span(...)` block sets it for you; otherwise call `span.set_status(StatusCode.ERROR)`. `ctxflow.tool.status` (`OK` or `ERROR`) is **optional**: the core reads it first if present, and falls back to the span status. You do not need it.
-- **Tokens**: `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` on the model span.
+- **Tokens and model**: on the model span set `gen_ai.operation.name` (`chat`, `text_completion` or `generate_content`), `gen_ai.request.model` (or `gen_ai.response.model`) and `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens`. The core recognizes a model call by `gen_ai.operation.name`; without it the usage attributes are ignored and the turn shows tokens and model as "n/a".
 
 Using LangChain or LlamaIndex? With the OpenInference instrumentation (`openinference-instrumentation-langchain` or `-llama-index`, calling its `Instrumentor().instrument()` after `ctxflow_otel.init()`) these spans, with these attributes, are created for you. You only add the identity (`ctxflow_otel.conversation(...)`) and, for the catalog, the `ctxflow.source_id` and `ctxflow.source_version` keys in the document metadata.
 
