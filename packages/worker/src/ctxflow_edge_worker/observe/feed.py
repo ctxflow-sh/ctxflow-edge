@@ -148,7 +148,9 @@ class ControlFeed:
             for name in self._applied.keys() - new.keys():
                 new[name] = self._applied[name]
         self._commit(new)
-        self._etag = response.etag
+        # A response with a rejected entry is not remembered: the next poll fetches it again in
+        # full, so a transient fault (tampered or truncated in transit) heals without a restart.
+        self._etag = None if rejected else response.etag
 
     def _check_connection(self, adapter: Adapter | SourceAdapter) -> None:
         """Raise `ConfigError` if the connection the adapter names is not configured."""
