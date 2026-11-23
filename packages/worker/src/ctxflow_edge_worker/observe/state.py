@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS meta (
 CREATE TABLE IF NOT EXISTS entries (
     system TEXT NOT NULL, key TEXT NOT NULL, fingerprint TEXT NOT NULL,
     version TEXT NOT NULL, attrs TEXT NOT NULL, PRIMARY KEY (system, key)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS adapter_set (
+    kind TEXT NOT NULL, name TEXT NOT NULL, envelope TEXT NOT NULL, PRIMARY KEY (kind, name));
 CREATE TABLE IF NOT EXISTS outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL);
 """
 
@@ -160,6 +162,22 @@ class StateStore:
         """Remove delivered events from the outbox."""
         with self.transaction():
             self._db.executemany("DELETE FROM outbox WHERE seq = ?", [(q,) for q in seqs])
+
+    def save_adapters(self, kind: str, envelopes: Mapping[str, str]) -> None:
+        """Replace the last good control plane adapters of `kind` (name -> envelope JSON text)."""
+        with self.transaction():
+            self._db.execute("DELETE FROM adapter_set WHERE kind = ?", (kind,))
+            self._db.executemany(
+                "INSERT INTO adapter_set VALUES (?, ?, ?)",
+                [(kind, name, text) for name, text in envelopes.items()],
+            )
+
+    def saved_adapters(self, kind: str) -> list[str]:
+        """Envelope JSON texts of the last good control plane adapters of `kind`."""
+        rows = self._db.execute(
+            "SELECT envelope FROM adapter_set WHERE kind = ? ORDER BY name", (kind,)
+        )
+        return [str(r[0]) for r in rows]
 
     def _set_meta(self, system: str, meta: Meta) -> None:
         self._db.execute(

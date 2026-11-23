@@ -15,6 +15,7 @@ dependencies = [
     "jsonschema>=4.26.0",
     "regex>=2024.11.6",
     "boto3>=1.35",
+    "cryptography>=44",
 ]
 
 [project.scripts]

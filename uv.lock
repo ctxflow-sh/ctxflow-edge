@@ -919,6 +919,7 @@ version = "0.0.0"
 source = { editable = "packages/worker" }
 dependencies = [
     { name = "boto3" },
+    { name = "cryptography" },
     { name = "ctxflow-otel" },
     { name = "ctxflow-semconv" },
     { name = "jsonschema" },
@@ -933,6 +934,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = ">=1.35" },
+    { name = "cryptography", specifier = ">=44" },
     { name = "ctxflow-otel", editable = "packages/otel" },
     { name = "ctxflow-semconv", editable = "packages/semconv" },
     { name = "jsonschema", specifier = ">=4.26.0" },
