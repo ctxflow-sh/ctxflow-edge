@@ -187,7 +187,7 @@ Guarantee: everything that reaches ctxflow went through the custody. ctxflow doe
 
 ## Edge worker (`ctxflow-edge-worker`)
 
-One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Subcommands: `usage` and `observe index`. The image (`packages/worker/Dockerfile`, Python slim, non-root user 10001) is built from the repo root:
+One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Subcommands: `usage`, `observe index` and `observe source`. The image (`packages/worker/Dockerfile`, Python slim, non-root user 10001) is built from the repo root:
 
 ```sh
 docker build -f packages/worker/Dockerfile -t ctxflow-edge-worker .
@@ -269,6 +269,7 @@ c1:
 |---|---|---|
 | `CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR` | required | Directory with the adapter files |
 | `CTXFLOW_WORKER_OBSERVE_DSN_<CONNECTION>` | required per connection | DSN of a connection an adapter names. Use a role with `SELECT` only |
+| `CTXFLOW_WORKER_OBSERVE_SOURCE_<CONNECTION>` | required per source connection | Root of the source a `kind: source` adapter names: a directory or a bucket name |
 | `CTXFLOW_WORKER_OBSERVE_STATE_PATH` | `observe-state.sqlite` | SQLite state file; put it on a volume |
 | `CTXFLOW_WORKER_OBSERVE_INTERVAL_S` | `60` | Seconds between polls (finite, greater than 0); recorded in each event as `ctxflow.observe.poll_interval_s` |
 
@@ -277,6 +278,29 @@ c1:
 **Baseline (`resync`).** If the state file is missing, or the adapter's level (N1 to N2 included), table, columns, C1 mapping, connection or (at N2) text column changed, the observer emits an `insert` with `resync=true` for every existing chunk (and a `delete` with `resync=true` for chunks of an old state that are gone) instead of treating them as new publications; their `observed_at` is only an upper bound. Changes between a lost state and the baseline are not observable.
 
 **Delivery (transactional outbox).** A poll writes its snapshot and its events (attributes, `observed_at`, `since` and `event_id` fixed) to SQLite in one transaction, then delivers them in batches of 512 and deletes each batch only after the exporter took it. Every poll drains the outbox first; if that fails, no new snapshot is read (the poll fails, exit code 1 with `--once`) and nothing is lost. A batch exported but not yet deleted is sent again with the same `event_id`, so the core dedupes. The observer's tracer is always-on (`OTEL_TRACES_SAMPLER` is ignored) and a batch fails if events and spans differ in number. State keys are namespaced `index:<name>`. The snapshot is complete per poll and held in memory: it does not scale to millions of chunks.
+
+### `observe source` (levels N1 and N2)
+
+`ctxflow-edge-worker observe source [--once]` polls a directory or an S3 (or S3-compatible) bucket of original documents and emits one `source.version` span per document that was published (`insert`), changed (`update`) or removed (`delete`). It uses the same state, outbox, checked export and baseline as `observe index` (state keys `source:<name>`).
+
+- **N1** reads native metadata only: S3 `ETag`, `LastModified`, size; for a directory, mtime and size. Change detection at N1 is the change of that metadata: a directory whose files are all re-written on publication (new mtime, same bytes) shows every file as `update`. Use N2 there, or a publisher that writes only what changed.
+- **N2** also computes the sha256 of the original **in the worker, inside the customer's network**; only the hash leaves (`ctxflow.source_hash`), never bytes. A directory file is read on every poll; an S3 object whose ETag and size did not change keeps its saved hash and is not downloaded again.
+- **Connection.** The adapter (`kind: source`) names a connection; the worker reads its root from `CTXFLOW_WORKER_OBSERVE_SOURCE_<CONNECTION>` (a directory, or a bucket name). The adapter never carries a path outside that root, a bucket, an endpoint or a credential. S3 credentials, region and endpoint come from the standard AWS variables or credential chain of the worker (`AWS_*`, `AWS_ENDPOINT_URL` for MinIO and the like). Symbolic links of a directory are not followed.
+- **Document id** (`ctxflow.source_id`) is the path relative to `prefix` (the key for S3); `id_without_suffix: true` drops the extension so it matches an ingestion that does (`politicas/vacaciones.md` becomes `politicas/vacaciones`). Two files that share an id keep the one with the smaller fingerprint and are counted (`duplicate_ids`).
+
+```yaml
+kind: source
+name: policies
+version: "1"
+connection: policies       # root in CTXFLOW_WORKER_OBSERVE_SOURCE_POLICIES
+backend: s3                # or: dir
+level: N2
+prefix: docs               # optional folder / key prefix
+include: ["*.md", "*.pdf", "*.docx"]   # optional; `*` also matches `/`; default every document
+id_without_suffix: true
+```
+
+**Events.** Each span has `ctxflow.observe.{source, op, version, level, observed_at, since, poll_interval_s, config_version, event_id}`, `ctxflow.source_id`, in a baseline `resync=true`, and what the store reported: `ctxflow.observe.etag` (S3), `ctxflow.observe.last_modified` (RFC 3339 UTC), `ctxflow.observe.size` (int) and, at N2, `ctxflow.source_hash`. `version` is the sha256 at N2, else the ETag (S3) or `<mtime_ns>:<size>` (directory). A delete carries the last metadata and hash seen. The baseline is one `insert` per existing document (and a `delete` per document of an old state that is gone), all with `resync=true`; `event_id` is deterministic as for the index. `observe source` and `observe index` read the same `CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR` and each loads only the adapters of its own `kind`. The example compose file does not run the observers yet.
 
 ## Development
 

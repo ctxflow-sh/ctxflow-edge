@@ -110,12 +110,16 @@ class ObserveConfig:
         CTXFLOW_WORKER_OBSERVE_DSN_<CONNECTION>: DSN of the connection an adapter names, e.g.
             `connection: spike_unst` reads `CTXFLOW_WORKER_OBSERVE_DSN_SPIKE_UNST`. Use a
             read-only role.
+        CTXFLOW_WORKER_OBSERVE_SOURCE_<CONNECTION>: root of the source a `kind: source` adapter
+            names: a directory (`backend: dir`) or a bucket name (`backend: s3`). S3 credentials
+            and endpoint come from the standard AWS variables or credential chain, never from here.
     """
 
     adapters_dir: Path
     state_path: Path = Path("observe-state.sqlite")
     interval_s: float = 60.0
     dsns: Mapping[str, str] = field(default_factory=dict)
+    sources: Mapping[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "ObserveConfig":
@@ -126,6 +130,7 @@ class ObserveConfig:
         if not adapters_dir:
             raise ConfigError(f"{p}ADAPTERS_DIR is required")
         dsn_prefix = p + "DSN_"
+        source_prefix = p + "SOURCE_"
         return cls(
             adapters_dir=Path(adapters_dir),
             state_path=Path(e.get(p + "STATE_PATH", "").strip() or "observe-state.sqlite"),
@@ -134,6 +139,11 @@ class ObserveConfig:
                 name[len(dsn_prefix) :].lower(): value.strip()
                 for name, value in e.items()
                 if name.startswith(dsn_prefix) and value.strip()
+            },
+            sources={
+                name[len(source_prefix) :].lower(): value.strip()
+                for name, value in e.items()
+                if name.startswith(source_prefix) and value.strip()
             },
         )
 
@@ -145,4 +155,14 @@ class ObserveConfig:
             raise ConfigError(
                 f"connection {connection!r} has no DSN: set "
                 f"CTXFLOW_WORKER_OBSERVE_DSN_{connection.upper()}"
+            ) from None
+
+    def source_root(self, connection: str) -> str:
+        """Root (directory or bucket) of a named connection. Raises `ConfigError` if unset."""
+        try:
+            return self.sources[connection]
+        except KeyError:
+            raise ConfigError(
+                f"connection {connection!r} has no root: set "
+                f"CTXFLOW_WORKER_OBSERVE_SOURCE_{connection.upper()}"
             ) from None

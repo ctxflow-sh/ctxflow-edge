@@ -33,7 +33,11 @@ from ctxflow_semconv import (
     OBSERVE_POLL_INTERVAL_S,
     OBSERVE_RESYNC,
     OBSERVE_SINCE,
+    OBSERVE_SIZE,
+    OBSERVE_SOURCE,
     OBSERVE_VERSION,
+    SOURCE_ID,
+    SOURCE_VERSION_SPAN,
     IndexOp,
 )
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
@@ -48,9 +52,11 @@ __all__ = [
     "IndexEvent",
     "ObserveEmitter",
     "PollContext",
+    "SourceEvent",
     "event_id",
     "make_emitter",
     "rfc3339",
+    "source_event",
 ]
 
 from ctxflow_edge_worker.observe.state import Queued, Scalar
@@ -87,10 +93,25 @@ class IndexEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceEvent:
+    """One document event: what changed, what the store said, and its idempotency key.
+
+    `native` holds registered attributes the observer read (etag, last_modified, size, and the
+    sha256 `ctxflow.source_hash` at N2) as strings; the size goes out as an integer.
+    """
+
+    source_id: str
+    op: IndexOp
+    version: str
+    native: Mapping[str, str]
+    event: str
+
+
+@dataclass(frozen=True, slots=True)
 class PollContext:
     """What every event of one poll of one observed system has in common."""
 
-    index: str
+    name: str
     level: str
     observed_at: datetime
     since: str | None
@@ -110,28 +131,48 @@ class _Collector(SpanProcessor):
         self.spans.append(span)
 
 
-def index_event(ctx: PollContext, event: IndexEvent) -> Queued:
-    """The `index.change` span of one event as data, fixed when it is written to the outbox.
-
-    `c1` keys are registered C1 keys (the adapter schema guarantees it).
-    """
-    attrs: dict[str, Scalar] = {
-        **event.c1,
-        OBSERVE_INDEX: ctx.index,
-        OBSERVE_CHUNK_ID: event.chunk_id,
-        OBSERVE_OP: event.op.value,
-        OBSERVE_VERSION: event.version,
-        OBSERVE_LEVEL: ctx.level,
-        OBSERVE_OBSERVED_AT: rfc3339(ctx.observed_at),
-        OBSERVE_POLL_INTERVAL_S: ctx.poll_interval_s,
-        OBSERVE_CONFIG_VERSION: ctx.config_version,
-        OBSERVE_EVENT_ID: event.event,
-    }
+def _queued(ctx: PollContext, attrs: dict[str, Scalar]) -> Queued:
+    """Add what every observer event shares (level, times, adapter, baseline) and fix its start."""
+    attrs[OBSERVE_LEVEL] = ctx.level
+    attrs[OBSERVE_OBSERVED_AT] = rfc3339(ctx.observed_at)
+    attrs[OBSERVE_POLL_INTERVAL_S] = ctx.poll_interval_s
+    attrs[OBSERVE_CONFIG_VERSION] = ctx.config_version
     if ctx.since is not None:
         attrs[OBSERVE_SINCE] = ctx.since
     if ctx.resync:
         attrs[OBSERVE_RESYNC] = True
     return Queued(int(ctx.observed_at.timestamp() * 1_000_000_000), attrs)
+
+
+def index_event(ctx: PollContext, event: IndexEvent) -> Queued:
+    """The `index.change` span of one event as data, fixed when it is written to the outbox.
+
+    `c1` keys are registered C1 keys (the adapter schema guarantees it).
+    """
+    return _queued(
+        ctx,
+        {
+            **event.c1,
+            OBSERVE_INDEX: ctx.name,
+            OBSERVE_CHUNK_ID: event.chunk_id,
+            OBSERVE_OP: event.op.value,
+            OBSERVE_VERSION: event.version,
+            OBSERVE_EVENT_ID: event.event,
+        },
+    )
+
+
+def source_event(ctx: PollContext, event: SourceEvent) -> Queued:
+    """The `source.version` span of one document event, as data."""
+    attrs: dict[str, Scalar] = {
+        **{k: int(v) if k == OBSERVE_SIZE else v for k, v in event.native.items()},
+        OBSERVE_SOURCE: ctx.name,
+        SOURCE_ID: event.source_id,
+        OBSERVE_OP: event.op.value,
+        OBSERVE_VERSION: event.version,
+        OBSERVE_EVENT_ID: event.event,
+    }
+    return _queued(ctx, attrs)
 
 
 class ObserveEmitter:
@@ -154,8 +195,9 @@ class ObserveEmitter:
         """Export `events` as one batch. Raises `ExportError` unless the exporter took all."""
         self._collector.spans = []
         for event in events:
+            name = SOURCE_VERSION_SPAN if OBSERVE_SOURCE in event.attrs else INDEX_CHANGE_SPAN
             span = self._tracer.start_span(
-                INDEX_CHANGE_SPAN, attributes=dict(event.attrs), start_time=event.start_ns
+                name, attributes=dict(event.attrs), start_time=event.start_ns
             )
             span.end()
         spans = self._collector.spans

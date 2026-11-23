@@ -11,8 +11,10 @@
 # sha256 of the adapter document (the JSON object this schema validates) canonicalized with
 # RFC 8785 (JCS), UTF-8. The control plane signs the same canonical bytes.
 #
-# `kind` selects the branch. Only `index` exists; the `source` branch is added to `oneOf` and to
-# the `kind` enum without touching the index branch.
+# `kind` selects the branch: `index` (Postgres/pgvector table of chunks) or `source` (a directory or
+# an S3 bucket of original documents). A source adapter names a connection; the worker maps it to
+# the directory or bucket in its own environment, so the adapter never chooses what the worker reads
+# outside that root and never carries credentials (S3 uses the standard AWS credential chain).
 $schema: https://json-schema.org/draft/2020-12/schema
 title: ctxflow observer adapter
 description: >-
@@ -23,9 +25,10 @@ type: object
 required: [kind]
 properties:
   kind:
-    enum: [index]
+    enum: [index, source]
 oneOf:
   - $ref: "#/$defs/index_adapter"
+  - $ref: "#/$defs/source_adapter"
 $defs:
   identifier:
     type: string
@@ -113,3 +116,43 @@ $defs:
     allOf:
       - if: {properties: {level: {const: N2}}, required: [level]}
         then: {required: [text_column]}
+  source_adapter:
+    description: Directory or S3 bucket of original documents (C6).
+    type: object
+    additionalProperties: false
+    required: [kind, name, version, connection, backend, level]
+    properties:
+      kind: {const: source}
+      name:
+        description: Name of the source. Identity of the observed source in events and state.
+        type: string
+        pattern: "^[a-z][a-z0-9_-]{0,62}$"
+      version:
+        description: Version of this adapter, free text without spaces or `+`.
+        type: string
+        pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      connection:
+        description: Name of a connection. The worker reads the root of the source (a directory, or a bucket name) from the environment (`CTXFLOW_WORKER_OBSERVE_SOURCE_<CONNECTION>`); the adapter never carries it. S3 credentials and endpoint come from the standard AWS environment of the worker.
+        type: string
+        pattern: "^[a-z][a-z0-9_]{0,62}$"
+      backend:
+        description: "`dir` is a directory the worker can read; `s3` is an S3 (or S3-compatible) bucket."
+        enum: [dir, s3]
+      level:
+        description: N1 reads native metadata only (S3 ETag, lastModified, size; for a directory mtime and size). N2 adds the sha256 of the original, computed by the worker next to the source; only the hash leaves.
+        enum: [N1, N2]
+      prefix:
+        description: Folder inside the root (key prefix in S3). Documents outside it are not seen. Relative, without `..`.
+        type: string
+        maxLength: 256
+        pattern: "^([A-Za-z0-9._ -]+/?)*$"
+        not: {pattern: "(^|/)\\.\\.(/|$)"}
+      include:
+        description: Globs of the paths (relative to `prefix`) to observe. `*` also matches `/`. Default every document.
+        type: array
+        minItems: 1
+        maxItems: 32
+        items: {type: string, minLength: 1, maxLength: 128}
+      id_without_suffix:
+        description: Drop the file extension from the document id (`politicas/vacaciones.md` becomes `politicas/vacaciones`), to match an ingestion that does so.
+        type: boolean
