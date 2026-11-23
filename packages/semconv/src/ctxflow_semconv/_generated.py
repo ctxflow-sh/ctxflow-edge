@@ -48,6 +48,7 @@ __all__ = [
     "GEN_AI_OPERATION",
     "ID_MODE",
     "ID_MODE_HEADER",
+    "INDEX_CHANGE_SPAN",
     "INGEST_CHUNK_SPAN",
     "INGEST_DELETE_SPAN",
     "INGEST_DOCUMENT_SPAN",
@@ -66,8 +67,25 @@ __all__ = [
     "N8N_NODE_SPAN",
     "N8N_WORKFLOW_SPAN",
     "NAMESPACE_NAME",
+    "OBSERVE_CHUNK_ID",
+    "OBSERVE_CONFIG_VERSION",
+    "OBSERVE_ETAG",
+    "OBSERVE_EVENT_ID",
+    "OBSERVE_INDEX",
+    "OBSERVE_LAST_MODIFIED",
+    "OBSERVE_LEVEL",
+    "OBSERVE_OBSERVED_AT",
+    "OBSERVE_OP",
+    "OBSERVE_POLL_INTERVAL_S",
+    "OBSERVE_RESYNC",
+    "OBSERVE_SINCE",
+    "OBSERVE_SIZE",
+    "OBSERVE_SOURCE",
+    "OBSERVE_TEXT_HASH",
+    "OBSERVE_VERSION",
     "OPERATION_EXECUTE_TOOL",
     "OPERATION_INVOKE_AGENT",
+    "ObserveLevel",
     "OmissionKind",
     "PARSE_CHARS",
     "REINGEST",
@@ -80,6 +98,7 @@ __all__ = [
     "SOURCE_HASH",
     "SOURCE_ID",
     "SOURCE_VERSION",
+    "SOURCE_VERSION_SPAN",
     "SQLCOMMENT_TRACEPARENT",
     "SourceState",
     "TOOL_NAME",
@@ -212,6 +231,45 @@ class ActionStatus(StrEnum):
 
 # --- C4: Index observer events ---
 
+# Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of
+# the event id is `index`.
+OBSERVE_INDEX: Final[str] = "ctxflow.observe.index"
+# Id of the chunk as the index stores it.
+OBSERVE_CHUNK_ID: Final[str] = "ctxflow.observe.chunk_id"
+# Change seen (C4).
+OBSERVE_OP: Final[str] = "ctxflow.observe.op"
+# Version of the chunk (index) or of the original (source) as the observed system reports it.
+# For a delete, the last version seen.
+OBSERVE_VERSION: Final[str] = "ctxflow.observe.version"
+# sha256 of the chunk text, computed inside the customer's database (level N2 only).
+OBSERVE_TEXT_HASH: Final[str] = "ctxflow.observe.text_hash"
+# Observation level that produced the span.
+OBSERVE_LEVEL: Final[str] = "ctxflow.observe.level"
+# UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or
+# before it.
+OBSERVE_OBSERVED_AT: Final[str] = "ctxflow.observe.observed_at"
+# Configured seconds between polls. A change that lasts less than this can be missed (C4
+# granularity).
+OBSERVE_POLL_INTERVAL_S: Final[str] = "ctxflow.observe.poll_interval_s"
+# Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex
+# chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control
+# plane can compute the same value.
+OBSERVE_CONFIG_VERSION: Final[str] = "ctxflow.observe.config_version"
+# The event belongs to a baseline. The observer had no usable state (first run, lost state file,
+# changed adapter layout or connection), so it emitted an `insert` for every chunk that existed
+# and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper
+# bound of when such a chunk appeared; consumers must not read it as a publication time.
+OBSERVE_RESYNC: Final[str] = "ctxflow.observe.resync"
+# Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change
+# happened between `since` and `observed_at`, so this is the real granularity after downtime.
+# Absent when there was no previous poll.
+OBSERVE_SINCE: Final[str] = "ctxflow.observe.since"
+# Idempotency key, sha256 hex of (kind, index, chunk_id, op, since, previous fingerprint, new
+# fingerprint). A poll re-emitted after a crash repeats the same ids; a later genuine delete or
+# insert of the same chunk and version has another `since`, so another id. Fingerprints are
+# internal hashes, never sent.
+OBSERVE_EVENT_ID: Final[str] = "ctxflow.observe.event_id"
+
 
 class IndexOp(StrEnum):
     """Kind of change seen by an observer (index, source or rows)."""
@@ -222,6 +280,16 @@ class IndexOp(StrEnum):
     UPDATE = "update"
     # Removed.
     DELETE = "delete"
+
+
+class ObserveLevel(StrEnum):
+    """What an observer reads from the customer's system (core-architecture 2.4). Never content."""
+
+    # Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source).
+    N1 = "N1"
+    # Adds a hash computed inside the customer's system (text_hash of a chunk, sha256 of an
+    # original).
+    N2 = "N2"
 
 
 # --- C5: Context usage and omissions ---
@@ -276,6 +344,16 @@ class Confidence(StrEnum):
 
 
 # --- C6: Source publication and staleness ---
+
+# Name of the observed source. Present on every `source.version` span. The document id is
+# `ctxflow.source_id` (C1).
+OBSERVE_SOURCE: Final[str] = "ctxflow.observe.source"
+# Native checksum of the original as the store reports it (S3 ETag). Level N1.
+OBSERVE_ETAG: Final[str] = "ctxflow.observe.etag"
+# Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1.
+OBSERVE_LAST_MODIFIED: Final[str] = "ctxflow.observe.last_modified"
+# Size of the original in bytes. Level N1.
+OBSERVE_SIZE: Final[str] = "ctxflow.observe.size"
 
 
 class SourceState(StrEnum):
@@ -407,6 +485,15 @@ INGEST_EMBED_SPAN: Final[str] = "ingest.embed"
 INGEST_UPSERT_SPAN: Final[str] = "ingest.upsert"
 # Removal of the chunks of a deleted document.
 INGEST_DELETE_SPAN: Final[str] = "ingest.delete"
+# One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,ch
+# unk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,re
+# sync}, the C1 keys of the chunk. A baseline (first start or lost state) is a set of
+# insert/delete events with ctxflow.observe.resync=true.
+INDEX_CHANGE_SPAN: Final[str] = "index.change"
+# One publication of one original seen by the source observer (C6). Attributes: ctxflow.observe.
+# {source,op,version,level,observed_at,since,poll_interval_s,config_version,event_id,resync,etag
+# ,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (level N2).
+SOURCE_VERSION_SPAN: Final[str] = "source.version"
 
 
 ContentKind = Literal["drop", "filter"]
@@ -878,6 +965,22 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.id_mode",
     "ctxflow.ingest.skip_reason",
     "ctxflow.ingest.skipped",
+    "ctxflow.observe.chunk_id",
+    "ctxflow.observe.config_version",
+    "ctxflow.observe.etag",
+    "ctxflow.observe.event_id",
+    "ctxflow.observe.index",
+    "ctxflow.observe.last_modified",
+    "ctxflow.observe.level",
+    "ctxflow.observe.observed_at",
+    "ctxflow.observe.op",
+    "ctxflow.observe.poll_interval_s",
+    "ctxflow.observe.resync",
+    "ctxflow.observe.since",
+    "ctxflow.observe.size",
+    "ctxflow.observe.source",
+    "ctxflow.observe.text_hash",
+    "ctxflow.observe.version",
     "ctxflow.parse.chars",
     "ctxflow.reingest",
     "ctxflow.source_hash",

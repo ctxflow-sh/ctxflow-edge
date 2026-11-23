@@ -187,7 +187,7 @@ Guarantee: everything that reaches ctxflow went through the custody. ctxflow doe
 
 ## Edge worker (`ctxflow-edge-worker`)
 
-One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Only `usage` exists today. The image (`packages/worker/Dockerfile`, Python slim, non-root user 10001) is built from the repo root:
+One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Subcommands: `usage` and `observe index`. The image (`packages/worker/Dockerfile`, Python slim, non-root user 10001) is built from the repo root:
 
 ```sh
 docker build -f packages/worker/Dockerfile -t ctxflow-edge-worker .
@@ -232,6 +232,50 @@ How it works:
 - **Buffer.** Only the relevant text of each span is kept, in memory, with the limits above. A trace is scored once it has a root span and `SETTLE_S` passed with no new span, or after `IDLE_TIMEOUT_S` without spans. `complete` is true when a root was seen, nothing was truncated, and `found_retrievals >= expected_retrievals` (retrieval and reranker spans; a span counts as found if it has item text or no items) with text for every item. An incomplete span has status ERROR. Traces with no answer text are skipped. Spans of an already scored or dropped trace are ignored and counted. `ctxflow.usage` spans that come back are ignored (loop guard).
 - **Method.** `lexical-overlap-v1`: share of the answer's word 3-grams found in the item text, lowercase and without accents; used when `score >= threshold`. It cannot tell paraphrase from non-use, so read a low score as "no overlap detected", not as "ignored".
 - **Counters** (logged every `STATS_INTERVAL_S`, on stop, and at `/healthz`): spans received, spans whose text was removed upstream (`content_stripped`: custody markers and no text; one warning is logged per 5 minutes telling to set `CTXFLOW_CUSTODY=off` in the app), buffered traces and bytes, evaluated, incomplete, skipped, emit errors, dropped by capacity and by TTL, late spans and evaluation p95.
+
+### `observe index` (level N1)
+
+`ctxflow-edge-worker observe index [--once]` polls an index in Postgres/pgvector and emits one `index.change` span per chunk that was added (`insert`), removed (`delete`) or whose version or C1 keys changed (`update`). Spans go to the OTLP exporter (`OTEL_EXPORTER_OTLP_*`) with custody forced on. N1 cannot see a text change that does not change the version; that is the limit of the level.
+
+**The worker reads a view, never the table.** `ctxflow-edge-worker observe index --print-view [--adapter NAME]` prints, from the adapter, the SQL of a view that exposes only `id`, `version` and one text column per mapped C1 key (JSON paths are resolved in the view and only a string, number or boolean comes out). The customer reviews it, creates it, and grants the worker's role `SELECT` on **the view only**; the role has no privilege on the base table, so no adapter can reach chunk text. This is the same model as level N2, which will add a `text_hash` column to the same view.
+
+An adapter is a declarative YAML file validated by `ctxflow_semconv.adapter_schema()` (`kind: index`): `table` (base table, used only to generate the view), `view`, `id_column`, `version_from`, C1 mapping (`column` / `path` / `regex` / `const`), level, optional `text_column` and a **connection name**. It never holds credentials or code. Adapters are read from a local directory (no signature; signed download comes with the control plane). They are treated as untrusted:
+
+- Before each poll the view is resolved (`to_regclass`, same `search_path` as the SELECT) and checked: it must be a view or materialized view (a table is refused), and the columns the observer reads must exist and be text. No mapping may use the `text_column`.
+- Every value is capped at 256 characters; longer values are dropped and counted (`dropped_values` in the log). `regex` is bounded (200 chars) and runs in the worker with a timeout.
+- Duplicate ids are counted (`duplicate_ids`); the row with the smallest fingerprint wins, so the result does not oscillate.
+- The connection has `connect_timeout` 10 s and `statement_timeout` 60 s.
+- The observer's tracer has explicit attribute limits and an always-on sampler (`OTEL_*` limits and `OTEL_TRACES_SAMPLER` are ignored), and a batch fails if any span lost or changed an attribute.
+
+```yaml
+kind: index
+name: llamaindex_deterministic
+version: "1"
+connection: spike          # DSN in CTXFLOW_WORKER_OBSERVE_DSN_SPIKE
+level: N1
+table: data_chunks_deterministic
+view: ctxflow_observe_chunks
+id_column: node_id
+text_column: text
+version_from: {column: metadata_, path: [ctxobs.source_version]}
+c1:
+  ctxflow.source_id: {column: metadata_, path: [ctxobs.source_id]}
+  ctxflow.source_version: {column: metadata_, path: [ctxobs.source_version]}
+  ctxflow.id_mode: {const: deterministic}
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR` | required | Directory with the adapter files |
+| `CTXFLOW_WORKER_OBSERVE_DSN_<CONNECTION>` | required per connection | DSN of a connection an adapter names. Use a role with `SELECT` only |
+| `CTXFLOW_WORKER_OBSERVE_STATE_PATH` | `observe-state.sqlite` | SQLite state file; put it on a volume |
+| `CTXFLOW_WORKER_OBSERVE_INTERVAL_S` | `60` | Seconds between polls (finite, greater than 0); recorded in each event as `ctxflow.observe.poll_interval_s` |
+
+**Events.** Besides the C1 keys of the chunk, each span has `ctxflow.observe.{index, chunk_id, op, version, level, observed_at, since, poll_interval_s, config_version, event_id}` and, in a baseline, `resync=true`. `observed_at` is taken after the read. `since` is the start of the previous successful poll, so the change happened in (`since`, `observed_at`], which is the real granularity after downtime. `event_id` is a deterministic idempotency key: a poll re-emitted after a failure repeats the same ids. `config_version` is `<name>@<version>+<digest>`, the digest being the first 16 hex chars of the sha256 of the adapter canonicalized with RFC 8785 (JCS).
+
+**Baseline (`resync`).** If the state file is missing, or the adapter's level, table, columns, C1 mapping or connection changed, the observer emits an `insert` with `resync=true` for every existing chunk (and a `delete` with `resync=true` for chunks of an old state that are gone) instead of treating them as new publications; their `observed_at` is only an upper bound. Changes between a lost state and the baseline are not observable.
+
+**Delivery (transactional outbox).** A poll writes its snapshot and its events (attributes, `observed_at`, `since` and `event_id` fixed) to SQLite in one transaction, then delivers them in batches of 512 and deletes each batch only after the exporter took it. Every poll drains the outbox first; if that fails, no new snapshot is read (the poll fails, exit code 1 with `--once`) and nothing is lost. A batch exported but not yet deleted is sent again with the same `event_id`, so the core dedupes. The observer's tracer is always-on (`OTEL_TRACES_SAMPLER` is ignored) and a batch fails if events and spans differ in number. State keys are namespaced `index:<name>`. The snapshot is complete per poll and held in memory: it does not scale to millions of chunks.
 
 ## Development
 

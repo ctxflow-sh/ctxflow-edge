@@ -1,10 +1,12 @@
 """Typed worker configuration read from the environment (`CTXFLOW_WORKER_*`)."""
 
+import math
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 
-__all__ = ["ConfigError", "UsageConfig", "WorkerConfig"]
+__all__ = ["ConfigError", "ObserveConfig", "UsageConfig", "WorkerConfig"]
 
 _MAX_PORT = 65535
 _LOG_LEVELS = ("debug", "info", "warning", "error")
@@ -22,8 +24,8 @@ def _read[T: (int, float)](env: Mapping[str, str], name: str, default: T, kind: 
         value = kind(raw.strip())
     except ValueError:
         raise ConfigError(f"{name}={raw!r} is not a valid {kind.__name__}") from None
-    if value <= 0:
-        raise ConfigError(f"{name} must be greater than 0")
+    if value <= 0 or not math.isfinite(value):
+        raise ConfigError(f"{name} must be a finite number greater than 0")
     return value
 
 
@@ -94,3 +96,53 @@ class UsageConfig:
             buffer_max_bytes=_read(e, p + "BUFFER_MAX_BYTES", 64 * 1024 * 1024, int),
             buffer_max_trace_bytes=_read(e, p + "BUFFER_MAX_TRACE_BYTES", 8 * 1024 * 1024, int),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class ObserveConfig:
+    """Settings of the `observe` subcommands (`CTXFLOW_WORKER_OBSERVE_*`).
+
+    Variables:
+        CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR: directory of adapter files (local mode, no signature).
+        CTXFLOW_WORKER_OBSERVE_STATE_PATH: SQLite state file (default `observe-state.sqlite`).
+            Put it on a volume: if it is lost the observer takes a new baseline (`resync`).
+        CTXFLOW_WORKER_OBSERVE_INTERVAL_S: seconds between polls (default 60).
+        CTXFLOW_WORKER_OBSERVE_DSN_<CONNECTION>: DSN of the connection an adapter names, e.g.
+            `connection: spike_unst` reads `CTXFLOW_WORKER_OBSERVE_DSN_SPIKE_UNST`. Use a
+            read-only role.
+    """
+
+    adapters_dir: Path
+    state_path: Path = Path("observe-state.sqlite")
+    interval_s: float = 60.0
+    dsns: Mapping[str, str] = field(default_factory=dict)
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> "ObserveConfig":
+        """Build the config from `env` (default: `os.environ`)."""
+        e = os.environ if env is None else env
+        p = "CTXFLOW_WORKER_OBSERVE_"
+        adapters_dir = e.get(p + "ADAPTERS_DIR", "").strip()
+        if not adapters_dir:
+            raise ConfigError(f"{p}ADAPTERS_DIR is required")
+        dsn_prefix = p + "DSN_"
+        return cls(
+            adapters_dir=Path(adapters_dir),
+            state_path=Path(e.get(p + "STATE_PATH", "").strip() or "observe-state.sqlite"),
+            interval_s=_read(e, p + "INTERVAL_S", 60.0, float),
+            dsns={
+                name[len(dsn_prefix) :].lower(): value.strip()
+                for name, value in e.items()
+                if name.startswith(dsn_prefix) and value.strip()
+            },
+        )
+
+    def dsn(self, connection: str) -> str:
+        """DSN of a named connection. Raises `ConfigError` naming the variable that is missing."""
+        try:
+            return self.dsns[connection]
+        except KeyError:
+            raise ConfigError(
+                f"connection {connection!r} has no DSN: set "
+                f"CTXFLOW_WORKER_OBSERVE_DSN_{connection.upper()}"
+            ) from None

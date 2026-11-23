@@ -817,6 +817,7 @@ dev = [
     { name = "types-jsonschema" },
     { name = "types-protobuf" },
     { name = "types-pyyaml" },
+    { name = "types-regex" },
     { name = "vulture" },
 ]
 docling = [
@@ -846,6 +847,7 @@ dev = [
     { name = "types-jsonschema", specifier = ">=4.26.0.20261006" },
     { name = "types-protobuf", specifier = ">=7.35.1.20260906" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20261113" },
+    { name = "types-regex", specifier = ">=2026.11.19.20261122" },
     { name = "vulture", specifier = ">=2.16" },
 ]
 docling = [
@@ -861,18 +863,26 @@ source = { editable = "packages/worker" }
 dependencies = [
     { name = "ctxflow-otel" },
     { name = "ctxflow-semconv" },
+    { name = "jsonschema" },
     { name = "opentelemetry-proto" },
     { name = "opentelemetry-sdk" },
     { name = "protobuf" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pyyaml" },
+    { name = "regex" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "ctxflow-otel", editable = "packages/otel" },
     { name = "ctxflow-semconv", editable = "packages/semconv" },
+    { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "opentelemetry-proto", specifier = ">=1.40,<2" },
     { name = "opentelemetry-sdk", specifier = ">=1.40,<2" },
     { name = "protobuf", specifier = ">=5" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },
+    { name = "pyyaml", specifier = ">=6.0.4" },
+    { name = "regex", specifier = ">=2024.11.6" },
 ]
 
 [[package]]
@@ -5744,6 +5754,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/4d/8b/ba599d956693dbc98e170f32097128bdea0a17f9d42b0b490fa749c12b1a/types_pyyaml-6.0.12.20261113.tar.gz", hash = "sha256:0828be2580fd94151182364f4d0158e4de62fdbeeb8d4296f7f7d2b6c22bb640", size = 19017, upload-time = "2026-11-13T08:51:21.488Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/fd/2e/36fc0941a40ef066dbc8abac41bbbefb41389f547c779aef832aea6b873d/types_pyyaml-6.0.12.20261113-py3-none-any.whl", hash = "sha256:3600749e613748afdc4327f0b17c3296cf880cdbc7335f320007abd9dd815f67", size = 21321, upload-time = "2026-11-13T08:51:20.417Z" },
+]
+
+[[package]]
+name = "types-regex"
+version = "2026.11.19.20261122"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/84/27/01d983f2459f669679c79a77d2d0545e55f8f73fb12afb9d3cfd95e0b5b7/types_regex-2026.11.19.20261122.tar.gz", hash = "sha256:9f9f5aebe6268b658f2c856c90c38f4b3f1b1cc3d155b09a3c59deca08c4faa4", size = 14513, upload-time = "2026-11-22T08:58:12.653Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c0/2b/fac18f1ec79b25d9a06a69d954547de4b1f2ae04fb45dccfb16aa35b2b4f/types_regex-2026.11.19.20261122-py3-none-any.whl", hash = "sha256:4c1c7ba067216a8ca0bdb46111223f5af25cb96cb360dd8fd14820dd086b0fef", size = 11232, upload-time = "2026-11-22T08:58:11.946Z" },
 ]
 
 [[package]]
