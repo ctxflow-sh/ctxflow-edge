@@ -13,8 +13,8 @@ event ids fixed) to the SQLite state in ONE transaction. The outbox is then deli
 batches and each batch is deleted only after the exporter took it. Every poll drains the outbox
 first; if that fails, no new snapshot is read, so no event is ever computed from a later state than
 the one that produced it and none is lost. A batch exported but not yet deleted is sent again with
-the same `ctxflow.observe.event_id`; the core dedupes. A genuine baseline after a lost state repeats
-the event ids of an earlier baseline for chunks that did not change in between.
+the same `ctxflow.observe.event_id`; the core dedupes. A baseline after a lost state gets new event
+ids (anchored on its own poll time), so the core never drops it as a duplicate of an earlier one.
 """
 
 from __future__ import annotations
@@ -120,9 +120,11 @@ def poll_system(
             continue
         prev = old.fingerprint if old and not ctx.resync else ""
         fresh = new.fingerprint if new else ""
-        key = event_id(
-            kind, adapter.name, change.key, change.op.value, ctx.since or "", prev, fresh
-        )
+        # Without a previous poll the anchor is this poll's own time, so a baseline after a lost
+        # state never repeats the ids of an earlier one. Ids stay stable across redelivery because
+        # the outbox stores them.
+        anchor = ctx.since or rfc3339(ctx.observed_at)
+        key = event_id(kind, adapter.name, change.key, change.op.value, anchor, prev, fresh)
         queued.append(build(change.key, change.op, shown, key))
     meta = Meta(adapter.scope, ctx.started_at)
     with store.transaction():
