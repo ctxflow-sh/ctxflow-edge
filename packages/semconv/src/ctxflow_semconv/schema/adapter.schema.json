@@ -237,7 +237,7 @@
           "description": "Folder inside the root (key prefix in S3). Documents outside it are not seen. Relative, without `..`.",
           "type": "string",
           "maxLength": 256,
-          "pattern": "^([A-Za-z0-9._ -]+/?)*$",
+          "pattern": "^[A-Za-z0-9._ -]+(/[A-Za-z0-9._ -]+)*/?$",
           "not": {
             "pattern": "(^|/)\\.\\.(/|$)"
           }

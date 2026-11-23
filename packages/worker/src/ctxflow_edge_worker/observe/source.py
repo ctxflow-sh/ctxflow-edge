@@ -15,6 +15,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import os
+import stat
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -93,7 +94,12 @@ def _read_dir(adapter: SourceAdapter, root: str) -> SourceSnapshot:
     if not base.is_dir() or not base.is_relative_to(base_root):
         raise SourceError(f"source {adapter.name}: directory not readable")
     snap = SourceSnapshot()
-    for folder, subdirs, files in os.walk(base, followlinks=False):
+
+    def unreadable(exc: OSError) -> None:
+        # A folder that cannot be listed would look like deleted documents: fail the poll.
+        raise SourceError(f"source {adapter.name}: directory not readable") from exc
+
+    for folder, subdirs, files in os.walk(base, followlinks=False, onerror=unreadable):
         subdirs.sort()
         for name in sorted(files):
             path = Path(folder, name)
@@ -101,9 +107,9 @@ def _read_dir(adapter: SourceAdapter, root: str) -> SourceSnapshot:
             if not _included(adapter, relative):
                 continue
             try:
-                if path.is_symlink():
+                info = path.lstat()  # a symbolic link is not a regular file here
+                if not stat.S_ISREG(info.st_mode):  # also skips FIFOs, sockets, devices
                     continue
-                info = path.stat()
                 digest = _sha256_file(path) if adapter.level == "N2" else None
             except FileNotFoundError:  # removed between listing and reading
                 snap.vanished += 1
