@@ -166,11 +166,18 @@ def _read_s3(
             }
             if etag:
                 attrs[OBSERVE_ETAG] = etag
-            native = f"{etag}:{size}"
+            # LastModified is part of the N1 fingerprint: a republish with identical bytes keeps
+            # the ETag and size but is still a new publication.
+            native = f"{etag}:{size}:{attrs[OBSERVE_LAST_MODIFIED]}"
             doc_id = _document_id(adapter, relative)
             if adapter.level == "N2":
                 old = previous.get(doc_id)
-                if old is not None and old.attrs.get(OBSERVE_ETAG) == etag and etag:
+                if (
+                    old is not None
+                    and etag
+                    and old.attrs.get(OBSERVE_ETAG) == etag
+                    and old.attrs.get(OBSERVE_SIZE) == str(size)
+                ):
                     attrs[SOURCE_HASH] = old.attrs.get(SOURCE_HASH) or ""
                 if not attrs.get(SOURCE_HASH):
                     digest = _sha256_object(client, bucket, key)
