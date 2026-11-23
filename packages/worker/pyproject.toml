@@ -10,6 +10,9 @@ dependencies = [
     "opentelemetry-proto>=1.40,<2",
     "opentelemetry-sdk>=1.40,<2",
     "protobuf>=5",
+    "psycopg[binary]>=3.3.9",
+    "pyyaml>=6.0.4",
+    "jsonschema>=4.26.0",
 ]
 
 [project.scripts]

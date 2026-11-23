@@ -8,8 +8,9 @@ import threading
 from collections.abc import Sequence
 from types import FrameType
 
-from ctxflow_edge_worker.config import ConfigError, UsageConfig, WorkerConfig
+from ctxflow_edge_worker.config import ConfigError, ObserveConfig, UsageConfig, WorkerConfig
 from ctxflow_edge_worker.logs import configure_logging, log_fields
+from ctxflow_edge_worker.observe import runner as observe_runner
 from ctxflow_edge_worker.usage import runner
 
 __all__ = ["main"]
@@ -35,6 +36,11 @@ def _run_usage(worker: WorkerConfig) -> int:
     return runner.run(worker, UsageConfig.from_env(), _wait_for_signal())
 
 
+def _run_observe_index(worker: WorkerConfig, once: bool) -> int:
+    """Poll the observed indexes until a signal arrives (or once), then flush and exit."""
+    return observe_runner.run_index(worker, ObserveConfig.from_env(), _wait_for_signal(), once)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point of `ctxflow-edge-worker`. Returns the process exit code."""
     parser = argparse.ArgumentParser(
@@ -43,10 +49,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("usage", help="score whether answers use the context items they retrieved")
-    parser.parse_args(argv)  # one subcommand today: `usage`
+    observe = sub.add_parser(
+        "observe", help="observe the customer's index and sources (no content)"
+    )
+    observe_sub = observe.add_subparsers(dest="target", required=True)
+    index = observe_sub.add_parser("index", help="poll an index table and emit index.change spans")
+    index.add_argument("--once", action="store_true", help="poll once and exit")
+    args = parser.parse_args(argv)
     try:
         worker = WorkerConfig.from_env()
         configure_logging(worker.log_level)
+        if str(args.command) == "observe":
+            return _run_observe_index(worker, bool(args.once))
         return _run_usage(worker)
     except ConfigError as exc:
         print(f"ctxflow-edge-worker: {exc}", file=sys.stderr)

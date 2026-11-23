@@ -861,18 +861,24 @@ source = { editable = "packages/worker" }
 dependencies = [
     { name = "ctxflow-otel" },
     { name = "ctxflow-semconv" },
+    { name = "jsonschema" },
     { name = "opentelemetry-proto" },
     { name = "opentelemetry-sdk" },
     { name = "protobuf" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pyyaml" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "ctxflow-otel", editable = "packages/otel" },
     { name = "ctxflow-semconv", editable = "packages/semconv" },
+    { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "opentelemetry-proto", specifier = ">=1.40,<2" },
     { name = "opentelemetry-sdk", specifier = ">=1.40,<2" },
     { name = "protobuf", specifier = ">=5" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },
+    { name = "pyyaml", specifier = ">=6.0.4" },
 ]
 
 [[package]]

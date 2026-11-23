@@ -187,7 +187,7 @@ Guarantee: everything that reaches ctxflow went through the custody. ctxflow doe
 
 ## Edge worker (`ctxflow-edge-worker`)
 
-One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Only `usage` exists today. The image (`packages/worker/Dockerfile`, Python slim, non-root user 10001) is built from the repo root:
+One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Subcommands: `usage` and `observe index`. The image (`packages/worker/Dockerfile`, Python slim, non-root user 10001) is built from the repo root:
 
 ```sh
 docker build -f packages/worker/Dockerfile -t ctxflow-edge-worker .
@@ -232,6 +232,35 @@ How it works:
 - **Buffer.** Only the relevant text of each span is kept, in memory, with the limits above. A trace is scored once it has a root span and `SETTLE_S` passed with no new span, or after `IDLE_TIMEOUT_S` without spans. `complete` is true when a root was seen, nothing was truncated, and `found_retrievals >= expected_retrievals` (retrieval and reranker spans; a span counts as found if it has item text or no items) with text for every item. An incomplete span has status ERROR. Traces with no answer text are skipped. Spans of an already scored or dropped trace are ignored and counted. `ctxflow.usage` spans that come back are ignored (loop guard).
 - **Method.** `lexical-overlap-v1`: share of the answer's word 3-grams found in the item text, lowercase and without accents; used when `score >= threshold`. It cannot tell paraphrase from non-use, so read a low score as "no overlap detected", not as "ignored".
 - **Counters** (logged every `STATS_INTERVAL_S`, on stop, and at `/healthz`): spans received, spans whose text was removed upstream (`content_stripped`: custody markers and no text; one warning is logged per 5 minutes telling to set `CTXFLOW_CUSTODY=off` in the app), buffered traces and bytes, evaluated, incomplete, skipped, emit errors, dropped by capacity and by TTL, late spans and evaluation p95.
+
+### `observe index` (level N1)
+
+`ctxflow-edge-worker observe index [--once]` polls a Postgres/pgvector table and emits one `index.change` span per chunk that was added (`insert`), removed (`delete`) or whose version or C1 keys changed (`update`). It reads only the chunk id, a version and the C1 keys named by an adapter (by column or JSON path, never the whole JSON column, never the text), through a read-only transaction. Spans go through the ctxflow-otel pipeline (`OTEL_EXPORTER_OTLP_*`, custody on). N1 cannot see a text change that does not change the version; that is the limit of the level.
+
+An adapter is a declarative YAML file validated by `ctxflow_semconv.adapter_schema()`: table, id column, `version_from`, C1 mapping (`column` / `path` / `regex` / `const`), level and a **connection name**. It never holds credentials or code. Adapters are read from a local directory (no signature; signed download comes with the control plane).
+
+```yaml
+name: llamaindex_deterministic
+version: "1"
+connection: spike          # DSN in CTXFLOW_WORKER_OBSERVE_DSN_SPIKE
+level: N1
+table: data_chunks_deterministic
+id_column: node_id
+version_from: {column: metadata_, path: [ctxobs.source_version]}
+c1:
+  ctxflow.source_id: {column: metadata_, path: [ctxobs.source_id]}
+  ctxflow.source_version: {column: metadata_, path: [ctxobs.source_version]}
+  ctxflow.id_mode: {const: deterministic}
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR` | required | Directory with the adapter files |
+| `CTXFLOW_WORKER_OBSERVE_DSN_<CONNECTION>` | required per connection | DSN of a connection an adapter names. Use a role with `SELECT` only |
+| `CTXFLOW_WORKER_OBSERVE_STATE_PATH` | `observe-state.sqlite` | SQLite state file; put it on a volume |
+| `CTXFLOW_WORKER_OBSERVE_INTERVAL_S` | `60` | Seconds between polls; recorded in each event as `ctxflow.observe.poll_interval_s` |
+
+State. The last snapshot is kept in SQLite and each poll commits in one transaction, after its spans were flushed (a crash in between re-emits that poll). If the state file is missing, or the adapter's layout or C1 mapping changed, the observer takes a new baseline and emits **one** `index.change` span with `ctxflow.observe.resync=true` (no `op`, no `chunk_id`, `ctxflow.chunks.count` = chunks in the baseline) instead of an `insert` per existing row. Changes between the lost state and the baseline are not observable. The snapshot is complete per poll and held in memory: it does not scale to millions of chunks.
 
 ## Development
 
