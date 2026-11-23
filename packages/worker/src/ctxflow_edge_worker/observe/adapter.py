@@ -91,9 +91,12 @@ def _build(doc: Mapping[str, object]) -> Adapter:
         if isinstance(raw, dict)
     }
     level = doc["level"]
-    # The fingerprint of a chunk depends on these fields only: another name, version or
-    # connection with the same layout keeps the state (see `state.py`).
-    scope_fields = {k: doc.get(k) for k in ("level", "view", "version_from", "c1", "connection")}
+    # The fingerprint of a chunk depends on these fields only: another name or version
+    # with the same layout keeps the state (see `state.py`).
+    scope_fields = {
+        k: doc.get(k)
+        for k in ("level", "table", "view", "id_column", "version_from", "c1", "connection")
+    }
     return Adapter(
         name=str(doc["name"]),
         version=str(doc["version"]),
