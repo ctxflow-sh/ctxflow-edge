@@ -1,4 +1,4 @@
-"""Read the id, version and C1 keys of an index from its reviewed view (level N1).
+"""Read the id, version and C1 keys of an index from its reviewed view (levels N1 and N2).
 
 Adapters are untrusted input (they will arrive over the network). The observer reads only a VIEW
 that the customer reviewed and granted (`view.py` generates it): the role has no privilege on the
@@ -18,7 +18,7 @@ from psycopg import sql
 
 from ctxflow_edge_worker.config import ConfigError
 from ctxflow_edge_worker.observe.adapter import Adapter, C1Mapping
-from ctxflow_edge_worker.observe.view import view_columns
+from ctxflow_edge_worker.observe.view import TEXT_HASH_COLUMN, view_columns
 
 __all__ = ["IndexRow", "Snapshot", "check_adapter", "connect_readonly", "read_snapshot"]
 
@@ -30,6 +30,7 @@ MAX_VALUE_CHARS: Final = 256
 _TYPE_ARGS: Final = re.compile(r"\(.*\)")  # `character varying(255)` -> `character varying`
 _VIEW_KINDS: Final = frozenset({"v", "m"})
 _TEXT_TYPES: Final = frozenset({"text", "character varying", "character"})
+_SHA256_HEX: Final = re.compile(r"[0-9a-f]{64}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +40,7 @@ class IndexRow:
     version: str
     c1: Mapping[str, str]
     fingerprint: str
+    text_hash: str | None = None  # level N2 only
 
 
 @dataclass(slots=True)
@@ -95,6 +97,8 @@ def check_adapter(types: Mapping[str, str], adapter: Adapter) -> None:
     is text, so no JSON, vector or binary column can be read even if the view holds one.
     """
     wanted = ["id", "version", *view_columns(adapter).values()]
+    if adapter.level == "N2":
+        wanted.append(TEXT_HASH_COLUMN)
     for column in wanted:
         kind = types.get(column)
         if kind is None:
@@ -106,6 +110,8 @@ def check_adapter(types: Mapping[str, str], adapter: Adapter) -> None:
 def _query(adapter: Adapter, aliases: Mapping[str, str]) -> sql.Composed:
     """`SELECT id, version, <C1 columns> FROM view`: plain columns, resolved by the view."""
     names = ["id", "version", *aliases.values()]
+    if adapter.level == "N2":
+        names.append(TEXT_HASH_COLUMN)
     columns = sql.SQL(", ").join(sql.Identifier(n) for n in names)
     relation = sql.SQL(".").join(sql.Identifier(p) for p in adapter.view.split("."))
     return sql.SQL("SELECT {} FROM {}").format(columns, relation)
@@ -130,8 +136,12 @@ def _apply(mapping: C1Mapping, raw: object) -> str | None:
     return match.group(1) if match and match.groups() else None
 
 
-def _fingerprint(version: str, c1: Mapping[str, str]) -> str:
-    payload = json.dumps([version, sorted(c1.items())], separators=(",", ":"), ensure_ascii=False)
+def _fingerprint(version: str, c1: Mapping[str, str], text_hash: str | None) -> str:
+    """Hash of (version + C1), and at N2 of (`text_hash` + version + C1)."""
+    parts: list[object] = [version, sorted(c1.items())]
+    if text_hash is not None:
+        parts.insert(0, text_hash)
+    payload = json.dumps(parts, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
@@ -158,14 +168,22 @@ def _add(
         snap.dropped_values += 1
         return
     version = _apply(adapter.version_from, row[1]) or ""
-    raw = dict(zip(aliases, row[2:], strict=True))
+    n = len(aliases)
+    raw = dict(zip(aliases, row[2 : 2 + n], strict=True))
+    text_hash: str | None = None
+    if adapter.level == "N2":
+        candidate = row[2 + n]
+        if isinstance(candidate, str) and _SHA256_HEX.fullmatch(candidate):
+            text_hash = candidate
+        else:
+            snap.dropped_values += 1
     c1: dict[str, str] = {}
     for key, mapping in adapter.c1.items():
         value = _apply(mapping, raw.get(key))
         if value is not None:
             c1[key] = value
     snap.dropped_values += sum(1 for key in aliases if raw.get(key) is not None and key not in c1)
-    new = IndexRow(version, c1, _fingerprint(version, c1))
+    new = IndexRow(version, c1, _fingerprint(version, c1, text_hash), text_hash)
     old = snap.rows.get(chunk_id)
     if old is not None:
         snap.duplicate_ids += 1

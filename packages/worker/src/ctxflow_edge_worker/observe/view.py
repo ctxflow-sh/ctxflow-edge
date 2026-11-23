@@ -3,13 +3,17 @@
 `render_view` turns an adapter into SQL. The view exposes `id`, `version` and one text column per
 mapped C1 key and nothing else; JSON paths are resolved here, in the customer's database, and only
 a string, number or boolean comes out. The customer creates it and grants the observer's role
-SELECT on the view only. The observer reads the view, never the base table. Level N2 will add a
-`text_hash` column to this same generator.
+SELECT on the view only. The observer reads the view, never the base table. Level N2 adds a
+`text_hash` column, the sha256 of the text column computed by the database (the text stays there).
 """
+
+from typing import Final
 
 from ctxflow_edge_worker.observe.adapter import Adapter, C1Mapping
 
-__all__ = ["render_view", "view_columns"]
+__all__ = ["TEXT_HASH_COLUMN", "render_view", "view_columns"]
+
+TEXT_HASH_COLUMN: Final = "text_hash"
 
 _SCALARS = "('string', 'number', 'boolean')"
 
@@ -53,10 +57,18 @@ def render_view(adapter: Adapter) -> str:
         f"{_expression(adapter.version_from)} AS version",
         *(f"{_expression(adapter.c1[k])} AS {a}" for k, a in view_columns(adapter).items()),
     ]
+    if adapter.level == "N2":
+        text = _ident(adapter.text_column or "")
+        columns.append(
+            f"encode(sha256(convert_to({text}::text, 'UTF8')), 'hex') AS {TEXT_HASH_COLUMN}"
+        )
     body = ",\n  ".join(columns)
+    exposes = "the chunk id, its version, the C1 keys and sha256(text) computed here"
+    if adapter.level == "N1":
+        exposes = "the chunk id, its version and the C1 keys"
     return (
         f"-- ctxflow observer view for adapter {adapter.config_version} ({adapter.level}).\n"
-        "-- It exposes the chunk id, its version and the C1 keys; no chunk text.\n"
+        f"-- It exposes {exposes}; no chunk text.\n"
         "-- Review it, run it as the table owner, grant the observer role SELECT on it only.\n"
         f"CREATE OR REPLACE VIEW {_ident(adapter.view)} AS\nSELECT\n  {body}\n"
         f"FROM {_ident(adapter.table)};\n"
