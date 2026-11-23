@@ -239,7 +239,7 @@ How it works:
 
 **The worker reads a view, never the table.** `ctxflow-edge-worker observe index --print-view [--adapter NAME]` prints, from the adapter, the SQL of a view that exposes only `id`, `version` and one text column per mapped C1 key (JSON paths are resolved in the view and only a string, number or boolean comes out). The customer reviews it, creates it, and grants the worker's role `SELECT` on **the view only**; the role has no privilege on the base table, so no adapter can reach chunk text. At level N2 the view also has a `text_hash` column: `encode(sha256(convert_to(<text_column>, 'UTF8')), 'hex')` (PostgreSQL 11 or later, no extension). The database computes it, so the text never leaves it, and the customer can read that one line in the reviewed SQL.
 
-An adapter is a declarative YAML file validated by `ctxflow_semconv.adapter_schema()` (`kind: index`): `table` (base table, used only to generate the view), `view`, `id_column`, `version_from`, C1 mapping (`column` / `path` / `regex` / `const`), level, optional `text_column` and a **connection name**. It never holds credentials or code. Adapters are read from a local directory (no signature; signed download comes with the control plane). They are treated as untrusted:
+An adapter is a declarative YAML file validated by `ctxflow_semconv.adapter_schema()` (`kind: index`): `table` (base table, used only to generate the view), `view`, `id_column`, `version_from`, C1 mapping (`column` / `path` / `regex` / `const`), level, optional `text_column` and a **connection name**. It never holds credentials or code. Adapters come from a local directory (no signature) or from the control plane (signed; see *Adapters from the control plane* below). They are treated as untrusted:
 
 - Before each poll the view is resolved (`to_regclass`, same `search_path` as the SELECT) and checked: it must be a view or materialized view (a table is refused), and the columns the observer reads must exist and be text (at N2 this includes `text_hash`). No mapping may use the `text_column`, which is required at N2 and is only used to generate the view.
 - At N2 a `text_hash` that is not 64 lowercase hex characters is dropped and counted in `dropped_values`; the event then has no `ctxflow.observe.text_hash`.
@@ -267,7 +267,8 @@ c1:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR` | required | Directory with the adapter files |
+| `CTXFLOW_WORKER_OBSERVE_ADAPTERS` | `dir` | `dir` (local files) or `control` (the control plane) |
+| `CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR` | required for `dir` | Directory with the adapter files |
 | `CTXFLOW_WORKER_OBSERVE_DSN_<CONNECTION>` | required per connection | DSN of a connection an adapter names. Use a role with `SELECT` only |
 | `CTXFLOW_WORKER_OBSERVE_SOURCE_<CONNECTION>` | required per source connection | Root of the source a `kind: source` adapter names: a directory or a bucket name |
 | `CTXFLOW_WORKER_OBSERVE_STATE_PATH` | `observe-state.sqlite` | SQLite state file; put it on a volume |
@@ -278,6 +279,19 @@ c1:
 **Baseline (`resync`).** If the state file is missing, or the adapter's level (N1 to N2 included), table, columns, C1 mapping, connection or (at N2) text column changed, the observer emits an `insert` with `resync=true` for every existing chunk (and a `delete` with `resync=true` for chunks of an old state that are gone) instead of treating them as new publications; their `observed_at` is only an upper bound. Changes between a lost state and the baseline are not observable.
 
 **Delivery (transactional outbox).** A poll writes its snapshot and its events (attributes, `observed_at`, `since` and `event_id` fixed) to SQLite in one transaction, then delivers them in batches of 512 and deletes each batch only after the exporter took it. Every poll drains the outbox first; if that fails, no new snapshot is read (the poll fails, exit code 1 with `--once`) and nothing is lost. A batch exported but not yet deleted is sent again with the same `event_id`, so the core dedupes. The observer's tracer is always-on (`OTEL_TRACES_SAMPLER` is ignored) and a batch fails if events and spans differ in number. State keys are namespaced `index:<name>`. The snapshot is complete per poll and held in memory: it does not scale to millions of chunks.
+
+### Adapters from the control plane
+
+With `CTXFLOW_WORKER_OBSERVE_ADAPTERS=control`, `observe index` and `observe source` take their adapters from `GET <CTXFLOW_CORE_ENDPOINT>/v1/adapters` (`Authorization: Bearer <CTXFLOW_API_KEY>`, the same endpoint and environment key as the collector; the key is never logged and redirects are not followed). The worker polls every `CTXFLOW_WORKER_OBSERVE_ADAPTERS_POLL_S` seconds (default 60) with `If-None-Match`; `304` changes nothing. Each observer applies only the adapters of its own `kind`, and applies a change in the running loop, without a restart: an adapter that is added is polled from the next turn, a changed one runs with its new `config_version` (a scope change gives a `resync`, as with local files), a removed one is no longer polled (its state is kept).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CTXFLOW_CORE_ENDPOINT` | required | Base URL of ctxflow-core |
+| `CTXFLOW_API_KEY` | required | Environment API key |
+| `CTXFLOW_ADAPTER_PUBLIC_KEY` | required | Ed25519 public key that signs the adapters (PEM, or base64 of the raw 32 bytes). The worker pins it; no key, no start (exit 2) |
+| `CTXFLOW_WORKER_OBSERVE_ADAPTERS_POLL_S` | `60` | Seconds between control plane polls |
+
+Trust model. Only `document` is signed (Ed25519 over the UTF-8 JCS bytes). For each adapter the worker checks `keyId` against the pinned key, verifies the signature, validates the document against the adapter JSON Schema, derives `name`, `kind` and `version` from the document (never from the envelope) and recomputes `config_version`, which must equal the envelope's. An adapter that fails any check is not applied and the previous version of that adapter keeps running; the reason is logged (`adapter rejected`, no secrets) and the other adapters go on. A failed poll (network, HTTP status, bad body) changes nothing. The last good set is saved in the state file (`adapter_set`) and re-verified on start, so a restart with the control plane down runs the last verified adapters; an empty set is not an error in this mode (the observer waits). Rotating the signing key means updating the pin and restarting; versions signed by the old key are then dropped. A connection that an adapter names still needs its `CTXFLOW_WORKER_OBSERVE_DSN_*` / `..._SOURCE_*` variable; without it the adapter is reported as `rejected` at each poll. `--print-view` reads local files only.
 
 ### `observe source` (levels N1 and N2)
 

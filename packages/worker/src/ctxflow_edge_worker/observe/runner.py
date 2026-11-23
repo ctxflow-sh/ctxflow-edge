@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -51,6 +52,7 @@ from ctxflow_edge_worker.observe.emit import (
     rfc3339,
     source_event,
 )
+from ctxflow_edge_worker.observe.feed import ControlFeed, DirFeed, Feed, Kind
 from ctxflow_edge_worker.observe.index import IndexRow, connect_readonly, read_snapshot
 from ctxflow_edge_worker.observe.source import SourceError, read_source, s3_client
 from ctxflow_edge_worker.observe.state import Meta, Queued, StateStore, Stored
@@ -258,6 +260,10 @@ def _poll_source_once(
 
 def print_views(config: ObserveConfig, only: str | None) -> int:
     """Print the view SQL of the adapters (all, or the one named `only`). Needs no database."""
+    if config.adapters_dir is None:
+        raise ConfigError(
+            "--print-view reads local adapter files: set CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR"
+        )
     adapters = [a for a in load_adapters(config.adapters_dir) if only in (None, a.name)]
     if not adapters:
         raise ConfigError("no adapter to print")
@@ -265,40 +271,56 @@ def print_views(config: ObserveConfig, only: str | None) -> int:
     return 0
 
 
+type Adapters = Sequence[Adapter | SourceAdapter]
+type Failures = list[tuple[str, str]]
+type PollFn = Callable[[Adapters, StateStore, ObserveEmitter], Failures]
+
+
 def _run_loop(
-    adapters: Sequence[Adapter | SourceAdapter],
+    make_feed: Callable[[StateStore], Feed],
     config: ObserveConfig,
     stop: threading.Event,
-    poll: Callable[[StateStore, ObserveEmitter], list[tuple[str, str]]],
+    poll: PollFn,
     *,
     once: bool,
 ) -> int:
-    """Open the state and the emitter, call `poll` until `stop` is set (or once), clean up.
+    """Open the state and the emitter, then until `stop` is set (or once): refresh the adapters
+    when the feed is due and `poll` them when the observer interval has passed; clean up.
 
-    `poll` polls every adapter and returns the `(name, reason)` of those that failed.
+    `poll` polls every adapter and returns the `(name, reason)` of those that failed. A control
+    plane feed changes the adapter set between turns (hot apply); a poll always uses the set that
+    was current when it started.
     """
     try:
         store = StateStore(config.state_path)
     except (OSError, sqlite3.Error) as exc:
         raise ConfigError(f"cannot open the state file {config.state_path}: {exc}") from exc
-    emitter = make_emitter()
+    emitter: ObserveEmitter | None = None
     failed = False
-    label = _SOURCE_KIND if isinstance(adapters[0], SourceAdapter) else _KIND
-    _log.info(
-        f"observe {label} started",
-        extra=log_fields(
-            adapters=[a.config_version for a in adapters], interval_s=config.interval_s
-        ),
-    )
     try:
+        feed = make_feed(store)
+        emitter = make_emitter()
+        _log.info(
+            f"observe {feed.kind} started",
+            extra=log_fields(
+                adapters_from=config.adapters_source,
+                adapters=[a.config_version for a in feed.refresh()],
+                interval_s=config.interval_s,
+            ),
+        )
+        next_poll = 0.0
         while not stop.is_set():
-            failures = poll(store, emitter)
-            failed = bool(failures)
+            adapters = feed.refresh()
+            if time.monotonic() >= next_poll:
+                failures = poll(adapters, store, emitter)
+                failed = bool(failures)
+                next_poll = time.monotonic() + config.interval_s
             if once:
                 break
-            stop.wait(config.interval_s)
+            stop.wait(max(0.0, min(next_poll, feed.next_due) - time.monotonic()))
     finally:
-        emitter.shutdown()
+        if emitter is not None:
+            emitter.shutdown()
         store.close()
     return 1 if failed else 0
 
@@ -307,15 +329,18 @@ def run_index(
     worker: WorkerConfig, config: ObserveConfig, stop: threading.Event, once: bool
 ) -> int:
     """Poll every adapter until `stop` is set (or once). Exit code 1 if a poll failed in `once`."""
-    adapters = load_adapters(config.adapters_dir)
-    if not adapters:
-        raise ConfigError(f"{config.adapters_dir}: no index adapter files (*.yaml)")
-    for adapter in adapters:
-        config.dsn(adapter.connection)
 
-    def poll(store: StateStore, emitter: ObserveEmitter) -> list[tuple[str, str]]:
-        failures: list[tuple[str, str]] = []
+    def make_feed(store: StateStore) -> Feed:
+        if config.adapters_source == "control":
+            return ControlFeed(config, "index", store)
+        adapters = _local_adapters(config, "index")
         for adapter in adapters:
+            config.dsn(adapter.connection)
+        return DirFeed("index", adapters)
+
+    def poll(adapters: Adapters, store: StateStore, emitter: ObserveEmitter) -> Failures:
+        failures: Failures = []
+        for adapter in (a for a in adapters if isinstance(a, Adapter)):
             try:
                 _poll_once(adapter, config, store, emitter)
             except ConfigError as exc:  # adapter rejected: the message names columns only
@@ -331,25 +356,30 @@ def run_index(
                 )
         return failures
 
-    return _run_loop(adapters, config, stop, poll, once=once)
+    return _run_loop(make_feed, config, stop, poll, once=once)
 
 
 def run_source(
     worker: WorkerConfig, config: ObserveConfig, stop: threading.Event, once: bool
 ) -> int:
     """Poll every source adapter until `stop` is set (or once). Exit code 1 if a poll failed."""
-    adapters = load_source_adapters(config.adapters_dir)
-    if not adapters:
-        raise ConfigError(f"{config.adapters_dir}: no source adapter files (*.yaml)")
-    for adapter in adapters:
-        config.source_root(adapter.connection)
-    client = s3_client() if any(a.backend == "s3" for a in adapters) else None
+    clients: list[S3Client] = []  # created when the first s3 adapter shows up (it may be hot)
 
-    def poll(store: StateStore, emitter: ObserveEmitter) -> list[tuple[str, str]]:
-        failures: list[tuple[str, str]] = []
+    def make_feed(store: StateStore) -> Feed:
+        if config.adapters_source == "control":
+            return ControlFeed(config, "source", store)
+        adapters = _local_adapters(config, "source")
         for adapter in adapters:
+            config.source_root(adapter.connection)
+        return DirFeed("source", adapters)
+
+    def poll(adapters: Adapters, store: StateStore, emitter: ObserveEmitter) -> Failures:
+        failures: Failures = []
+        for adapter in (a for a in adapters if isinstance(a, SourceAdapter)):
             try:
-                _poll_source_once(adapter, config, store, emitter, client)
+                if adapter.backend == "s3" and not clients:
+                    clients.append(s3_client())
+                _poll_source_once(adapter, config, store, emitter, clients[0] if clients else None)
             except ConfigError as exc:
                 failures.append((adapter.name, "rejected"))
                 _log.error(
@@ -363,4 +393,18 @@ def run_source(
                 )
         return failures
 
-    return _run_loop(adapters, config, stop, poll, once=once)
+    return _run_loop(make_feed, config, stop, poll, once=once)
+
+
+def _local_adapters(config: ObserveConfig, kind: Kind) -> Adapters:
+    """The adapters of `kind` in the local directory; there must be at least one."""
+    if config.adapters_dir is None:
+        raise ConfigError("CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR is required")
+    found: Adapters = (
+        load_adapters(config.adapters_dir)
+        if kind == "index"
+        else load_source_adapters(config.adapters_dir)
+    )
+    if not found:
+        raise ConfigError(f"{config.adapters_dir}: no {kind} adapter files (*.yaml)")
+    return found

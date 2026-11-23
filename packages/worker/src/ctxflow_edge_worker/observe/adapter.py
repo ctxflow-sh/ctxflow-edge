@@ -16,7 +16,14 @@ from jsonschema.exceptions import best_match
 from ctxflow_edge_worker.config import ConfigError
 from ctxflow_edge_worker.observe.jcs import canonical_json
 
-__all__ = ["Adapter", "C1Mapping", "SourceAdapter", "load_adapters", "load_source_adapters"]
+__all__ = [
+    "Adapter",
+    "C1Mapping",
+    "SourceAdapter",
+    "load_adapters",
+    "load_source_adapters",
+    "parse_document",
+]
 
 _SCHEMA: Final[Draft202012Validator] = Draft202012Validator(
     json.loads(adapter_schema().read_text(encoding="utf-8"))
@@ -156,34 +163,42 @@ def _build_source(doc: Mapping[str, object]) -> SourceAdapter:
     )
 
 
-def _validated(path: Path) -> dict[str, object]:
-    """Read one adapter file and check it against the schema. Raises `ConfigError`."""
-    try:
-        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
-        raise ConfigError(f"{path.name}: cannot read adapter: {type(exc).__name__}") from None
+def _validated(doc: object, label: str) -> dict[str, object]:
+    """Check a parsed document against the schema. Raises `ConfigError` naming `label`."""
     try:
         canonical_json(doc)
     except ValueError as exc:
-        raise ConfigError(f"{path.name}: {exc}") from None
+        raise ConfigError(f"{label}: {exc}") from None
     error = best_match(_SCHEMA.iter_errors(doc))
     if error is not None:
         where = ".".join(str(p) for p in error.absolute_path) or "<root>"
-        raise ConfigError(f"{path.name}: {where}: {error.message[:200]}")
+        raise ConfigError(f"{label}: {where}: {error.message[:200]}")
     return _dict(doc)
+
+
+def parse_document(doc: object, label: str) -> Adapter | SourceAdapter:
+    """Validate a parsed adapter document and build the adapter. Raises `ConfigError`.
+
+    `name`, `kind` and `version` come from the document itself; `label` is only for messages.
+    """
+    checked = _validated(doc, label)
+    if checked["kind"] == "source":
+        return _build_source(checked)
+    adapter = _build(checked)
+    mapped = [adapter.id_column, adapter.version_from.column]
+    mapped += [m.column for m in adapter.c1.values()]
+    if adapter.text_column is not None and adapter.text_column in mapped:
+        raise ConfigError(f"{label}: the text column cannot be mapped")
+    return adapter
 
 
 def load_adapter(path: Path) -> Adapter | SourceAdapter:
     """Parse and validate one adapter file. Raises `ConfigError` with the schema violation."""
-    doc = _validated(path)
-    if doc["kind"] == "source":
-        return _build_source(doc)
-    adapter = _build(doc)
-    mapped = [adapter.id_column, adapter.version_from.column]
-    mapped += [m.column for m in adapter.c1.values()]
-    if adapter.text_column is not None and adapter.text_column in mapped:
-        raise ConfigError(f"{path.name}: the text column cannot be mapped")
-    return adapter
+    try:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        raise ConfigError(f"{path.name}: cannot read adapter: {type(exc).__name__}") from None
+    return parse_document(doc, path.name)
 
 
 def _load_all(directory: Path) -> list[Adapter | SourceAdapter]:
