@@ -146,7 +146,7 @@ class ControlClient:
             raise FetchError("control plane answer is too large")
         try:
             parsed: object = json.loads(body)
-        except ValueError:
+        except (ValueError, RecursionError):  # RecursionError: nesting too deep for the parser
             raise FetchError("control plane answer is not JSON") from None
         adapters = parsed.get("adapters") if isinstance(parsed, dict) else None
         if not isinstance(adapters, list):
