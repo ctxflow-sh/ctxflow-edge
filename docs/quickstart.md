@@ -59,6 +59,12 @@ provider.shutdown()  # flush before the process exits
 
 `conversation(id, user_id=..., session_id=..., turn=...)` sets the identity on every span started inside it. Values must be non-empty, at most 256 characters; `turn` is an integer >= 0.
 
+<a id="identity"></a>
+
+### Identity: conversation and user (signal S2)
+
+The core links turns to a conversation and a user through `session.id` (or `gen_ai.conversation.id`) and `user.id` on the spans. `ctxflow_otel.conversation(...)` sets them for every span inside the `with` block. Without them the core still shows the turns (S1), but it cannot group them by conversation or attribute tool calls to a user (metric M4). If your framework already sets these attributes, you do not need `conversation(...)`.
+
 ### Instrument retrieval, tools and the answer (RAG)
 
 The minimal agent shows only a model call. To see which documents the agent retrieved, whether it used them, tool failures and tokens, the turn needs this shape: one trace per user turn, with a root span `agent.turn`, a retriever span, a tool span and a model span. `rag_agent.py` below is a complete example with a fake LLM (about 50 lines). It uses the public constants of `ctxflow_semconv` (imported as `sc`); there are no other helpers.
@@ -202,9 +208,11 @@ export CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"
 curl -s localhost:13133   # {"status":"Server available", ...}
 ```
 
+<a id="usage"></a>
+
 ### Optional: run the edge worker next to the collector
 
-The worker (`ctxflow-edge-worker usage`) scores, inside your network, whether the agent used the context items it retrieved. The collector sends it a copy of the traces **with text**; the worker emits only ids and scores (`ctxflow.usage`), and the text never goes to ctxflow. The collector sends the core the usual copy without text. This is optional: without the worker config the collector works as above.
+The worker (`ctxflow-edge-worker usage`) scores, inside your network, whether the agent used the context items it retrieved. Its `ctxflow.usage` spans are signal **S7**: without it the core shows no "used" figures and no `context_ignored` omissions. The collector sends it a copy of the traces **with text**; the worker emits only ids and scores (`ctxflow.usage`), and the text never goes to ctxflow. The collector sends the core the usual copy without text. This is optional: without the worker config the collector works as above.
 
 Both run on one private network, with the worker **not published** (it receives raw prompts and documents and has no authentication). Save this as `docker-compose.yml` (it is `examples/compose/docker-compose.yml` of the repository, which also documents an optional `build:` for repository checkouts) and set `CTXFLOW_TAG` to use another image tag (default `0.2.0`):
 
@@ -283,11 +291,41 @@ Two optional processes of the edge worker watch **your** systems and tell the co
 | Observer | Command | Watches | Unlocks in the core |
 |---|---|---|---|
 | **Source observer** (`S10`) | `ctxflow-edge-worker observe source` | A directory or S3 bucket of original documents | C6 source freshness (`stale_context` omissions). Needs level N2 (sha256 of the original) |
-| **Index observer** (`S4`) | `ctxflow-edge-worker observe index` | A Postgres/pgvector table of chunks, through a view you review | C4 index validity; optionally declares `ctxflow.source_hash` for the items |
+| **Index observer** (`S9`) | `ctxflow-edge-worker observe index` | A Postgres/pgvector table of chunks, through a view you review | C4 index validity; optionally declares `ctxflow.source_hash` for the items |
+
+Each observer works at a **level**. The level decides what it can see and which views of the core need it: see [Observer levels](#observer-levels).
 
 C6 needs both sides to know the hash: the source observer at N2 publishes the hash of each original, and each retrieved item carries its `ctxflow.source_hash` (section "Source identity" above). Each observer needs an **adapter**: a small YAML file that names a connection, never a credential. The adapters come from the ctxflow core (signed, applied without a restart) or from local files (below). The reference of every setting is in the README of the `ctxflow-edge-worker` package; everything you need to run them is here.
 
 Both observers send their spans with the OTLP exporter, so give them `OTEL_EXPORTER_OTLP_ENDPOINT` (the collector, as for the usage worker). They keep a small SQLite state file (what they saw, and an outbox of events not yet delivered): put it on a volume. If it is lost, the observer takes a new baseline (`resync`), and C6/C4 for the time in between stay `unknown` or `ambiguous`. The image writes it to `/var/lib/ctxflow/observe-state.sqlite` by default (`CTXFLOW_WORKER_OBSERVE_STATE_PATH`); run **one state volume per observer process**.
+
+<a id="observer-levels"></a>
+
+### Observer levels: N1 and N2
+
+Set `level:` in the adapter. At N1 an index observer cannot see a text change that keeps the same version, and a source observer cannot compare content, only versions. N2 costs a read of the content inside your network (the worker hashes it; only the hash leaves). N1 reads metadata only.
+
+| | N1 | N2 |
+|---|---|---|
+| **Index observer** (`S9`) sees | chunk ids, `ctxflow.source_id` and `ctxflow.source_version` (C1), inserts, updates and deletes | N1 plus a hash of each chunk text (`text_hash`, computed by the database in the view; the text never leaves) |
+| **Source observer** (`S10`) sees | version of each document (ETag, or modification time and size) | N1 plus the `sha256` of the original file (`source_hash`) |
+
+What each view of the core needs:
+
+| In the core | N1 | N2 |
+|---|---|---|
+| Index health: C1 coverage and adds/deletes per day | yes (index N1) | yes |
+| Index health: ID stability | partial: compares version only | yes (index N2: re-ingestion of an unchanged text is detected) |
+| Index health: lag source to index | deletions only (needs S9 history); inserts and updates are not measured | all changes, if the index declares `ctxflow.source_hash` (else `partial`, or `unavailable` if none can be measured) |
+| Sources: last version, when it changed, deleted in source but still indexed | yes | yes |
+| Sources: index up to date (needs S9) | live sources: `unknown`; deleted sources: yes (all chunks gone or not) | yes, if the index declares `ctxflow.source_hash` |
+| C6 source freshness (`stale_context` omissions) | live sources: `unknown`; an observed deletion gives `stale` (`source_deleted`) | yes, with `ctxflow.source_hash` on the item (span or index) |
+| C4 index validity | yes (S4 and S9) | yes |
+| Never retrieved (S4 and S9) | yes | yes; `partial` if the retrieved ids or the S4 coverage (whole environment) are incomplete; `unavailable` with no live chunks or no retrieved id matching the index |
+
+C6 can also be `ambiguous` when the polling window leaves the order of a change and a retrieval open, at either level.
+
+Rule of thumb: run the **source observer at N2** (it unlocks C6 for live sources, the lag of changes and "index up to date"), and the index observer at N1 or N2 according to whether you need the ID stability check. In the core, the Signals page shows which signals arrive and what each one unlocks.
 
 <a id="observer-compose"></a>
 
