@@ -37,5 +37,17 @@ services:
     environment:
       CTXFLOW_WORKER_USAGE_HOST: 0.0.0.0   # reachable inside the compose network only
       OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318   # ctxflow.usage spans go back to the collector
+      # Only for the healthcheck below (`ctxflow-edge-worker check`): the collector image has no
+      # shell, so the check runs here and probes the core with the collector's URL and key.
+      CTXFLOW_CORE_ENDPOINT: ${CTXFLOW_CORE_ENDPOINT:?set the core URL}
+      CTXFLOW_API_KEY: ${CTXFLOW_API_KEY:?set the project key}
+    # Unhealthy when the core is unreachable or rejects the key (401): the collector itself keeps
+    # saying "available" while it drops every batch. See docs/quickstart.md, Troubleshooting.
+    healthcheck:
+      test: ["CMD", "ctxflow-edge-worker", "check"]
+      interval: 30s
+      timeout: 10s
+      retries: 2
+      start_period: 10s
     mem_limit: 512m
     # No `ports:` on purpose: the worker receives raw prompts and documents and has no auth.

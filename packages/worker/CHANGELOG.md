@@ -2,6 +2,16 @@
 
 All notable changes to `ctxflow-edge-worker`. It is not published on PyPI: the container image `ghcr.io/oscarrollo/ctxflow-edge-worker` carries the version as its tag. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `ctxflow-edge-worker check`: probes the core with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` (healthcheck: unreachable core or rejected key exit 1).
+
+### Changed
+
+- The warning for spans without text names `CTXFLOW_CUSTODY=collector`.
+
 ## [0.2.0] - 2026-11-24
 
 ### Added
