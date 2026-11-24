@@ -19,6 +19,8 @@ from ctxflow_semconv import (
     CUSTODY_LEN_PREFIX,
     CUSTODY_STATUS_DESCRIPTION_LEN,
     GEN_AI_CONVERSATION_ID,
+    GEN_AI_OPERATION,
+    OPERATION_INVOKE_AGENT,
     RETRIEVAL_SPAN,
     SESSION_ID,
     TURN,
@@ -38,6 +40,14 @@ _RETRIEVAL_KINDS: Final = frozenset({"RETRIEVER", "RERANKER"})
 _NON_ANSWER_KINDS: Final = frozenset({"RETRIEVER", "RERANKER", "TOOL", "EMBEDDING"})
 _KIND_KEY: Final = "openinference.span.kind"
 _TURN_KINDS: Final = frozenset({"LLM", "CHAIN", "AGENT"})
+# OTel GenAI `gen_ai.operation.name` of a retrieval, and of the spans that make a turn when stripped.
+_GENAI_RETRIEVAL_OP: Final = "retrieval"
+_GENAI_TURN_OPS: Final = frozenset(
+    {"chat", "text_completion", "generate_content", OPERATION_INVOKE_AGENT}
+)
+# OpenLLMetry `llm.request.type` of a model call.
+_OLL_TYPE_KEY: Final = "llm.request.type"
+_OLL_TURN_TYPES: Final = frozenset({"chat", "completion"})
 MAX_IDENTITY_LEN: Final = 256
 _RECORD_OVERHEAD: Final = 400
 _DOC_OVERHEAD: Final = 200
@@ -232,6 +242,7 @@ def extract(span: RawSpan) -> SpanRecord:
     kind = attrs.get(_KIND_KEY)
     identity, identity_dropped = _identity(attrs)
     output_value = _output_value(attrs)
+    operation = attrs.get(GEN_AI_OPERATION)
     stripped = (
         _custody_marked(attrs)
         and answer is None
@@ -244,12 +255,22 @@ def extract(span: RawSpan) -> SpanRecord:
         end_ns=span.end_ns,
         remote_parent=span.remote_parent,
         is_agent=span.name == AGENT_TURN_SPAN,
-        is_retrieval=bool(docs) or kind in _RETRIEVAL_KINDS or span.name == RETRIEVAL_SPAN,
+        is_retrieval=(
+            bool(docs)
+            or kind in _RETRIEVAL_KINDS
+            or span.name == RETRIEVAL_SPAN
+            or operation == _GENAI_RETRIEVAL_OP
+        ),
         llm_answer=answer,
         output_value=output_value,
         docs=tuple(docs),
         identity=identity,
         identity_dropped=identity_dropped,
         content_stripped=stripped,
-        stripped_turn_kind=stripped and kind in _TURN_KINDS,
+        stripped_turn_kind=stripped
+        and (
+            kind in _TURN_KINDS
+            or operation in _GENAI_TURN_OPS
+            or attrs.get(_OLL_TYPE_KEY) in _OLL_TURN_TYPES
+        ),
     )
