@@ -21,7 +21,8 @@ def run(worker: WorkerConfig, config: UsageConfig, stop: threading.Event) -> int
     """
     try:
         provider = init_pipeline()
-        service = UsageService(config, UsageEmitter(provider.get_tracer("ctxflow.edge.usage")).emit)
+        emitter = UsageEmitter(provider.get_tracer("ctxflow.edge.usage"))
+        service = UsageService(config, emitter.emit, emitter.emit_not_evaluated)
         server = make_server(config, service)
     except OSError as exc:
         raise ConfigError(f"cannot listen on {config.host}:{config.port}: {exc.strerror}") from exc

@@ -6,7 +6,7 @@ from ctxflow_edge_worker.usage.buffer import ReadyTrace
 from ctxflow_edge_worker.usage.extract import Doc, Identity, SpanRecord
 from ctxflow_edge_worker.usage.score import ItemScore, score_items
 
-__all__ = ["TurnUsage", "evaluate_trace"]
+__all__ = ["NotEvaluated", "TurnUsage", "evaluate_trace", "not_evaluated_no_text"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +21,16 @@ class TurnUsage:
     complete: bool
     expected_retrievals: int
     found_retrievals: int
+
+
+@dataclass(frozen=True, slots=True)
+class NotEvaluated:
+    """A turn the worker could not score because its text was removed before it. No text kept."""
+
+    trace_id: str
+    parent_span_id: str
+    identity: Identity
+    skipped_items: int
 
 
 def _merge_docs(docs: list[Doc]) -> dict[str, Doc]:
@@ -101,4 +111,27 @@ def evaluate_trace(ready: ReadyTrace, threshold: float) -> TurnUsage | None:
         ),
         expected_retrievals=len(retrievals),
         found_retrievals=found,
+    )
+
+
+def not_evaluated_no_text(ready: ReadyTrace, usage: TurnUsage | None) -> NotEvaluated | None:
+    """The turn as "not evaluated: no text", or `None` when it was evaluated or has text.
+
+    A turn qualifies when a span of the trace had its content removed (`content_stripped`) and
+    the evaluation produced no scored item (`usage` is `None` or has no items).
+    """
+    if usage is not None and usage.items:
+        return None
+    records = list(ready.state.spans.values())
+    if not any(r.content_stripped for r in records):
+        return None
+    root = ready.root
+    anchor = root or max(records, key=lambda r: r.end_ns, default=None)
+    if anchor is None:
+        return None
+    return NotEvaluated(
+        trace_id=ready.state.trace_id,
+        parent_span_id=anchor.span_id,
+        identity=_identity(records, root),
+        skipped_items=len(_merge_docs([d for r in records for d in r.docs])),
     )

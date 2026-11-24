@@ -33,6 +33,15 @@ attributes:
     key: ctxflow.usage.found_retrievals
     type: int
     brief: Retrieval spans of the turn whose item text the usage evaluator found (spans with no items count as found).
+  - name: USAGE_NOT_EVALUATED
+    key: ctxflow.usage.not_evaluated
+    type: string
+    enum: UsageNotEvaluated
+    brief: Why the worker could not evaluate the turn. The span then has no scores and no method, and the turn counts as not assessed.
+  - name: USAGE_SKIPPED_ITEMS
+    key: ctxflow.usage.skipped_items
+    type: int
+    brief: Retrieved items of a turn that was not evaluated (ids seen, text missing).
 values:
   - name: USAGE_METHOD_LEXICAL
     value: lexical-overlap-v1
@@ -42,6 +51,12 @@ spans:
     value: ctxflow.usage
     brief: Span emitted by the usage evaluator after each turn.
 enums:
+  - name: UsageNotEvaluated
+    brief: Reasons a usage span reports that the turn was not evaluated.
+    members:
+      - name: NO_TEXT
+        value: no_text
+        brief: The text was removed before it reached the worker (custody in the SDK); set CTXFLOW_CUSTODY=collector.
   - name: OmissionKind
     brief: Observable context omissions computed from traces.
     members:

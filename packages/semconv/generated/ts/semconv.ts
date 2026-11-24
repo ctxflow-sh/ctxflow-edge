@@ -223,11 +223,24 @@ export const USAGE_EXPECTED_RETRIEVALS = "ctxflow.usage.expected_retrievals";
 /** Retrieval spans of the turn whose item text the usage evaluator found (spans with no items count as found). */
 export const USAGE_FOUND_RETRIEVALS = "ctxflow.usage.found_retrievals";
 
+/** Why the worker could not evaluate the turn. The span then has no scores and no method, and the turn counts as not assessed. */
+export const USAGE_NOT_EVALUATED = "ctxflow.usage.not_evaluated";
+
+/** Retrieved items of a turn that was not evaluated (ids seen, text missing). */
+export const USAGE_SKIPPED_ITEMS = "ctxflow.usage.skipped_items";
+
 /** Usage method for chunks. */
 export const USAGE_METHOD_LEXICAL = "lexical-overlap-v1";
 
 /** Span emitted by the usage evaluator after each turn. */
 export const USAGE_SPAN_NAME = "ctxflow.usage";
+
+/** Reasons a usage span reports that the turn was not evaluated. */
+export const UsageNotEvaluated = {
+  /** The text was removed before it reached the worker (custody in the SDK); set CTXFLOW_CUSTODY=collector. */
+  NO_TEXT: "no_text",
+} as const;
+export type UsageNotEvaluated = (typeof UsageNotEvaluated)[keyof typeof UsageNotEvaluated];
 
 /** Observable context omissions computed from traces. */
 export const OmissionKind = {
@@ -643,8 +656,10 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.usage.expected_retrievals",
   "ctxflow.usage.found_retrievals",
   "ctxflow.usage.method",
+  "ctxflow.usage.not_evaluated",
   "ctxflow.usage.record_ids",
   "ctxflow.usage.scores",
+  "ctxflow.usage.skipped_items",
   "ctxflow.usage.stale_records",
   "ctxflow.usage.threshold",
   "ctxflow.usage.unknown_records",

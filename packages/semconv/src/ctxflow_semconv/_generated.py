@@ -111,8 +111,10 @@ __all__ = [
     "USAGE_METHOD",
     "USAGE_METHOD_LEXICAL",
     "USAGE_METHOD_VALUE_MATCH",
+    "USAGE_NOT_EVALUATED",
     "USAGE_RECORD_IDS",
     "USAGE_SCORES",
+    "USAGE_SKIPPED_ITEMS",
     "USAGE_SPAN_NAME",
     "USAGE_STALE_RECORDS",
     "USAGE_THRESHOLD",
@@ -120,6 +122,7 @@ __all__ = [
     "USAGE_USED_CHUNK_IDS",
     "USAGE_USED_RECORD_IDS",
     "USER_ID",
+    "UsageNotEvaluated",
 ]
 
 # --- C1: Source identity and version (ingest spans and chunk metadata) ---
@@ -312,10 +315,23 @@ USAGE_EXPECTED_RETRIEVALS: Final[str] = "ctxflow.usage.expected_retrievals"
 # Retrieval spans of the turn whose item text the usage evaluator found (spans with no items
 # count as found).
 USAGE_FOUND_RETRIEVALS: Final[str] = "ctxflow.usage.found_retrievals"
+# Why the worker could not evaluate the turn. The span then has no scores and no method, and the
+# turn counts as not assessed.
+USAGE_NOT_EVALUATED: Final[str] = "ctxflow.usage.not_evaluated"
+# Retrieved items of a turn that was not evaluated (ids seen, text missing).
+USAGE_SKIPPED_ITEMS: Final[str] = "ctxflow.usage.skipped_items"
 # Usage method for chunks.
 USAGE_METHOD_LEXICAL: Final[str] = "lexical-overlap-v1"
 # Span emitted by the usage evaluator after each turn.
 USAGE_SPAN_NAME: Final[str] = "ctxflow.usage"
+
+
+class UsageNotEvaluated(StrEnum):
+    """Reasons a usage span reports that the turn was not evaluated."""
+
+    # The text was removed before it reached the worker (custody in the SDK); set
+    # CTXFLOW_CUSTODY=collector.
+    NO_TEXT = "no_text"
 
 
 class OmissionKind(StrEnum):
@@ -997,8 +1013,10 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.usage.expected_retrievals",
     "ctxflow.usage.found_retrievals",
     "ctxflow.usage.method",
+    "ctxflow.usage.not_evaluated",
     "ctxflow.usage.record_ids",
     "ctxflow.usage.scores",
+    "ctxflow.usage.skipped_items",
     "ctxflow.usage.stale_records",
     "ctxflow.usage.threshold",
     "ctxflow.usage.unknown_records",

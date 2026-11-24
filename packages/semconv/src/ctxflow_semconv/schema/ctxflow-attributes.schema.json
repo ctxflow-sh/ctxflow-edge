@@ -235,6 +235,17 @@
       "description": "Retrieval spans of the turn whose item text the usage evaluator found (spans with no items count as found).",
       "type": "integer"
     },
+    "ctxflow.usage.not_evaluated": {
+      "description": "Why the worker could not evaluate the turn. The span then has no scores and no method, and the turn counts as not assessed.",
+      "type": "string",
+      "enum": [
+        "no_text"
+      ]
+    },
+    "ctxflow.usage.skipped_items": {
+      "description": "Retrieved items of a turn that was not evaluated (ids seen, text missing).",
+      "type": "integer"
+    },
     "ctxflow.observe.source": {
       "description": "Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1).",
       "type": "string"
@@ -427,8 +438,10 @@
           "ctxflow.usage.expected_retrievals",
           "ctxflow.usage.found_retrievals",
           "ctxflow.usage.method",
+          "ctxflow.usage.not_evaluated",
           "ctxflow.usage.record_ids",
           "ctxflow.usage.scores",
+          "ctxflow.usage.skipped_items",
           "ctxflow.usage.stale_records",
           "ctxflow.usage.threshold",
           "ctxflow.usage.unknown_records",

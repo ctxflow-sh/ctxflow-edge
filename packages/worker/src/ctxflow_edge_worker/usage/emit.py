@@ -12,11 +12,14 @@ from ctxflow_semconv import (
     USAGE_EXPECTED_RETRIEVALS,
     USAGE_FOUND_RETRIEVALS,
     USAGE_METHOD,
+    USAGE_NOT_EVALUATED,
     USAGE_SCORES,
+    USAGE_SKIPPED_ITEMS,
     USAGE_SPAN_NAME,
     USAGE_THRESHOLD,
     USAGE_USED_CHUNK_IDS,
     USER_ID,
+    UsageNotEvaluated,
 )
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
@@ -31,7 +34,8 @@ from opentelemetry.trace import (
 )
 from opentelemetry.util.types import AttributeValue
 
-from ctxflow_edge_worker.usage.evaluate import TurnUsage
+from ctxflow_edge_worker.usage.evaluate import NotEvaluated, TurnUsage
+from ctxflow_edge_worker.usage.extract import Identity
 from ctxflow_edge_worker.usage.score import METHOD
 
 __all__ = ["UsageEmitter", "init_pipeline"]
@@ -52,10 +56,6 @@ class UsageEmitter:
 
     def emit(self, usage: TurnUsage) -> None:
         """Emit the span. Attributes: ids, scores, used flags, method, threshold, complete."""
-        parent = SpanContext(
-            int(usage.trace_id, 16), int(usage.parent_span_id, 16), True, TraceFlags(1)
-        )
-        context = trace.set_span_in_context(NonRecordingSpan(parent))
         attrs: dict[str, AttributeValue] = {
             USAGE_CHUNK_IDS: [i.item_id for i in usage.items],
             USAGE_SCORES: [i.score for i in usage.items],
@@ -66,7 +66,30 @@ class UsageEmitter:
             USAGE_EXPECTED_RETRIEVALS: usage.expected_retrievals,
             USAGE_FOUND_RETRIEVALS: usage.found_retrievals,
         }
-        ident = usage.identity
+        error = None if usage.complete else "usage incomplete"
+        self._emit_span(usage.trace_id, usage.parent_span_id, usage.identity, attrs, error)
+
+    def emit_not_evaluated(self, turn: NotEvaluated) -> None:
+        """Emit a span that says the turn was not evaluated (text removed before the worker).
+
+        No scores and no method: the core counts the turn apart and never as assessed.
+        """
+        attrs: dict[str, AttributeValue] = {
+            USAGE_NOT_EVALUATED: UsageNotEvaluated.NO_TEXT.value,
+            USAGE_SKIPPED_ITEMS: turn.skipped_items,
+        }
+        self._emit_span(turn.trace_id, turn.parent_span_id, turn.identity, attrs, None)
+
+    def _emit_span(
+        self,
+        trace_id: str,
+        parent_span_id: str,
+        ident: Identity,
+        attrs: dict[str, AttributeValue],
+        error: str | None,
+    ) -> None:
+        parent = SpanContext(int(trace_id, 16), int(parent_span_id, 16), True, TraceFlags(1))
+        context = trace.set_span_in_context(NonRecordingSpan(parent))
         if ident.session_id:
             attrs[SESSION_ID] = ident.session_id
             attrs[GEN_AI_CONVERSATION_ID] = ident.session_id
@@ -82,5 +105,5 @@ class UsageEmitter:
             record_exception=False,
             set_status_on_exception=False,
         ) as span:
-            if not usage.complete:
-                span.set_status(Status(StatusCode.ERROR, "usage incomplete"))
+            if error is not None:
+                span.set_status(Status(StatusCode.ERROR, error))
