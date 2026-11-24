@@ -10,7 +10,7 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ### Changed
 
-- Dependency `ctxflow-semconv>=0.2,<0.3` (was `>=0.1,<0.2`), so it installs with `ctxflow-semconv` 0.2.0. No change in code or API.
+- Dependency `ctxflow-semconv>=0.2,<0.3` (was `>=0.1,<0.2`), so it installs with `ctxflow-semconv` 0.2.0.
 
 ## [0.2.0] - 2026-11-22
 
