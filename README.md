@@ -171,7 +171,7 @@ Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `param
 
 ## Custody in `ctxflow-otel`
 
-`init()`, `ctxflow-instrument` and `attach()` wrap the exporter in `CustodySpanExporter` (on by default; `CTXFLOW_CUSTODY=collector` disables it (`off` is the old name) when a ctxflow collector in your network strips the content). Every span is rebuilt just before export, so no content attribute leaves the process:
+`init()`, `ctxflow-instrument` and `attach()` wrap the exporter in `CustodySpanExporter` (on by default; `CTXFLOW_CUSTODY=collector` disables it (`off` is the old name; ignored when the exporter carries a ctxflow key or points at `*.ctxflow.sh`) when a ctxflow collector in your network strips the content). Every span is rebuilt just before export, so no content attribute leaves the process:
 
 | Attribute kind (from the dialect maps) | What is sent |
 |---|---|

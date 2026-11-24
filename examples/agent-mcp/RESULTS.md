@@ -25,8 +25,8 @@ conversation id. Paths:
 - `direct`: app -> stub. SDK custody alone with the default config (SMART 3).
 - `collector`: app -> real `ctxflow-collector` (gateway config + generated custody,
   `CTXFLOW_HMAC_KEY` set) -> stub. Both custodies active.
-- `collector-only`: as `collector` but the apps run with `CTXFLOW_CUSTODY=collector`: proves the
-  collector custody alone.
+- `collector-only`: as `collector` but the apps run with `CTXFLOW_CUSTODY=off`: proves the
+  collector custody alone. (Run with `CTXFLOW_CUSTODY=off`, now an alias of `CTXFLOW_CUSTODY=collector`; the results are unchanged.)
 
 Transports: stdio, and HTTP streamable (server started with `--http` on a free port). Levels: 0
 lines (`ctxflow-instrument python client.py`, the server too) and `--init`.
@@ -54,7 +54,7 @@ covered too).
 | collector-only / http / 0 lines | 5/5 | 5/5 | yes | 0 | 5/5 | 0 (4232 B) | PASS |
 | collector-only / http / --init | 5/5 | 5/5 | yes | 0 | 5/5 | 0 (4160 B) | PASS |
 
-Negative control: the same scenario run directly to the stub with `CTXFLOW_CUSTODY=collector` FAILS
+Negative control: the same scenario run directly to the stub with `CTXFLOW_CUSTODY=off` FAILS
 (5 custody mismatches, content keys at core, marker found 5x in the raw bytes).
 
 Integration lines (counted with manual `# ctxflow` markers in the source, active only with

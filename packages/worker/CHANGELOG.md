@@ -2,20 +2,12 @@
 
 All notable changes to `ctxflow-edge-worker`. It is not published on PyPI: the container image `ghcr.io/oscarrollo/ctxflow-edge-worker` carries the version as its tag. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 
-## [Unreleased]
-
-### Added
-
-- `ctxflow-edge-worker check`: probes the core with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` (healthcheck: unreachable core or rejected key exit 1).
-
-### Changed
-
-- The warning for spans without text names `CTXFLOW_CUSTODY=collector`.
-
 ## [0.2.0] - 2026-11-24
 
 ### Added
 
+- `ctxflow-edge-worker check`: probes the core with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` (healthcheck: unreachable core, rejected key or an endpoint that is not the core exit 1). The compose example uses it as the `worker` healthcheck.
+- The warning for spans without text names `CTXFLOW_CUSTODY=collector` (the SDK setting that lets the text reach your collector; see ctxflow-otel).
 - `usage` subcommand: OTLP receiver that scores, inside your network, whether the agent used the retrieved context (`lexical-overlap-v1`), with a bounded trace buffer. Only ids and scores leave the worker.
 - `observe index`: index observer (signal S4) for a Postgres/pgvector table through a view you review, at levels N1 and N2; SQLite state with resync baseline, transactional outbox, `--print-view`.
 - `observe source`: source observer (signal S10) for a directory or an S3 bucket, at levels N1 and N2 (`source.version` spans).

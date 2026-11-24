@@ -20,6 +20,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.custody import CustodySpanExporter
+from ctxflow_otel.guard import keep_custody
 from ctxflow_otel.identity import IdentityProcessor
 
 __all__ = [
@@ -75,11 +76,12 @@ def configure_sdk(config: Config) -> None:
 def custody_processor_factory(config: Config) -> Callable[[SpanExporter], SpanProcessor]:
     """Build the `export_span_processor` factory: a batch processor over the custody exporter.
 
-    With custody off it is a plain `BatchSpanProcessor`.
+    With `CTXFLOW_CUSTODY=collector` (`config.custody` false) it is a plain `BatchSpanProcessor`,
+    unless the exporter sends to ctxflow itself (see `guard.keep_custody`): then custody stays on.
     """
 
     def factory(exporter: SpanExporter) -> SpanProcessor:
-        if config.custody:
+        if config.custody or keep_custody(exporter):
             key = config.hmac_key.encode("utf-8") if config.hmac_key else None
             exporter = CustodySpanExporter(exporter, key)
         return BatchSpanProcessor(exporter)
@@ -104,11 +106,6 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
         if explicit is not None and not isinstance(explicit, Config):
             raise TypeError(f"ctxflow_config must be a Config, got {type(explicit).__name__}")
         config = explicit or Config.from_env()
-        if not config.custody:
-            _log.warning(
-                "CTXFLOW_CUSTODY=collector: the SDK does not remove content. Export only to a "
-                "ctxflow collector in your network, which strips it before ctxflow-core"
-            )
         propagators = os.environ.get("OTEL_PROPAGATORS")
         if propagators is not None and "baggage" not in {
             p.strip().lower() for p in propagators.split(",")

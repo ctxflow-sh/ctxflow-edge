@@ -42,7 +42,9 @@ services:
       CTXFLOW_CORE_ENDPOINT: ${CTXFLOW_CORE_ENDPOINT:?set the core URL}
       CTXFLOW_API_KEY: ${CTXFLOW_API_KEY:?set the project key}
     # Unhealthy when the core is unreachable or rejects the key (401): the collector itself keeps
-    # saying "available" while it drops every batch. See docs/quickstart.md, Troubleshooting.
+    # saying "available" while it drops every batch. This is readiness, not liveness: use it for
+    # alerts, never to restart the worker (a restart does not fix a key or the network).
+    # See docs/quickstart.md, Troubleshooting.
     healthcheck:
       test: ["CMD", "ctxflow-edge-worker", "check"]
       interval: 30s
