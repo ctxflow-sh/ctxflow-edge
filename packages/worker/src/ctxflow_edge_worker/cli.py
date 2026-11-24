@@ -8,6 +8,7 @@ import threading
 from collections.abc import Sequence
 from types import FrameType
 
+from ctxflow_edge_worker.check import run_check
 from ctxflow_edge_worker.config import ConfigError, ObserveConfig, UsageConfig, WorkerConfig
 from ctxflow_edge_worker.logs import configure_logging, log_fields
 from ctxflow_edge_worker.observe import runner as observe_runner
@@ -53,6 +54,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         description="ctxflow edge worker. Configuration comes from CTXFLOW_WORKER_* variables.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser(
+        "check",
+        help="exit 0 when the core answers and accepts CTXFLOW_API_KEY (compose healthcheck)",
+    )
     sub.add_parser("usage", help="score whether answers use the context items they retrieved")
     observe = sub.add_parser(
         "observe", help="observe the customer's index and sources (no content)"
@@ -72,6 +77,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     source.add_argument("--once", action="store_true", help="poll once and exit")
     args = parser.parse_args(argv)
     try:
+        if str(args.command) == "check":
+            return run_check()
         worker = WorkerConfig.from_env()
         configure_logging(worker.log_level)
         if str(args.command) == "observe" and str(args.target) == "source":

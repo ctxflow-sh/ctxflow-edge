@@ -4,7 +4,7 @@ Everything of ctxflow that runs in the customer's environment: semantic conventi
 
 ## Start here
 
-Customer? Go to **[docs/quickstart.md](docs/quickstart.md)**. It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector and the edge worker (binary or Docker), the index and source observers (Docker compose example included), networking, `CTXFLOW_CUSTODY=off` for usage analytics, and troubleshooting. The sections below are reference (collector, conventions, SDK, custody, worker settings); the last one, **Development**, is for contributors.
+Customer? Go to **[docs/quickstart.md](docs/quickstart.md)**. It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector and the edge worker (binary or Docker), the index and source observers (Docker compose example included), networking, `CTXFLOW_CUSTODY=collector` for usage analytics, and troubleshooting. The sections below are reference (collector, conventions, SDK, custody, worker settings); the last one, **Development**, is for contributors.
 
 ## Collector (reference)
 
@@ -102,7 +102,7 @@ ctxflow_otel.init()  # idempotent; returns the TracerProvider
 ctxflow_otel.attach(provider)  # idempotent per provider
 ```
 
-**Collector option.** Point the endpoint at the ctxflow collector (see [Collector](#collector-reference)) to get a second custody layer in your network. Keep `CTXFLOW_CUSTODY` on (default) unless you also run the edge worker route: usage analytics needs the text to reach the worker, so set `CTXFLOW_CUSTODY=off` in the app, only when it exports to your own collector in a private network (see [docs/quickstart.md](docs/quickstart.md), section 4A).
+**Collector option.** Point the endpoint at the ctxflow collector (see [Collector](#collector-reference)) to get a second custody layer in your network. Keep `CTXFLOW_CUSTODY` on (default) unless you also run the edge worker route: usage analytics needs the text to reach the worker, so set `CTXFLOW_CUSTODY=collector` in the app, only when it exports to your own collector in a private network (see [docs/quickstart.md](docs/quickstart.md), section 4A).
 
 **Custody guarantee.** With custody on (default), prompts, completions, messages, document text and tool arguments and results never leave the process towards ctxflow: only their length (and an HMAC if you set a key) is sent. This holds at all three levels. Details and limits: [Custody in `ctxflow-otel`](#custody-in-ctxflow-otel).
 
@@ -116,7 +116,7 @@ Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CTXFLOW_CUSTODY` | `on` | Content custody on/off (see below) |
+| `CTXFLOW_CUSTODY` | `on` | `on`, or `collector` to leave the content to your ctxflow collector (see below); other values raise `ValueError` |
 | `CTXFLOW_HMAC_KEY` | unset | Secret used to hash content under custody |
 | `CTXFLOW_DETERMINISTIC_IDS` | `off` | Deterministic chunk ids in the ingestion extras |
 | `CTXFLOW_SOURCE_VERSION` | unset | Default source version of ingested documents |
@@ -171,7 +171,7 @@ Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `param
 
 ## Custody in `ctxflow-otel`
 
-`init()`, `ctxflow-instrument` and `attach()` wrap the exporter in `CustodySpanExporter` (on by default; `CTXFLOW_CUSTODY=off` disables it when a ctxflow collector in your network strips the content). Every span is rebuilt just before export, so no content attribute leaves the process:
+`init()`, `ctxflow-instrument` and `attach()` wrap the exporter in `CustodySpanExporter` (on by default; `CTXFLOW_CUSTODY=collector` disables it (`off` is the old name; ignored when the exporter carries a ctxflow key or points at `*.ctxflow.sh`) when a ctxflow collector in your network strips the content). Every span is rebuilt just before export, so no content attribute leaves the process:
 
 | Attribute kind (from the dialect maps) | What is sent |
 |---|---|
@@ -187,7 +187,7 @@ Guarantee: everything that reaches ctxflow went through the custody. ctxflow doe
 
 ## Edge worker (`ctxflow-edge-worker`)
 
-One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Subcommands: `usage`, `observe index` and `observe source`. Its own README (`packages/worker/README.md`) is the short reference for the customer. The image (Python slim, non-root user 10001; the Dockerfile is `packages/worker/Dockerfile`) is on GHCR (`ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0`, amd64 and arm64) or you can build it from the repository root:
+One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Subcommands: `usage`, `check` (healthcheck of the core connection), `observe index` and `observe source`. Its own README (`packages/worker/README.md`) is the short reference for the customer. The image (Python slim, non-root user 10001; the Dockerfile is `packages/worker/Dockerfile`) is on GHCR (`ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0`, amd64 and arm64) or you can build it from the repository root:
 
 ```sh
 docker build -f packages/worker/Dockerfile -t ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0 .
@@ -231,7 +231,7 @@ How it works:
 - **Turn = trace.** The root is the span with no parent in the trace, a remote parent, or (as fallback) an AGENT span, so traces continued from another service work. The answer is the root's plain-text `output.value`; if that is JSON (often a whole agent state, which would inflate scores) or missing, the output of the last model span (`llm.output_messages.*`, `gen_ai.output.messages`, `gen_ai.completion.*`). Items are the `retrieval.documents.*` and `reranker.output_documents.*` entries (OpenInference) and `gen_ai.retrieval.documents` (OTel GenAI) with an id and a text, deduplicated by id. Limits: a trace that holds several user turns, or several parallel LLM calls, is scored as one turn against one answer (the last model output); keep one turn per trace.
 - **Buffer.** Only the relevant text of each span is kept, in memory, with the limits above. A trace is scored once it has a root span and `SETTLE_S` passed with no new span, or after `IDLE_TIMEOUT_S` without spans. `complete` is true when a root was seen, nothing was truncated, and `found_retrievals >= expected_retrievals` (retrieval and reranker spans; a span counts as found if it has item text or no items) with text for every item. An incomplete span has status ERROR. Traces with no answer text are skipped. Spans of an already scored or dropped trace are ignored and counted. `ctxflow.usage` spans that come back are ignored (loop guard).
 - **Method.** `lexical-overlap-v1`: share of the answer's word 3-grams found in the item text, lowercase and without accents; used when `score >= threshold`. It cannot tell paraphrase from non-use, so read a low score as "no overlap detected", not as "ignored".
-- **Counters** (logged every `STATS_INTERVAL_S`, on stop, and at `/healthz`): spans received, spans whose text was removed upstream (`content_stripped`: custody markers and no text; one warning is logged per 5 minutes telling to set `CTXFLOW_CUSTODY=off` in the app), buffered traces and bytes, evaluated, incomplete, skipped, emit errors, dropped by capacity and by TTL, late spans and evaluation p95.
+- **Counters** (logged every `STATS_INTERVAL_S`, on stop, and at `/healthz`): spans received, spans whose text was removed upstream (`content_stripped`: custody markers and no text; one warning is logged per 5 minutes telling to set `CTXFLOW_CUSTODY=collector` in the app), buffered traces and bytes, evaluated, incomplete, skipped, emit errors, dropped by capacity and by TTL, late spans and evaluation p95.
 
 ### `observe index` (levels N1 and N2)
 

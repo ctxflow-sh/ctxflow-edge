@@ -157,7 +157,7 @@ Using LangChain or LlamaIndex? With the OpenInference instrumentation (`openinfe
 
 ## 4A. Topology A: SDK → collector → core
 
-> **Usage analytics needs the text to reach the worker.** With the worker route, set `CTXFLOW_CUSTODY=off` **in the app**. By default the SDK removes the text before it leaves the process (safe default), so the worker receives only lengths and hashes, evaluates nothing, and `used` and `assessed` stay at 0 (the worker only logs a warning). With custody off in the SDK, the collector removes the text before the core: the core never receives it. Set it only when the app exports to **your own** collector, in a private network. The worker warns once if spans arrive without text, and `/healthz` shows `content_stripped`.
+> **Usage analytics needs the text to reach the worker.** With the worker route, set `CTXFLOW_CUSTODY=collector` **in the app**. Values: `on` (default) or `collector` (`off` still works as an old name of `collector`). Any other value is an error: `init()` raises `ValueError` and stops the app, while with `ctxflow-instrument` the app starts **without telemetry** and the error is only in its log, so look there if no data arrives. With `on` the SDK removes the text before it leaves the process (safe default), so the worker receives only lengths and hashes, evaluates nothing, and `used` and `assessed` stay at 0. With `collector` the SDK leaves the text to **your own** collector, which removes it per dialect before the core: the core never receives it (the SDK logs a warning as a reminder). Set it only when the app exports to your collector, in a private network. **Fail-closed:** if the app's exporter carries a ctxflow API key (`Bearer ctx_...` in `OTEL_EXPORTER_OTLP_HEADERS`) or points at a `*.ctxflow.sh` host, the SDK ignores `collector`, keeps removing the text and logs an error; any other public host only gets a warning (your collector may have a public name). The worker logs a warning (at most one every 5 minutes) when spans arrive without text, `/healthz` shows `content_stripped`, and the core shows the same hint on the Usage signal (S7) while it has not arrived.
 
 ### Run the collector
 
@@ -244,7 +244,7 @@ export CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"
 docker compose up -d
 ```
 
-The collector starts with a third config file (`--config=/etc/ctxflow/worker.yaml`). Apps send to `http://localhost:4318` (same host) or to the host name of the collector. Remember `CTXFLOW_CUSTODY=off` in the app (box above).
+The collector starts with a third config file (`--config=/etc/ctxflow/worker.yaml`). Apps send to `http://localhost:4318` (same host) or to the host name of the collector. Remember `CTXFLOW_CUSTODY=collector` in the app (box above).
 
 | Variable | Where | Meaning |
 |---|---|---|
@@ -266,7 +266,7 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318   # the collector; the 
 python agent.py   # or rag_agent.py
 ```
 
-With the worker route, add `export CTXFLOW_CUSTODY=off` to the app (box above). No API key in the app: the collector adds it. Optional: `CTXFLOW_HMAC_KEY` in the app (use the same value as the collector) gives equal HMACs from both layers.
+With the worker route, add `export CTXFLOW_CUSTODY=collector` to the app (box above). No API key in the app: the collector adds it. Optional: `CTXFLOW_HMAC_KEY` in the app (use the same value as the collector) gives equal HMACs from both layers.
 
 ## 4B. Topology B: SDK → core directly
 
@@ -280,7 +280,7 @@ export CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"   # optional: keyed hash of ea
 python agent.py
 ```
 
-Leave `CTXFLOW_CUSTODY` at its default (`on`): the SDK is the only place where content is removed. In topology A with the worker you set `CTXFLOW_CUSTODY=off` on purpose (see the box in section 4A); without the worker, leave it on.
+Leave `CTXFLOW_CUSTODY` at its default (`on`): the SDK is the only place where content is removed. In topology A with the worker you set `CTXFLOW_CUSTODY=collector` on purpose (see the box in section 4A); without the worker, leave it on.
 
 <a id="observers"></a>
 
@@ -516,7 +516,13 @@ The collector in Docker must reach `CTXFLOW_CORE_ENDPOINT`. Pick the address by 
 | On the Docker host, default bridge network | `http://host.docker.internal:3310` plus `--add-host=host.docker.internal:host-gateway` (needed on Linux) |
 | On the Docker host, **user-defined network** (compose, `docker network create`) | `host.docker.internal` may not be reachable from there, for example because of the host firewall. Reliable alternatives: put the core in the same network and use its service name; or on Linux run the collector and the worker with `--network host` and set `CTXFLOW_CORE_ENDPOINT=http://localhost:3310` (with `--network host`, `-p` is ignored; the worker and the collector then reach each other on `localhost`) |
 
-The collector health check (`curl localhost:13133`) only says the collector is up. It does **not** test the connection to the core: a wrong address shows only later, in the collector log, as `context deadline exceeded` (the exporter retries for a few seconds and then drops the batch). Check it with `docker logs ctxflow-collector`.
+The collector health check (`curl localhost:13133`) only says the collector process is up. It stays green when the core is unreachable or rejects the key (the exporter drops the batch and the collector does not report it), and the collector image has no shell to run a probe. To test the core use `ctxflow-edge-worker check`: it sends the collector's own request (same URL and key) and exits `0` when the core answers and accepts the key, `1` with one line otherwise (`core unreachable ...`, `core rejected the API key (401) ...`). The compose example runs it as the healthcheck of the `worker` service, so `docker compose ps` shows `unhealthy` in both cases. Treat it as readiness (an alert, `depends_on: condition: service_healthy`), not liveness: restarting the worker does not fix a wrong key or an unreachable core. It also fails when the endpoint answers something that is not the ctxflow core (a proxy page, for example). Without compose:
+
+```sh
+docker run --rm -e CTXFLOW_CORE_ENDPOINT -e CTXFLOW_API_KEY ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0 check
+```
+
+The check sends a `text/plain` body on purpose: a good key gets `415` and nothing is ingested or marked as used. A rejected key also shows in the core: the key list says "Rejected 2 min ago", and the environment waiting screen too.
 
 ## 6. Check that it worked
 
@@ -537,8 +543,9 @@ Troubleshooting:
 | Agent log: `401 Unauthorized` | Missing or wrong API key (topology B: the header; topology A: `CTXFLOW_API_KEY` in the collector) |
 | Collector exits at start with an error about `hmac_key` | `CTXFLOW_HMAC_KEY` empty or shorter than 32 bytes |
 | Collector log: `x509: certificate signed by unknown authority` | Self-signed core certificate; local only: use the override (section 5) |
-| Collector log: `context deadline exceeded` when exporting | The collector cannot reach the core: wrong address or network (see "Networking"). The health check stays green |
-| Worker `/healthz`: `skipped` grows, `evaluated` stays 0, `content_stripped` > 0; worker log warns "spans arrive without text" | The SDK removed the text: set `CTXFLOW_CUSTODY=off` in the app (box in section 4A) |
+| Collector log: `context deadline exceeded` when exporting | The collector cannot reach the core: wrong address or network (see "Networking"). The `13133` health check stays green; `ctxflow-edge-worker check` and the compose healthcheck fail |
+| Collector log: `Permanent error` / `401` when exporting, or `ctxflow-edge-worker check` prints `rejected the API key (401)` | Revoked or wrong key in `CTXFLOW_API_KEY`. The core key list shows "Rejected ... revoked" or "wrong secret"; a key the core does not know leaves no trace there |
+| Worker `/healthz`: `skipped` grows, `evaluated` stays 0, `content_stripped` > 0; worker log warns "spans arrive without text" | The SDK removed the text: set `CTXFLOW_CUSTODY=collector` in the app (box in section 4A) |
 | Turn visible, but no `used` and no omissions after a minute | Same as above, or the worker is not receiving: check `spans_received` in `/healthz` and `CTXFLOW_WORKER_ENDPOINT` in the collector |
 | No spans after the script ends | Call `provider.shutdown()` (or `force_flush()`) before exit |
 

@@ -4,9 +4,13 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [0.2.1] - 2026-11-24
 
+### Added
+
+- `CTXFLOW_CUSTODY=collector`: the SDK leaves content to your ctxflow collector (what `off` did; `off` still works). Invalid values now raise `ValueError` instead of meaning `on`. A warning is logged in that mode. Fail-closed (ADR-006): when the exporter carries a ctxflow key (`Bearer ctx_` in `OTEL_EXPORTER_OTLP_*HEADERS`) or points at `*.ctxflow.sh`, custody stays on and an error is logged (also with `attach()`); a public non-ctxflow host only warns. With `ctxflow-instrument` an invalid value is logged and the app starts without telemetry.
+
 ### Changed
 
-- Dependency `ctxflow-semconv>=0.2,<0.3` (was `>=0.1,<0.2`), so it installs with `ctxflow-semconv` 0.2.0. No change in code or API.
+- Dependency `ctxflow-semconv>=0.2,<0.3` (was `>=0.1,<0.2`), so it installs with `ctxflow-semconv` 0.2.0.
 
 ## [0.2.0] - 2026-11-22
 

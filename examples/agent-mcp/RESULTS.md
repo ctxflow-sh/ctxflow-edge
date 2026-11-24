@@ -26,7 +26,7 @@ conversation id. Paths:
 - `collector`: app -> real `ctxflow-collector` (gateway config + generated custody,
   `CTXFLOW_HMAC_KEY` set) -> stub. Both custodies active.
 - `collector-only`: as `collector` but the apps run with `CTXFLOW_CUSTODY=off`: proves the
-  collector custody alone.
+  collector custody alone. (Run with `CTXFLOW_CUSTODY=off`, now an alias of `CTXFLOW_CUSTODY=collector`; the results are unchanged.)
 
 Transports: stdio, and HTTP streamable (server started with `--http` on a free port). Levels: 0
 lines (`ctxflow-instrument python client.py`, the server too) and `--init`.

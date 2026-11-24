@@ -4,6 +4,7 @@ The ctxflow worker that runs in your network. One process per role, chosen by su
 
 | Command | What it does |
 |---|---|
+| `check` | Probes the core with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`: exit 0 when it answers and accepts the key, 1 otherwise (use it as a healthcheck; the collector health does not test the core) |
 | `usage` | Receives the traces with text from your collector and scores whether each answer used the context items it retrieved. Emits `ctxflow.usage` spans |
 | `observe index [--once] [--print-view [--adapter NAME]]` | Polls a Postgres/pgvector index through a view you review and emits one `index.change` span per chunk added, removed or changed (contracts C4 and C1) |
 | `observe source [--once]` | Polls a directory or S3 bucket of original documents and emits one `source.version` span per document published, changed or removed (contract C6) |
