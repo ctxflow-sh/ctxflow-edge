@@ -117,21 +117,26 @@ def evaluate_trace(ready: ReadyTrace, threshold: float) -> TurnUsage | None:
 def not_evaluated_no_text(ready: ReadyTrace, usage: TurnUsage | None) -> NotEvaluated | None:
     """The turn as "not evaluated: no text", or `None` when it was evaluated or has text.
 
-    A turn qualifies when a span of the trace had its content removed (`content_stripped`) and
-    the evaluation produced no scored item (`usage` is `None` or has no items).
+    A turn qualifies when it looks like an agent turn (an agent span, a retrieval span, or a
+    stripped LLM/CHAIN/AGENT span; not an embedding job or a plain HTTP span), a span of the trace
+    had its content removed (`content_stripped`) and the evaluation scored no item (`usage` is
+    `None` or has no items, unless it expected no retrieval at all).
     """
-    if usage is not None and usage.items:
+    if usage is not None and (usage.items or usage.expected_retrievals == 0):
         return None
     records = list(ready.state.spans.values())
     if not any(r.content_stripped for r in records):
+        return None
+    if not any(r.is_agent or r.is_retrieval or r.stripped_turn_kind for r in records):
         return None
     root = ready.root
     anchor = root or max(records, key=lambda r: r.end_ns, default=None)
     if anchor is None:
         return None
+    docs = _merge_docs([d for r in records for d in r.docs])
     return NotEvaluated(
         trace_id=ready.state.trace_id,
         parent_span_id=anchor.span_id,
         identity=_identity(records, root),
-        skipped_items=len(_merge_docs([d for r in records for d in r.docs])),
+        skipped_items=sum(1 for d in docs.values() if not d.text),
     )

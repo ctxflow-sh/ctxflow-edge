@@ -37,6 +37,7 @@ _OLL_CONTENT: Final = re.compile(r"gen_ai\.completion\.(\d+)\.content")
 _RETRIEVAL_KINDS: Final = frozenset({"RETRIEVER", "RERANKER"})
 _NON_ANSWER_KINDS: Final = frozenset({"RETRIEVER", "RERANKER", "TOOL", "EMBEDDING"})
 _KIND_KEY: Final = "openinference.span.kind"
+_TURN_KINDS: Final = frozenset({"LLM", "CHAIN", "AGENT"})
 MAX_IDENTITY_LEN: Final = 256
 _RECORD_OVERHEAD: Final = 400
 _DOC_OVERHEAD: Final = 200
@@ -94,6 +95,7 @@ class SpanRecord:
     identity: Identity = field(default_factory=Identity)
     identity_dropped: int = 0
     content_stripped: bool = False
+    stripped_turn_kind: bool = False
 
     @property
     def nbytes(self) -> int:
@@ -249,4 +251,5 @@ def extract(span: RawSpan) -> SpanRecord:
         identity=identity,
         identity_dropped=identity_dropped,
         content_stripped=stripped,
+        stripped_turn_kind=stripped and kind in _TURN_KINDS,
     )
