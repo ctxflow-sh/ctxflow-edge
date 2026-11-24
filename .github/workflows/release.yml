@@ -1,0 +1,128 @@
+name: Release
+
+# Runs when the maintainer pushes a tag `vX.Y.Z`. Nothing here publishes to (Test)PyPI:
+# the wheels and sdists are an artifact, uploaded by hand with `make publish-test` (docs/release-checklist.md).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Check the tag against the package versions
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      minor: ${{ steps.check.outputs.minor }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys, tomllib
+
+          tag = os.environ["TAG"]
+          m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag)
+          if not m:
+              sys.exit(f"tag {tag!r} is not vMAJOR.MINOR.PATCH")
+          version = tag[1:]
+          minor = f"{m[1]}.{m[2]}"
+
+          def project_version(path: str) -> str:
+              with open(path, "rb") as f:
+                  return tomllib.load(f)["project"]["version"]
+
+          with open("collector/builder-config.yaml") as f:
+              dist = re.search(r"^  version:\s*(\S+)", f.read(), re.M)
+          found = {
+              "packages/semconv": project_version("packages/semconv/pyproject.toml"),
+              "packages/worker": project_version("packages/worker/pyproject.toml"),
+              "collector (dist.version)": dist[1] if dist else "missing",
+          }
+          bad = {k: v for k, v in found.items() if v != version}
+          # ctxflow-otel only needs the same MAJOR.MINOR: it can be ahead in the patch (0.2.1 with the 0.2.0 tag).
+          otel = project_version("packages/otel/pyproject.toml")
+          if not otel.startswith(minor + "."):
+              bad["packages/otel"] = otel
+          for k, v in {**found, "packages/otel": otel}.items():
+              print(f"{k}: {v}" + ("  <-- mismatch" if k in bad else ""))
+          if bad:
+              sys.exit(f"tag {tag} does not match: {', '.join(bad)}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version={version}\nminor={minor}\n")
+          PY
+
+  dist:
+    name: Build wheels and sdists
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+      - run: make build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/*
+          if-no-files-found: error
+
+  images:
+    name: Push ${{ matrix.image }} to GHCR
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ctxflow-collector
+            dockerfile: collector/Dockerfile
+          - image: ctxflow-edge-worker
+            dockerfile: packages/worker/Dockerfile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/oscarrollo/${{ matrix.image }}
+          tags: |
+            type=raw,value=${{ needs.verify.outputs.version }}
+            type=raw,value=${{ needs.verify.outputs.minor }}
+          labels: |
+            org.opencontainers.image.title=${{ matrix.image }}
+            org.opencontainers.image.version=${{ needs.verify.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=Apache-2.0
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ needs.verify.outputs.version }}
+            REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}

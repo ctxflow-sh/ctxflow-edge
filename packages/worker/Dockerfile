@@ -12,6 +12,14 @@ RUN uv sync --frozen --no-dev --no-editable --package ctxflow-edge-worker --no-i
  && uv pip install --python .venv --no-deps ./packages/semconv ./packages/otel ./packages/worker
 
 FROM python:${PYTHON_VERSION}-slim
+# OCI labels. VERSION and REVISION come from the release workflow (docker/metadata-action overrides them too).
+ARG VERSION=0.2.0
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="ctxflow-edge-worker" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.source="https://github.com/OscarRoLlo/ctxflow-edge" \
+      org.opencontainers.image.licenses="Apache-2.0"
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin ctxflow \
  && mkdir -p /var/lib/ctxflow && chown 10001 /var/lib/ctxflow
 COPY --from=build /opt/app/.venv /opt/app/.venv

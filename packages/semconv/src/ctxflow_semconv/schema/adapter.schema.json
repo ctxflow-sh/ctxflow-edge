@@ -1,5 +1,5 @@
 {
-  "$id": "urn:ctxflow:semconv:0.1.0:adapter",
+  "$id": "urn:ctxflow:semconv:0.2.0:adapter",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ctxflow observer adapter",
   "description": "How an observer reads one observed system. Declarative only; never credentials or code. Digest of an adapter (the `+<digest>` of `config_version`): first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), UTF-8.",

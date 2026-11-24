@@ -1,6 +1,6 @@
 [project]
 name = "ctxflow-edge-worker"
-version = "0.0.0"
+version = "0.2.0"
 description = "ctxflow edge worker: usage evaluator, observers, MCP gateway and connectors."
 readme = "README.md"
 license = "Apache-2.0"
@@ -25,6 +25,9 @@ ctxflow-edge-worker = "ctxflow_edge_worker.cli:main"
 [tool.uv.sources]
 ctxflow-semconv = { workspace = true }
 ctxflow-otel = { workspace = true }
+
+[tool.uv.build-backend]
+source-include = ["CHANGELOG.md"]
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]
