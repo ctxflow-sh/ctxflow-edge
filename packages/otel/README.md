@@ -89,6 +89,6 @@ Limits:
 
 ## Custody guarantee
 
-With custody on (default, `CTXFLOW_CUSTODY=on`), prompts, completions, messages, document text and tool arguments and results never leave the process towards ctxflow: the value is removed and only its length in bytes (plus an HMAC-SHA256 if `CTXFLOW_HMAC_KEY` is set) is sent. User JSON such as `metadata` keeps only allowed keys. A span that cannot be redacted is dropped (fail closed). This holds at all three levels. Other exporters of the same provider are not changed: set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`).
+With custody on (default, `CTXFLOW_CUSTODY=on`; `CTXFLOW_CUSTODY=collector` leaves the content to your ctxflow collector, see the quickstart), prompts, completions, messages, document text and tool arguments and results never leave the process towards ctxflow: the value is removed and only its length in bytes (plus an HMAC-SHA256 if `CTXFLOW_HMAC_KEY` is set) is sent. User JSON such as `metadata` keeps only allowed keys. A span that cannot be redacted is dropped (fail closed). This holds at all three levels. Other exporters of the same provider are not changed: set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`).
 
 Apache-2.0. Source: https://github.com/OscarRoLlo/ctxflow-edge

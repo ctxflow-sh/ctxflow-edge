@@ -104,6 +104,11 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
         if explicit is not None and not isinstance(explicit, Config):
             raise TypeError(f"ctxflow_config must be a Config, got {type(explicit).__name__}")
         config = explicit or Config.from_env()
+        if not config.custody:
+            _log.warning(
+                "CTXFLOW_CUSTODY=collector: the SDK does not remove content. Export only to a "
+                "ctxflow collector in your network, which strips it before ctxflow-core"
+            )
         propagators = os.environ.get("OTEL_PROPAGATORS")
         if propagators is not None and "baggage" not in {
             p.strip().lower() for p in propagators.split(",")

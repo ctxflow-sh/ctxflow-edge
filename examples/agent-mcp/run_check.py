@@ -4,7 +4,7 @@ Each scenario is one turn, with its own stub (and collector), output files and c
 
   path:      `collector`        app -> real ctxflow collector (gateway + custody) -> stub
              `direct`           app -> stub (SDK custody alone, SMART 3: the default config)
-             `collector-only`   app with CTXFLOW_CUSTODY=off -> collector -> stub (collector alone)
+             `collector-only`   app, CUSTODY=collector -> collector -> stub (collector alone)
   transport: stdio | HTTP streamable (server `--http` on a free port)
   level:     0 lines (`ctxflow-instrument python client.py`) | `--init` (init() + conversation())
 
@@ -289,7 +289,7 @@ def run_scenario(
             "CTXFLOW_HMAC_KEY": key,
         }
         if path == "collector-only":
-            env["CTXFLOW_CUSTODY"] = "off"
+            env["CTXFLOW_CUSTODY"] = "collector"
         client = (
             [py, "client.py", "--init"]
             if init

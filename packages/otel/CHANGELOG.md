@@ -2,6 +2,12 @@
 
 All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `CTXFLOW_CUSTODY=collector`: the SDK leaves content to your ctxflow collector (what `off` did; `off` still works). Invalid values now raise `ValueError` instead of meaning `on`. A warning is logged at start in that mode.
+
 ## [0.2.1] - 2026-11-24
 
 ### Changed
