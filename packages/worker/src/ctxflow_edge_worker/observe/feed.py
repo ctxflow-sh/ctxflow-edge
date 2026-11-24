@@ -56,7 +56,8 @@ class DirFeed:
 
     Each `refresh` (once per loop turn) compares the (name, mtime, size) of the `*.yaml` / `*.yml`
     files with the last load and, if they differ, loads the directory again. A directory that no
-    longer loads (bad file, no adapter of this kind) keeps the adapters that were running.
+    longer loads (bad file, no adapter of this kind, unconfigured connection) keeps the
+    adapters that were running and is tried again at the next refresh.
     """
 
     next_due = _NEVER
@@ -80,15 +81,15 @@ class DirFeed:
             signature = _signature(self._directory)
             if signature == self._signature:
                 return self._adapters
-            self._signature = signature
             adapters = self._load(self._directory)
-        except (ConfigError, OSError) as exc:
+        except (ConfigError, OSError, ValueError) as exc:  # ValueError: undecodable file
             _log.error("adapter reload failed", extra=log_fields(reason=str(exc)))
             return self._adapters
         _log.info(
             "adapters reloaded",
             extra=log_fields(adapters=[a.config_version for a in adapters]),
         )
+        self._signature = signature  # only after a good load: a failed one is retried
         self._adapters = adapters
         return adapters
 

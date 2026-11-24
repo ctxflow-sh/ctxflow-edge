@@ -340,10 +340,14 @@ def run_index(
     def make_feed(store: StateStore) -> Feed:
         if config.adapters_source == "control":
             return ControlFeed(config, "index", store)
-        feed = DirFeed("index", _local_dir(config), lambda d: _local_adapters(d, "index"))
-        for adapter in feed.refresh():
-            config.dsn(adapter.connection)
-        return feed
+
+        def load(directory: Path) -> Adapters:
+            adapters = _local_adapters(directory, "index")
+            for adapter in adapters:
+                config.dsn(adapter.connection)  # before the set replaces the running one
+            return adapters
+
+        return DirFeed("index", _local_dir(config), load)
 
     def poll(adapters: Adapters, store: StateStore, emitter: ObserveEmitter) -> Failures:
         failures: Failures = []
@@ -375,10 +379,14 @@ def run_source(
     def make_feed(store: StateStore) -> Feed:
         if config.adapters_source == "control":
             return ControlFeed(config, "source", store)
-        feed = DirFeed("source", _local_dir(config), lambda d: _local_adapters(d, "source"))
-        for adapter in feed.refresh():
-            config.source_root(adapter.connection)
-        return feed
+
+        def load(directory: Path) -> Adapters:
+            adapters = _local_adapters(directory, "source")
+            for adapter in adapters:
+                config.source_root(adapter.connection)  # before the set replaces the running one
+            return adapters
+
+        return DirFeed("source", _local_dir(config), load)
 
     def poll(adapters: Adapters, store: StateStore, emitter: ObserveEmitter) -> Failures:
         failures: Failures = []
