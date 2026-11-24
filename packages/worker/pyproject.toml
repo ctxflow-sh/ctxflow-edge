@@ -2,6 +2,7 @@
 name = "ctxflow-edge-worker"
 version = "0.0.0"
 description = "ctxflow edge worker: usage evaluator, observers, MCP gateway and connectors."
+readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [

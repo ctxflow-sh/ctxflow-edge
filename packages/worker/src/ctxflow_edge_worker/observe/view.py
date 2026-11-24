@@ -51,7 +51,13 @@ def _expression(mapping: C1Mapping) -> str:
 
 
 def render_view(adapter: Adapter) -> str:
-    """`CREATE OR REPLACE VIEW` for the adapter, with the grant the customer has to run."""
+    """`DROP VIEW IF EXISTS` and `CREATE VIEW` for the adapter, plus the grant to run.
+
+    `CREATE OR REPLACE VIEW` cannot rename, remove or reorder columns, so changing an adapter's
+    mapping would fail. The drop has no `CASCADE`: if another object depends on the view,
+    PostgreSQL refuses it instead of dropping that object. A drop also removes the view's grants,
+    so the `GRANT` has to be run again.
+    """
     columns = [
         f"{_ident(adapter.id_column)}::text AS id",
         f"{_expression(adapter.version_from)} AS version",
@@ -70,7 +76,12 @@ def render_view(adapter: Adapter) -> str:
         f"-- ctxflow observer view for adapter {adapter.config_version} ({adapter.level}).\n"
         f"-- It exposes {exposes}; no chunk text.\n"
         "-- Review it, run it as the table owner, grant the observer role SELECT on it only.\n"
-        f"CREATE OR REPLACE VIEW {_ident(adapter.view)} AS\nSELECT\n  {body}\n"
+        "-- The DROP removes the grants of an existing view: run the GRANT again after it.\n"
+        "-- One transaction: if CREATE fails, the DROP is rolled back and the old view stays.\n"
+        "BEGIN;\n"
+        f"DROP VIEW IF EXISTS {_ident(adapter.view)};\n"
+        f"CREATE VIEW {_ident(adapter.view)} AS\nSELECT\n  {body}\n"
         f"FROM {_ident(adapter.table)};\n"
+        "COMMIT;\n"
         f"-- GRANT SELECT ON {_ident(adapter.view)} TO <observer role>;\n"
     )
