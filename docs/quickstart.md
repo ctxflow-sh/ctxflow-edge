@@ -17,13 +17,13 @@ Both use the same SDK and the same agent code. Only the environment variables ch
 
 ## 2. Install the SDK
 
-From PyPI (once published) or TestPyPI:
+Release 0.2 is on TestPyPI; the PyPI release comes after the first partner feedback. Dependencies come from PyPI, so keep it as an extra index:
 
 ```sh
-pip install ctxflow-otel
-# TestPyPI: dependencies come from PyPI, so keep it as an extra index
-pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ ctxflow-otel
+pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple ctxflow-otel==0.2.1
 ```
+
+`ctxflow-otel` 0.2.1 pulls `ctxflow-semconv` 0.2.x. Once on PyPI: `pip install ctxflow-otel`.
 
 From local wheels (`ctxflow_semconv` and `ctxflow_otel`, both in the folder `dist`):
 
@@ -165,17 +165,24 @@ The collector reads three variables:
 
 Ports: `4317` OTLP gRPC, `4318` OTLP HTTP, `13133` health check. The collector has no auth or TLS on these ports: run it in a private network.
 
-**Docker image.** Release images will be published (pending; see "Distribution"). Until then build the images once from a checkout of this repository (the build runs Go inside Docker, you need no Go). After that you do not need the checkout. Tag them as the compose file expects (`ctxflow-collector:latest`, `ctxflow-edge-worker:latest`):
+**Docker image.** The release images are on GHCR (`linux/amd64` and `linux/arm64`). Pin the version tag:
 
 ```sh
-docker build -f collector/Dockerfile -t ctxflow-collector:latest .
-docker build -f packages/worker/Dockerfile -t ctxflow-edge-worker:latest .   # only for the worker
+docker pull ghcr.io/oscarrollo/ctxflow-collector:0.2.0
+docker pull ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0   # only for the worker
 docker run -d --name ctxflow-collector --memory 512m \
   -p 4317:4317 -p 4318:4318 -p 13133:13133 \
   -e CTXFLOW_CORE_ENDPOINT=https://core.example.com \
   -e CTXFLOW_API_KEY=API_KEY \
   -e CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)" \
-  ctxflow-collector:latest
+  ghcr.io/oscarrollo/ctxflow-collector:0.2.0
+```
+
+Alternative, without GHCR: build the images once from a checkout of this repository (the build runs Go inside Docker, you need no Go) and give them the same names, so the commands and the compose file work unchanged:
+
+```sh
+docker build -f collector/Dockerfile -t ghcr.io/oscarrollo/ctxflow-collector:0.2.0 .
+docker build -f packages/worker/Dockerfile -t ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0 .
 ```
 
 The image already holds both config files (`/etc/ctxflow/config.yaml` and `/etc/ctxflow/custody.yaml`). The image has no shell, so check that no variable is empty before `docker run`. `--memory` is needed: the memory limiter works on a percentage of the container limit.
@@ -199,12 +206,12 @@ curl -s localhost:13133   # {"status":"Server available", ...}
 
 The worker (`ctxflow-edge-worker usage`) scores, inside your network, whether the agent used the context items it retrieved. The collector sends it a copy of the traces **with text**; the worker emits only ids and scores (`ctxflow.usage`), and the text never goes to ctxflow. The collector sends the core the usual copy without text. This is optional: without the worker config the collector works as above.
 
-Both run on one private network, with the worker **not published** (it receives raw prompts and documents and has no authentication). Save this as `docker-compose.yml` (it is `examples/compose/docker-compose.yml` of the repository, which also documents an optional `build:` for repository checkouts) and set `CTXFLOW_TAG` if your images are not `latest`:
+Both run on one private network, with the worker **not published** (it receives raw prompts and documents and has no authentication). Save this as `docker-compose.yml` (it is `examples/compose/docker-compose.yml` of the repository, which also documents an optional `build:` for repository checkouts) and set `CTXFLOW_TAG` to use another image tag (default `0.2.0`):
 
 ```yaml
 services:
   collector:
-    image: ctxflow-collector:${CTXFLOW_TAG:-latest}
+    image: ghcr.io/oscarrollo/ctxflow-collector:${CTXFLOW_TAG:-0.2.0}
     command: [--config=/etc/ctxflow/config.yaml, --config=/etc/ctxflow/custody.yaml, --config=/etc/ctxflow/worker.yaml]
     environment:
       CTXFLOW_CORE_ENDPOINT: ${CTXFLOW_CORE_ENDPOINT:?set the core URL}
@@ -215,7 +222,7 @@ services:
     mem_limit: 512m
     depends_on: [worker]
   worker:
-    image: ctxflow-edge-worker:${CTXFLOW_TAG:-latest}
+    image: ghcr.io/oscarrollo/ctxflow-edge-worker:${CTXFLOW_TAG:-0.2.0}
     command: ["usage"]
     environment:
       CTXFLOW_WORKER_USAGE_HOST: 0.0.0.0   # reachable inside the compose network only
@@ -291,7 +298,7 @@ Save this next to the collector `docker-compose.yml` (section 4A) as `observers.
 ```yaml
 services:
   observe-index:
-    image: ctxflow-edge-worker:${CTXFLOW_TAG:-latest}
+    image: ghcr.io/oscarrollo/ctxflow-edge-worker:${CTXFLOW_TAG:-0.2.0}
     command: ["observe", "index"]
     restart: unless-stopped
     environment:
@@ -309,7 +316,7 @@ services:
     mem_limit: 256m
     depends_on: [collector]
   observe-source:
-    image: ctxflow-edge-worker:${CTXFLOW_TAG:-latest}
+    image: ghcr.io/oscarrollo/ctxflow-edge-worker:${CTXFLOW_TAG:-0.2.0}
     command: ["observe", "source"]
     restart: unless-stopped
     environment:
@@ -378,7 +385,7 @@ Print the SQL (it needs no database; it reads local adapter files, so keep a cop
 
 ```sh
 docker run --rm -v "$PWD/adapters:/adapters:ro" -e CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR=/adapters \
-  ctxflow-edge-worker observe index --print-view --adapter kb_chunks
+  ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0 observe index --print-view --adapter kb_chunks
 ```
 
 Review the output, run it as the table owner, and create the role. **Run it again after every change of the adapter's mapping** (a new column, for example): the script runs `DROP VIEW IF EXISTS` and then `CREATE VIEW` in one transaction (a failed `CREATE` keeps the old view), because PostgreSQL does not let `CREATE OR REPLACE VIEW` add, remove or rename columns. The drop has no `CASCADE` (if another object depends on the view, it fails and drops nothing) and it removes the grants of the old view, so run the `GRANT` again:
@@ -457,7 +464,7 @@ docker run -d --name ctxflow-collector --memory 512m \
   -e CTXFLOW_CORE_ENDPOINT=https://host.docker.internal:3443 \
   -e CTXFLOW_API_KEY=API_KEY \
   -e CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)" \
-  ctxflow-collector \
+  ghcr.io/oscarrollo/ctxflow-collector:0.2.0 \
   --config=/etc/ctxflow/config.yaml --config=/etc/ctxflow/custody.yaml --config=/etc/ctxflow/config.local.yaml
 ```
 
@@ -499,5 +506,6 @@ Troubleshooting:
 
 ## Distribution
 
-- **SDK**: `ctxflow-otel` and `ctxflow-semconv` are built as wheels (`make build`). Publishing to TestPyPI and then PyPI is pending.
-- **Collector**: CI builds the Docker image on every change (no push). Publishing release binaries (Linux and macOS, amd64 and arm64) and a versioned image to a registry is pending; this guide will point to them when they exist.
+- **SDK**: `ctxflow-otel` 0.2.1 and `ctxflow-semconv` 0.2.0 are on TestPyPI (install line in section 2); PyPI follows the first partner feedback. Local wheels: `make build`.
+- **Images**: `ghcr.io/oscarrollo/ctxflow-collector` and `ghcr.io/oscarrollo/ctxflow-edge-worker`, tags `0.2.0` and `0.2`, `linux/amd64` and `linux/arm64`. CI builds both images on every change (no push).
+- **Collector binaries** (Linux and macOS, amd64 and arm64): pending.

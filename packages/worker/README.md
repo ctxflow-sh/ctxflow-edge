@@ -93,9 +93,11 @@ To tell the core that a retrieved item came from an outdated document, each item
 
 ## Docker
 
+Image: `ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0` (`linux/amd64`, `linux/arm64`). Built from a checkout: `docker build -f packages/worker/Dockerfile -t ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0 .`
+
 ```sh
 docker run --rm -v "$PWD/adapters:/adapters:ro" -e CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR=/adapters \
-  ctxflow-edge-worker observe index --print-view
+  ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0 observe index --print-view
 
 docker run -d --name observe-source \
   -e OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 \
@@ -103,7 +105,7 @@ docker run -d --name observe-source \
   -e CTXFLOW_WORKER_OBSERVE_SOURCE_POLICIES=/data/policies \
   -v "$PWD/adapters:/etc/ctxflow/adapters:ro" -v "$PWD/policies:/data/policies:ro" \
   -v observe-source-state:/var/lib/ctxflow \
-  ctxflow-edge-worker observe source
+  ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0 observe source
 ```
 
 The image runs as user 10001 and `/var/lib/ctxflow` is writable by it. License: Apache-2.0.

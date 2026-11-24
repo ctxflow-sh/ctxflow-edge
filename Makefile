@@ -29,7 +29,7 @@ test:
 	uv run pytest tests
 
 # Collector version: change together in this file, collector/builder-config.yaml
-# (dist.version and every gomod) and the OCB_VERSION ARG in collector/Dockerfile.
+# (every gomod; dist.version is the ctxflow distribution version, not the OCB one) and the OCB_VERSION ARG in collector/Dockerfile.
 OCB_VERSION := 0.165.0
 COLLECTOR_BIN := collector/build/ctxflow-collector
 # Base config plus the generated custody processor (confmap merges the two).

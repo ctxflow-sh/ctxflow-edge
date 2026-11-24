@@ -41,7 +41,7 @@ Operational notes:
 - All variables must be non-empty. `make collector-run` checks this; the distroless image has no shell, so there you must check it yourself before `docker run`.
 - Run the gateway in a private network only: the OTLP receivers have no auth or TLS yet.
 - Give the container a memory limit (`docker run --memory ...`): `memory_limiter` uses `limit_percentage`, which needs a limit to be meaningful.
-- Collector version changes in three places together: `collector/builder-config.yaml`, `OCB_VERSION` in the `Makefile` and the `OCB_VERSION` ARG in `collector/Dockerfile`.
+- Collector version changes in three places together: every `gomod` line of `collector/builder-config.yaml`, `OCB_VERSION` in the `Makefile` and the `OCB_VERSION` ARG in `collector/Dockerfile`. The distribution version (`dist.version`, image tag) is separate and follows the release.
 
 ### Worker route (optional)
 
@@ -187,11 +187,11 @@ Guarantee: everything that reaches ctxflow went through the custody. ctxflow doe
 
 ## Edge worker (`ctxflow-edge-worker`)
 
-One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Subcommands: `usage`, `observe index` and `observe source`. Its own README (`packages/worker/README.md`) is the short reference for the customer. The image (Python slim, non-root user 10001; the Dockerfile is `packages/worker/Dockerfile`) is built from the repository root, or you receive it ready:
+One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Subcommands: `usage`, `observe index` and `observe source`. Its own README (`packages/worker/README.md`) is the short reference for the customer. The image (Python slim, non-root user 10001; the Dockerfile is `packages/worker/Dockerfile`) is on GHCR (`ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0`, amd64 and arm64) or you can build it from the repository root:
 
 ```sh
-docker build -f packages/worker/Dockerfile -t ctxflow-edge-worker .
-docker run --rm ctxflow-edge-worker usage      # default command
+docker build -f packages/worker/Dockerfile -t ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0 .
+docker run --rm ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0 usage      # default command
 ```
 
 Common configuration (environment only):
@@ -337,7 +337,7 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
 make collector-run   # runs it with the base config + generated custody config (fails if an env var is empty)
 make collector-validate  # validates both files
-docker build -f collector/Dockerfile -t ctxflow-collector .   # optional, distroless
+docker build -f collector/Dockerfile -t ghcr.io/oscarrollo/ctxflow-collector:0.2.0 .   # optional, distroless
 ```
 
 ### Compatibility and releases
@@ -368,7 +368,7 @@ Ingestion extras, tested on 2026-11-22 the same way (built wheels, clean `uv` ve
 | `[docling]` | 3.13 | not tested | not tested |
 | `[docling]` | any | docling older than 2.151.1 | not tested |
 
-The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once, on Python 3.12, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.1,<0.2`; the version of each package is only in its `pyproject.toml`, and `make gen` writes the `ctxflow-semconv` version into the generated files (`SEMCONV_VERSION` in TS, schema `$id`, `content-keys.json`). Bump it, run `make gen` and commit both.
+The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once, on Python 3.12, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.2,<0.3`; the version of each package is only in its `pyproject.toml`, and `make gen` writes the `ctxflow-semconv` version into the generated files (`SEMCONV_VERSION` in TS, schema `$id`, `content-keys.json`). Bump it, run `make gen` and commit both.
 
 Release to TestPyPI (the upload is manual; there is no publish job in CI):
 

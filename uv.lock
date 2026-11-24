@@ -915,7 +915,7 @@ docling = [
 
 [[package]]
 name = "ctxflow-edge-worker"
-version = "0.0.0"
+version = "0.2.0"
 source = { editable = "packages/worker" }
 dependencies = [
     { name = "boto3" },
@@ -948,7 +948,7 @@ requires-dist = [
 
 [[package]]
 name = "ctxflow-otel"
-version = "0.2.0"
+version = "0.2.1"
 source = { editable = "packages/otel" }
 dependencies = [
     { name = "ctxflow-semconv" },
@@ -990,7 +990,7 @@ provides-extras = ["mcp", "llamaindex", "docling", "unstructured"]
 
 [[package]]
 name = "ctxflow-semconv"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/semconv" }
 
 [[package]]
