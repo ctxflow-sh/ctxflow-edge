@@ -23,11 +23,13 @@ _HEADER_VARS: Final = ("OTEL_EXPORTER_OTLP_TRACES_HEADERS", "OTEL_EXPORTER_OTLP_
 
 
 def _is_saas(host: str) -> bool:
+    host = host.lower().rstrip(".")  # `app.ctxflow.sh.` is the same name
     return host == _SAAS_DOMAIN or host.endswith("." + _SAAS_DOMAIN)
 
 
 def _is_private(host: str) -> bool:
     """Loopback, private or link-local address, `localhost`, or a bare name (a compose service)."""
+    host = host.rstrip(".")
     if host == "localhost" or ("." not in host and ":" not in host):
         return True
     try:
@@ -36,38 +38,65 @@ def _is_private(host: str) -> bool:
         return False
 
 
-def _endpoint(env: Mapping[str, str], exporter: SpanExporter) -> str | None:
-    for name in _ENDPOINT_VARS:
-        if env.get(name):
-            return env[name]
-    found = getattr(exporter, "_endpoint", None)  # OTLP exporters built in code (`attach`)
-    return found if isinstance(found, str) else None
+def _header_text(headers: object) -> str:
+    """Header values as one string: a dict, a sequence of pairs or the `k=v,k2=v2` form."""
+    if isinstance(headers, str):
+        return unquote(headers)
+    if isinstance(headers, Mapping):
+        return " ".join(str(v) for v in headers.values())
+    if isinstance(headers, list | tuple):
+        return " ".join(str(p[-1]) for p in headers if isinstance(p, tuple | list) and p)
+    return ""
 
 
-def _has_ctxflow_key(env: Mapping[str, str]) -> bool:
-    return any("bearer ctx_" in unquote(env.get(name, "")).lower() for name in _HEADER_VARS)
+def _effective(exporter: SpanExporter) -> tuple[str, str] | None:
+    """`(endpoint, header values)` the exporter instance will use (env and arguments merged), or None.
+
+    Reads private attributes of the pinned SDK (1.45): HTTP `_endpoint` and `_client._headers`, gRPC
+    `_endpoint` and `_headers`. An exporter that shows no endpoint is not inspectable.
+    """
+    client = getattr(exporter, "_client", None)
+    endpoint = getattr(exporter, "_endpoint", None) or getattr(client, "_endpoint", None)
+    if not isinstance(endpoint, str) or not endpoint:
+        return None
+    headers = getattr(client, "_headers", None) or getattr(exporter, "_headers", None)
+    return endpoint, _header_text(headers)
+
+
+def _from_env(env: Mapping[str, str]) -> tuple[str, str]:
+    endpoint = next((env[n] for n in _ENDPOINT_VARS if env.get(n)), "")
+    return endpoint, " ".join(unquote(env.get(n, "")) for n in _HEADER_VARS)
 
 
 def keep_custody(exporter: SpanExporter, env: Mapping[str, str] | None = None) -> bool:
     """True when the SDK must strip content although `CTXFLOW_CUSTODY=collector` is set.
 
-    Logs once per exporter: an ERROR (and True) when it carries a ctxflow key or points at
-    ctxflow's SaaS; a WARNING when the host is neither private nor ctxflow's (a collector on a
+    Looks at the exporter instance first (its resolved endpoint and headers), at the env variables
+    only when it exposes none. Logs once per exporter: an ERROR (and True) when it carries a
+    ctxflow key or points at ctxflow's SaaS; a WARNING when the host is neither private nor ctxflow's (a collector on a
     public name is legitimate, but nobody checks it); a reminder otherwise.
     """
-    source = os.environ if env is None else env
-    endpoint = _endpoint(source, exporter)
+    inspected = _effective(exporter)
+    endpoint, headers = (
+        inspected if inspected is not None else _from_env(os.environ if env is None else env)
+    )
     host = (urlparse(endpoint).hostname or "").lower() if endpoint else ""
-    if _has_ctxflow_key(source) or _is_saas(host):
+    has_key = "bearer ctx_" in headers.lower()
+    if has_key or _is_saas(host):
         _log.error(
             "CTXFLOW_CUSTODY=collector ignored: this exporter sends to ctxflow itself (%s). "
             "Content is still removed by the SDK. Point the app at your own ctxflow collector, "
             "which holds the key and strips content, or unset CTXFLOW_CUSTODY",
-            "a ctxflow API key in the exporter headers"
-            if _has_ctxflow_key(source)
-            else f"host {host}",
+            "a ctxflow API key in the exporter headers" if has_key else f"host {host}",
         )
         return True
+    if inspected is None:
+        _log.warning(
+            "CTXFLOW_CUSTODY=collector: this exporter (%s) cannot be inspected, so the check "
+            "used the OTEL_EXPORTER_OTLP_* variables only. It must send to your ctxflow collector",
+            type(exporter).__name__,
+        )
+        return False
     if host and not _is_private(host):
         _log.warning(
             "CTXFLOW_CUSTODY=collector: the SDK does not remove content and exports to %s, "
