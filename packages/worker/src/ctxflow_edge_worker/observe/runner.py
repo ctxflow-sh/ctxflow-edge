@@ -25,6 +25,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import psycopg
@@ -339,10 +340,10 @@ def run_index(
     def make_feed(store: StateStore) -> Feed:
         if config.adapters_source == "control":
             return ControlFeed(config, "index", store)
-        adapters = _local_adapters(config, "index")
-        for adapter in adapters:
+        feed = DirFeed("index", _local_dir(config), lambda d: _local_adapters(d, "index"))
+        for adapter in feed.refresh():
             config.dsn(adapter.connection)
-        return DirFeed("index", adapters)
+        return feed
 
     def poll(adapters: Adapters, store: StateStore, emitter: ObserveEmitter) -> Failures:
         failures: Failures = []
@@ -374,10 +375,10 @@ def run_source(
     def make_feed(store: StateStore) -> Feed:
         if config.adapters_source == "control":
             return ControlFeed(config, "source", store)
-        adapters = _local_adapters(config, "source")
-        for adapter in adapters:
+        feed = DirFeed("source", _local_dir(config), lambda d: _local_adapters(d, "source"))
+        for adapter in feed.refresh():
             config.source_root(adapter.connection)
-        return DirFeed("source", adapters)
+        return feed
 
     def poll(adapters: Adapters, store: StateStore, emitter: ObserveEmitter) -> Failures:
         failures: Failures = []
@@ -402,15 +403,18 @@ def run_source(
     return _run_loop(make_feed, config, stop, poll, once=once)
 
 
-def _local_adapters(config: ObserveConfig, kind: Kind) -> Adapters:
-    """The adapters of `kind` in the local directory; there must be at least one."""
+def _local_dir(config: ObserveConfig) -> Path:
+    """The local adapters directory; `ConfigError` if it is not set."""
     if config.adapters_dir is None:
         raise ConfigError("CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR is required")
+    return config.adapters_dir
+
+
+def _local_adapters(directory: Path, kind: Kind) -> Adapters:
+    """The adapters of `kind` in a local directory; there must be at least one."""
     found: Adapters = (
-        load_adapters(config.adapters_dir)
-        if kind == "index"
-        else load_source_adapters(config.adapters_dir)
+        load_adapters(directory) if kind == "index" else load_source_adapters(directory)
     )
     if not found:
-        raise ConfigError(f"{config.adapters_dir}: no {kind} adapter files (*.yaml)")
+        raise ConfigError(f"{directory}: no {kind} adapter files (*.yaml)")
     return found

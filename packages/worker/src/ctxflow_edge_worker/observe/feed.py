@@ -9,8 +9,9 @@ good set in the state file so a restart with the control plane down still runs i
 import json
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Final, Literal, Protocol
 
 from ctxflow_edge_worker.config import ConfigError, ObserveConfig
@@ -51,18 +52,51 @@ class Feed(Protocol):
 
 
 class DirFeed:
-    """Adapters loaded once from a local directory (no signature)."""
+    """Adapters of a local directory (no signature), reloaded when a file changes.
+
+    Each `refresh` (once per loop turn) compares the (name, mtime, size) of the `*.yaml` / `*.yml`
+    files with the last load and, if they differ, loads the directory again. A directory that no
+    longer loads (bad file, no adapter of this kind) keeps the adapters that were running.
+    """
 
     next_due = _NEVER
 
-    def __init__(self, kind: Kind, adapters: Sequence[Adapter | SourceAdapter]) -> None:
-        """Hold the already loaded and validated adapters of `kind`."""
+    def __init__(
+        self,
+        kind: Kind,
+        directory: Path,
+        load: Callable[[Path], Sequence[Adapter | SourceAdapter]],
+    ) -> None:
+        """Load the adapters of `kind` once (errors propagate: the worker does not start)."""
         self.kind: Kind = kind
-        self._adapters = adapters
+        self._directory = directory
+        self._load = load
+        self._signature = _signature(directory)
+        self._adapters = load(directory)
 
     def refresh(self) -> Sequence[Adapter | SourceAdapter]:
-        """The fixed adapters."""
-        return self._adapters
+        """The current adapters; reloaded if a file of the directory changed."""
+        try:
+            signature = _signature(self._directory)
+            if signature == self._signature:
+                return self._adapters
+            self._signature = signature
+            adapters = self._load(self._directory)
+        except (ConfigError, OSError) as exc:
+            _log.error("adapter reload failed", extra=log_fields(reason=str(exc)))
+            return self._adapters
+        _log.info(
+            "adapters reloaded",
+            extra=log_fields(adapters=[a.config_version for a in adapters]),
+        )
+        self._adapters = adapters
+        return adapters
+
+
+def _signature(directory: Path) -> tuple[tuple[str, int, int], ...]:
+    """(name, mtime_ns, size) of every adapter file of a directory, sorted."""
+    files = [*directory.glob("*.yaml"), *directory.glob("*.yml")]
+    return tuple(sorted((f.name, (st := f.stat()).st_mtime_ns, st.st_size) for f in files))
 
 
 @dataclass(frozen=True, slots=True)
