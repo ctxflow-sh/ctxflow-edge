@@ -40,7 +40,7 @@ _RETRIEVAL_KINDS: Final = frozenset({"RETRIEVER", "RERANKER"})
 _NON_ANSWER_KINDS: Final = frozenset({"RETRIEVER", "RERANKER", "TOOL", "EMBEDDING"})
 _KIND_KEY: Final = "openinference.span.kind"
 _TURN_KINDS: Final = frozenset({"LLM", "CHAIN", "AGENT"})
-# OTel GenAI `gen_ai.operation.name` of a retrieval, and of the spans that make a turn when stripped.
+# OTel GenAI `gen_ai.operation.name` of a retrieval, and of the spans that make a stripped turn.
 _GENAI_RETRIEVAL_OP: Final = "retrieval"
 _GENAI_TURN_OPS: Final = frozenset(
     {"chat", "text_completion", "generate_content", OPERATION_INVOKE_AGENT}
