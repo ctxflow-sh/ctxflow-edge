@@ -6,6 +6,7 @@ All notable changes to `ctxflow-edge-worker`. It is not published on PyPI: the c
 
 ### Added
 
+- A turn it cannot evaluate because its text was removed before the worker (SDK custody on) is reported to the core as a `ctxflow.usage` span with `ctxflow.usage.not_evaluated=no_text` and `ctxflow.usage.skipped_items` (no scores, no method, no text). `/healthz` counts them as `not_evaluated` (they no longer add to `skipped`).
 - `ctxflow-edge-worker check`: probes the core with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` (healthcheck: unreachable core, rejected key or an endpoint that is not the core exit 1). The compose example uses it as the `worker` healthcheck.
 - The warning for spans without text names `CTXFLOW_CUSTODY=collector` (the SDK setting that lets the text reach your collector; see ctxflow-otel).
 - `usage` subcommand: OTLP receiver that scores, inside your network, whether the agent used the retrieved context (`lexical-overlap-v1`), with a bounded trace buffer. Only ids and scores leave the worker.

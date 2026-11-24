@@ -6,6 +6,7 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ### Added
 
+- C5: `ctxflow.usage.not_evaluated` (enum `UsageNotEvaluated`, `no_text`) and `ctxflow.usage.skipped_items`: a usage span that reports a turn the worker could not evaluate.
 - Spans `index.change` (index observer, signal S4) and `source.version` (source observer, signal S10), with their observer attributes.
 - JSON Schema of the index adapter (`adapter.schema.json`), shipped with the package.
 - `ambiguous` member in the C6 `SourceState` enum (several source versions fit the same indexed content).
