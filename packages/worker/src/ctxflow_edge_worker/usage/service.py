@@ -12,7 +12,12 @@ from ctxflow_semconv import USAGE_SPAN_NAME
 from ctxflow_edge_worker.config import UsageConfig
 from ctxflow_edge_worker.logs import log_fields
 from ctxflow_edge_worker.usage.buffer import ReadyTrace, TraceBuffer
-from ctxflow_edge_worker.usage.evaluate import TurnUsage, evaluate_trace
+from ctxflow_edge_worker.usage.evaluate import (
+    NotEvaluated,
+    TurnUsage,
+    evaluate_trace,
+    not_evaluated_no_text,
+)
 from ctxflow_edge_worker.usage.extract import RawSpan, extract
 
 __all__ = ["UsageService", "UsageStats"]
@@ -38,6 +43,7 @@ class UsageStats:
     evaluated: int
     incomplete: int
     skipped: int
+    not_evaluated: int
     errors: int
     ignored_spans: int
     identity_dropped: int
@@ -57,15 +63,22 @@ class UsageService:
         self,
         config: UsageConfig,
         emit: Callable[[TurnUsage], None],
+        emit_not_evaluated: Callable[[NotEvaluated], None],
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        """Create the service; `emit` receives each scored turn, `clock` is monotonic seconds."""
+        """Create the service.
+
+        `emit` receives each scored turn, `emit_not_evaluated` each turn without text, `clock` is
+        monotonic seconds.
+        """
         self._cfg = config
         self._emit = emit
+        self._emit_not_evaluated = emit_not_evaluated
         self._clock = clock
         self._buffer = TraceBuffer(config)
         self._lock = threading.Lock()
         self._spans = self._evaluated = self._incomplete = 0
+        self._not_evaluated = 0
         self._skipped = self._errors = self._ignored = self._identity_dropped = 0
         self._stripped = 0
         self._last_stripped_warn: float | None = None
@@ -126,9 +139,15 @@ class UsageService:
         started = time.perf_counter()
         usage = evaluate_trace(item, self._cfg.threshold)
         elapsed_ms = (time.perf_counter() - started) * 1000
-        if usage is not None:
+        no_text = not_evaluated_no_text(item, usage)
+        if no_text is not None:
+            self._emit_not_evaluated(no_text)
+        elif usage is not None:
             self._emit(usage)
         with self._lock:
+            if no_text is not None:
+                self._not_evaluated += 1
+                return
             if usage is None:
                 self._skipped += 1
                 return
@@ -159,7 +178,8 @@ class UsageService:
             p95 = lat[min(len(lat) - 1, int(len(lat) * 0.95))] if lat else 0.0
             return UsageStats(
                 self._spans, buf.traces, buf.nbytes, self._evaluated, self._incomplete,
-                self._skipped, self._errors, self._ignored, self._identity_dropped, self._stripped,
+                self._skipped, self._not_evaluated, self._errors, self._ignored,
+                self._identity_dropped, self._stripped,
                 buf.dropped_capacity,
                 buf.dropped_ttl, buf.dropped_late_spans, buf.late_spans, round(p95, 3),
                 round(time.monotonic() - self._last_sweep, 1),
