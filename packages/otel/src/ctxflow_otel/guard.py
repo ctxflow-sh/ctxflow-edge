@@ -50,7 +50,9 @@ def _header_text(headers: object) -> str:
 
 
 def _effective(exporter: SpanExporter) -> tuple[str, str] | None:
-    """`(endpoint, header values)` the exporter instance will use (env and arguments merged), or None.
+    """`(endpoint, header values)` the exporter instance will use, or None.
+
+    Env and constructor arguments are already merged in the instance.
 
     Reads private attributes of the pinned SDK (1.45): HTTP `_endpoint` and `_client._headers`, gRPC
     `_endpoint` and `_headers`. An exporter that shows no endpoint is not inspectable.
@@ -73,8 +75,9 @@ def keep_custody(exporter: SpanExporter, env: Mapping[str, str] | None = None) -
 
     Looks at the exporter instance first (its resolved endpoint and headers), at the env variables
     only when it exposes none. Logs once per exporter: an ERROR (and True) when it carries a
-    ctxflow key or points at ctxflow's SaaS; a WARNING when the host is neither private nor ctxflow's (a collector on a
-    public name is legitimate, but nobody checks it); a reminder otherwise.
+    ctxflow key or points at ctxflow's SaaS; a WARNING when the host is neither private nor
+    ctxflow's (a collector on a public name is legitimate, but nobody checks it); a reminder
+    otherwise.
     """
     inspected = _effective(exporter)
     endpoint, headers = (
