@@ -4,7 +4,7 @@ Everything of ctxflow that runs in the customer's environment: semantic conventi
 
 ## Start here
 
-Customer? Go to **[docs/quickstart.md](docs/quickstart.md)**. It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector and the edge worker (binary or Docker), networking, `CTXFLOW_CUSTODY=off` for usage analytics, and troubleshooting. The sections below are reference (collector, conventions, SDK, custody, worker settings); the last one, **Development**, is for contributors.
+Customer? Go to **[docs/quickstart.md](docs/quickstart.md)**. It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector and the edge worker (binary or Docker), the index and source observers (Docker compose example included), networking, `CTXFLOW_CUSTODY=off` for usage analytics, and troubleshooting. The sections below are reference (collector, conventions, SDK, custody, worker settings); the last one, **Development**, is for contributors.
 
 ## Collector (reference)
 
@@ -50,7 +50,7 @@ Operational notes:
 - **Plain http, no key.** The worker endpoint is meant for loopback or a private network (same host, same compose network). Nothing is authenticated and no API key or header is sent to the worker. Never point it at ctxflow-core or at a public host: it would receive the text. `make collector-run WITH_WORKER=1` rejects hosts that are not loopback, a private address or a dotless service name.
 - **No loop.** The worker exports `ctxflow.usage` spans (ids and scores only) to the collector. `filter/worker_loop` drops spans named `ctxflow.usage` from the worker pipeline; the worker also ignores them. In the core pipeline they pass the custody chain unchanged (no content key to touch).
 - **Worker down or slow.** The worker exporter has its own `sending_queue` (32 MiB, never blocking) and a retry window of 10 s, separate from the core exporter. When the queue is full or the retries end, the content copies are dropped (a collector log line says so); the worker then scores those turns as incomplete or not at all. The core pipeline never waits for the worker, but both share one `memory_limiter`, so the worker queue is capped in bytes to keep a slow worker from using the shared memory budget.
-- Worker and collector deployment: see [docs/quickstart.md](docs/quickstart.md) and `examples/compose/docker-compose.yml` (worker without published ports).
+- Worker and collector deployment: see [docs/quickstart.md](docs/quickstart.md), which has the compose file inline (worker without published ports). The repository also holds it as `examples/compose/docker-compose.yml` (repository only).
 
 ## Semantic conventions
 
@@ -132,14 +132,14 @@ String values longer than 256 characters are skipped with one warning. Trust bou
 
 ### Example and measured overhead
 
-`examples/agent-mcp/` has an agent and an MCP server at the 0-line and 2-line levels, `run_check.py` (identity and custody, 12 scenarios: SDK alone, collector, collector alone; stdio and HTTP) and `bench.py` (per-turn overhead). Per-turn overhead of `ctxflow_otel.init()` on a 5-span turn with a fake LLM (i7-12650H, Python 3.12, 600 turns per mode):
+In the repository (not in the packages or images), `examples/agent-mcp/` has an agent and an MCP server at the 0-line and 2-line levels, `run_check.py` (identity and custody, 12 scenarios: SDK alone, collector, collector alone; stdio and HTTP) and `bench.py` (per-turn overhead). Per-turn overhead of `ctxflow_otel.init()` on a 5-span turn with a fake LLM (i7-12650H, Python 3.12, 600 turns per mode):
 
 | metric | no OTel | ctxflow | delta |
 |---|---|---|---|
 | p50 | 1.950 ms | 2.193 ms | +0.243 ms (+12.5 %) |
 | p95 | 2.726 ms | 3.773 ms | +1.046 ms (+38.4 %) |
 
-Details, the check table and limits: [`examples/agent-mcp/RESULTS.md`](examples/agent-mcp/RESULTS.md).
+Details, the check table and limits are in `examples/agent-mcp/RESULTS.md` (repository only).
 
 ### Identity and MCP
 
@@ -187,7 +187,7 @@ Guarantee: everything that reaches ctxflow went through the custody. ctxflow doe
 
 ## Edge worker (`ctxflow-edge-worker`)
 
-One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Subcommands: `usage`, `observe index` and `observe source`. The image (`packages/worker/Dockerfile`, Python slim, non-root user 10001) is built from the repo root:
+One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Subcommands: `usage`, `observe index` and `observe source`. Its own README (`packages/worker/README.md`) is the short reference for the customer. The image (Python slim, non-root user 10001; the Dockerfile is `packages/worker/Dockerfile`) is built from the repository root, or you receive it ready:
 
 ```sh
 docker build -f packages/worker/Dockerfile -t ctxflow-edge-worker .
@@ -237,9 +237,9 @@ How it works:
 
 `ctxflow-edge-worker observe index [--once]` polls an index in Postgres/pgvector and emits one `index.change` span per chunk that was added (`insert`), removed (`delete`) or whose version or C1 keys changed (`update`). Spans go to the OTLP exporter (`OTEL_EXPORTER_OTLP_*`) with custody forced on. N1 cannot see a text change that does not change the version; that is the limit of the level. At N2 the same change gives an `update`: the view also exposes `text_hash`, and the fingerprint of a chunk is the hash of (`text_hash` + version + C1) instead of (version + C1).
 
-**The worker reads a view, never the table.** `ctxflow-edge-worker observe index --print-view [--adapter NAME]` prints, from the adapter, the SQL of a view that exposes only `id`, `version` and one text column per mapped C1 key (JSON paths are resolved in the view and only a string, number or boolean comes out). The customer reviews it, creates it, and grants the worker's role `SELECT` on **the view only**; the role has no privilege on the base table, so no adapter can reach chunk text. At level N2 the view also has a `text_hash` column: `encode(sha256(convert_to(<text_column>, 'UTF8')), 'hex')` (PostgreSQL 11 or later, no extension). The database computes it, so the text never leaves it, and the customer can read that one line in the reviewed SQL.
+**The worker reads a view, never the table.** (Run it in Docker: [docs/quickstart.md](docs/quickstart.md#observers).) `ctxflow-edge-worker observe index --print-view [--adapter NAME]` prints, from the adapter, the SQL of a view that exposes only `id`, `version` and one text column per mapped C1 key (JSON paths are resolved in the view and only a string, number or boolean comes out). The script starts with `DROP VIEW IF EXISTS` (no `CASCADE`) and then `CREATE VIEW`, because `CREATE OR REPLACE VIEW` fails when a column is added, removed or renamed; the drop also removes the grants, so the `GRANT` is run again after each change. The customer reviews it, creates it, and grants the worker's role `SELECT` on **the view only**; the role has no privilege on the base table, so no adapter can reach chunk text. At level N2 the view also has a `text_hash` column: `encode(sha256(convert_to(<text_column>, 'UTF8')), 'hex')` (PostgreSQL 11 or later, no extension). The database computes it, so the text never leaves it, and the customer can read that one line in the reviewed SQL.
 
-An adapter is a declarative YAML file validated by `ctxflow_semconv.adapter_schema()` (`kind: index`): `table` (base table, used only to generate the view), `view`, `id_column`, `version_from`, C1 mapping (`column` / `path` / `regex` / `const`), level, optional `text_column` and a **connection name**. It never holds credentials or code. Adapters come from a local directory (no signature) or from the control plane (signed; see *Adapters from the control plane* below). They are treated as untrusted:
+An adapter is a declarative YAML file validated by `ctxflow_semconv.adapter_schema()` (`kind: index`): `table` (base table, used only to generate the view), `view`, `id_column`, `version_from`, C1 mapping (`column` / `path` / `regex` / `const`), level, optional `text_column` and a **connection name**. It never holds credentials or code. Adapters come from a local directory (no signature, reloaded when a file changes) or from the control plane (signed; see *Adapters from the control plane* below). They are treated as untrusted:
 
 - Before each poll the view is resolved (`to_regclass`, same `search_path` as the SELECT) and checked: it must be a view or materialized view (a table is refused), and the columns the observer reads must exist and be text (at N2 this includes `text_hash`). No mapping may use the `text_column`, which is required at N2 and is only used to generate the view.
 - At N2 a `text_hash` that is not 64 lowercase hex characters is dropped and counted in `dropped_values`; the event then has no `ctxflow.observe.text_hash`.
@@ -268,10 +268,10 @@ c1:
 | Variable | Default | Meaning |
 |---|---|---|
 | `CTXFLOW_WORKER_OBSERVE_ADAPTERS` | `dir` | `dir` (local files) or `control` (the control plane) |
-| `CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR` | required for `dir` | Directory with the adapter files |
+| `CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR` | required for `dir` | Directory with the adapter files. The worker checks it at every poll and reloads the adapters when a file is added, changed or removed; a change that does not validate is logged and the previous adapters keep running |
 | `CTXFLOW_WORKER_OBSERVE_DSN_<CONNECTION>` | required per connection | DSN of a connection an adapter names. Use a role with `SELECT` only |
 | `CTXFLOW_WORKER_OBSERVE_SOURCE_<CONNECTION>` | required per source connection | Root of the source a `kind: source` adapter names: a directory or a bucket name |
-| `CTXFLOW_WORKER_OBSERVE_STATE_PATH` | `observe-state.sqlite` | SQLite state file; put it on a volume |
+| `CTXFLOW_WORKER_OBSERVE_STATE_PATH` | `observe-state.sqlite` (the image: `/var/lib/ctxflow/observe-state.sqlite`, writable by the worker user) | SQLite state file; put it on a volume, one per observer process |
 | `CTXFLOW_WORKER_OBSERVE_INTERVAL_S` | `60` | Seconds between polls (finite, greater than 0); recorded in each event as `ctxflow.observe.poll_interval_s` |
 
 **Events.** Besides the C1 keys of the chunk, each span has `ctxflow.observe.{index, chunk_id, op, version, text_hash (N2 only), level, observed_at, since, poll_interval_s, config_version, event_id}` and, in a baseline, `resync=true`. `observed_at` is taken after the read. `since` is the start of the previous successful poll, so the change happened in (`since`, `observed_at`], which is the real granularity after downtime. `event_id` is a deterministic idempotency key: a poll re-emitted after a failure repeats the same ids. `config_version` is `<name>@<version>+<digest>`, the digest being the first 16 hex chars of the sha256 of the adapter canonicalized with RFC 8785 (JCS).
@@ -314,7 +314,7 @@ include: ["*.md", "*.pdf", "*.docx"]   # optional; `*` also matches `/`; default
 id_without_suffix: true
 ```
 
-**Events.** Each span has `ctxflow.observe.{source, op, version, level, observed_at, since, poll_interval_s, config_version, event_id}`, `ctxflow.source_id`, in a baseline `resync=true`, and what the store reported: `ctxflow.observe.etag` (S3), `ctxflow.observe.last_modified` (RFC 3339 UTC), `ctxflow.observe.size` (int) and, at N2, `ctxflow.source_hash`. `version` is the sha256 at N2, else the ETag (S3) or `<mtime_ns>:<size>` (directory). A delete carries the last metadata and hash seen. The baseline is one `insert` per existing document (and a `delete` per document of an old state that is gone), all with `resync=true`; `event_id` is deterministic as for the index. `observe source` and `observe index` read the same `CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR` and each loads only the adapters of its own `kind`. The example compose file does not run the observers yet.
+**Events.** Each span has `ctxflow.observe.{source, op, version, level, observed_at, since, poll_interval_s, config_version, event_id}`, `ctxflow.source_id`, in a baseline `resync=true`, and what the store reported: `ctxflow.observe.etag` (S3), `ctxflow.observe.last_modified` (RFC 3339 UTC), `ctxflow.observe.size` (int) and, at N2, `ctxflow.source_hash`. `version` is the sha256 at N2, else the ETag (S3) or `<mtime_ns>:<size>` (directory). A delete carries the last metadata and hash seen. The baseline is one `insert` per existing document (and a `delete` per document of an old state that is gone), all with `resync=true`; `event_id` is deterministic as for the index. `observe source` and `observe index` read the same `CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR` and each loads only the adapters of its own `kind`. The compose example for both observers is in [docs/quickstart.md](docs/quickstart.md#observers).
 
 ## Development
 
@@ -352,7 +352,7 @@ Tested on 2026-11-21: install of the built wheels in a clean `uv` venv, `ctxflow
 | 3.13 | 1.45.2 | 0.66b2 | 1.30.0 | 1.3.3 | pass |
 | 3.13 | 1.40.0 | 0.61b0 | 1.9.0 | 1.3.0 | pass (all minimums) |
 
-Ingestion extras, tested on 2026-11-22 the same way (built wheels, clean `uv` venv, `ctxflow_otel.init()`, then the `examples/ingest` scenario: v1, v1 again, v2, v3, in default and deterministic id mode, with the `ctxflow_semconv` and `ctxflow-otel` 0.2.0 wheels; `opentelemetry-sdk` 1.45.2, `opentelemetry-instrumentation` 0.66b2). Pass means: C1 (`source_id` and `source_version`) on 100 % of the chunks, 100 % of the re-ingested chunks keep their id in deterministic mode, no content in any span (custody check) and no ingest span from another tracer.
+Ingestion extras, tested on 2026-11-22 the same way (built wheels, clean `uv` venv, `ctxflow_otel.init()`, then the `examples/ingest` scenario (repository only): v1, v1 again, v2, v3, in default and deterministic id mode, with the `ctxflow_semconv` and `ctxflow-otel` 0.2.0 wheels; `opentelemetry-sdk` 1.45.2, `opentelemetry-instrumentation` 0.66b2). Pass means: C1 (`source_id` and `source_version`) on 100 % of the chunks, 100 % of the re-ingested chunks keep their id in deterministic mode, no content in any span (custody check) and no ingest span from another tracer.
 
 | Extra | Python | Library versions | Result |
 |---|---|---|---|
