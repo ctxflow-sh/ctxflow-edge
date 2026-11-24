@@ -378,10 +378,10 @@ Print the SQL (it needs no database; it reads local adapter files, so keep a cop
 
 ```sh
 docker run --rm -v "$PWD/adapters:/adapters:ro" -e CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR=/adapters \
-  ctxflow-edge-worker observe index --print-view [--adapter kb_chunks]
+  ctxflow-edge-worker observe index --print-view --adapter kb_chunks
 ```
 
-Review the output, run it as the table owner, and create the role. **Run it again after every change of the adapter's mapping** (a new column, for example): the script starts with `DROP VIEW IF EXISTS` and then `CREATE VIEW`, because PostgreSQL does not let `CREATE OR REPLACE VIEW` add, remove or rename columns. The drop has no `CASCADE` (if another object depends on the view, it fails and drops nothing) and it removes the grants of the old view, so run the `GRANT` again:
+Review the output, run it as the table owner, and create the role. **Run it again after every change of the adapter's mapping** (a new column, for example): the script runs `DROP VIEW IF EXISTS` and then `CREATE VIEW` in one transaction (a failed `CREATE` keeps the old view), because PostgreSQL does not let `CREATE OR REPLACE VIEW` add, remove or rename columns. The drop has no `CASCADE` (if another object depends on the view, it fails and drops nothing) and it removes the grants of the old view, so run the `GRANT` again:
 
 ```sql
 -- once

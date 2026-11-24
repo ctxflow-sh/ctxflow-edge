@@ -77,8 +77,11 @@ def render_view(adapter: Adapter) -> str:
         f"-- It exposes {exposes}; no chunk text.\n"
         "-- Review it, run it as the table owner, grant the observer role SELECT on it only.\n"
         "-- The DROP removes the grants of an existing view: run the GRANT again after it.\n"
+        "-- One transaction: if CREATE fails, the DROP is rolled back and the old view stays.\n"
+        "BEGIN;\n"
         f"DROP VIEW IF EXISTS {_ident(adapter.view)};\n"
         f"CREATE VIEW {_ident(adapter.view)} AS\nSELECT\n  {body}\n"
         f"FROM {_ident(adapter.table)};\n"
+        "COMMIT;\n"
         f"-- GRANT SELECT ON {_ident(adapter.view)} TO <observer role>;\n"
     )

@@ -72,7 +72,7 @@ c1:
   ctxflow.source_hash: {column: metadata_, path: [ctxflow.source_hash]}
 ```
 
-The worker reads the **view**, never the table. `observe index --print-view` prints its SQL: `DROP VIEW IF EXISTS` and `CREATE VIEW` (not `CREATE OR REPLACE VIEW`, which fails when a column changes; the drop has no `CASCADE`) and a `GRANT SELECT ... TO <observer role>` line to run after it, because the drop removes the grants. Review it, run it as the table owner, and run it again after every change of the mapping. At level N2 the view adds `text_hash`, computed by your database; the chunk text never leaves it.
+The worker reads the **view**, never the table. `observe index --print-view` prints its SQL: `DROP VIEW IF EXISTS` and `CREATE VIEW` in one transaction (not `CREATE OR REPLACE VIEW`, which fails when a column changes; the drop has no `CASCADE`) and a `GRANT SELECT ... TO <observer role>` line to run after it, because the drop removes the grants. Review it, run it as the table owner, and run it again after every change of the mapping. At level N2 the view adds `text_hash`, computed by your database; the chunk text never leaves it.
 
 `kind: source` (`backend: dir|s3`, `level: N1|N2`, optional `prefix`, `include` globs and `id_without_suffix`):
 
