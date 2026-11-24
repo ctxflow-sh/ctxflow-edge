@@ -12,9 +12,12 @@ RUN uv sync --frozen --no-dev --no-editable --package ctxflow-edge-worker --no-i
  && uv pip install --python .venv --no-deps ./packages/semconv ./packages/otel ./packages/worker
 
 FROM python:${PYTHON_VERSION}-slim
-RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin ctxflow
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin ctxflow \
+ && mkdir -p /var/lib/ctxflow && chown 10001 /var/lib/ctxflow
 COPY --from=build /opt/app/.venv /opt/app/.venv
-ENV PATH=/opt/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 OTEL_SERVICE_NAME=ctxflow-edge-worker
+# /var/lib/ctxflow is writable by the worker user: mount a volume there to keep the observer state.
+ENV PATH=/opt/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 OTEL_SERVICE_NAME=ctxflow-edge-worker \
+    CTXFLOW_WORKER_OBSERVE_STATE_PATH=/var/lib/ctxflow/observe-state.sqlite
 USER 10001
 EXPOSE 4319
 ENTRYPOINT ["ctxflow-edge-worker"]

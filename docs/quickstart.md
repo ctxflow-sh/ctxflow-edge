@@ -61,9 +61,10 @@ provider.shutdown()  # flush before the process exits
 
 ### Instrument retrieval, tools and the answer (RAG)
 
-The minimal agent shows only a model call. To see which documents the agent retrieved, whether it used them, tool failures and tokens, the turn needs this shape: one trace per user turn, with a root span `agent.turn`, a retriever span, a tool span and a model span. `rag_agent.py` below is a complete example with a fake LLM (40 lines). It uses the public constants of `ctxflow_semconv` (imported as `sc`); there are no other helpers.
+The minimal agent shows only a model call. To see which documents the agent retrieved, whether it used them, tool failures and tokens, the turn needs this shape: one trace per user turn, with a root span `agent.turn`, a retriever span, a tool span and a model span. `rag_agent.py` below is a complete example with a fake LLM (about 50 lines). It uses the public constants of `ctxflow_semconv` (imported as `sc`); there are no other helpers.
 
 ```python
+import hashlib
 import json
 
 import ctxflow_otel
@@ -72,7 +73,16 @@ from opentelemetry import trace
 
 provider = ctxflow_otel.init()
 tracer = trace.get_tracer("my-rag-agent")
-KB = [("kb/shipping", "v3", "Shipping takes 3 to 5 days."), ("kb/warranty", "v1", "Two years.")]
+# (source id, source version, original document as indexed, chunk text)
+KB = [
+    (
+        "kb/shipping",
+        "v3",
+        b"# Shipping\nShipping takes 3 to 5 days.\n",
+        "Shipping takes 3 to 5 days.",
+    ),
+    ("kb/warranty", "v1", b"# Warranty\nTwo years.\n", "Two years."),
+]
 
 
 def answer(question: str) -> str:
@@ -80,8 +90,11 @@ def answer(question: str) -> str:
         turn.set_attribute("openinference.span.kind", "AGENT")
         with tracer.start_as_current_span(sc.RETRIEVAL_SPAN) as span:
             span.set_attribute("openinference.span.kind", "RETRIEVER")
-            for i, (doc_id, version, text) in enumerate(KB):
-                meta = json.dumps({sc.SOURCE_ID: doc_id, sc.SOURCE_VERSION: version})
+            for i, (doc_id, version, original, text) in enumerate(KB):
+                digest = hashlib.sha256(original).hexdigest()  # of the whole original document
+                meta = json.dumps(
+                    {sc.SOURCE_ID: doc_id, sc.SOURCE_VERSION: version, sc.SOURCE_HASH: digest}
+                )
                 span.set_attribute(sc.RETRIEVAL_DOC_ID_FMT.format(i=i), doc_id)
                 span.set_attribute(f"retrieval.documents.{i}.document.content", text)
                 span.set_attribute(sc.RETRIEVAL_DOC_SCORE_FMT.format(i=i), 0.9 - i / 10)
@@ -111,11 +124,30 @@ provider.shutdown()
 What each part does:
 
 - **Root `agent.turn`** (`openinference.span.kind=AGENT`): `output.value` is the plain-text answer. The worker compares it with the retrieved documents. Without it the turn is skipped.
-- **Retriever span** (`retrieval`, kind `RETRIEVER`): `retrieval.documents.N.document.{id,content,score,metadata}`. `metadata` is a JSON string with `ctxflow.source_id` and `ctxflow.source_version`: they identify the source of each document in the core catalog. `content` (the text) only reaches the worker, never the core.
+- **Retriever span** (`retrieval`, kind `RETRIEVER`): `retrieval.documents.N.document.{id,content,score,metadata}`. `metadata` is a JSON string with `ctxflow.source_id`, `ctxflow.source_version` and `ctxflow.source_hash` (next section). `content` (the text) only reaches the worker, never the core.
 - **Tool span** (`execute_tool <name>`, kind `TOOL`, `tool.name`): the failure is the **span status ERROR**. An exception that leaves the `with tracer.start_as_current_span(...)` block sets it for you; otherwise call `span.set_status(StatusCode.ERROR)`. `ctxflow.tool.status` (`OK` or `ERROR`) is **optional**: the core reads it first if present, and falls back to the span status. You do not need it.
 - **Tokens and model**: on the model span set `gen_ai.operation.name` (`chat`, `text_completion` or `generate_content`), `gen_ai.request.model` (or `gen_ai.response.model`) and `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens`. The core recognizes a model call by `gen_ai.operation.name`; without it the usage attributes are ignored and the turn shows tokens and model as "n/a".
 
-Using LangChain or LlamaIndex? With the OpenInference instrumentation (`openinference-instrumentation-langchain` or `-llama-index`, calling its `Instrumentor().instrument()` after `ctxflow_otel.init()`) these spans, with these attributes, are created for you. You only add the identity (`ctxflow_otel.conversation(...)`) and, for the catalog, the `ctxflow.source_id` and `ctxflow.source_version` keys in the document metadata.
+<a id="source-hash"></a>
+
+#### Source identity: `source_id`, `source_version` and `source_hash`
+
+Each retrieved item has to say which document it comes from and which state of it:
+
+| Key | Meaning |
+|---|---|
+| `ctxflow.source_id` | Stable id of the **original document** in its source system (for example its path relative to the document root, as the source observer reports it) |
+| `ctxflow.source_version` | Version in which the current content of the document first appeared (your own label; it identifies the item in the core catalog) |
+| `ctxflow.source_hash` | `sha256` of the **original document as it was indexed**, 64 lowercase hex characters (`hashlib.sha256(original_bytes).hexdigest()`). It is the hash of the whole original file, not of the chunk text |
+
+`source_hash` is what lets ctxflow tell whether the agent was working with stale context (contract C6). The core compares it with the `sha256` that the source observer publishes at level N2 (`observe source`, see [Observers](#observers)), which is the sha256 of the original file bytes: if you hash something else (the parsed text, the chunk), every item will look `stale · hash_mismatch`. Set it **when you index** and keep it in the chunk metadata, so the retriever can return it.
+
+Without `ctxflow.source_hash` every retrieved item shows C6 as `unknown` with reason `no_item_hash` ("needs `ctxflow.source_hash` in the document metadata, or an index observer that declares it"), even if the source observer runs. Two ways to provide it:
+
+- the app puts it in the retriever span metadata, as above (the SDK ingestion extras of `ctxflow-otel` for LlamaIndex, Docling and Unstructured already stamp it in the chunk metadata when they parse the original file); or
+- an index observer (`observe index`) declares it in its adapter, with `ctxflow.source_hash` in `c1:` mapped to the metadata of your index table (example in [Observers](#observer-index)). Then the app does not need to send it.
+
+Using LangChain or LlamaIndex? With the OpenInference instrumentation (`openinference-instrumentation-langchain` or `-llama-index`, calling its `Instrumentor().instrument()` after `ctxflow_otel.init()`) these spans, with these attributes, are created for you. You only add the identity (`ctxflow_otel.conversation(...)`) and, for the catalog and C6, the `ctxflow.source_id`, `ctxflow.source_version` and `ctxflow.source_hash` keys in the document metadata.
 
 ## 4A. Topology A: SDK → collector → core
 
@@ -234,6 +266,165 @@ python agent.py
 ```
 
 Leave `CTXFLOW_CUSTODY` at its default (`on`): the SDK is the only place where content is removed. In topology A with the worker you set `CTXFLOW_CUSTODY=off` on purpose (see the box in section 4A); without the worker, leave it on.
+
+<a id="observers"></a>
+
+## Observers: index and source (optional)
+
+Two optional processes of the edge worker watch **your** systems and tell the core when they change, so it can say whether the agent worked with stale context (C6) and whether a retrieved chunk was in the index at that moment (C4). They never send content, only ids, versions and hashes.
+
+| Observer | Command | Watches | Unlocks in the core |
+|---|---|---|---|
+| **Source observer** (`S10`) | `ctxflow-edge-worker observe source` | A directory or S3 bucket of original documents | C6 source freshness (`stale_context` omissions). Needs level N2 (sha256 of the original) |
+| **Index observer** (`S4`) | `ctxflow-edge-worker observe index` | A Postgres/pgvector table of chunks, through a view you review | C4 index validity; optionally declares `ctxflow.source_hash` for the items |
+
+C6 needs both sides to know the hash: the source observer at N2 publishes the hash of each original, and each retrieved item carries its `ctxflow.source_hash` (section "Source identity" above). Each observer needs an **adapter**: a small YAML file that names a connection, never a credential. The adapters come from the ctxflow core (signed, applied without a restart) or from local files (below). The reference of every setting is in the README of the `ctxflow-edge-worker` package; everything you need to run them is here.
+
+Both observers send their spans with the OTLP exporter, so give them `OTEL_EXPORTER_OTLP_ENDPOINT` (the collector, as for the usage worker). They keep a small SQLite state file (what they saw, and an outbox of events not yet delivered): put it on a volume. If it is lost, the observer takes a new baseline (`resync`), and C6/C4 for the time in between stay `unknown` or `ambiguous`. The image writes it to `/var/lib/ctxflow/observe-state.sqlite` by default (`CTXFLOW_WORKER_OBSERVE_STATE_PATH`); run **one state volume per observer process**.
+
+<a id="observer-compose"></a>
+
+### Docker compose example
+
+Save this next to the collector `docker-compose.yml` (section 4A) as `observers.yml`. Both services use the same image as the usage worker.
+
+```yaml
+services:
+  observe-index:
+    image: ctxflow-edge-worker:${CTXFLOW_TAG:-latest}
+    command: ["observe", "index"]
+    restart: unless-stopped
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318      # spans go through the collector
+      CTXFLOW_WORKER_OBSERVE_INTERVAL_S: "60"                 # seconds between polls
+      # Adapters from the ctxflow core (signed). Local files: see "Local adapters" below.
+      CTXFLOW_WORKER_OBSERVE_ADAPTERS: control
+      CTXFLOW_CORE_ENDPOINT: ${CTXFLOW_CORE_ENDPOINT:?set the core URL}
+      CTXFLOW_API_KEY: ${CTXFLOW_API_KEY:?set the environment API key}
+      CTXFLOW_ADAPTER_PUBLIC_KEY: ${CTXFLOW_ADAPTER_PUBLIC_KEY:?set the adapter public key}
+      # One DSN per connection name an adapter uses: connection `app` -> ..._DSN_APP.
+      CTXFLOW_WORKER_OBSERVE_DSN_APP: postgresql://ctxflow_observe:${OBSERVE_DB_PASSWORD:?set it}@db.example.com:5432/app
+    volumes:
+      - observe-index-state:/var/lib/ctxflow
+    mem_limit: 256m
+    depends_on: [collector]
+  observe-source:
+    image: ctxflow-edge-worker:${CTXFLOW_TAG:-latest}
+    command: ["observe", "source"]
+    restart: unless-stopped
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+      CTXFLOW_WORKER_OBSERVE_INTERVAL_S: "60"
+      CTXFLOW_WORKER_OBSERVE_ADAPTERS: control
+      CTXFLOW_CORE_ENDPOINT: ${CTXFLOW_CORE_ENDPOINT:?set the core URL}
+      CTXFLOW_API_KEY: ${CTXFLOW_API_KEY:?set the environment API key}
+      CTXFLOW_ADAPTER_PUBLIC_KEY: ${CTXFLOW_ADAPTER_PUBLIC_KEY:?set the adapter public key}
+      # One root per connection name: connection `policies` -> ..._SOURCE_POLICIES (a directory, or a bucket name).
+      CTXFLOW_WORKER_OBSERVE_SOURCE_POLICIES: /data/policies
+    volumes:
+      - observe-source-state:/var/lib/ctxflow
+      - ./policies:/data/policies:ro                          # your original documents, read-only
+    mem_limit: 256m
+    depends_on: [collector]
+volumes:
+  observe-index-state:
+  observe-source-state:
+```
+
+```sh
+export CTXFLOW_ADAPTER_PUBLIC_KEY=...   # see below
+export OBSERVE_DB_PASSWORD=...          # password of the read-only role
+docker compose -f docker-compose.yml -f observers.yml up -d
+docker compose -f docker-compose.yml -f observers.yml logs -f observe-source   # JSON logs: "adapter applied", "source polled"
+```
+
+| Variable | Needed | Meaning |
+|---|---|---|
+| `CTXFLOW_WORKER_OBSERVE_ADAPTERS` | no (default `dir`) | `control` takes the adapters from `GET <CTXFLOW_CORE_ENDPOINT>/v1/adapters`; `dir` reads local files |
+| `CTXFLOW_CORE_ENDPOINT`, `CTXFLOW_API_KEY` | with `control` | The core URL and the environment API key (the same ones as the collector) |
+| `CTXFLOW_ADAPTER_PUBLIC_KEY` | with `control` | Ed25519 public key that signs your adapters, pinned by the worker. Without it the worker exits with code 2. Put it in the environment as base64 of the 32 raw bytes: `openssl pkey -in adapter-signing.pem -pubout -outform DER \| tail -c 32 \| base64 -w0` (a PEM also works if the variable holds real line breaks) |
+| `CTXFLOW_WORKER_OBSERVE_ADAPTERS_POLL_S` | no (`60`) | Seconds between polls of the core for adapters |
+| `CTXFLOW_WORKER_OBSERVE_DSN_<CONNECTION>` | per `kind: index` connection | DSN of a role with `SELECT` on the **view** only |
+| `CTXFLOW_WORKER_OBSERVE_SOURCE_<CONNECTION>` | per `kind: source` connection | Root of the source: a directory, or an S3 bucket name (credentials: standard `AWS_*` variables; `AWS_ENDPOINT_URL` for MinIO and similar) |
+| `CTXFLOW_WORKER_OBSERVE_INTERVAL_S` | no (`60`) | Seconds between polls of your index or source |
+| `CTXFLOW_WORKER_OBSERVE_STATE_PATH` | no | State file; the image default is on `/var/lib/ctxflow` |
+
+With the adapters from the core, the worker applies a new or changed adapter at the next poll of the control plane, without a restart. A connection an adapter names but you did not configure (`..._DSN_*` or `..._SOURCE_*` missing) is rejected and logged.
+
+<a id="observer-index"></a>
+
+### Index observer: the view and the role
+
+The worker reads a **view**, never the table. It is generated from the adapter, and you review and create it. For a LlamaIndex/pgvector table `data_kb_chunks` whose `metadata_` column holds the ctxflow keys, this adapter (at level N2, it also declares `ctxflow.source_hash`):
+
+```yaml
+kind: index
+name: kb_chunks
+version: "1"
+connection: app            # DSN in CTXFLOW_WORKER_OBSERVE_DSN_APP
+level: N2                  # N1 sees version and C1 changes; N2 also sees a text change with the same version
+table: data_kb_chunks      # only used to generate the view
+view: ctxflow_observe_kb_chunks
+id_column: node_id
+text_column: text          # N2: the database hashes it in the view; the text never leaves
+version_from: {column: metadata_, path: [ctxflow.source_version]}
+c1:
+  ctxflow.source_id: {column: metadata_, path: [ctxflow.source_id]}
+  ctxflow.source_version: {column: metadata_, path: [ctxflow.source_version]}
+  ctxflow.source_hash: {column: metadata_, path: [ctxflow.source_hash]}
+```
+
+Print the SQL (it needs no database; it reads local adapter files, so keep a copy of the adapter in a folder even if you publish it through the core):
+
+```sh
+docker run --rm -v "$PWD/adapters:/adapters:ro" -e CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR=/adapters \
+  ctxflow-edge-worker observe index --print-view --adapter kb_chunks
+```
+
+Review the output, run it as the table owner, and create the role. **Run it again after every change of the adapter's mapping** (a new column, for example): the script runs `DROP VIEW IF EXISTS` and then `CREATE VIEW` in one transaction (a failed `CREATE` keeps the old view), because PostgreSQL does not let `CREATE OR REPLACE VIEW` add, remove or rename columns. The drop has no `CASCADE` (if another object depends on the view, it fails and drops nothing) and it removes the grants of the old view, so run the `GRANT` again:
+
+```sql
+-- once
+CREATE ROLE ctxflow_observe LOGIN PASSWORD '...';
+-- after each (re)creation of the view
+GRANT USAGE ON SCHEMA public TO ctxflow_observe;
+GRANT SELECT ON "ctxflow_observe_kb_chunks" TO ctxflow_observe;   -- the view only, never the table
+```
+
+<a id="observer-source"></a>
+
+### Source observer: the folder
+
+`observe source` polls a directory (mounted read-only into the container, as above) or an S3 bucket and emits one `source.version` span per document published, changed or removed. Use **level N2**: the worker computes the sha256 of each original inside your network and only the hash leaves. At N1 (metadata only) C6 stays `unknown` (`source_level_n1`). Adapter for the folder of the example (connection `policies`):
+
+```yaml
+kind: source
+name: policies
+version: "1"
+connection: policies       # root in CTXFLOW_WORKER_OBSERVE_SOURCE_POLICIES
+backend: dir               # or: s3
+level: N2
+include: ["*.md", "*.pdf", "*.docx"]   # optional; default every document
+id_without_suffix: true    # politicas/vacaciones.md -> politicas/vacaciones
+```
+
+`ctxflow.source_id` of a document is its path relative to the root (and `prefix`, if set), without the extension if `id_without_suffix: true`. It **must equal the `ctxflow.source_id` your index and retriever use**, or C6 cannot match the document with its chunks.
+
+<a id="observer-local-adapters"></a>
+
+### Local adapters (alternative to the control plane)
+
+Instead of `control`, mount a folder with the adapter files (`*.yaml`, both kinds in the same folder: each observer loads only its own kind) and drop the four `control` variables:
+
+```yaml
+    environment:
+      CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR: /etc/ctxflow/adapters   # `dir` is the default mode
+      # ... DSN / SOURCE / OTEL variables as above
+    volumes:
+      - ./adapters:/etc/ctxflow/adapters:ro                        # mount the folder, not a single file
+```
+
+Local adapters are not signed. The observer checks the files at every poll (`CTXFLOW_WORKER_OBSERVE_INTERVAL_S`) and loads them again when a file is added, changed or removed (log line `adapters reloaded`); a change that does not validate is logged (`adapter reload failed`) and the previous adapters keep running. A changed scope (level, table, columns, mapping) starts a new baseline (`resync`). The worker image of this version is needed for the reload; older images need a restart (`docker compose restart observe-index observe-source`) after a change.
 
 ## 5. Local testing with a local core
 
