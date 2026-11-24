@@ -316,13 +316,16 @@ What each view of the core needs:
 |---|---|---|
 | Index health: C1 coverage and adds/deletes per day | yes (index N1) | yes |
 | Index health: ID stability | partial: compares version only | yes (index N2: re-ingestion of an unchanged text is detected) |
-| Index health: lag source to index | n/a | needs the source at N2 and an index that declares `ctxflow.source_hash` |
+| Index health: lag source to index | deletions only (needs S9 history); inserts and updates are not measured | all changes, if the index declares `ctxflow.source_hash` (else `partial`, or `unavailable` if none can be measured) |
 | Sources: last version, when it changed, deleted in source but still indexed | yes | yes |
-| Sources: index up to date | `unknown` | yes (source N2 and `ctxflow.source_hash` in the index C1) |
-| C6 source freshness (`stale_context` omissions) | `unknown` (`source_level_n1`) | yes (source N2 and `ctxflow.source_hash` on the items) |
-| C4 index validity, Never retrieved | yes (S4 and S9) | yes |
+| Sources: index up to date (needs S9) | live sources: `unknown`; deleted sources: yes (all chunks gone or not) | yes, if the index declares `ctxflow.source_hash` |
+| C6 source freshness (`stale_context` omissions) | live sources: `unknown`; an observed deletion gives `stale` (`source_deleted`) | yes, with `ctxflow.source_hash` on the item (span or index) |
+| C4 index validity | yes (S4 and S9) | yes |
+| Never retrieved (S4 and S9) | yes | yes; `partial` if the retrieved ids or the S4 coverage (whole environment) are incomplete; `unavailable` with no live chunks or no retrieved id matching the index |
 
-Rule of thumb: run the **source observer at N2** (it is cheap and unlocks C6, the lag and "index up to date"), and the index observer at N1 or N2 according to whether you need the ID stability check. In the core, the Signals page shows which signals arrive and what each one unlocks.
+C6 can also be `ambiguous` when the polling window leaves the order of a change and a retrieval open, at either level.
+
+Rule of thumb: run the **source observer at N2** (it unlocks C6 for live sources, the lag of changes and "index up to date"), and the index observer at N1 or N2 according to whether you need the ID stability check. In the core, the Signals page shows which signals arrive and what each one unlocks.
 
 <a id="observer-compose"></a>
 
