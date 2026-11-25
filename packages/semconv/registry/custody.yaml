@@ -1,4 +1,4 @@
-title: Custody (derived keys that replace dropped content)
+title: Custody (mode of the SDK, derived keys that replace dropped content)
 values:
   - name: CUSTODY_HMAC_PREFIX
     value: ctxflow.custody.hmac.
@@ -7,6 +7,11 @@ values:
     value: ctxflow.custody.len.
     brief: Prefix of the key that holds the length in UTF-8 bytes of a dropped content value; the rest of the key is the original key.
 attributes:
+  - name: CUSTODY_MODE
+    key: ctxflow.custody.mode
+    type: string
+    enum: CustodyMode
+    brief: "Resource attribute: the custody mode the SDK ran in (`CTXFLOW_CUSTODY`, ADR-014), so the core can show it. The SDK reports the mode it applied: `on` also when `collector` was asked but the exporter sends to ctxflow itself."
   - name: CUSTODY_IDS
     key: ctxflow.custody.ids
     type: string
@@ -16,3 +21,16 @@ attributes:
     key: ctxflow.custody.len.status.description
     type: int
     brief: Length in bytes (UTF-8) of the span status description that the custody removed.
+enums:
+  - name: CustodyMode
+    brief: Where the content (text) of the spans is removed, if anywhere (ADR-014).
+    members:
+      - name: "OFF"
+        value: "off"
+        brief: "Default. Text leaves: chunk ids as stored, hashes plain sha256 (HMAC when a key is set)."
+      - name: "ON"
+        value: "on"
+        brief: The SDK removes the text; ids and hashes are HMAC under the customer key (ADR-006, ADR-013).
+      - name: COLLECTOR
+        value: collector
+        brief: The ctxflow collector in the customer's network removes the text (custody config).

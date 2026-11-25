@@ -399,7 +399,10 @@ export const DataOmissionKind = {
 } as const;
 export type DataOmissionKind = (typeof DataOmissionKind)[keyof typeof DataOmissionKind];
 
-// --- Custody (derived keys that replace dropped content) ---
+// --- Custody (mode of the SDK, derived keys that replace dropped content) ---
+
+/** Resource attribute: the custody mode the SDK ran in (`CTXFLOW_CUSTODY`, ADR-014), so the core can show it. The SDK reports the mode it applied: `on` also when `collector` was asked but the exporter sends to ctxflow itself. */
+export const CUSTODY_MODE = "ctxflow.custody.mode";
 
 /** Set by the SDK custody on a span whose document ids it replaced by their keyed pseudonym (value `hmac`: the HMAC-SHA256 of each id under the customer key). Applies to the attributes of the span, its events and its links. A later custody step (the collector) must leave those ids as they are and never hash them again; it pseudonymizes the ids of spans without this marker. */
 export const CUSTODY_IDS = "ctxflow.custody.ids";
@@ -412,6 +415,17 @@ export const CUSTODY_HMAC_PREFIX = "ctxflow.custody.hmac.";
 
 /** Prefix of the key that holds the length in UTF-8 bytes of a dropped content value; the rest of the key is the original key. */
 export const CUSTODY_LEN_PREFIX = "ctxflow.custody.len.";
+
+/** Where the content (text) of the spans is removed, if anywhere (ADR-014). */
+export const CustodyMode = {
+  /** Default. Text leaves: chunk ids as stored, hashes plain sha256 (HMAC when a key is set). */
+  OFF: "off",
+  /** The SDK removes the text; ids and hashes are HMAC under the customer key (ADR-006, ADR-013). */
+  ON: "on",
+  /** The ctxflow collector in the customer's network removes the text (custody config). */
+  COLLECTOR: "collector",
+} as const;
+export type CustodyMode = (typeof CustodyMode)[keyof typeof CustodyMode];
 
 // --- Span names emitted by ctxflow components or read by the reconciler ---
 
@@ -632,6 +646,7 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.chunks.count",
   "ctxflow.chunks.text_hashes",
   "ctxflow.custody.len.status.description",
+  "ctxflow.custody.mode",
   "ctxflow.data.kind",
   "ctxflow.data.query_hash",
   "ctxflow.data.record_ids",
