@@ -118,7 +118,6 @@ from ctxflow_otel.ingest.common import (
     chunk_metadata,
     chunk_text_hashes,
     current_source_version,
-    fallback_source_version,
     ingest_span,
     ingest_tracer,
     is_random_id,
@@ -128,6 +127,7 @@ from ctxflow_otel.ingest.common import (
     sha256_hex,
     source_read_attributes,
     source_version,
+    unversioned_label,
     warn_once,
     warn_unversioned,
 )
@@ -426,7 +426,7 @@ def stamp_chunks(
         text = parent.get_content() if parent else "\n".join(n.get_content() for n in group)
         source_ids[ref], hashes[ref] = sid, str(given or sha256_hex(text))
         pages[sid].append(hashes[ref])
-    fallback = {sid: fallback_source_version(sha256_hex("|".join(h))) for sid, h in pages.items()}
+    fallback = {sid: unversioned_label(h) for sid, h in pages.items()}
 
     renamed: dict[str, str] = {}
     summary: dict[str, Stamped] = {}
@@ -845,12 +845,10 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
             set_parse_chars(span, sum(len(d.text) for d in loaded))
             # The read of the original: its version in force now, changed or not (ADR-013). The
             # unversioned label is the one `stamp_chunks` gives the pages of this file.
-            pages = "|".join([meta[SOURCE_HASH]] * len(loaded))
+            label = unversioned_label([meta[SOURCE_HASH]] * len(loaded))
             span.set_attributes(
                 source_read_attributes(
-                    source_id,
-                    meta[SOURCE_HASH],
-                    current_source_version() or fallback_source_version(sha256_hex(pages)),
+                    source_id, meta[SOURCE_HASH], current_source_version() or label
                 )
             )
         documents.extend(loaded)

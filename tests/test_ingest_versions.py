@@ -1,0 +1,123 @@
+"""The version of a document read (`ingest.parse`) equals the version of its chunks.
+
+If they differed, the core would see the source "newer" than its chunks (false stale context).
+One check per extra; Docling has no chunks of its own, so its label is checked against the
+LlamaIndex chunk label for a document read through it.
+"""
+
+import os
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+_PREVIOUS = os.environ.get("OTEL_TRACES_EXPORTER")
+os.environ["OTEL_TRACES_EXPORTER"] = "none"  # only while init() reads it: child processes inherit
+
+import ctxflow_otel  # noqa: E402
+
+PROVIDER = ctxflow_otel.init()  # before the libraries: the extras register when they are imported
+if _PREVIOUS is None:
+    del os.environ["OTEL_TRACES_EXPORTER"]
+else:
+    os.environ["OTEL_TRACES_EXPORTER"] = _PREVIOUS
+from ctxflow_otel.ingest.common import source_version  # noqa: E402
+from ctxflow_otel.ingest.docling import _Identity  # noqa: E402
+from ctxflow_otel.ingest.llamaindex import load_documents  # noqa: E402
+from ctxflow_otel.ingest.unstructured import wrap_parse  # noqa: E402
+from ctxflow_semconv import (  # noqa: E402
+    INGEST_CHUNK_SPAN,
+    INGEST_PARSE_SPAN,
+    SOURCE_HASH,
+    SOURCE_ID,
+    SOURCE_VERSION,
+)
+from llama_index.core import Document  # noqa: E402
+from llama_index.core.ingestion import IngestionPipeline  # noqa: E402
+from llama_index.core.node_parser import SentenceSplitter  # noqa: E402
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor  # noqa: E402
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import (  # noqa: E402
+    InMemorySpanExporter,
+)
+from unstructured.chunking.title import chunk_by_title  # noqa: E402
+from unstructured.documents.elements import DataSourceMetadata, Element  # noqa: E402
+from unstructured.partition.text import partition_text  # noqa: E402
+
+TEXT = "# Refunds\n\nRefunds are accepted within 30 days.\n\nShipping takes five business days.\n"
+
+
+@pytest.fixture
+def spans(monkeypatch: pytest.MonkeyPatch) -> Iterator[InMemorySpanExporter]:
+    """An in-memory exporter on the ctxflow provider (the extras trace through the global one)."""
+    monkeypatch.delenv("CTXFLOW_SOURCE_VERSION", raising=False)
+    exporter = InMemorySpanExporter()
+    PROVIDER.add_span_processor(SimpleSpanProcessor(exporter))
+    yield exporter
+    exporter.clear()
+
+
+def _versions(exporter: InMemorySpanExporter, name: str) -> set[object]:
+    found = [s for s in exporter.get_finished_spans() if s.name == name]
+    assert found, f"no {name} span"
+    return {(s.attributes or {}).get(SOURCE_VERSION) for s in found}
+
+
+def _read_and_chunk_llamaindex(root: Path) -> None:
+    documents = load_documents(root)
+    IngestionPipeline(transformations=[SentenceSplitter(chunk_size=64, chunk_overlap=8)]).run(
+        documents=documents
+    )
+
+
+@pytest.mark.parametrize("explicit", [None, "v7"])
+def test_llamaindex_parse_and_chunks_share_the_version(
+    spans: InMemorySpanExporter, tmp_path: Path, explicit: str | None
+) -> None:
+    """Unversioned (content label) and explicit (`source_version()`) documents agree."""
+    (tmp_path / "a.md").write_text(TEXT)
+    if explicit is None:
+        _read_and_chunk_llamaindex(tmp_path)
+    else:
+        with source_version(explicit):
+            _read_and_chunk_llamaindex(tmp_path)
+    parse, chunk = _versions(spans, INGEST_PARSE_SPAN), _versions(spans, INGEST_CHUNK_SPAN)
+    assert parse == chunk and len(parse) == 1
+    assert next(iter(parse)) == (explicit or next(iter(chunk)))
+
+
+@pytest.mark.parametrize("data_source", [None, "ds-7"])
+def test_unstructured_parse_and_chunks_share_the_version(
+    spans: InMemorySpanExporter, tmp_path: Path, data_source: str | None
+) -> None:
+    """The data-source version of the elements wins at parse time, as at chunk time."""
+    path = tmp_path / "doc.txt"
+    path.write_text(TEXT)
+
+    def partition_from_source(filename: str) -> list[Element]:
+        """What a connector's partition step returns: elements that carry their data source."""
+        found = partition_text(filename=filename)
+        for element in found:
+            element.metadata.data_source = DataSourceMetadata(version=data_source)
+        return found
+
+    wrapper = wrap_parse if data_source else None
+    if wrapper is None:
+        elements = partition_text(filename=str(path))
+    else:
+        elements = wrapper(partition_from_source, None, (), {"filename": str(path)})
+    chunk_by_title(elements, max_characters=60)
+    parse, chunk = _versions(spans, INGEST_PARSE_SPAN), _versions(spans, INGEST_CHUNK_SPAN)
+    assert parse == chunk and len(parse) == 1
+    if data_source:
+        assert parse == {data_source}
+
+
+def test_docling_label_is_the_llamaindex_chunk_label(spans: InMemorySpanExporter) -> None:
+    """A Docling-read single-page document without a version gets the label its chunks get."""
+    digest = "ab" * 32
+    document = Document(text=TEXT, metadata={SOURCE_ID: "kb/a.md", SOURCE_HASH: digest})
+    IngestionPipeline(transformations=[SentenceSplitter(chunk_size=64, chunk_overlap=8)]).run(
+        documents=[document]
+    )
+    read = _Identity("kb/a.md", digest, True, 0).attributes()
+    assert _versions(spans, INGEST_CHUNK_SPAN) == {read[SOURCE_VERSION]}

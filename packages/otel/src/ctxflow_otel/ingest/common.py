@@ -54,6 +54,7 @@ __all__ = [
     "chunk_text_hashes",
     "set_chunks",
     "source_read_attributes",
+    "unversioned_label",
     "set_parse_chars",
     "sha256_file",
     "sha256_hex",
@@ -147,6 +148,11 @@ def chunk_id(source_id: str, source_version: str, chunker_version: str, ordinal:
 def fallback_source_version(content_hash: str) -> str:
     """Version label `h:<12 hex>` derived from a content hash (used when no version is known)."""
     return f"h:{content_hash[:12]}"
+
+
+def unversioned_label(page_hashes: Sequence[str]) -> str:
+    """`h:<12 hex>` label of an unversioned document, from its page hashes (one for one page)."""
+    return fallback_source_version(sha256_hex("|".join(page_hashes)))
 
 
 def warn_once(key: str, message: str, *args: object) -> None:
@@ -246,12 +252,12 @@ def source_read_attributes(
 ) -> dict[str, AttributeValue]:
     """C1 of a document the pipeline just read: its version is the one in force now (ADR-013).
 
-    The version is `version`, else `source_version()` / `CTXFLOW_SOURCE_VERSION`, else the
-    content-hash label `h:<12 hex>` of `source_hash`. Emitted on every read, changed or not.
+    The version is `version`, else `source_version()` / `CTXFLOW_SOURCE_VERSION`, else
+    `unversioned_label` of the one page `source_hash`. Emitted on every read, changed or not.
     """
     return {
         SOURCE_ID: source_id,
-        SOURCE_VERSION: version or current_source_version() or fallback_source_version(source_hash),
+        SOURCE_VERSION: version or current_source_version() or unversioned_label([source_hash]),
         SOURCE_HASH: source_hash,
     }
 

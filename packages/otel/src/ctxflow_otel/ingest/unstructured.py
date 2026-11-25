@@ -257,11 +257,9 @@ def wrap_parse(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: An
     identity = _parse_identity(wrapped, args, kwargs)
     token = _parsing.set(identity)
     attributes: dict[str, Any] = {}
-    if identity.source_id and identity.source_hash:
-        attributes = dict(source_read_attributes(identity.source_id, identity.source_hash))
-    elif identity.source_id:
+    if identity.source_id:
         attributes[SOURCE_ID] = identity.source_id
-    elif identity.source_hash:
+    if identity.source_hash:
         attributes[SOURCE_HASH] = identity.source_hash
     try:
         with ingest_span(INGEST_PARSE_SPAN, attributes=attributes) as span:
@@ -274,6 +272,12 @@ def wrap_parse(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: An
                     if value and getattr(element.metadata, key, None) is None:
                         setattr(element.metadata, key, value)
             set_parse_chars(span, sum(len(e.text) for e in elements))
+            if identity.source_id and identity.source_hash:
+                # The version in force now, by the same rule `stamp_chunks` uses for its chunks.
+                version = _version_for(elements, identity.source_id, identity.source_hash)
+                span.set_attributes(
+                    source_read_attributes(identity.source_id, identity.source_hash, version)
+                )
             if scope is not outer and scope.groups:
                 finish_chunk_scope(scope, [e.id for e in elements], _rename_elements(elements))
             return elements
