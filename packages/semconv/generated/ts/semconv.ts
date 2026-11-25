@@ -401,6 +401,9 @@ export type DataOmissionKind = (typeof DataOmissionKind)[keyof typeof DataOmissi
 
 // --- Custody (derived keys that replace dropped content) ---
 
+/** Set by the SDK custody on a span whose document ids it replaced by their keyed pseudonym (value `hmac`: the HMAC-SHA256 of each id under the customer key). Applies to the attributes of the span, its events and its links. A later custody step (the collector) must leave those ids as they are and never hash them again; it pseudonymizes the ids of spans without this marker. */
+export const CUSTODY_IDS = "ctxflow.custody.ids";
+
 /** Length in bytes (UTF-8) of the span status description that the custody removed. */
 export const CUSTODY_STATUS_DESCRIPTION_LEN = "ctxflow.custody.len.status.description";
 
@@ -627,8 +630,8 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.agent.tool_calls_seen",
   "ctxflow.chunker_version",
   "ctxflow.chunks.count",
-  "ctxflow.chunks.ids",
   "ctxflow.chunks.text_hashes",
+  "ctxflow.custody.ids",
   "ctxflow.custody.len.status.description",
   "ctxflow.data.kind",
   "ctxflow.data.query_hash",
@@ -644,7 +647,6 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.id_mode",
   "ctxflow.ingest.skip_reason",
   "ctxflow.ingest.skipped",
-  "ctxflow.observe.chunk_id",
   "ctxflow.observe.config_version",
   "ctxflow.observe.etag",
   "ctxflow.observe.event_id",
@@ -663,7 +665,6 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.parse.chars",
   "ctxflow.reingest",
   "ctxflow.retrieval.item_hashes",
-  "ctxflow.retrieval.item_ids",
   "ctxflow.retrieval.item_verifiable",
   "ctxflow.retrieval.tool",
   "ctxflow.source_hash",
@@ -671,7 +672,6 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.source_version",
   "ctxflow.tool.status",
   "ctxflow.turn",
-  "ctxflow.usage.chunk_ids",
   "ctxflow.usage.complete",
   "ctxflow.usage.expected_retrievals",
   "ctxflow.usage.found_retrievals",
@@ -683,11 +683,25 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.usage.stale_records",
   "ctxflow.usage.threshold",
   "ctxflow.usage.unknown_records",
-  "ctxflow.usage.used_chunk_ids",
   "ctxflow.usage.used_record_ids",
 ];
 export const FILTER_ALLOWED_KEY_PATTERNS: readonly string[] = [
 ];
+
+/** Keys that hold the id of a document in a store (the SDK pseudonymizes them). */
+export const ID_KEY_PATTERNS: readonly string[] = [
+  "^input\\.documents\\.[^.]+\\.document\\.id$",
+  "^output\\.documents\\.[^.]+\\.document\\.id$",
+  "^retrieval\\.documents\\.[^.]+\\.document\\.id$",
+  "^reranker\\.input_documents\\.[^.]+\\.document\\.id$",
+  "^reranker\\.output_documents\\.[^.]+\\.document\\.id$",
+  "^db\\.query\\.result\\.id$",
+  "^db\\.search\\.result\\.id$",
+];
+const ID_MATCHERS = ID_KEY_PATTERNS.map((p) => new RegExp(p));
+export function isIdKey(key: string): boolean {
+  return ID_MATCHERS.some((m) => m.test(key));
+}
 
 const DIALECT_LIST: readonly Dialect[] = Object.values(DIALECTS);
 const CONTENT_MATCHERS = DIALECT_LIST.flatMap((d) =>

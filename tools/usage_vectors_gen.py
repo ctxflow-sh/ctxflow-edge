@@ -575,6 +575,27 @@ TURN_CASES: list[Json] = [
     },
     *_tool_cases(),
     {
+        "name": "ids are taken as stored: an integer is its digits, spaces are kept",
+        "spans": [
+            _turn_root(900, _ANSWER),
+            _span(
+                "0000000000000002",
+                "retrieval",
+                400,
+                {
+                    "openinference.span.kind": "RETRIEVER",
+                    "retrieval.documents.0.document.id": 42,
+                    "retrieval.documents.0.document.content": _REFUND,
+                    "retrieval.documents.1.document.id": " padded ",
+                    "retrieval.documents.1.document.content": _SHIPPING,
+                    "retrieval.documents.2.document.id": True,
+                    "retrieval.documents.2.document.content": "Gift cards never expire.",
+                },
+                "0000000000000001",
+            ),
+        ],
+    },
+    {
         "name": "custom threshold",
         "spans": [
             _turn_root(900, _ANSWER),
@@ -662,6 +683,9 @@ def turn_vectors() -> Json:
             "`retrieval_tools`) as items, and only entries with an id AND a text; the result of "
             "any other tool is never read. The collector (T9) sees the retrieval span of the "
             "server in the same trace, so it need not implement these cases and may skip them.",
+            "The vectors give the evaluation of every turn. The SDK emits a usage span only for a "
+            "turn that retrieved something (`expected_retrievals` > 0 or items): a turn without "
+            "retrieval gets no span there (a collector may still emit it).",
             "Retrieval span: has documents, or kind RETRIEVER/RERANKER, or is named `retrieval`, "
             "or has `gen_ai.operation.name` = `retrieval`. `found_retrievals` counts those with "
             "no items or with some text.",

@@ -107,7 +107,7 @@ from llama_index.core.instrumentation.span import BaseSpan
 from llama_index.core.instrumentation.span_handlers import BaseSpanHandler
 from llama_index.core.node_parser import NodeParser
 from llama_index.core.schema import BaseNode, MetadataMode, RelatedNodeInfo, TransformComponent
-from opentelemetry import context, trace
+from opentelemetry import trace
 from opentelemetry.trace import Span
 from pydantic import BaseModel, PrivateAttr
 
@@ -488,10 +488,12 @@ def _emit_chunk_spans(
 ) -> None:
     """One `ingest.chunk` span per source, with C1/C2 attributes and the chunk ids."""
     mode = IdMode.DETERMINISTIC if deterministic else IdMode.DEFAULT
+    run = _current_run.get()
     for item in stamped:
         with ingest_span(
             INGEST_CHUNK_SPAN,
             item.source,
+            parent=run.span if run is not None else None,
             chunker_version=item.chunker_version,
             id_mode=mode,
             start_time=start_ns,
@@ -568,32 +570,34 @@ def ctxflow_transformations(
 
 @dataclass(slots=True)
 class _RunState:
-    """One open `IngestionPipeline.run/arun`: its span, activation tokens and the pipeline."""
+    """One open `IngestionPipeline.run/arun`: its span and the pipeline.
+
+    Our spans are never made the current span across handler callbacks: LlamaIndex calls the
+    handlers in the same order on enter and on exit, so another handler (OpenInference) detaching
+    after ours would restore ours as the current context for good. They are parented explicitly.
+    """
 
     pipeline: IngestionPipeline
     span: Span
-    token: object
     run_token: Token[Any] | None = None
     upsert: Span | None = None
-    upsert_token: object | None = None
 
     def open_upsert(self, nodes: Sequence[BaseNode]) -> None:
         """Start `ingest.upsert` for the nodes the vector store receives (those with embeddings)."""
-        span = ingest_tracer().start_span(INGEST_UPSERT_SPAN)
+        span = ingest_tracer().start_span(
+            INGEST_UPSERT_SPAN, context=trace.set_span_in_context(self.span)
+        )
         written = [n for n in nodes if n.embedding is not None]
         set_chunks(
             span, [n.node_id for n in written], chunk_text_hashes(_stored_text(n) for n in written)
         )
         self.upsert = span
-        self.upsert_token = context.attach(trace.set_span_in_context(span))
 
     def end(self, error: BaseException | None) -> None:
         """End `ingest.upsert` (if open) and `ingest.run`; an error marks both."""
-        for span, token in ((self.upsert, self.upsert_token), (self.span, self.token)):
+        for span in (self.upsert, self.span):
             if span is None:
                 continue
-            if token is not None:
-                context.detach(token)  # type: ignore[arg-type]
             if error is not None:
                 span.record_exception(error)
                 span.set_status(trace.Status(trace.StatusCode.ERROR))
@@ -608,7 +612,6 @@ class _OpenSpan:
     start_ns: int = 0
     run: _RunState | None = None
     span: Span | None = None
-    token: object | None = None
 
 
 _EMBED_CALLERS: Final = frozenset({"embed_nodes", "async_embed_nodes"})
@@ -704,7 +707,7 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
         if isinstance(instance, IngestionPipeline) and name.endswith((".run", ".arun")):
             mode = IdMode.DETERMINISTIC if self._deterministic else IdMode.DEFAULT
             span = ingest_tracer().start_span(INGEST_RUN_SPAN, attributes={ID_MODE: mode.value})
-            state = _RunState(instance, span, context.attach(trace.set_span_in_context(span)))
+            state = _RunState(instance, span)
             state.run_token = _current_run.set(state)
             record = _OpenSpan("run", run=state)
         elif isinstance(instance, NodeParser) and name.endswith(".__call__"):
@@ -714,11 +717,13 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
             and name.endswith((".get_text_embedding_batch", ".aget_text_embedding_batch"))
             and _in_ingest_scope()
         ):
+            run = _current_run.get()
             span = ingest_tracer().start_span(
-                INGEST_EMBED_SPAN, attributes={EMBED_MODEL: instance.model_name}
+                INGEST_EMBED_SPAN,
+                context=trace.set_span_in_context(run.span) if run is not None else None,
+                attributes={EMBED_MODEL: instance.model_name},
             )
-            token = context.attach(trace.set_span_in_context(span))
-            record = _OpenSpan("embed", span=span, token=token)
+            record = _OpenSpan("embed", span=span)
         if record is not None:
             with self._guard:
                 self._open[id_] = record
@@ -736,8 +741,6 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
         if record is not None and record.kind == "run" and record.run is not None:
             self._end_run(record.run, error)
         elif record is not None and record.kind == "embed" and record.span is not None:
-            if record.token is not None:
-                context.detach(record.token)  # type: ignore[arg-type]
             if error is not None:
                 record.span.record_exception(error)
                 record.span.set_status(trace.Status(trace.StatusCode.ERROR))

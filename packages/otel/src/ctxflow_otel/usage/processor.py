@@ -185,8 +185,8 @@ class UsageProcessor(SpanProcessor):
         if turn is None or not _is_turn(record) or self._key is None:
             return
         usage = evaluate_records(raw.trace_id, turn[0], record, self._threshold, turn[1])
-        if usage is not None:
-            emit_usage(self._tracer(), usage, self._key)
+        if usage is not None and (usage.expected_retrievals or usage.items):
+            emit_usage(self._tracer(), usage, self._key)  # a turn that retrieved something
 
     def _add(self, trace_id: str, record: SpanRecord) -> tuple[list[SpanRecord], bool] | None:
         """Keep `record`; when it is a local root, take its subtree out and return it."""

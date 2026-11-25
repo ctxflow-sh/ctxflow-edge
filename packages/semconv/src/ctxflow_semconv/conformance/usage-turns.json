@@ -7,6 +7,7 @@
     "Answer: plain-text `output.value` of the root; else the output text of the model span that ended last (OpenInference `llm.output_messages.*`, OpenLLMetry `gen_ai.completion.*`, OTel GenAI `gen_ai.output.messages`); else the root `output.value` (JSON); else the `output.value` of the span that ended last (not of retriever, reranker, tool or embedding spans). No answer: `expected` null.",
     "Items: `retrieval.documents.N.document.{id,content,score}`, `reranker.output_documents.*` and `gen_ai.retrieval.documents` (JSON list with `id` and `content` or `text`). An item needs an id; one id is scored once, its text filled from any span that has it; only items with text are scored.",
     "Cases with `tool_results: true` are for the SDK only: it reads the result of a retrieval tool call (a tool span with `ctxflow.retrieval.tool` true, or named in `retrieval_tools`) as items, and only entries with an id AND a text; the result of any other tool is never read. The collector (T9) sees the retrieval span of the server in the same trace, so it need not implement these cases and may skip them.",
+    "The vectors give the evaluation of every turn. The SDK emits a usage span only for a turn that retrieved something (`expected_retrievals` > 0 or items): a turn without retrieval gets no span there (a collector may still emit it).",
     "Retrieval span: has documents, or kind RETRIEVER/RERANKER, or is named `retrieval`, or has `gen_ai.operation.name` = `retrieval`. `found_retrievals` counts those with no items or with some text.",
     "`complete`: a root was seen, the turn was not truncated, every retrieval span is found and every item has text.",
     "Identity: first value found, root first: `session.id` or `gen_ai.conversation.id`, `user.id`, `ctxflow.turn` (an int). Strings over 256 characters are dropped."
@@ -1321,6 +1322,57 @@
         "complete": true,
         "expected_retrievals": 0,
         "found_retrievals": 0,
+        "session_id": null,
+        "user_id": null,
+        "turn": null
+      }
+    },
+    {
+      "name": "ids are taken as stored: an integer is its digits, spaces are kept",
+      "spans": [
+        {
+          "span_id": "0000000000000001",
+          "parent_id": "",
+          "name": "agent.turn",
+          "end_ns": 900,
+          "attributes": {
+            "openinference.span.kind": "AGENT",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        },
+        {
+          "span_id": "0000000000000002",
+          "parent_id": "0000000000000001",
+          "name": "retrieval",
+          "end_ns": 400,
+          "attributes": {
+            "openinference.span.kind": "RETRIEVER",
+            "retrieval.documents.0.document.id": 42,
+            "retrieval.documents.0.document.content": "Refunds are accepted within 30 days of purchase with the original receipt.",
+            "retrieval.documents.1.document.id": " padded ",
+            "retrieval.documents.1.document.content": "Standard shipping takes three to five business days within the country.",
+            "retrieval.documents.2.document.id": true,
+            "retrieval.documents.2.document.content": "Gift cards never expire."
+          }
+        }
+      ],
+      "expected": {
+        "parent_span_id": "0000000000000001",
+        "chunk_ids": [
+          "42",
+          " padded "
+        ],
+        "scores": [
+          0.5455,
+          0.0909
+        ],
+        "used_chunk_ids": [
+          "42"
+        ],
+        "threshold": 0.2,
+        "complete": true,
+        "expected_retrievals": 1,
+        "found_retrievals": 1,
         "session_id": null,
         "user_id": null,
         "turn": null

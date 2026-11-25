@@ -13,7 +13,7 @@ import re
 import unicodedata
 from typing import Final
 
-__all__ = ["id_hash", "normalize_text", "text_hash"]
+__all__ = ["as_id", "id_hash", "normalize_text", "text_hash"]
 
 # Unicode `White_Space` as an explicit class: `\s` differs between regex engines (Go's is ASCII).
 _WHITE_SPACE: Final = (
@@ -54,3 +54,16 @@ def id_hash(item_id: str, key: bytes | None) -> str | None:
     if not key or not item_id:
         return None
     return hmac.new(key, item_id.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
+
+
+def as_id(value: object) -> str:
+    """A chunk id as the store holds it, the one rule on every path: no trimming.
+
+    A non-empty string as it is, an integer as its decimal digits; anything else (a boolean, a
+    float, a list, a missing value) is no id: `""`.
+    """
+    if isinstance(value, bool):
+        return ""
+    if isinstance(value, int):
+        return str(value)
+    return value if isinstance(value, str) else ""

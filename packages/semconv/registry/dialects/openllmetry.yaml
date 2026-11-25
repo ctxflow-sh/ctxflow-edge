@@ -83,3 +83,8 @@ content:
   - pattern: traceloop.association.properties
     kind: filter
     brief: User-defined association properties of a span.
+id_keys:
+  - pattern: db.query.result.id
+    brief: Id of a vector DB query result (event attribute, chromadb and others).
+  - pattern: db.search.result.id
+    brief: Id of a vector DB search result (event attribute).

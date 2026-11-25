@@ -21,6 +21,7 @@ __all__ = [
     "CHUNKS_IDS",
     "CHUNKS_TEXT_HASHES",
     "CUSTODY_HMAC_PREFIX",
+    "CUSTODY_IDS",
     "CUSTODY_LEN_PREFIX",
     "CUSTODY_STATUS_DESCRIPTION_LEN",
     "Confidence",
@@ -47,6 +48,7 @@ __all__ = [
     "GEN_AI_AGENT_ID",
     "GEN_AI_CONVERSATION_ID",
     "GEN_AI_OPERATION",
+    "ID_KEY_PATTERNS",
     "ID_MODE",
     "ID_MODE_HEADER",
     "INDEX_CHANGE_SPAN",
@@ -500,6 +502,12 @@ class DataOmissionKind(StrEnum):
 
 # --- Custody (derived keys that replace dropped content) ---
 
+# Set by the SDK custody on a span whose document ids it replaced by their keyed pseudonym
+# (value `hmac`: the HMAC-SHA256 of each id under the customer key). Applies to the attributes
+# of the span, its events and its links. A later custody step (the collector) must leave those
+# ids as they are and never hash them again; it pseudonymizes the ids of spans without this
+# marker.
+CUSTODY_IDS: Final[str] = "ctxflow.custody.ids"
 # Length in bytes (UTF-8) of the span status description that the custody removed.
 CUSTODY_STATUS_DESCRIPTION_LEN: Final[str] = "ctxflow.custody.len.status.description"
 # Prefix of the key that holds the hex HMAC-SHA256 of a dropped content value; the rest of the
@@ -1005,8 +1013,8 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.agent.tool_calls_seen",
     "ctxflow.chunker_version",
     "ctxflow.chunks.count",
-    "ctxflow.chunks.ids",
     "ctxflow.chunks.text_hashes",
+    "ctxflow.custody.ids",
     "ctxflow.custody.len.status.description",
     "ctxflow.data.kind",
     "ctxflow.data.query_hash",
@@ -1022,7 +1030,6 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.id_mode",
     "ctxflow.ingest.skip_reason",
     "ctxflow.ingest.skipped",
-    "ctxflow.observe.chunk_id",
     "ctxflow.observe.config_version",
     "ctxflow.observe.etag",
     "ctxflow.observe.event_id",
@@ -1041,7 +1048,6 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.parse.chars",
     "ctxflow.reingest",
     "ctxflow.retrieval.item_hashes",
-    "ctxflow.retrieval.item_ids",
     "ctxflow.retrieval.item_verifiable",
     "ctxflow.retrieval.tool",
     "ctxflow.source_hash",
@@ -1049,7 +1055,6 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.source_version",
     "ctxflow.tool.status",
     "ctxflow.turn",
-    "ctxflow.usage.chunk_ids",
     "ctxflow.usage.complete",
     "ctxflow.usage.expected_retrievals",
     "ctxflow.usage.found_retrievals",
@@ -1061,7 +1066,18 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.usage.stale_records",
     "ctxflow.usage.threshold",
     "ctxflow.usage.unknown_records",
-    "ctxflow.usage.used_chunk_ids",
     "ctxflow.usage.used_record_ids",
 )
 FILTER_ALLOWED_KEY_PATTERNS: Final[tuple[str, ...]] = ()
+
+# Keys that hold the id of a document in the customer's store (regexes, `re.fullmatch`):
+# the SDK replaces the value by its keyed pseudonym (see ctxflow-otel custody).
+ID_KEY_PATTERNS: Final[tuple[str, ...]] = (
+    "^input\\.documents\\.[^.]+\\.document\\.id$",
+    "^output\\.documents\\.[^.]+\\.document\\.id$",
+    "^retrieval\\.documents\\.[^.]+\\.document\\.id$",
+    "^reranker\\.input_documents\\.[^.]+\\.document\\.id$",
+    "^reranker\\.output_documents\\.[^.]+\\.document\\.id$",
+    "^db\\.query\\.result\\.id$",
+    "^db\\.search\\.result\\.id$",
+)

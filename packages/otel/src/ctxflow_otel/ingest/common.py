@@ -242,11 +242,12 @@ def ingest_span(
     id_mode: IdMode | None = None,
     attributes: dict[str, AttributeValue] | None = None,
     start_time: int | None = None,
+    parent: Span | None = None,
 ) -> Iterator[Span]:
     """Current span `name` (one of the `ingest.*` spans) with the C1/C2 attributes that are given.
 
-    `start_time` (ns) backdates the span. An exception inside the block marks the span as an
-    error and propagates.
+    `parent` is the span to hang from (default: the current one); `start_time` (ns) backdates the
+    span. An exception inside the block marks the span as an error and propagates.
     """
     attrs: dict[str, AttributeValue] = {}
     if source is not None:
@@ -262,7 +263,10 @@ def ingest_span(
         attrs[ID_MODE] = id_mode.value
     attrs.update(attributes or {})
     with ingest_tracer().start_as_current_span(
-        name, attributes=attrs, start_time=start_time
+        name,
+        attributes=attrs,
+        start_time=start_time,
+        context=trace.set_span_in_context(parent) if parent is not None else None,
     ) as span:
         yield span
 

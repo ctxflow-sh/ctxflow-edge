@@ -127,16 +127,9 @@ class Result:
 def split_usage(
     name: str, spans: list[dict[str, object]]
 ) -> tuple[list[dict[str, object]], list[str]]:
-    """Take the SDK's `ctxflow.usage` spans out of `spans`; report a wrong number of them.
-
-    The SDK scores the turn itself (no retrieval here: no items), unless the collector holds the
-    custody (`collector-only`).
-    """
+    """Take `ctxflow.usage` spans out of `spans`; this turn retrieves nothing: none expected."""
     usage = [s for s in spans if s["name"] == USAGE_SPAN_NAME]
-    wanted = 0 if name.startswith("collector-only") else 1
-    problems = (
-        [f"{len(usage)} ctxflow.usage spans, expected {wanted}"] if len(usage) != wanted else []
-    )
+    problems = [f"{len(usage)} ctxflow.usage spans, expected 0"] if usage else []
     return [s for s in spans if s["name"] != USAGE_SPAN_NAME], problems
 
 
