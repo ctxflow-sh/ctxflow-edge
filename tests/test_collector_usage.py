@@ -6,9 +6,22 @@ import json
 import time
 
 from _support import HMAC_KEY, Collector, attr, attrs_of
-from ctxflow_semconv import USAGE_CHUNK_IDS, USAGE_SCORES, USAGE_SPAN_NAME, USAGE_USED_CHUNK_IDS
+from ctxflow_otel.custody import CustodySpanExporter
+from ctxflow_otel.text import id_hash
+from ctxflow_otel.usage.processor import UsageProcessor
+from ctxflow_semconv import (
+    CUSTODY_IDS,
+    RETRIEVAL_ITEM_IDS,
+    USAGE_CHUNK_IDS,
+    USAGE_SCORES,
+    USAGE_SPAN_NAME,
+    USAGE_USED_CHUNK_IDS,
+)
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 from opentelemetry.proto.trace.v1.trace_pb2 import Span
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 
 ANSWER = "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
 REFUND = "Refunds are accepted within 30 days of purchase with the original receipt."
@@ -118,3 +131,54 @@ def test_no_raw_chunk_id_leaves_and_usage_ids_are_pseudonyms(usage_collector: Co
     assert oi_usage[USAGE_SCORES] == [0.5455, 0.0909]
     genai_usage = by_trace[genai]
     assert genai_usage[USAGE_CHUNK_IDS] == [pseudonym("kb/genai-doc-1")]
+
+
+def test_sdk_custody_on_trace_is_hashed_exactly_once(usage_collector: Collector) -> None:
+    """A real SDK trace (custody on, with the key) through the binary: the document ids the SDK
+    already pseudonymized are not hashed again, so they equal item_ids and the usage chunk_ids."""
+    key = HMAC_KEY.encode()
+    provider = TracerProvider()
+    provider.add_span_processor(UsageProcessor(hmac_key=key, provider=provider))
+    provider.add_span_processor(
+        SimpleSpanProcessor(
+            CustodySpanExporter(OTLPSpanExporter(endpoint=usage_collector.endpoint), key)
+        )
+    )
+    tracer = provider.get_tracer("e2e")
+    with (
+        tracer.start_as_current_span("agent.turn", attributes={"output.value": ANSWER}) as root,
+        tracer.start_as_current_span(
+            "retrieval",
+            attributes={
+                "openinference.span.kind": "RETRIEVER",
+                "retrieval.documents.0.document.id": "kb/refund-policy#0",
+                "retrieval.documents.0.document.content": REFUND,
+                "retrieval.documents.1.document.id": 7,
+                "retrieval.documents.1.document.content": SHIP,
+            },
+        ),
+    ):
+        pass
+    provider.force_flush()
+    trace_id = f"{root.get_span_context().trace_id:032x}"
+    expected = [id_hash("kb/refund-policy#0", key), id_hash("7", key)]
+
+    end = time.monotonic() + 20
+    received: list[Span] = []
+    while time.monotonic() < end:
+        received = all_spans(usage_collector)
+        if any(s.trace_id.hex() == trace_id for s in usage_spans(received)):
+            break
+        time.sleep(0.3)
+    retrieval = next(s for s in received if s.name == "retrieval" and s.trace_id.hex() == trace_id)
+    attrs = attrs_of(retrieval.attributes)
+    assert attrs[CUSTODY_IDS] == "hmac"
+    assert attrs["retrieval.documents.0.document.id"] == expected[0]
+    assert attrs["retrieval.documents.1.document.id"] == expected[1]
+    assert array_attrs(retrieval)[RETRIEVAL_ITEM_IDS] == expected
+    usage = next(s for s in usage_spans(received) if s.trace_id == retrieval.trace_id)
+    assert array_attrs(usage)[USAGE_CHUNK_IDS] == expected
+    raw = usage_collector.all_raw()
+    for pseudonym_ in expected:
+        double = id_hash(str(pseudonym_), key)  # a second hashing would show up in the bytes
+        assert double is not None and double.encode() not in raw

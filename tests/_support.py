@@ -88,6 +88,11 @@ class Collector:
         self._url = f"http://127.0.0.1:{http_port}/v1/traces"
         self._raw_path = raw_path
 
+    @property
+    def endpoint(self) -> str:
+        """OTLP/HTTP traces URL of the collector."""
+        return self._url
+
     def all_raw(self) -> bytes:
         """Everything the stub core has received so far (all request bodies, decompressed)."""
         return self._raw_path.read_bytes() if self._raw_path.exists() else b""
