@@ -51,6 +51,7 @@ ALL_CONTEXTS = ("resource", "scope", *TRACE_CONTEXTS)
 # or `,[`). It can also match text inside a string value: that over-masks, which is accepted.
 NESTED = r"^.+\{|\[\[|,\["
 STATUS_LEN_KEY = "ctxflow.custody.len.status.description"
+MODE_KEY = "ctxflow.custody.mode"
 # The hand-written part of the custody config: the keyed processors and the pipeline order.
 CUSTODY_PROCESSORS = """\
   # In custody the chunk ids of the usage span are pseudonyms under the key (as the SDK with
@@ -386,6 +387,10 @@ def render() -> str:
         "processors:",
         CUSTODY_PROCESSORS.rstrip("\n"),
     ]
+    # The custody config did the custody: everything it exports declares it.
+    built[POST].append(
+        _group("resource", "propagate", [f'set(resource.attributes["{MODE_KEY}"], "collector")'])
+    )
     for name, groups in built.items():
         out += [f"  {name}:", "    trace_statements:", *_render_groups(groups)]
     return "\n".join(out) + "\n" + CUSTODY_SERVICE

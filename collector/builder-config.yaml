@@ -23,6 +23,11 @@ processors:
   - gomod: github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor v0.2.0
     import: github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor/idprocessor
     path: ./processors/usageprocessor
+  # Same module, third component: drops spans of apps that ask for custody in the collector when
+  # the default config runs (fail closed, ADR-014).
+  - gomod: github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor v0.2.0
+    import: github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor/guardprocessor
+    path: ./processors/usageprocessor
 
 exporters:
   - gomod: go.opentelemetry.io/collector/exporter/otlphttpexporter v0.165.0

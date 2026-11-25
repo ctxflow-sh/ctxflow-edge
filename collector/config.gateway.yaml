@@ -28,6 +28,10 @@ processors:
     limit_percentage: 80
     spike_limit_percentage: 25
   batch: {}
+  # custody_guard fails closed: spans whose resource says `ctxflow.custody.mode=collector` (an app
+  # that relies on this collector to remove the text) are dropped, with a warning at most once a
+  # minute that says to load the custody config. Other modes pass. The custody config does not use it.
+  custody_guard: {}
   # usage scores, per trace, how much of the retrieved context the answer used (S7) for third-party
   # instrumentation (OpenInference, OTel GenAI) and emits the `ctxflow.usage` span. It forwards
   # every span as it came; its own span holds ids, scores and flags only. A trace that already
@@ -60,7 +64,7 @@ service:
       receivers: [otlp]
       # Text passes through. The custody config (generated/custody.yaml) replaces this list with the
       # custody chain.
-      processors: [memory_limiter, usage, batch]
+      processors: [memory_limiter, custody_guard, usage, batch]
       exporters: [otlp_http/core]
     # There is no logs or metrics pipeline. With the custody config, any pipeline added here MUST
     # list the custody chain (see generated/custody.yaml). The worker route (`traces/worker` in
