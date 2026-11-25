@@ -14,6 +14,7 @@ from typing import Final
 from ctxflow_semconv import (
     CONTENT_HASH_SOURCES,
     CTXFLOW_ID_KEYS,
+    CUSTODY_APPLIED,
     CUSTODY_HASHES,
     CUSTODY_IDS,
     CUSTODY_MODE,
@@ -170,11 +171,14 @@ class RebuildingSpanExporter(SpanExporter):
         return rebuild_span(span, SpanParts.of(span), resource)
 
     def _declared(self, resource: Resource) -> Resource:
-        """`resource` plus `ctxflow.custody.mode` (cached: a provider has one resource)."""
+        """`resource` plus `ctxflow.custody.mode`, without `ctxflow.custody.applied` (cached: a
+        provider has one resource)."""
         cached = self._resource
         if cached is not None and cached[0] is resource:
             return cached[1]
-        merged = resource.merge(Resource({CUSTODY_MODE: self._mode.value}))
+        # Only a ctxflow collector says it applied custody: an app value would pass the guard.
+        kept = {k: v for k, v in resource.attributes.items() if k != CUSTODY_APPLIED}
+        merged = Resource({**kept, CUSTODY_MODE: self._mode.value}, resource.schema_url)
         self._resource = (resource, merged)
         return merged
 
