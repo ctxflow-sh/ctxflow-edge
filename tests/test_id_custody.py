@@ -84,3 +84,15 @@ def test_metadata_json_never_keeps_chunk_id_keys() -> None:
     out = redact_span(_span({"retrieval.documents.0.document.metadata": metadata}), KEY)
     kept = json.loads(str((out.attributes or {})["retrieval.documents.0.document.metadata"]))
     assert kept == {"ctxflow.source_id": "kb/a.md"}
+
+
+def test_an_incoming_marker_is_removed_and_only_a_real_replacement_sets_it() -> None:
+    """A span that claims `ctxflow.custody.ids` without keyed ids does not keep the claim."""
+    forged = _span({CUSTODY_IDS: "hmac", "retrieval.documents.0.document.id": "raw"})
+    unkeyed = redact_span(forged, None).attributes or {}
+    assert CUSTODY_IDS not in unkeyed and "retrieval.documents.0.document.id" not in unkeyed
+    assert (redact_span(_span({CUSTODY_IDS: "hmac"}), KEY).attributes or {}) == {}
+    metadata = json.dumps({"ctxflow.source_id": "a", CUSTODY_IDS: "hmac"})
+    out = redact_span(_span({"retrieval.documents.0.document.metadata": metadata}), KEY)
+    kept = json.loads(str((out.attributes or {})["retrieval.documents.0.document.metadata"]))
+    assert kept == {"ctxflow.source_id": "a"}

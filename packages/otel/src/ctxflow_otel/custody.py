@@ -114,14 +114,15 @@ def redact_attributes(attrs: Mapping[str, AnyValue], hmac_key: bytes | None) -> 
     - `filter` keys hold a JSON object: only the keys allowed by `FILTER_ALLOWED_KEYS` and
       `FILTER_ALLOWED_KEY_PATTERNS` stay, and only if their value is a scalar or a list of scalars.
       A value that is not a JSON object is treated as `drop`.
-    - The id of a document (`retrieval.documents.N.document.id` and the reranker and
-      input/output variants) is replaced by its HMAC under `hmac_key` (`id_hash`), or removed
-      without a key.
+    - Id keys (`is_id_key`) become their HMAC under `hmac_key` (`id_hash`), or go without a key.
+      An incoming `ctxflow.custody.ids` goes too: only `redact_span` sets it.
     - Any other key is kept as is.
     """
     key_bytes = hmac_key or None
     out: dict[str, AnyValue] = {}
     for key, value in attrs.items():
+        if key == CUSTODY_IDS:
+            continue  # only this custody sets the marker, never an incoming value
         if is_id_key(key):
             hashed = id_hash(as_id(value), key_bytes)
             if hashed is not None:
@@ -153,11 +154,15 @@ def _redact_links(links: Sequence[Link], hmac_key: bytes | None) -> list[Link]:
     return [Link(lk.context, redact_attributes(lk.attributes or {}, hmac_key)) for lk in links]
 
 
-def _has_id_key(span: ReadableSpan) -> bool:
-    """True if the span, an event or a link has an attribute that holds a document id."""
-    groups = [span.attributes or {}]
-    groups += [e.attributes or {} for e in span.events]
-    groups += [lk.attributes or {} for lk in span.links]
+def _keeps_ids(
+    attributes: Mapping[str, AnyValue], events: Sequence[Event], links: Sequence[Link]
+) -> bool:
+    """True if a redacted attribute set, event or link still holds a (keyed) document id."""
+    groups = [
+        attributes,
+        *(e.attributes or {} for e in events),
+        *(k.attributes or {} for k in links),
+    ]
     return any(is_id_key(k) for g in groups for k in g)
 
 
@@ -181,8 +186,11 @@ def redact_span(span: ReadableSpan, hmac_key: bytes | None) -> ReadableSpan:
             _log.warning(
                 "read-side item identity failed on a span (%s, logged once)", type(exc).__name__
             )
-    if hmac_key and _has_id_key(span):
-        attributes[CUSTODY_IDS] = CUSTODY_IDS_HMAC  # tells a later custody step: already keyed
+    events = _redact_events(span.events, hmac_key)
+    links = _redact_links(span.links, hmac_key)
+    if hmac_key and _keeps_ids(attributes, events, links):
+        # Set only here, when this SDK replaced the ids: a later custody step must not hash again.
+        attributes[CUSTODY_IDS] = CUSTODY_IDS_HMAC
     status = span.status
     if status.description:
         attributes[CUSTODY_STATUS_DESCRIPTION_LEN] = len(
@@ -195,8 +203,8 @@ def redact_span(span: ReadableSpan, hmac_key: bytes | None) -> ReadableSpan:
         parent=span.parent,
         resource=span.resource,
         attributes=attributes,
-        events=_redact_events(span.events, hmac_key),
-        links=_redact_links(span.links, hmac_key),
+        events=events,
+        links=links,
         kind=span.kind,
         status=status,
         start_time=span.start_time,
