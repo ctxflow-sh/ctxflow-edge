@@ -18,7 +18,8 @@ import (
 //   - every chunk id in CtxflowIDKeys becomes its pseudonym (the same HMAC as the document ids, so
 //     the joins hold);
 //   - `ctxflow.retrieval.item_hashes` is recomputed (keyed) from the document texts of the span,
-//     when they are there and match it one to one; every other content hash is removed;
+//     when they are there and match it one to one, and the data and action hashes from their
+//     source text (ContentHashSources) when it is on the span; every other content hash is removed;
 //   - a content-derived label (`h:<12 hex>` in `ctxflow.source_id` / `ctxflow.source_version`,
 //     on the span or in document metadata) becomes `h:` + the first 12 hex of its HMAC, and
 //     `ctxflow.source_hash` in document metadata is removed.
@@ -77,12 +78,16 @@ func ownID(v any, key []byte, done bool) string {
 
 // rewriteHashes applies the hash and label rules to an unmarked span's attributes.
 func rewriteHashes(m pcommon.Map, key []byte, isSpan bool) {
-	recomputed := isSpan && recomputeItemHashes(m, key)
-	for _, k := range usage.ContentHashKeys {
-		if k == itemHashesKey && recomputed {
-			continue
+	recomputed := map[string]bool{itemHashesKey: isSpan && recomputeItemHashes(m, key)}
+	if isSpan {
+		for k, sources := range usage.ContentHashSources {
+			recomputed[k] = recomputeFromSource(m, k, sources, key)
 		}
-		m.Remove(k)
+	}
+	for _, k := range usage.ContentHashKeys {
+		if !recomputed[k] {
+			m.Remove(k)
+		}
 	}
 	for _, k := range labelKeys {
 		if v, ok := m.Get(k); ok && v.Type() == pcommon.ValueTypeStr {
@@ -144,6 +149,27 @@ func rewriteMetadataJSON(s string, key []byte) (string, bool) {
 		return "", false
 	}
 	return string(out), true
+}
+
+// recomputeFromSource replaces the hash `k` by the keyed hash of the first source text present on
+// the span (the SDK's rule); false (the caller removes it) without the hash, a source or a key.
+func recomputeFromSource(m pcommon.Map, k string, sources []string, key []byte) bool {
+	if _, ok := m.Get(k); !ok {
+		return false
+	}
+	for _, src := range sources {
+		v, ok := m.Get(src)
+		if !ok || v.Type() != pcommon.ValueTypeStr {
+			continue
+		}
+		h := usage.TextHash(v.Str(), key)
+		if h == "" {
+			return false
+		}
+		m.PutStr(k, h)
+		return true
+	}
+	return false
 }
 
 // recomputeItemHashes replaces `ctxflow.retrieval.item_hashes` by the keyed hash of each item's

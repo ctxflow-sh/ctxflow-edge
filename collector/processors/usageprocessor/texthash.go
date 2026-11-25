@@ -31,10 +31,20 @@ var (
 		"ctxflow.usage.used_chunk_ids",
 	}
 	ContentHashKeys = []string{
+		"ctxflow.action.params_hash",
 		"ctxflow.chunks.text_hashes",
+		"ctxflow.data.query_hash",
+		"ctxflow.data.result_hash",
 		"ctxflow.observe.text_hash",
 		"ctxflow.retrieval.item_hashes",
 		"ctxflow.source_hash",
+	}
+	// ContentHashSources: a content hash of the text of another key on the same span (the first
+	// present), as generated into `content-keys.json` (`contentHashSources`).
+	ContentHashSources = map[string][]string{
+		"ctxflow.action.params_hash": {"gen_ai.tool.call.arguments", "input.value"},
+		"ctxflow.data.query_hash":    {"db.query.text", "db.statement"},
+		"ctxflow.data.result_hash":   {"output.value"},
 	}
 )
 

@@ -63,7 +63,8 @@ CUSTODY_PROCESSORS = """\
   # `ctxflow.retrieval.item_ids`, usage ids...) by their HMAC-SHA256 under the key, in place (same
   # value as the SDK `id_hash`), or removes them without a key. A raw chunk id can derive from the
   # text. On a span the SDK did not mark as keyed (`ctxflow.custody.hashes`, `ctxflow.custody.ids`)
-  # it recomputes `ctxflow.retrieval.item_hashes` from the text, drops the other content hashes and
+  # it recomputes `ctxflow.retrieval.item_hashes` and the data and action hashes from their text on
+  # the span, drops the other content hashes and
   # pseudonymizes `h:` labels: an app with CTXFLOW_CUSTODY=off may send plain sha256.
   custody_ids:
     hmac_key: ${env:CTXFLOW_HMAC_KEY}

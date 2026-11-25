@@ -445,8 +445,9 @@ func TestDocumentIDPatternsMatchTheRegistry(t *testing.T) {
 		IDKeys []struct {
 			Regex string `json:"regex"`
 		} `json:"idKeys"`
-		CtxflowIDKeys   []string `json:"ctxflowIdKeys"`
-		ContentHashKeys []string `json:"contentHashKeys"`
+		CtxflowIDKeys      []string            `json:"ctxflowIdKeys"`
+		ContentHashKeys    []string            `json:"contentHashKeys"`
+		ContentHashSources map[string][]string `json:"contentHashSources"`
 	}
 	raw, err := os.ReadFile(filepath.Join(conformanceDir, "..", "schema", "content-keys.json"))
 	if err != nil {
@@ -470,6 +471,9 @@ func TestDocumentIDPatternsMatchTheRegistry(t *testing.T) {
 	}
 	if !reflect.DeepEqual(ContentHashKeys, f.ContentHashKeys) {
 		t.Errorf("ContentHashKeys differ from the registry: %v, want %v", ContentHashKeys, f.ContentHashKeys)
+	}
+	if !reflect.DeepEqual(ContentHashSources, f.ContentHashSources) {
+		t.Errorf("ContentHashSources differ from the registry: %v, want %v", ContentHashSources, f.ContentHashSources)
 	}
 }
 
