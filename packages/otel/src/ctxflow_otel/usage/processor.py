@@ -14,9 +14,11 @@ retrieves in another process is scored from the result of a retrieval tool the a
 """
 
 import logging
+import os
 import queue
 import threading
 import time
+import weakref
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from importlib.metadata import version
@@ -43,6 +45,7 @@ _TTL_S: Final = 300.0
 _QUEUE: Final = 10_000  # finished spans waiting for the worker thread
 _MEMORY: Final = 10_000  # ids of evicted traces remembered
 _STOP: Final = object()
+_processors: "weakref.WeakSet[UsageProcessor]" = weakref.WeakSet()
 
 
 @dataclass(slots=True)
@@ -99,15 +102,22 @@ class UsageProcessor(SpanProcessor):
         self._provider = provider
         self._retrieval_tools = retrieval_tools
         self._version = version("ctxflow-otel")
+        self._warned = False
+        self._dropped = 0
+        self.reset()
+        _processors.add(self)
+
+    def reset(self) -> None:
+        """Fresh lock, queue, buffers and thread slot (also in a forked child: see below)."""
         self._lock = threading.Lock()
+        self._start_lock = threading.Lock()
+        self._lost_lock = threading.Lock()
+        self._lost: OrderedDict[str, None] = OrderedDict()  # traces that lost a span in the queue
         self._traces: OrderedDict[str, _Trace] = OrderedDict()
         self._evicted: OrderedDict[str, None] = OrderedDict()
         self._nbytes = 0
-        self._warned = False
-        self._dropped = 0
         self._queue: queue.Queue[object] = queue.Queue(_QUEUE)
         self._thread: threading.Thread | None = None
-        self._start_lock = threading.Lock()
 
     def _tracer(self) -> Tracer:
         return (self._provider or trace.get_tracer_provider()).get_tracer(
@@ -127,6 +137,12 @@ class UsageProcessor(SpanProcessor):
         except queue.Full:
             self._dropped += 1
             self._warn_once("the usage queue is full: spans are dropped and their turns not scored")
+            context = span.get_span_context()
+            if context is not None:  # a trace that lost a span is never scored
+                with self._lost_lock:  # its own lock: the app thread never waits for the worker
+                    self._lost[f"{context.trace_id:032x}"] = None
+                    while len(self._lost) > _MEMORY:
+                        self._lost.popitem(last=False)
 
     def _ensure_thread(self) -> None:
         if self._thread is not None and self._thread.is_alive():
@@ -172,7 +188,9 @@ class UsageProcessor(SpanProcessor):
         is_root = not record.parent_id or record.remote_parent
         now = time.monotonic()
         with self._lock:
-            if trace_id in self._evicted:
+            with self._lost_lock:
+                lost = trace_id in self._lost
+            if lost or trace_id in self._evicted:
                 return None
             state = self._traces.get(trace_id)
             if state is None:
@@ -218,9 +236,13 @@ class UsageProcessor(SpanProcessor):
                 return
             self._nbytes -= oldest.nbytes
             del self._traces[oldest_id]
-            self._evicted[oldest_id] = None
-            while len(self._evicted) > _MEMORY:
-                self._evicted.popitem(last=False)
+            self._remember_evicted(oldest_id)
+
+    def _remember_evicted(self, trace_id: str) -> None:
+        """Never score `trace_id` (caller holds the lock): bounded memory of 10,000 ids."""
+        self._evicted[trace_id] = None
+        while len(self._evicted) > _MEMORY:
+            self._evicted.popitem(last=False)
 
     def shutdown(self) -> None:
         """Score what is queued, stop the thread and drop what is buffered."""
@@ -238,3 +260,17 @@ class UsageProcessor(SpanProcessor):
         while self._queue.unfinished_tasks and time.monotonic() < deadline:
             time.sleep(0.005)
         return not self._queue.unfinished_tasks
+
+
+def _after_fork_in_child() -> None:
+    """A child process starts with no thread and no pending work of its parent: reset them.
+
+    The parent's lock may have been held by its worker thread at the fork, and its queued spans
+    belong to the parent (the child would score them again).
+    """
+    for processor in list(_processors):
+        processor.reset()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork_in_child)
