@@ -5,9 +5,10 @@ that never converts):
 
 - `DocumentConverter.convert_all` (`convert` calls it, so one hook covers both). Every converted
   document gets an `ingest.parse` span: `ctxflow.source_id` (path relative to
-  `CTXFLOW_SOURCE_ROOT`, extension kept; outside the root `h:<12 hex>` of the keyed file hash,
-  or the bare file name without `CTXFLOW_HMAC_KEY`, with a one-time warning),
-  `ctxflow.source_hash` (keyed HMAC of the ORIGINAL file bytes, not of the text) and
+  `CTXFLOW_SOURCE_ROOT`, extension kept; outside the root `h:<12 hex>` of the file hash, or the
+  bare file name when there is none (custody without `CTXFLOW_HMAC_KEY`), with a one-time warning),
+  `ctxflow.source_hash` (`source_hash` of the ORIGINAL file bytes, not of the text: HMAC with a key,
+  plain sha256 with `CTXFLOW_CUSTODY=off`) and
   `ctxflow.parse.chars` (characters of the text items of the Docling document; size only). A failed
   conversion marks the span as an error, a skipped one gets `ctxflow.ingest.skipped`. Sources that
   are not a local file or a `DocumentStream` over bytes (URLs) get the span without identity.
@@ -78,13 +79,13 @@ class _Identity:
 
 
 def _make(source_hash: str, relative: str | None, source_id_hint: str) -> _Identity:
-    """`source_id` is the root-relative path; else `h:<12 hex>` of the keyed hash, else the name."""
+    """`source_id` is the root-relative path; else `h:<12 hex>` of the file hash, else the name."""
     if relative is None:
         warn_once(
             "docling-source-id",
-            "%s is not under CTXFLOW_SOURCE_ROOT: its source_id is a keyed content hash "
-            "`h:<hash>` (it changes with the content), or the bare file name without "
-            "CTXFLOW_HMAC_KEY. Set CTXFLOW_SOURCE_ROOT to get path source ids",
+            "%s is not under CTXFLOW_SOURCE_ROOT: its source_id is a content hash "
+            "`h:<hash>` (it changes with the content), or the bare file name with custody and "
+            "no CTXFLOW_HMAC_KEY. Set CTXFLOW_SOURCE_ROOT to get path source ids",
             source_id_hint,
         )
     return _Identity(

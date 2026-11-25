@@ -6,8 +6,9 @@ Hooks the public pipeline classes (wrapt, installed when `unstructured_ingest` i
 - `PipelineStep.run_async` (every sync `run` goes through it), step `partition`: labels the file
   with its C1 identity: `source_id`
   is the connector's `rel_path` (relative to the source root, extension kept; the bare file name if
-  the connector gives none; never the absolute path) and `source_hash` the HMAC (with a key) of the
-  downloaded file's bytes. The `partition()` call inside emits `ingest.parse` and writes the
+  the connector gives none; never the absolute path) and `source_hash` the `source_hash` (HMAC with
+  a key, plain sha256 with `CTXFLOW_CUSTODY=off`) of the downloaded file's bytes. The
+  `partition()` call inside emits `ingest.parse` and writes the
   origin keys into the elements, which travel through the pipeline's ndjson files to the chunk step.
 - `Chunker.run` -> `ingest.chunk` (see `ctxflow_otel.ingest.unstructured`). With deterministic ids
   on, the ids are redone after the library's own re-hash (`assign_and_map_hash_ids`) and the span

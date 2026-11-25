@@ -180,7 +180,7 @@ UNVERSIONED: Final = "unversioned"
 
 
 def unversioned_label(page_hashes: Sequence[str]) -> str:
-    """`h:<12 hex>` of the keyed page hashes, or `unversioned` without a key (nothing leaks)."""
+    """`h:<12 hex>` of the page hashes, or `unversioned` without them (custody, no key)."""
     if not page_hashes or not all(page_hashes):
         return UNVERSIONED
     return fallback_source_version(sha256_hex("|".join(page_hashes)))

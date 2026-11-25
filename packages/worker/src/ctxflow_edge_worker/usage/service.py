@@ -28,9 +28,9 @@ _SCORED_MEMORY = 10_000
 _LATENCY_WINDOW = 2000
 _STRIPPED_WARN_PERIOD_S = 300.0
 _STRIPPED_WARNING = (
-    "spans arrive without text (custody on in the SDK?): set CTXFLOW_CUSTODY=collector in the app "
-    "when it exports to your ctxflow collector with the worker route; usage is not evaluated "
-    "until then"
+    "spans arrive without text (CTXFLOW_CUSTODY=on in the SDK?): set CTXFLOW_CUSTODY=collector "
+    "(or leave the default, off) in the app when it exports to your ctxflow collector with the "
+    "worker route; usage is not evaluated until then"
 )
 
 

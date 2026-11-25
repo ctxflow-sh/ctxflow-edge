@@ -45,7 +45,8 @@ metadata) is consulted when the chunk has no metadata of its own (`include_metad
 `source_version()` (context manager), else `CTXFLOW_SOURCE_VERSION`, else `h:<12 hex>` of the
 content hash (one-time warning; content-derived, not a corpus version, and it can differ between
 levels). `source_hash`: metadata, else the HMAC of the document text (level 0) or of the chunk
-texts (level 1). The hashes are HMACs with `CTXFLOW_HMAC_KEY`, and absent without a key.
+texts (level 1). The hashes follow `source_hash`: HMACs with `CTXFLOW_HMAC_KEY`; without a key
+plain sha256 with `CTXFLOW_CUSTODY=off` (ADR-014) and absent with custody.
 C1 keys are hidden from embedding models and LLMs through the chunk's own
 `excluded_embed_metadata_keys` / `excluded_llm_metadata_keys` (copies; the user's Document is
 never mutated).
@@ -380,7 +381,8 @@ def stamp_chunks(
     occurrence: dict[str, int] = {}
     seen_pages: dict[tuple[str, str], int] = defaultdict(int)  # per source, not per batch
     for ref, group in all_by_ref.items():
-        # Keyed (nothing about the text leaks); without a key no content digest: order decides.
+        # `source_hash` rule: keyed, or plain sha256 with custody off; with custody and no key
+        # there is no content digest and the order decides.
         page_hash[ref] = digest = source_hash("\n".join(n.get_content() for n in group)) or ""
         page_sid = _source_id(group[0], _doc_meta(group[0], parents.get(ref)), ref)
         occurrence[ref] = seen_pages[(page_sid, digest)]
@@ -819,7 +821,7 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
     """Read the files under `root` with `SimpleDirectoryReader`, ready for an ingestion pipeline.
 
     Each document gets `ctxflow.source_id` (path relative to `root`, POSIX separators, extension
-    kept) and `ctxflow.source_hash` (HMAC of the file bytes, with a key) in its metadata.
+    kept) and `ctxflow.source_hash` (`source_hash` of the file bytes) in its metadata.
     The source version
     is not put on the document (it would change `Document.hash` and re-embed on upserts):
     set it with `source_version()` or `CTXFLOW_SOURCE_VERSION`. The document id is the relative
