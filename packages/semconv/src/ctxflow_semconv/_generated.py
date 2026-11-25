@@ -998,6 +998,8 @@ DIALECTS: Final[tuple[Dialect, ...]] = (
         content=(
             ContentKey("exception.message", "^exception\\.message(?:\\..+)?$", "drop"),
             ContentKey("exception.stacktrace", "^exception\\.stacktrace(?:\\..+)?$", "drop"),
+            ContentKey("db.query.text", "^db\\.query\\.text(?:\\..+)?$", "drop"),
+            ContentKey("db.statement", "^db\\.statement(?:\\..+)?$", "drop"),
         ),
     ),
     Dialect(

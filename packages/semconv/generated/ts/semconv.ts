@@ -611,6 +611,8 @@ export const DIALECTS = {
     content: [
       { pattern: "exception.message", regex: "^exception\\.message(?:\\..+)?$", kind: "drop" },
       { pattern: "exception.stacktrace", regex: "^exception\\.stacktrace(?:\\..+)?$", kind: "drop" },
+      { pattern: "db.query.text", regex: "^db\\.query\\.text(?:\\..+)?$", kind: "drop" },
+      { pattern: "db.statement", regex: "^db\\.statement(?:\\..+)?$", kind: "drop" },
     ],
   },
   "otel-genai": {
