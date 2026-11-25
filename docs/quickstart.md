@@ -118,7 +118,9 @@ def answer(question: str) -> str:
             llm.set_attribute("gen_ai.usage.input_tokens", 120)
             llm.set_attribute("gen_ai.usage.output_tokens", 18)
         reply = "Shipping takes 3 to 5 days."  # fake LLM answer
-        turn.set_attribute("output.value", reply)  # plain-text answer: the worker reads it
+        turn.set_attribute(
+            "output.value", reply
+        )  # plain-text answer: usage compares it with the items
         return reply
 
 
@@ -129,10 +131,24 @@ provider.shutdown()
 
 What each part does:
 
-- **Root `agent.turn`** (`openinference.span.kind=AGENT`): `output.value` is the plain-text answer. The worker compares it with the retrieved documents. Without it the turn is skipped.
-- **Retriever span** (`retrieval`, kind `RETRIEVER`): `retrieval.documents.N.document.{id,content,score,metadata}`. `metadata` is a JSON string with `ctxflow.source_id`, `ctxflow.source_version` and `ctxflow.source_hash` (next section). `content` (the text) only reaches the worker, never the core.
+- **Root `agent.turn`** (`openinference.span.kind=AGENT`): `output.value` is the plain-text answer. The SDK compares it with the retrieved documents when the turn ends (next section). Without it the turn is skipped.
+- **Retriever span** (`retrieval`, kind `RETRIEVER`): `retrieval.documents.N.document.{id,content,score,metadata}`. `metadata` is a JSON string with `ctxflow.source_id`, `ctxflow.source_version` and `ctxflow.source_hash` (next section). `content` (the text) never leaves your process.
 - **Tool span** (`execute_tool <name>`, kind `TOOL`, `tool.name`): the failure is the **span status ERROR**. An exception that leaves the `with tracer.start_as_current_span(...)` block sets it for you; otherwise call `span.set_status(StatusCode.ERROR)`. `ctxflow.tool.status` (`OK` or `ERROR`) is **optional**: the core reads it first if present, and falls back to the span status. You do not need it.
 - **Tokens and model**: on the model span set `gen_ai.operation.name` (`chat`, `text_completion` or `generate_content`), `gen_ai.request.model` (or `gen_ai.response.model`) and `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens`. The core recognizes a model call by `gen_ai.operation.name`; without it the usage attributes are ignored and the turn shows tokens and model as "n/a".
+
+<a id="usage-sdk"></a>
+
+### Usage analytics in the SDK (signal S7)
+
+When a turn ends (its local root span: no parent, or a parent in another process), the SDK compares the answer with the text of the items the turn retrieved and emits one `ctxflow.usage` span with **ids and scores only**. The text is read in your process before the custody removes it and never leaves it. There is **no worker**: it works with the default `CTXFLOW_CUSTODY=on`, with `init()`, `attach()` and `ctxflow-instrument`.
+
+- **Method**: `lexical-overlap-v1`: the share of the answer's word 3-grams (lowercase, no accents) that also occur in the item. An item counts as used at a score of 0.2 or more. Items without text are not scored and the turn is marked incomplete.
+- **Where the items come from**: retriever spans of your own code or of OpenInference, OpenLLMetry or OTel GenAI instrumentation in the same process, and, for retrieval in **another process** (an MCP server), the **tool result** the agent receives: a `TOOL` span (or `execute_tool`) whose `output.value` is JSON with a list of `{id, text}` objects (also under `documents`, `results`, `items` or `chunks`, or inside the text of an MCP `CallToolResult`). A result without an id per item is not scored. The answer is the plain-text `output.value` of the root span, or the output of the last model span.
+- **Settings**: `CTXFLOW_USAGE=off` disables it (default `on`). `CTXFLOW_USAGE_THRESHOLD` sets the score (0 to 1) from which an item counts as used (default `0.2`). With `CTXFLOW_CUSTODY=collector` the SDK does not score: the text goes to your collector and the worker route below scores there.
+
+Each retrieval span also gets, from the same moment, the identity of what the vector store returned: `ctxflow.retrieval.item_ids`, `ctxflow.retrieval.item_hashes` (sha256 of the text after Unicode NFC and one space per whitespace run) and `ctxflow.retrieval.item_verifiable` (false for an item with neither id nor text). They are measured on the retriever span, so before any reranker, compressor or snippet step that runs after it. A retriever that wraps a compressor reports what it returns.
+
+A complete example with local and MCP retrieval: `examples/usage/rag_agent.py` (`python rag_agent.py local` or `mcp`).
 
 <a id="source-hash"></a>
 
@@ -159,7 +175,7 @@ Using LangChain or LlamaIndex? With the OpenInference instrumentation (`openinfe
 
 <a id="custody"></a>
 
-> **Usage analytics needs the text to reach the worker.** With the worker route, set `CTXFLOW_CUSTODY=collector` **in the app**. Values: `on` (default) or `collector` (`off` still works as an old name of `collector`). Any other value is an error: `init()` raises `ValueError` and stops the app, while with `ctxflow-instrument` the app starts **without telemetry** and the error is only in its log, so look there if no data arrives. With `on` the SDK removes the text before it leaves the process (safe default), so the worker receives only lengths and hashes, evaluates nothing, and `used` and `assessed` stay at 0. With `collector` the SDK leaves the text to **your own** collector, which removes it per dialect before the core: the core never receives it (the SDK logs a warning as a reminder). Set it only when the app exports to your collector, in a private network. **Fail-closed:** if the app's exporter carries a ctxflow API key (`Bearer ctx_...` in `OTEL_EXPORTER_OTLP_HEADERS`) or points at a `*.ctxflow.sh` host, the SDK ignores `collector`, keeps removing the text and logs an error; any other public host only gets a warning (your collector may have a public name). The worker logs a warning (at most one every 5 minutes) when spans arrive without text, `/healthz` shows `content_stripped`, and for each such turn the worker emits a `ctxflow.usage` span with `ctxflow.usage.not_evaluated=no_text` (no text, no scores): the core counts those turns apart on the Usage signal (S7) and shows one line with a link here. They never count as assessed or used.
+> **Usage analytics in the SDK needs nothing here** (see [Usage analytics in the SDK](#usage-sdk)). Only for third-party instrumentation scored by the **worker route**, set `CTXFLOW_CUSTODY=collector` **in the app**. Values: `on` (default) or `collector` (`off` still works as an old name of `collector`). Any other value is an error: `init()` raises `ValueError` and stops the app, while with `ctxflow-instrument` the app starts **without telemetry** and the error is only in its log, so look there if no data arrives. With `on` the SDK removes the text before it leaves the process (safe default), so the worker receives only lengths and hashes, evaluates nothing, and `used` and `assessed` stay at 0. With `collector` the SDK leaves the text to **your own** collector, which removes it per dialect before the core: the core never receives it (the SDK logs a warning as a reminder). Set it only when the app exports to your collector, in a private network. **Fail-closed:** if the app's exporter carries a ctxflow API key (`Bearer ctx_...` in `OTEL_EXPORTER_OTLP_HEADERS`) or points at a `*.ctxflow.sh` host, the SDK ignores `collector`, keeps removing the text and logs an error; any other public host only gets a warning (your collector may have a public name). The worker logs a warning (at most one every 5 minutes) when spans arrive without text, `/healthz` shows `content_stripped`, and for each such turn the worker emits a `ctxflow.usage` span with `ctxflow.usage.not_evaluated=no_text` (no text, no scores): the core counts those turns apart on the Usage signal (S7) and shows one line with a link here. They never count as assessed or used.
 
 ### Run the collector
 

@@ -328,13 +328,15 @@ def extract(span: RawSpan, tool_results: bool = False) -> SpanRecord:
     """Compact record of `span`. A span whose content cannot be parsed yields no text.
 
     With `tool_results`, the items found in the result of a tool call (OpenInference `TOOL` span or
-    GenAI `execute_tool`) count as retrieved items: the SDK uses it for remote retrieval.
+    GenAI `execute_tool`) count as retrieved items (not as a retrieval span): the SDK uses it for
+    remote retrieval.
     """
     attrs = span.attributes
     kind = attrs.get(_KIND_KEY)
     operation = attrs.get(GEN_AI_OPERATION)
     try:
         docs = _indexed_docs(attrs) + _genai_docs(attrs.get("gen_ai.retrieval.documents"))
+        own_docs = bool(docs)
         if tool_results and not docs and (kind == "TOOL" or operation in _TOOL_OPS):
             docs = _tool_docs(attrs)
         answer = _llm_answer(attrs)
@@ -354,8 +356,10 @@ def extract(span: RawSpan, tool_results: bool = False) -> SpanRecord:
         end_ns=span.end_ns,
         remote_parent=span.remote_parent,
         is_agent=span.name == AGENT_TURN_SPAN,
+        # The items in a tool result do not make the tool span a retrieval: the retrieval span
+        # behind it (when this process has it) already counts.
         is_retrieval=(
-            bool(docs)
+            own_docs
             or kind in _RETRIEVAL_KINDS
             or span.name == RETRIEVAL_SPAN
             or operation == _GENAI_RETRIEVAL_OP
