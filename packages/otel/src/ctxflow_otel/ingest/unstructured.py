@@ -377,18 +377,13 @@ def _keyed_token(data: str, length: int) -> str | None:
 
 
 def _ordinal_base(inputs: Sequence[Element]) -> str:
-    """The C2 `base` of a chunk call, never a plain digest of the content.
-
-    With a key: `h:` and the keyed hash of the first element id (content-derived by the library) or
-    of the texts (random ids): stable across runs. Without a key: the first element id when the
-    library derived it (kept as is), else a random token: not stable across runs without a key.
-    """
-    first = str(inputs[0].id)
-    derived = not is_random_id(first)
-    token = _keyed_token(first if derived else chr(0).join(e.text for e in inputs), 16)
+    """C2 `base` of a chunk call: keyed (`h:`) with a key, else structure only (`o:<n>:<page>`)."""
+    first = inputs[0]
+    derived = not is_random_id(str(first.id))
+    token = _keyed_token(str(first.id) if derived else chr(0).join(e.text for e in inputs), 16)
     if token is not None:
         return f"h:{token}"
-    return first if derived else f"u:{uuid.uuid4().hex[:16]}"
+    return f"o:{len(inputs)}:{first.metadata.page_number or 0}"
 
 
 def stamp_chunks(

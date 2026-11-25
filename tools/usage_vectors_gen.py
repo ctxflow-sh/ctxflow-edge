@@ -763,6 +763,7 @@ ID_CASES: list[tuple[str, str, str, str]] = [
     ("kb/refund-policy.md", "v2", "llamaindex-sentence-1a2b3c4d5e", "kb/refund-policy.md:1"),
     ("kb/refund-policy.md", "v3", "llamaindex-sentence-1a2b3c4d5e", "kb/refund-policy.md:0"),
     ("doc.txt", "unversioned", "unstructured-by_title-0123456789", "o:0:0"),
+    ("doc.txt", "unversioned", "unstructured-by_title-0123456789", "o:4:1:2"),
     (
         "h:0123456789ab",
         "h:cafebabecafe",
@@ -780,8 +781,9 @@ def chunk_id_vectors() -> Json:
         "notes": [
             "The ordinal of a document without a stable id is content-free by itself: `h:<first 16 "
             "hex of the keyed source_hash of the text>` with `CTXFLOW_HMAC_KEY` (same rule as "
-            "`source-hash.json`), `o:<occurrence>:<index>` without a key, or a random token "
-            "(`u:<16 hex>`) when the library gives no stable element id. Never a plain digest.",
+            "`source-hash.json`), `o:<occurrence>:<index>` (LlamaIndex) or "
+            "`o:<elements>:<page>:<index>` (Unstructured) without a key, and a random "
+            "`u:<12 hex>` source id when there is no filename. Never a plain digest.",
         ],
         "cases": [
             {

@@ -1,7 +1,7 @@
 {
   "algorithm": "uuid5(NAMESPACE, 'source_id|source_version|chunker_version|ordinal'), NAMESPACE = uuid5(NAMESPACE_DNS, 'ctxflow')",
   "notes": [
-    "The ordinal of a document without a stable id is content-free by itself: `h:<first 16 hex of the keyed source_hash of the text>` with `CTXFLOW_HMAC_KEY` (same rule as `source-hash.json`), `o:<occurrence>:<index>` without a key, or a random token (`u:<16 hex>`) when the library gives no stable element id. Never a plain digest."
+    "The ordinal of a document without a stable id is content-free by itself: `h:<first 16 hex of the keyed source_hash of the text>` with `CTXFLOW_HMAC_KEY` (same rule as `source-hash.json`), `o:<occurrence>:<index>` (LlamaIndex) or `o:<elements>:<page>:<index>` (Unstructured) without a key, and a random `u:<12 hex>` source id when there is no filename. Never a plain digest."
   ],
   "cases": [
     {
@@ -31,6 +31,13 @@
       "chunker_version": "unstructured-by_title-0123456789",
       "ordinal": "o:0:0",
       "id": "c9bfa5af-a7b4-5b70-9832-f2589b1071f4"
+    },
+    {
+      "source_id": "doc.txt",
+      "source_version": "unversioned",
+      "chunker_version": "unstructured-by_title-0123456789",
+      "ordinal": "o:4:1:2",
+      "id": "88f473d8-b99f-5cd3-ba90-51fc6038bc38"
     },
     {
       "source_id": "h:0123456789ab",

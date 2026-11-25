@@ -190,3 +190,22 @@ def test_unstructured_ids_without_a_filename(spans: InMemorySpanExporter) -> Non
         assert source.startswith("h:") and (source, ids) == (source2, ids2)
     else:
         assert source.startswith("u:") and source != source2 and ids != ids2
+
+
+def test_unstructured_ids_with_a_filename_never_follow_the_content_without_a_key(
+    spans: InMemorySpanExporter, tmp_path: Path
+) -> None:
+    """Stable across runs; without a key a changed text with the same shape keeps the ids."""
+
+    def ids(text: str) -> list[str]:
+        path = tmp_path / "doc.txt"
+        path.write_text(text)
+        return [c.id for c in chunk_by_title(partition_text(filename=str(path)), max_characters=60)]
+
+    first, again = ids(TEXT), ids(TEXT)
+    other = ids(TEXT.replace("Refunds", "Returns"))
+    assert first == again and len(first) == len(other)
+    if os.environ.get("CTXFLOW_HMAC_KEY"):
+        assert first != other
+    else:
+        assert first == other
