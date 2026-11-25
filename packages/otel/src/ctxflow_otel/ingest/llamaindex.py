@@ -380,7 +380,8 @@ def stamp_chunks(
     occurrence: dict[str, int] = {}
     seen_pages: dict[tuple[str, str], int] = defaultdict(int)  # per source, not per batch
     for ref, group in all_by_ref.items():
-        page_hash[ref] = digest = sha256_hex("\n".join(n.get_content() for n in group))
+        # Keyed (nothing about the text leaks); without a key no content digest: order decides.
+        page_hash[ref] = digest = source_hash("\n".join(n.get_content() for n in group)) or ""
         page_sid = _source_id(group[0], _doc_meta(group[0], parents.get(ref)), ref)
         occurrence[ref] = seen_pages[(page_sid, digest)]
         seen_pages[(page_sid, digest)] += 1
@@ -453,7 +454,13 @@ def stamp_chunks(
             if det:
                 i = position[id(node)]
                 ordinal = (
-                    f"{ref}:{i}" if stable else f"h:{page_hash[ref][:16]}:{occurrence[ref]}:{i}"
+                    f"{ref}:{i}"
+                    if stable
+                    else (
+                        f"h:{page_hash[ref][:16]}:{occurrence[ref]}:{i}"
+                        if page_hash[ref]
+                        else f"o:{occurrence[ref]}:{i}"
+                    )
                 )
                 new = chunk_id(sid, ver, chunker, ordinal)
                 renamed[node.node_id] = new

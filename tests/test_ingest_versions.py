@@ -7,27 +7,30 @@ LlamaIndex chunk label for a document read through it.
 
 import hashlib
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
 
-_PREVIOUS = os.environ.get("OTEL_TRACES_EXPORTER")
-os.environ["OTEL_TRACES_EXPORTER"] = "none"  # only while init() reads it: child processes inherit
+_PREVIOUS = {k: os.environ.get(k) for k in ("OTEL_TRACES_EXPORTER", "CTXFLOW_DETERMINISTIC_IDS")}
+os.environ["OTEL_TRACES_EXPORTER"] = "none"  # only while init() reads them: children inherit
+os.environ["CTXFLOW_DETERMINISTIC_IDS"] = "on"
 
 import ctxflow_otel  # noqa: E402
 from ctxflow_otel import source_hash  # noqa: E402
 
 PROVIDER = ctxflow_otel.init()  # before the libraries: the extras register when they are imported
-if _PREVIOUS is None:
-    del os.environ["OTEL_TRACES_EXPORTER"]
-else:
-    os.environ["OTEL_TRACES_EXPORTER"] = _PREVIOUS
+for _name, _value in _PREVIOUS.items():
+    if _value is None:
+        del os.environ[_name]
+    else:
+        os.environ[_name] = _value
 from ctxflow_otel.ingest.common import source_version  # noqa: E402
 from ctxflow_otel.ingest.docling import _Identity  # noqa: E402
 from ctxflow_otel.ingest.llamaindex import load_documents  # noqa: E402
 from ctxflow_otel.ingest.unstructured import wrap_parse  # noqa: E402
 from ctxflow_semconv import (  # noqa: E402
+    CHUNKS_IDS,
     INGEST_CHUNK_SPAN,
     INGEST_PARSE_SPAN,
     SOURCE_HASH,
@@ -147,3 +150,43 @@ def test_source_hash_is_keyed_and_the_unversioned_label_reveals_nothing(
     else:
         assert hashes == set()
         assert versions == {"unversioned"}
+
+
+def _llamaindex_ids(text: str) -> list[str]:
+    """Chunk ids of a document with a stable source id and a random document id."""
+    document = Document(text=text, metadata={SOURCE_ID: "kb/a.md"})
+    splitter = SentenceSplitter(chunk_size=64, chunk_overlap=8)
+    return [
+        n.node_id for n in IngestionPipeline(transformations=[splitter]).run(documents=[document])
+    ]
+
+
+def test_llamaindex_ids_are_stable_and_never_a_content_digest(spans: InMemorySpanExporter) -> None:
+    """Same ids across runs; they depend on the text only through the keyed hash."""
+    first, again = _llamaindex_ids(TEXT), _llamaindex_ids(TEXT)
+    other = _llamaindex_ids(TEXT.replace("Refunds", "Returns"))
+    assert first == again and len(first) == len(other)
+    if os.environ.get("CTXFLOW_HMAC_KEY"):
+        assert first != other  # content-addressed, but only by the keyed hash
+    else:
+        assert first == other  # content-free: the position decides
+
+
+def test_unstructured_ids_without_a_filename(spans: InMemorySpanExporter) -> None:
+    """The source id and ids: keyed and stable with a key, random per document without one."""
+
+    def run() -> tuple[str, list[str], list[str]]:
+        chunks = chunk_by_title(partition_text(text=TEXT), max_characters=60)
+        span = [s for s in spans.get_finished_spans() if s.name == INGEST_CHUNK_SPAN][-1]
+        raw = (span.attributes or {})[CHUNKS_IDS]
+        assert isinstance(raw, Sequence) and not isinstance(raw, str)
+        logged = [str(i) for i in raw]
+        return str(getattr(chunks[0].metadata, SOURCE_ID)), [c.id for c in chunks], logged
+
+    source, ids, logged = run()
+    source2, ids2, _ = run()
+    assert ids == logged  # parse, chunk and upsert spans carry the ids the chunks have
+    if os.environ.get("CTXFLOW_HMAC_KEY"):
+        assert source.startswith("h:") and (source, ids) == (source2, ids2)
+    else:
+        assert source.startswith("u:") and source != source2 and ids != ids2

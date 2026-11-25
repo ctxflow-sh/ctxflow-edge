@@ -57,6 +57,7 @@ import inspect
 import json
 import logging
 import time
+import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
@@ -369,12 +370,25 @@ def _version_for(inputs: Sequence[Element], source_id: str, source_hash: str) ->
     return unversioned_label([source_hash])
 
 
+def _keyed_token(data: str, length: int) -> str | None:
+    """First `length` hex characters of the keyed hash of `data` (None without a key)."""
+    digest = source_hash(data)
+    return digest[:length] if digest else None
+
+
 def _ordinal_base(inputs: Sequence[Element]) -> str:
-    """The C2 `base` of a chunk call: first input id if content-derived, else a text hash."""
+    """The C2 `base` of a chunk call, never a plain digest of the content.
+
+    With a key: `h:` and the keyed hash of the first element id (content-derived by the library) or
+    of the texts (random ids): stable across runs. Without a key: the first element id when the
+    library derived it (kept as is), else a random token: not stable across runs without a key.
+    """
     first = str(inputs[0].id)
-    if not is_random_id(first):
-        return first
-    return f"h:{sha256_hex(chr(0).join(e.text for e in inputs))[:16]}"
+    derived = not is_random_id(first)
+    token = _keyed_token(first if derived else chr(0).join(e.text for e in inputs), 16)
+    if token is not None:
+        return f"h:{token}"
+    return first if derived else f"u:{uuid.uuid4().hex[:16]}"
 
 
 def stamp_chunks(
@@ -387,11 +401,16 @@ def stamp_chunks(
 ) -> Stamped:
     """Write C1 (and, if `deterministic`, C2 ids) into the chunks of ONE source, in place."""
     parsing = _parsing.get()
-    texts = sha256_hex("\n".join(e.text for e in inputs))
     fallback_hash = source_hash("\n".join(e.text for e in inputs)) or ""
     if source_id is None:
-        source_id = f"h:{texts[:12]}"
-        warn_once("unstructured-no-source", "Chunks without a filename: source id is %s", source_id)
+        token = _keyed_token("\n".join(e.text for e in inputs), 12)
+        source_id = f"h:{token}" if token else f"u:{uuid.uuid4().hex[:12]}"
+        warn_once(
+            "unstructured-no-source",
+            "Chunks without a filename: source id is %s (a random one per document without "
+            "CTXFLOW_HMAC_KEY, so not stable across runs; pass a filename or set the key)",
+            source_id,
+        )
     document_hash = next(
         (str(h) for e in inputs if (h := getattr(e.metadata, SOURCE_HASH, None))),
         parsing.source_hash if parsing and parsing.source_hash else fallback_hash,
