@@ -16,7 +16,7 @@ from ctxflow_semconv import (
 )
 from opentelemetry.util.types import AnyValue, AttributeValue
 
-from ctxflow_otel.text import text_hash
+from ctxflow_otel.text import id_hash, text_hash
 
 __all__ = ["item_identity"]
 
@@ -75,23 +75,22 @@ def item_identity(
 ) -> dict[str, AttributeValue]:
     """The `ctxflow.retrieval.item_*` attributes of a span, or `{}` if it returned no items.
 
-    Per item, in order: the id (`""` if none), the keyed hash of its normalized text (`""` if none)
-    and whether it is verifiable (it has an id or a hash). Without `hmac_key` there are no hashes:
-    `item_hashes` is left out and an item is verifiable by its id only. A span that already carries
-    `ctxflow.retrieval.item_ids` is left as it is.
+    Per item, in order: the keyed pseudonym of its id (`""` if none), the keyed hash of its
+    normalized text (`""` if none) and whether it is verifiable (it has either). Without `hmac_key`
+    there are no ids and no hashes: both arrays are left out and no item is verifiable. A span
+    that already carries `ctxflow.retrieval.item_ids` is left as it is.
     """
     if RETRIEVAL_ITEM_IDS in attrs:
         return {}
     items = _indexed(attrs) or _genai(attrs.get(_GENAI_KEY))
     if not items:
         return {}
+    ids = [id_hash(item_id, hmac_key) or "" for item_id, _ in items]
     hashes = [(text_hash(text, hmac_key) or "") if text else "" for _, text in items]
     out: dict[str, AttributeValue] = {
-        RETRIEVAL_ITEM_IDS: [item_id for item_id, _ in items],
-        RETRIEVAL_ITEM_VERIFIABLE: [
-            bool(i) or bool(h) for (i, _), h in zip(items, hashes, strict=True)
-        ],
+        RETRIEVAL_ITEM_VERIFIABLE: [bool(i) or bool(h) for i, h in zip(ids, hashes, strict=True)]
     }
-    if hmac_key:
+    if hmac_key:  # ids and hashes are keyed: without the key none is emitted
+        out[RETRIEVAL_ITEM_IDS] = ids
         out[RETRIEVAL_ITEM_HASHES] = hashes
     return out

@@ -27,11 +27,18 @@ from opentelemetry.trace import Link, Status
 from opentelemetry.util.types import AnyValue
 
 from ctxflow_otel.retrieval import item_identity
+from ctxflow_otel.text import id_hash
 
 __all__ = ["CustodySpanExporter", "redact_attributes", "redact_span"]
 
 _log = logging.getLogger(__name__)
 _identity_warned: list[bool] = []
+# Keys that hold the id of a document in the customer's store: pseudonymized in place (or dropped
+# without a key). They are not content keys: the core still sees the key, with a keyed value.
+_ID_KEY: Final = re.compile(
+    r"(?:retrieval\.documents|reranker\.(?:input|output)_documents|(?:input|output)\.documents)"
+    r"\.[0-9]+\.document\.id"
+)
 _ALLOWED_KEYS: Final[frozenset[str]] = frozenset(FILTER_ALLOWED_KEYS)
 _ALLOWED_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
     re.compile(p) for p in FILTER_ALLOWED_KEY_PATTERNS
@@ -110,11 +117,19 @@ def redact_attributes(attrs: Mapping[str, AnyValue], hmac_key: bytes | None) -> 
     - `filter` keys hold a JSON object: only the keys allowed by `FILTER_ALLOWED_KEYS` and
       `FILTER_ALLOWED_KEY_PATTERNS` stay, and only if their value is a scalar or a list of scalars.
       A value that is not a JSON object is treated as `drop`.
+    - The id of a document (`retrieval.documents.N.document.id` and the reranker and
+      input/output variants) is replaced by its HMAC under `hmac_key` (`id_hash`), or removed
+      without a key.
     - Any other key is kept as is.
     """
     key_bytes = hmac_key or None
     out: dict[str, AnyValue] = {}
     for key, value in attrs.items():
+        if _ID_KEY.fullmatch(key):
+            hashed = id_hash(str(value), key_bytes) if isinstance(value, str | int) else None
+            if hashed is not None:
+                out[key] = hashed
+            continue
         kind = content_kind(key)
         if kind is None:
             out[key] = value

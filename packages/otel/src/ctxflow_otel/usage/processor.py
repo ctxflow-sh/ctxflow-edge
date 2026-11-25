@@ -84,11 +84,14 @@ class UsageProcessor(SpanProcessor):
     `threshold` is the score at or above which an item counts as used. `provider` is where the
     usage span is created (default: the global provider, resolved when it is needed).
     `retrieval_tools` are tool names whose result lists retrieved items (as does the
-    `ctxflow.retrieval.tool` attribute). Memory is bounded: at most 1000 traces, 64 MiB in total
-    and 8 MiB per trace are held, for at most 5 minutes, and 10,000 spans wait in the queue (spans
-    past that are dropped and counted). Past the per-trace limit the text of later spans is
-    dropped and the turn is marked incomplete. An evicted trace is remembered (10,000 ids) and
-    never scored: the rest of its spans are ignored, so it cannot come back as a partial turn.
+    `ctxflow.retrieval.tool` attribute). `hmac_key` pseudonymizes the chunk ids of the usage span;
+    without it nothing is emitted (ids leave only keyed).
+
+    Memory is bounded: at most 1000 traces, 64 MiB in total and 8 MiB per trace are held, for at
+    most 5 minutes, and 10,000 spans wait in the queue (spans past that are dropped and counted).
+    Past the per-trace limit the text of later spans is dropped and the turn is marked incomplete.
+    An evicted trace is remembered (10,000 ids) and never scored: the rest of its spans are
+    ignored, so it cannot come back as a partial turn.
     """
 
     def __init__(
@@ -96,8 +99,10 @@ class UsageProcessor(SpanProcessor):
         threshold: float = DEFAULT_THRESHOLD,
         provider: TracerProvider | None = None,
         retrieval_tools: frozenset[str] = frozenset(),
+        hmac_key: bytes | None = None,
     ) -> None:
         """Create the processor (see the class)."""
+        self._key = hmac_key
         self._threshold = threshold
         self._provider = provider
         self._retrieval_tools = retrieval_tools
@@ -177,11 +182,11 @@ class UsageProcessor(SpanProcessor):
             return
         record = extract(raw, True, self._retrieval_tools)
         turn = self._add(raw.trace_id, record)
-        if turn is None or not _is_turn(record):
+        if turn is None or not _is_turn(record) or self._key is None:
             return
         usage = evaluate_records(raw.trace_id, turn[0], record, self._threshold, turn[1])
         if usage is not None:
-            emit_usage(self._tracer(), usage)
+            emit_usage(self._tracer(), usage, self._key)
 
     def _add(self, trace_id: str, record: SpanRecord) -> tuple[list[SpanRecord], bool] | None:
         """Keep `record`; when it is a local root, take its subtree out and return it."""

@@ -38,7 +38,7 @@ from opentelemetry.trace import Span, Tracer
 from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel.distro import installed
-from ctxflow_otel.text import text_hash
+from ctxflow_otel.text import id_hash, text_hash
 
 __all__ = [
     "NAMESPACE",
@@ -281,9 +281,16 @@ def chunk_text_hashes(texts: Iterable[str | None]) -> list[str]:
 
 
 def set_chunks(span: Span, ids: Sequence[str], hashes: Sequence[str] | None = None) -> None:
-    """Record the count, ids and text hashes (`chunk_text_hashes`) of chunks, never text."""
+    """Record the count, the pseudonymous ids and the text hashes of chunks; never ids or text.
+
+    Chunk ids can derive from the text, so only `id_hash(id)` leaves; without a key there are no
+    ids (and no hashes). `hashes` is from `chunk_text_hashes`, same order as `ids`.
+    """
     span.set_attribute(CHUNKS_COUNT, len(ids))
-    span.set_attribute(CHUNKS_IDS, list(ids))
+    key = hmac_key()
+    if key is None:
+        return
+    span.set_attribute(CHUNKS_IDS, [id_hash(i, key) or "" for i in ids])
     if hashes is not None and len(hashes) == len(ids) and any(hashes):
         span.set_attribute(CHUNKS_TEXT_HASHES, list(hashes))
 

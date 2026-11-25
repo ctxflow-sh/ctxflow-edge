@@ -13,7 +13,7 @@ import re
 import unicodedata
 from typing import Final
 
-__all__ = ["normalize_text", "text_hash"]
+__all__ = ["id_hash", "normalize_text", "text_hash"]
 
 # Unicode `White_Space` as an explicit class: `\s` differs between regex engines (Go's is ASCII).
 _WHITE_SPACE: Final = (
@@ -47,3 +47,10 @@ def text_hash(text: str, key: bytes | None) -> str | None:
         return None
     data = normalized.encode("utf-8", "surrogatepass")
     return hmac.new(key, data, hashlib.sha256).hexdigest()
+
+
+def id_hash(item_id: str, key: bytes | None) -> str | None:
+    """HMAC-SHA256 (hex) of a chunk id as the store holds it: its exported pseudonym; None, no key."""
+    if not key or not item_id:
+        return None
+    return hmac.new(key, item_id.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()

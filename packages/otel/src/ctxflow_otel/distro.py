@@ -79,7 +79,14 @@ def usage_processors(config: Config, provider: TracerProvider | None = None) -> 
     """The usage processor, or none if usage is off or custody is not on."""
     if not (config.usage and config.custody):
         return []
-    return [UsageProcessor(config.usage_threshold, provider, config.usage_retrieval_tools)]
+    return [
+        UsageProcessor(
+            config.usage_threshold,
+            provider,
+            config.usage_retrieval_tools,
+            config.hmac_key.encode("utf-8") if config.hmac_key else None,
+        )
+    ]
 
 
 def custody_processor_factory(config: Config) -> Callable[[SpanExporter], SpanProcessor]:

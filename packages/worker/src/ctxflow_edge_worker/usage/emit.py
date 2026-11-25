@@ -31,7 +31,9 @@ class UsageEmitter:
 
     def emit(self, usage: TurnUsage) -> None:
         """Emit the span. Attributes: ids, scores, used flags, method, threshold, complete."""
-        emit_usage(self._tracer, usage)
+        key = os.environ.get("CTXFLOW_HMAC_KEY")
+        if key:  # chunk ids leave only as keyed pseudonyms
+            emit_usage(self._tracer, usage, key.encode("utf-8"))
 
     def emit_not_evaluated(self, turn: NotEvaluated) -> None:
         """Emit a span that says the turn was not evaluated (text removed before the worker).

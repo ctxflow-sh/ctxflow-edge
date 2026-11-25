@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from ctxflow_otel import source_hash
 from ctxflow_otel.ingest.common import chunk_id
-from ctxflow_otel.text import normalize_text, text_hash
+from ctxflow_otel.text import id_hash, normalize_text, text_hash
 from ctxflow_otel.usage.evaluate import evaluate_records, find_root
 from ctxflow_otel.usage.extract import RawSpan, extract
 from ctxflow_otel.usage.processor import UsageProcessor
@@ -35,6 +35,7 @@ from opentelemetry.trace import SpanContext, TraceFlags
 
 Case = dict[str, Any]
 TRACE = "0af7651916cd43dd8448eb211c80319c"
+KEY = b"customer-key"
 FLAGS = TraceFlags(1)
 
 
@@ -166,7 +167,7 @@ def test_processor_emits_the_vector(case: Case) -> None:
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     tools = frozenset(case.get("retrieval_tools", []))
-    processor = UsageProcessor(case.get("threshold", 0.2), provider, tools)
+    processor = UsageProcessor(case.get("threshold", 0.2), provider, tools, KEY)
     for span in sorted(case["spans"], key=lambda s: s["end_ns"]):
         processor.on_end(_readable(span))
     assert processor.force_flush()
@@ -177,9 +178,12 @@ def test_processor_emits_the_vector(case: Case) -> None:
         return
     assert len(emitted) == 1
     attrs = emitted[0].attributes or {}
-    assert _list(attrs, USAGE_CHUNK_IDS) == expected["chunk_ids"]
+    pseudonyms = [id_hash(i, KEY) for i in expected["chunk_ids"]]
+    assert _list(attrs, USAGE_CHUNK_IDS) == pseudonyms
     assert _list(attrs, USAGE_SCORES) == expected["scores"]
-    assert _list(attrs, USAGE_USED_CHUNK_IDS) == expected["used_chunk_ids"]
+    assert _list(attrs, USAGE_USED_CHUNK_IDS) == [
+        id_hash(i, KEY) for i in expected["used_chunk_ids"]
+    ]
     assert attrs[USAGE_THRESHOLD] == expected["threshold"]
     assert attrs[USAGE_COMPLETE] is expected["complete"]
     assert attrs[USAGE_EXPECTED_RETRIEVALS] == expected["expected_retrievals"]

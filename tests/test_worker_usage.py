@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from _support import HMAC_KEY, ROOT, STUB, attrs_of, free_port, stop, wait_port
+from ctxflow_otel.text import id_hash
 from ctxflow_semconv import (
     AGENT_TURN_SPAN,
     USAGE_CHUNK_IDS,
@@ -38,6 +39,11 @@ ANSWER = "The quick brown fox jumps over the lazy dog"
 ITEM_NEAR = "A tale: the quick brown fox jumps over the lazy cat in the yard."
 ITEM_FAR = "Quarterly revenue grew by twelve percent in the northern region."
 SCORE_NEAR = 0.8571
+
+
+def _pseudonym(item_id: str) -> str | None:
+    """What the worker exports for a chunk id: its HMAC under the customer key."""
+    return id_hash(item_id, HMAC_KEY.encode())
 
 
 @dataclass
@@ -205,9 +211,9 @@ def test_complete_turn_emits_one_usage_span_with_lexical_scores(worker: Worker) 
     assert attrs[USAGE_METHOD] == "lexical-overlap-v1"
     assert attrs[USAGE_EXPECTED_RETRIEVALS] == 1
     assert attrs[USAGE_FOUND_RETRIEVALS] == 1
-    assert _array(usage, USAGE_CHUNK_IDS) == ["near", "far"]
+    assert _array(usage, USAGE_CHUNK_IDS) == [_pseudonym("near"), _pseudonym("far")]
     assert _array(usage, USAGE_SCORES) == [SCORE_NEAR, 0.0]
-    assert _array(usage, USAGE_USED_CHUNK_IDS) == ["near"]
+    assert _array(usage, USAGE_USED_CHUNK_IDS) == [_pseudonym("near")]
     assert usage.status.code != Status.STATUS_CODE_ERROR
     assert_child_and_link_of_root(usage, trace, root)
     # The worker emits one span per turn: nothing else arrives once it has flushed.

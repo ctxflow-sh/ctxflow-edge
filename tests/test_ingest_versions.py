@@ -18,6 +18,7 @@ os.environ["CTXFLOW_DETERMINISTIC_IDS"] = "on"
 
 import ctxflow_otel  # noqa: E402
 from ctxflow_otel import source_hash  # noqa: E402
+from ctxflow_otel.text import id_hash  # noqa: E402
 
 PROVIDER = ctxflow_otel.init()  # before the libraries: the extras register when they are imported
 for _name, _value in _PREVIOUS.items():
@@ -178,15 +179,17 @@ def test_unstructured_ids_without_a_filename(spans: InMemorySpanExporter) -> Non
     def run() -> tuple[str, list[str], list[str]]:
         chunks = chunk_by_title(partition_text(text=TEXT), max_characters=60)
         span = [s for s in spans.get_finished_spans() if s.name == INGEST_CHUNK_SPAN][-1]
-        raw = (span.attributes or {})[CHUNKS_IDS]
+        raw = (span.attributes or {}).get(CHUNKS_IDS, ())
         assert isinstance(raw, Sequence) and not isinstance(raw, str)
         logged = [str(i) for i in raw]
         return str(getattr(chunks[0].metadata, SOURCE_ID)), [c.id for c in chunks], logged
 
     source, ids, logged = run()
     source2, ids2, _ = run()
-    assert ids == logged  # parse, chunk and upsert spans carry the ids the chunks have
-    if os.environ.get("CTXFLOW_HMAC_KEY"):
+    key = os.environ.get("CTXFLOW_HMAC_KEY")
+    # The span carries the pseudonyms of the ids the chunks have; none without a key.
+    assert logged == ([id_hash(i, key.encode()) for i in ids] if key else [])
+    if key:
         assert source.startswith("h:") and (source, ids) == (source2, ids2)
     else:
         assert source.startswith("u:") and source != source2 and ids != ids2
