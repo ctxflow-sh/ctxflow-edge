@@ -6,6 +6,7 @@ custody filters content keys anyway).
 """
 
 import hashlib
+import hmac
 import logging
 import os
 import threading
@@ -52,9 +53,11 @@ __all__ = [
     "ingest_span",
     "ingest_tracer",
     "relative_source",
-    "chunk_key",
+    "hmac_key",
     "chunk_text_hashes",
     "set_chunks",
+    "source_hash",
+    "source_hash_file",
     "source_read_attributes",
     "unversioned_label",
     "set_parse_chars",
@@ -88,6 +91,27 @@ def sha256_hex(data: bytes | str | memoryview) -> str:
     """sha256 of the original document (text is hashed as UTF-8)."""
     raw = data.encode("utf-8") if isinstance(data, str) else data
     return hashlib.sha256(raw).hexdigest()
+
+
+def source_hash(data: bytes | str) -> str | None:
+    """`ctxflow.source_hash`: HMAC-SHA256 hex of the bytes of a document, or None (no key)."""
+    key = hmac_key()
+    if key is None:
+        return None
+    raw = data.encode("utf-8", "surrogatepass") if isinstance(data, str) else data
+    return hmac.new(key, raw, hashlib.sha256).hexdigest()
+
+
+def source_hash_file(path: str | Path) -> str | None:
+    """`source_hash` of the bytes of a file (read in blocks); `None` without a key."""
+    key = hmac_key()
+    if key is None:
+        return None
+    digest = hmac.new(key, b"", hashlib.sha256)
+    with open(path, "rb") as handle:
+        while block := handle.read(1 << 20):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def sha256_file(path: str | Path) -> str:
@@ -152,8 +176,13 @@ def fallback_source_version(content_hash: str) -> str:
     return f"h:{content_hash[:12]}"
 
 
+UNVERSIONED: Final = "unversioned"
+
+
 def unversioned_label(page_hashes: Sequence[str]) -> str:
-    """`h:<12 hex>` label of an unversioned document, from its page hashes (one for one page)."""
+    """`h:<12 hex>` of the keyed page hashes, or `unversioned` without a key (nothing leaks)."""
+    if not page_hashes or not all(page_hashes):
+        return UNVERSIONED
     return fallback_source_version(sha256_hex("|".join(page_hashes)))
 
 
@@ -188,10 +217,11 @@ def chunk_metadata(
     meta = {
         SOURCE_ID: source.source_id,
         SOURCE_VERSION: source.source_version,
-        SOURCE_HASH: source.source_hash,
         CHUNKER_VERSION: chunker_version,
         ID_MODE: id_mode.value,
     }
+    if source.source_hash:
+        meta[SOURCE_HASH] = source.source_hash
     if embed_model is not None:
         meta[EMBED_MODEL] = embed_model
     return meta
@@ -222,7 +252,8 @@ def ingest_span(
     if source is not None:
         attrs[SOURCE_ID] = source.source_id
         attrs[SOURCE_VERSION] = source.source_version
-        attrs[SOURCE_HASH] = source.source_hash
+        if source.source_hash:
+            attrs[SOURCE_HASH] = source.source_hash
     if chunker_version is not None:
         attrs[CHUNKER_VERSION] = chunker_version
     if embed_model is not None:
@@ -236,7 +267,7 @@ def ingest_span(
         yield span
 
 
-def chunk_key() -> bytes | None:
+def hmac_key() -> bytes | None:
     """The customer's HMAC key: the one `init()` was given, else `CTXFLOW_HMAC_KEY`."""
     active = installed()
     key = (active[1].hmac_key if active is not None else None) or os.environ.get("CTXFLOW_HMAC_KEY")
@@ -245,7 +276,7 @@ def chunk_key() -> bytes | None:
 
 def chunk_text_hashes(texts: Iterable[str | None]) -> list[str]:
     """Keyed `text_hash` of each chunk text as stored; `""` where there is none (or no key)."""
-    key = chunk_key()
+    key = hmac_key()
     return [(text_hash(t, key) or "") if t else "" for t in texts]
 
 
@@ -265,11 +296,13 @@ def source_read_attributes(
     The version is `version`, else `source_version()` / `CTXFLOW_SOURCE_VERSION`, else
     `unversioned_label` of the one page `source_hash`. Emitted on every read, changed or not.
     """
-    return {
+    attrs: dict[str, AttributeValue] = {
         SOURCE_ID: source_id,
         SOURCE_VERSION: version or current_source_version() or unversioned_label([source_hash]),
-        SOURCE_HASH: source_hash,
     }
+    if source_hash:
+        attrs[SOURCE_HASH] = source_hash
+    return attrs
 
 
 def set_parse_chars(span: Span, chars: int) -> None:

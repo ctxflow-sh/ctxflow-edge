@@ -70,7 +70,6 @@ The core links turns to a conversation and a user through `session.id` (or `gen_
 The minimal agent shows only a model call. To see which documents the agent retrieved, whether it used them, tool failures and tokens, the turn needs this shape: one trace per user turn, with a root span `agent.turn`, a retriever span, a tool span and a model span. `rag_agent.py` below is a complete example with a fake LLM (about 50 lines). It uses the public constants of `ctxflow_semconv` (imported as `sc`); there are no other helpers.
 
 ```python
-import hashlib
 import json
 
 import ctxflow_otel
@@ -97,10 +96,11 @@ def answer(question: str) -> str:
         with tracer.start_as_current_span(sc.RETRIEVAL_SPAN) as span:
             span.set_attribute("openinference.span.kind", "RETRIEVER")
             for i, (doc_id, version, original, text) in enumerate(KB):
-                digest = hashlib.sha256(original).hexdigest()  # of the whole original document
-                meta = json.dumps(
-                    {sc.SOURCE_ID: doc_id, sc.SOURCE_VERSION: version, sc.SOURCE_HASH: digest}
-                )
+                digest = ctxflow_otel.source_hash(
+                    original
+                )  # HMAC of the whole original; None: no key
+                keys = {sc.SOURCE_ID: doc_id, sc.SOURCE_VERSION: version}
+                meta = json.dumps(keys | ({sc.SOURCE_HASH: digest} if digest else {}))
                 span.set_attribute(sc.RETRIEVAL_DOC_ID_FMT.format(i=i), doc_id)
                 span.set_attribute(f"retrieval.documents.{i}.document.content", text)
                 span.set_attribute(sc.RETRIEVAL_DOC_SCORE_FMT.format(i=i), 0.9 - i / 10)
@@ -164,9 +164,9 @@ Each retrieved item has to say which document it comes from and which state of i
 |---|---|
 | `ctxflow.source_id` | Stable id of the **original document** in its source system (for example its path relative to the document root, as the source observer reports it) |
 | `ctxflow.source_version` | Version in which the current content of the document first appeared (your own label; it identifies the item in the core catalog) |
-| `ctxflow.source_hash` | `sha256` of the **original document as it was indexed**, 64 lowercase hex characters (`hashlib.sha256(original_bytes).hexdigest()`). It is the hash of the whole original file, not of the chunk text |
+| `ctxflow.source_hash` | **HMAC-SHA256 with your `CTXFLOW_HMAC_KEY`** of the **original document as it was indexed**, 64 lowercase hex characters: `ctxflow_otel.source_hash(original_bytes)` (a string is its UTF-8 bytes). The bytes are hashed as they are, with no normalization. It is the hash of the whole original file, not of the chunk text. Without a key it is **not emitted** (`source_hash` returns `None`): never an unkeyed sha256 |
 
-`source_hash` is what lets ctxflow tell whether the agent was working with stale context (contract C6). The core compares it with the `sha256` that the source observer publishes at level N2 (`observe source`, see [Observers](#observers)), which is the sha256 of the original file bytes: if you hash something else (the parsed text, the chunk), every item will look `stale · hash_mismatch`. Set it **when you index** and keep it in the chunk metadata, so the retriever can return it.
+`source_hash` is what lets ctxflow tell whether the agent was working with stale context (contract C6). Hash the **original file bytes** with `ctxflow_otel.source_hash`, in the ingestion pipeline and anywhere you set it by hand, **with the same key** everywhere: if you hash something else (the parsed text, the chunk) or use another key, every item will look `stale · hash_mismatch`. The ingestion extras do it for you (`source_hash` on `ingest.parse`, `ingest.chunk`, `ingest.embed`, `ingest.upsert` and in the chunk metadata, only with a key). **Stable ids.** Chunk ids (with `CTXFLOW_DETERMINISTIC_IDS=on`) and source ids stay the same across runs when the document has a filename or a document id (`CTXFLOW_SOURCE_ROOT`, `ctxflow.source_id`, `id_`) or when `CTXFLOW_HMAC_KEY` is set: ids that would come from the text are derived from the keyed hash, never from a plain digest. Without a key, a document with neither gets a random id per run (re-ingesting it is not idempotent), and ids never follow the content: the same file name and chunk position give the same id even if the text changed, so give each version of a document its own `source_version`. A document without an explicit version gets the label `h:<12 hex>` derived from that keyed hash, or `unversioned` without a key: set `source_version()` or `CTXFLOW_SOURCE_VERSION` to version your documents. Set it **when you index** and keep it in the chunk metadata, so the retriever can return it.
 
 Without `ctxflow.source_hash` every retrieved item shows C6 as `unknown` with reason `no_item_hash` ("needs `ctxflow.source_hash` in the document metadata, or an index observer that declares it"), even if the source observer runs. Two ways to provide it:
 

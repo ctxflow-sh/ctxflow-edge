@@ -1,0 +1,40 @@
+{
+  "algorithm": "HMAC-SHA256 under the key, over the document bytes as they are, as hex",
+  "key": "ctxflow-test-hmac-key",
+  "notes": [
+    "`ctxflow.source_hash`: the bytes of the original document, with no normalization (text is not NFC-normalized and whitespace is kept: a changed byte is a new document). A string input is its UTF-8 bytes. The key is `CTXFLOW_HMAC_KEY` (UTF-8 bytes); `key` here is a test key.",
+    "Without a key there is no hash (`null`, the attribute is not emitted), never an unkeyed sha256.",
+    "`data_hex` is the document as lowercase hex."
+  ],
+  "no_key_hash": null,
+  "cases": [
+    {
+      "data_hex": "",
+      "hash": "cee01349dadca91536876c2ba17cebfdf5e90aa678706a8041a964f35af7f2ba"
+    },
+    {
+      "data_hex": "68656c6c6f20776f726c64",
+      "hash": "100705ebf6d89685e9d0980aa9b0e82e5b3a4b30d9d0a743a81a108ba1640f01"
+    },
+    {
+      "data_hex": "202068656c6c6f202020776f726c64200a",
+      "hash": "e3f8a5440123bb5a60e95f47bf19de4956ed4d3edfa2b933744ce7eccb1c983e"
+    },
+    {
+      "data_hex": "636166c3a9",
+      "hash": "363e39e8e1d48dd2b511e54f31fa20a662c58c2e9611f533a88d9cffb2ce4a78"
+    },
+    {
+      "data_hex": "63616665cc81",
+      "hash": "36a4d6371c39febe6664e21021ce6b5fbe9d7ff2690d629b7b5f2f8fc845b69f"
+    },
+    {
+      "data_hex": "0001fffe2062696e617279",
+      "hash": "ef33f243a7b954f3452386732a911c28c214dcd32c63f13e4c1589d793cbdcb3"
+    },
+    {
+      "data_hex": "23205469746c650a0a4120646f63756d656e742077697468207365766572616c206c696e65732e0d0a5365636f6e64206c696e652e0a",
+      "hash": "4331cc92c1739f530e71c1f07e6bb0157ddad92be239ba0c9335701021994b3c"
+    }
+  ]
+}

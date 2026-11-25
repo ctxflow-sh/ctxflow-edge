@@ -24,9 +24,18 @@ from ctxflow_otel.distro import (
 )
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
+from ctxflow_otel.ingest.common import source_hash
 from ctxflow_otel.mcp import instrument_mcp
 
-__all__ = ["Config", "CustodySpanExporter", "IdentityProcessor", "attach", "conversation", "init"]
+__all__ = [
+    "Config",
+    "CustodySpanExporter",
+    "IdentityProcessor",
+    "attach",
+    "conversation",
+    "init",
+    "source_hash",
+]
 
 _log = logging.getLogger(__name__)
 _lock = threading.RLock()

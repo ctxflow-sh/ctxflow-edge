@@ -14,17 +14,22 @@ implementation pass.
 Files:
 - `usage-score.json`: `answer` + items -> score and `used` per item (`lexical-overlap-v1`).
 - `usage-turns.json`: the spans of one turn (OTLP-like attributes) -> the usage of the turn.
+- `source-hash.json`: document bytes -> keyed hash (`ctxflow.source_hash`).
+- `chunk-id.json`: coordinates of a chunk -> its deterministic id (C2).
 - `text-hash.json`: text -> normalized text and sha256 (chunk identity, both sides of the index).
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
 import json
 import sys
 from pathlib import Path
 from typing import Any
 
+from ctxflow_otel.ingest.common import chunk_id
 from ctxflow_otel.text import normalize_text, text_hash
 from ctxflow_otel.usage.evaluate import evaluate_records, find_root
 from ctxflow_otel.usage.extract import RawSpan, extract
@@ -719,7 +724,83 @@ def text_vectors() -> Json:
     }
 
 
+SOURCE_CASES: list[bytes] = [
+    b"",
+    b"hello world",
+    b"  hello   world \n",  # whitespace is data: no normalization
+    "caf\u00e9".encode(),
+    "cafe\u0301".encode(),  # NFC is not applied either
+    b"\x00\x01\xff\xfe binary",
+    b"# Title\n\nA document with several lines.\r\nSecond line.\n",
+]
+
+
+def source_vectors() -> Json:
+    """Keyed hash of the bytes of every document case (`null` without a key)."""
+    key = TEXT_KEY.encode()
+    return {
+        "algorithm": "HMAC-SHA256 under the key, over the document bytes as they are, as hex",
+        "key": TEXT_KEY,
+        "notes": [
+            "`ctxflow.source_hash`: the bytes of the original document, with no normalization "
+            "(text is not NFC-normalized and whitespace is kept: a changed byte is a new "
+            "document). A string input is its UTF-8 bytes. The key is `CTXFLOW_HMAC_KEY` "
+            "(UTF-8 bytes); `key` here is a test key.",
+            "Without a key there is no hash (`null`, the attribute is not emitted), never an "
+            "unkeyed sha256.",
+            "`data_hex` is the document as lowercase hex.",
+        ],
+        "no_key_hash": None,
+        "cases": [
+            {"data_hex": d.hex(), "hash": hmac.new(key, d, hashlib.sha256).hexdigest()}
+            for d in SOURCE_CASES
+        ],
+    }
+
+
+ID_CASES: list[tuple[str, str, str, str]] = [
+    ("kb/refund-policy.md", "v2", "llamaindex-sentence-1a2b3c4d5e", "kb/refund-policy.md:0"),
+    ("kb/refund-policy.md", "v2", "llamaindex-sentence-1a2b3c4d5e", "kb/refund-policy.md:1"),
+    ("kb/refund-policy.md", "v3", "llamaindex-sentence-1a2b3c4d5e", "kb/refund-policy.md:0"),
+    ("doc.txt", "unversioned", "unstructured-by_title-0123456789", "o:0:0"),
+    ("doc.txt", "unversioned", "unstructured-by_title-0123456789", "o:4:1:2"),
+    (
+        "h:0123456789ab",
+        "h:cafebabecafe",
+        "unstructured-by_title-0123456789",
+        "h:0123456789abcdef:3",
+    ),
+]
+
+
+def chunk_id_vectors() -> Json:
+    """Chunk id (C2) of the coordinates of a chunk."""
+    return {
+        "algorithm": "uuid5(NAMESPACE, 'source_id|source_version|chunker_version|ordinal'), "
+        "NAMESPACE = uuid5(NAMESPACE_DNS, 'ctxflow')",
+        "notes": [
+            "The ordinal of a document without a stable id is content-free by itself: `h:<first 16 "
+            "hex of the keyed source_hash of the text>` with `CTXFLOW_HMAC_KEY` (same rule as "
+            "`source-hash.json`), `o:<occurrence>:<index>` (LlamaIndex) or "
+            "`o:<elements>:<page>:<index>` (Unstructured) without a key, and a random "
+            "`u:<12 hex>` source id when there is no filename. Never a plain digest.",
+        ],
+        "cases": [
+            {
+                "source_id": s,
+                "source_version": v,
+                "chunker_version": c,
+                "ordinal": o,
+                "id": chunk_id(s, v, c, o),
+            }
+            for s, v, c, o in ID_CASES
+        ],
+    }
+
+
 FILES: dict[str, Any] = {
+    "chunk-id.json": chunk_id_vectors,
+    "source-hash.json": source_vectors,
     "usage-score.json": score_vectors,
     "usage-turns.json": turn_vectors,
     "text-hash.json": text_vectors,

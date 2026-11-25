@@ -1,9 +1,9 @@
 """A tiny deterministic knowledge base and the retrieval span it produces (no network, no model)."""
 
-import hashlib
 import json
 from dataclasses import dataclass
 
+import ctxflow_otel
 import ctxflow_semconv as sc
 from opentelemetry import trace
 
@@ -58,14 +58,11 @@ def retrieval_span(query: str) -> list[Chunk]:
         span.set_attribute("input.value", query)
         found = retrieve(query)
         for i, chunk in enumerate(found):
-            digest = hashlib.sha256(chunk.text.encode()).hexdigest()
-            meta = json.dumps(
-                {
-                    sc.SOURCE_ID: chunk.source_id,
-                    sc.SOURCE_VERSION: chunk.source_version,
-                    sc.SOURCE_HASH: digest,
-                }
-            )
+            meta_keys = {sc.SOURCE_ID: chunk.source_id, sc.SOURCE_VERSION: chunk.source_version}
+            digest = ctxflow_otel.source_hash(chunk.text)  # keyed; none without CTXFLOW_HMAC_KEY
+            if digest is not None:
+                meta_keys[sc.SOURCE_HASH] = digest
+            meta = json.dumps(meta_keys)
             span.set_attribute(sc.RETRIEVAL_DOC_ID_FMT.format(i=i), chunk.chunk_id)
             span.set_attribute(f"retrieval.documents.{i}.document.content", chunk.text)
             span.set_attribute(sc.RETRIEVAL_DOC_SCORE_FMT.format(i=i), round(0.9 - i / 10, 2))

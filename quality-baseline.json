@@ -1,6 +1,6 @@
 {
   "metrics": {
-    "excess_docs.more_doc_than_code": 10,
+    "excess_docs.more_doc_than_code": 9,
     "excess_docs.over_15_lines": 1,
     "jscpd.clones": 2,
     "jscpd.duplicated_pct": 0.17,

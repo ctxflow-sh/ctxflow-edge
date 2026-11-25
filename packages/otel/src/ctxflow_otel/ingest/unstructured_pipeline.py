@@ -6,7 +6,7 @@ Hooks the public pipeline classes (wrapt, installed when `unstructured_ingest` i
 - `PipelineStep.run_async` (every sync `run` goes through it), step `partition`: labels the file
   with its C1 identity: `source_id`
   is the connector's `rel_path` (relative to the source root, extension kept; the bare file name if
-  the connector gives none; never the absolute path) and `source_hash` the sha256 of the
+  the connector gives none; never the absolute path) and `source_hash` the HMAC (with a key) of the
   downloaded file's bytes. The `partition()` call inside emits `ingest.parse` and writes the
   origin keys into the elements, which travel through the pipeline's ndjson files to the chunk step.
 - `Chunker.run` -> `ingest.chunk` (see `ctxflow_otel.ingest.unstructured`). With deterministic ids
@@ -54,7 +54,7 @@ from ctxflow_otel.ingest.common import (
     chunk_text_hashes,
     ingest_span,
     set_chunks,
-    sha256_file,
+    source_hash_file,
 )
 from ctxflow_otel.ingest.unstructured import (
     Identity,
@@ -78,7 +78,7 @@ def _file_identity(path: str | None, file_data_path: str | None) -> Identity:
     source_hash: str | None = None
     if path:
         with contextlib.suppress(OSError):
-            source_hash = sha256_file(path)
+            source_hash = source_hash_file(path)
     return Identity(source_id, source_hash)
 
 

@@ -1,7 +1,12 @@
 """`UsageProcessor` behaviour that the shared vectors cannot show: eviction and tool roots."""
 
+import os
+import signal
+import time
 from collections.abc import Mapping
 
+import ctxflow_otel.usage.processor as processor_module
+import pytest
 from ctxflow_otel.usage.processor import UsageProcessor
 from ctxflow_semconv import USAGE_SPAN_NAME
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
@@ -86,3 +91,46 @@ def test_a_remote_tool_root_is_not_a_turn_but_a_plain_root_with_retrieval_is() -
     processor.on_end(_span(2, 1, 99, "handle_request", {"output.value": ANSWER}, 20, remote=True))
     assert processor.force_flush()
     assert [s.context.trace_id for s in _usage(exporter)] == [2]
+
+
+def test_a_dropped_span_marks_its_trace_so_it_is_never_scored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A full queue drops a span: the turn is not emitted as complete with the items lost."""
+    monkeypatch.setattr(processor_module, "_QUEUE", 1)
+    processor, exporter = _setup()
+    docs = {
+        "retrieval.documents.0.document.id": "refund",
+        "retrieval.documents.0.document.content": REFUND,
+    }
+    with processor._lock:  # the worker thread is busy: nothing leaves the queue
+        processor.on_end(_span(1, 2, 1, "retrieval", docs, 10))
+        time.sleep(0.2)  # the worker took it and now waits for the lock
+        processor.on_end(_span(1, 3, 1, "x", {}, 11))  # fills the queue
+        processor.on_end(_span(1, 4, 1, "x", {}, 12))  # dropped
+    processor.on_end(_span(1, 1, None, "agent.turn", {"output.value": ANSWER}, 20))
+    assert processor.force_flush()
+    assert _usage(exporter) == []
+
+
+def test_a_forked_child_does_not_hang_nor_repeat_the_parents_work() -> None:
+    """The child of a fork starts clean: no held lock, no queued spans of the parent."""
+    processor, exporter = _setup()
+    _turn(processor, 1)  # starts the worker thread
+    assert processor.force_flush()
+    exporter.clear()
+    processor._lock.acquire()  # as the worker thread does inside `_add`
+    processor._queue.put(_span(2, 1, None, "agent.turn", {"output.value": ANSWER}, 20))
+    pid = os.fork()
+    if pid == 0:  # child
+        status = 1
+        try:
+            signal.alarm(10)  # a hang is a failure, not a stuck test run
+            _turn(processor, 3)
+            if processor.force_flush(5000):
+                status = 0 if [s.context.trace_id for s in _usage(exporter)] == [3] else 2
+        finally:
+            os._exit(status)
+    processor._lock.release()
+    _, code = os.waitpid(pid, 0)
+    assert os.waitstatus_to_exitcode(code) == 0

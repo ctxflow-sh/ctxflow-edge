@@ -14,7 +14,7 @@
       "type": "string"
     },
     "ctxflow.source_hash": {
-      "description": "sha256 of the original document.",
+      "description": "HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the original document bytes as they are (no normalization). Not emitted without a key.",
       "type": "string"
     },
     "ctxflow.chunker_version": {

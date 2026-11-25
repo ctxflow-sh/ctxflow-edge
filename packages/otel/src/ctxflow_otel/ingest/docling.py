@@ -7,7 +7,7 @@ that never converts):
   document gets an `ingest.parse` span: `ctxflow.source_id` (path relative to
   `CTXFLOW_SOURCE_ROOT`, extension kept; outside the root `h:<12 hex>` of the file hash, with a
   one-time warning: never the bare file name, which would collide),
-  `ctxflow.source_hash` (sha256 of the ORIGINAL file bytes, not of the converted text) and
+  `ctxflow.source_hash` (keyed HMAC of the ORIGINAL file bytes, not of the text) and
   `ctxflow.parse.chars` (characters of the text items of the Docling document; size only). A failed
   conversion marks the span as an error, a skipped one gets `ctxflow.ingest.skipped`. Sources that
   are not a local file or a `DocumentStream` over bytes (URLs) get the span without identity.
@@ -47,8 +47,8 @@ from ctxflow_otel.ingest.common import (
     is_random_id,
     relative_source,
     set_parse_chars,
-    sha256_file,
-    sha256_hex,
+    source_hash,
+    source_hash_file,
     source_read_attributes,
     warn_once,
 )
@@ -78,16 +78,17 @@ class _Identity:
 
 
 def _make(source_hash: str, relative: str | None, source_id_hint: str) -> _Identity:
-    """`source_id` is the root-relative path; else `h:<12 hex>` of the hash (never a bare name)."""
+    """`source_id` is the root-relative path; else `h:<12 hex>` of the keyed hash, else the name."""
     if relative is None:
         warn_once(
             "docling-source-id",
-            "%s is not under CTXFLOW_SOURCE_ROOT: its source_id is a content hash `h:<hash>` "
-            "(it changes with the content). Set CTXFLOW_SOURCE_ROOT to get path source ids",
+            "%s is not under CTXFLOW_SOURCE_ROOT: its source_id is a keyed content hash "
+            "`h:<hash>` (it changes with the content), or the bare file name without "
+            "CTXFLOW_HMAC_KEY. Set CTXFLOW_SOURCE_ROOT to get path source ids",
             source_id_hint,
         )
     return _Identity(
-        relative or fallback_source_version(source_hash),
+        relative or (fallback_source_version(source_hash) if source_hash else source_id_hint),
         source_hash,
         relative is not None,
         time.time_ns(),
@@ -109,7 +110,7 @@ def _identity(source: object) -> _Identity | None:
             cached = _cache.get(key)
         if cached is not None:
             return cached
-        found = _make(sha256_file(path), relative_source(path), path.name)
+        found = _make(source_hash_file(path) or "", relative_source(path), path.name)
         with _lock:
             if len(_cache) >= _CACHE_MAX:
                 _cache.clear()
@@ -118,7 +119,7 @@ def _identity(source: object) -> _Identity | None:
     name = getattr(source, "name", None)
     buffer = getattr(getattr(source, "stream", None), "getbuffer", None)  # BytesIO
     if isinstance(name, str) and callable(buffer):
-        return _make(sha256_hex(buffer()), None, name)
+        return _make(source_hash(bytes(buffer())) or "", None, name)
     return None
 
 
@@ -129,7 +130,12 @@ def source_metadata(source: str | Path) -> dict[str, str]:
     source id is the path relative to `CTXFLOW_SOURCE_ROOT`, else `h:<12 hex>` of the file hash.
     """
     found = _identity(source)
-    return {} if found is None else {SOURCE_ID: found.source_id, SOURCE_HASH: found.source_hash}
+    if found is None:
+        return {}
+    return {
+        SOURCE_ID: found.source_id,
+        **({SOURCE_HASH: found.source_hash} if found.source_hash else {}),
+    }
 
 
 def _parse_chars(document: Any) -> int:

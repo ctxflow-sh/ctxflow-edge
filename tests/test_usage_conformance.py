@@ -9,6 +9,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pytest
+from ctxflow_otel import source_hash
+from ctxflow_otel.ingest.common import chunk_id
 from ctxflow_otel.text import normalize_text, text_hash
 from ctxflow_otel.usage.evaluate import evaluate_records, find_root
 from ctxflow_otel.usage.extract import RawSpan, extract
@@ -194,3 +196,27 @@ def test_text_hash_vectors(case: Case) -> None:
     assert normalize_text(case["text"]) == case["normalized"]
     assert text_hash(case["text"], TEXT_KEY) == case["hash"]
     assert text_hash(case["text"], None) is None
+
+
+def test_source_hash_vectors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`source_hash` of the document bytes matches the vector; without a key there is none."""
+    data = json.loads(conformance_vectors("source-hash.json").read_text(encoding="utf-8"))
+    monkeypatch.setenv("CTXFLOW_HMAC_KEY", data["key"])
+    for case in data["cases"]:
+        document = bytes.fromhex(case["data_hex"])
+        assert source_hash(document) == case["hash"]
+    monkeypatch.delenv("CTXFLOW_HMAC_KEY")
+    assert all(source_hash(bytes.fromhex(c["data_hex"])) is None for c in data["cases"])
+
+
+def test_chunk_id_vectors() -> None:
+    """The deterministic chunk id of the coordinates matches the vector."""
+    data = json.loads(conformance_vectors("chunk-id.json").read_text(encoding="utf-8"))
+    for case in data["cases"]:
+        coordinates = (
+            case["source_id"],
+            case["source_version"],
+            case["chunker_version"],
+            case["ordinal"],
+        )
+        assert chunk_id(*coordinates) == case["id"]
