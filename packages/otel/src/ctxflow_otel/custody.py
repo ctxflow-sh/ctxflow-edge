@@ -39,6 +39,7 @@ from ctxflow_otel.export import (
     rekey_content_hashes,
     with_item_identity,
 )
+from ctxflow_otel.seal import own_span, seal_ids, seal_span
 from ctxflow_otel.text import Hashing, as_id, id_hash
 
 __all__ = ["CustodySpanExporter", "redact_attributes", "redact_span"]
@@ -187,8 +188,15 @@ def redact_span(
     keyed = Hashing(hmac_key, custody=True)
     with_item_identity(attributes, span.attributes or {}, keyed)
     rekey_content_hashes(attributes, span.attributes or {}, keyed, False)
-    events = _redact_events(span.events, hmac_key)
-    links = _redact_links(span.links, hmac_key)
+    if not own_span(span):
+        seal_ids(attributes, span.attributes or {}, hmac_key)
+    events, links = seal_span(
+        span,
+        attributes,
+        _redact_events(span.events, hmac_key),
+        _redact_links(span.links, hmac_key),
+        hmac_key,
+    )
     if hmac_key and _keeps_ids(attributes, events, links):
         # Set only here, when this SDK replaced the ids: a later custody step must not hash again.
         attributes[CUSTODY_IDS] = CUSTODY_IDS_HMAC

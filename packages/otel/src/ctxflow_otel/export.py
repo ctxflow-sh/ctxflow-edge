@@ -28,6 +28,7 @@ from opentelemetry.trace import Link, Status
 from opentelemetry.util.types import AnyValue
 
 from ctxflow_otel.retrieval import item_identity
+from ctxflow_otel.seal import own_span, seal_span
 from ctxflow_otel.text import Hashing
 
 __all__ = [
@@ -230,16 +231,20 @@ class TextSpanExporter(RebuildingSpanExporter):
     def rebuild(self, span: ReadableSpan, resource: Resource) -> ReadableSpan:
         """With `off`, add the item identity; set the markers (see the class)."""
         raw = span.attributes or {}
+        key = self._hashing.key
+        attributes = {k: v for k, v in raw.items() if k not in (CUSTODY_IDS, CUSTODY_HASHES)}
         if self.mode is CustodyMode.COLLECTOR:
-            attributes = dict(raw)
-            ours = any(k in SDK_ID_KEYS for k in raw) and not any(is_id_key(k) for k in raw)
-            if self._hashing.key and ours:
-                attributes[CUSTODY_IDS] = KEYED  # keyed by `hashing()` in collector mode
-            rekey_content_hashes(attributes, raw, Hashing(self._hashing.key, True), True)
+            rekey_content_hashes(attributes, raw, Hashing(key, True), True)
         else:
-            attributes = {k: v for k, v in raw.items() if k != CUSTODY_IDS}
             with_item_identity(attributes, raw, self._hashing)
             rekey_content_hashes(attributes, raw, self._hashing, False)
-        mark_hashes(attributes, self._hashing.key)
-        parts = SpanParts(attributes, span.events, span.links, span.status)
+        events: Sequence[Event] = span.events
+        links: Sequence[Link] = span.links
+        if key:  # the span is marked keyed: everything on it must be (see `seal`)
+            events, links = seal_span(span, attributes, events, links, key)
+            ours = any(k in SDK_ID_KEYS for k in raw) and not any(is_id_key(k) for k in raw)
+            if self.mode is CustodyMode.COLLECTOR and ours and own_span(span):
+                attributes[CUSTODY_IDS] = KEYED  # keyed by `hashing()` in collector mode
+        mark_hashes(attributes, key)
+        parts = SpanParts(attributes, events, links, span.status)
         return rebuild_span(span, parts, resource)

@@ -23,6 +23,7 @@ from ctxflow_semconv import (
     CHUNKS_COUNT,
     CHUNKS_IDS,
     CHUNKS_TEXT_HASHES,
+    CUSTODY_HASHES,
     EMBED_MODEL,
     ID_MODE,
     NAMESPACE_NAME,
@@ -215,7 +216,10 @@ def chunk_metadata(
     id_mode: IdMode = IdMode.DEFAULT,
     embed_model: str | None = None,
 ) -> dict[str, str]:
-    """C1 (and C2 `id_mode`) metadata for a chunk, with the registry keys."""
+    """C1 (and C2 `id_mode`) metadata for a chunk, with the registry keys.
+
+    With the key it also holds `ctxflow.custody.hashes=hmac`: its `source_hash` is keyed.
+    """
     meta = {
         SOURCE_ID: source.source_id,
         SOURCE_VERSION: source.source_version,
@@ -224,6 +228,8 @@ def chunk_metadata(
     }
     if source.source_hash:
         meta[SOURCE_HASH] = source.source_hash
+        if hashing().key:  # keyed: an SDK reading it back keeps it (see `ctxflow_otel.seal`)
+            meta[CUSTODY_HASHES] = "hmac"
     if embed_model is not None:
         meta[EMBED_MODEL] = embed_model
     return meta

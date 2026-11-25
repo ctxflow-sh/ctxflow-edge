@@ -218,6 +218,9 @@ def test_source_hash_vectors(monkeypatch: pytest.MonkeyPatch) -> None:
             assert Hashing(key, custody).data(document) == case["hash"]
         assert Hashing(None, custody=True).data(document) is None
         assert Hashing(None, custody=False).data(document) == case["unkeyed_hash"]
+    monkeypatch.delenv("CTXFLOW_HMAC_KEY")
+    monkeypatch.setenv("CTXFLOW_CUSTODY", "on")
+    assert all(source_hash(bytes.fromhex(c["data_hex"])) is None for c in data["cases"])
 
 
 def test_chunk_id_vectors() -> None:
