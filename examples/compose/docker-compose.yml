@@ -1,6 +1,10 @@
 # Collector + edge worker on one private network. No checkout needed: it uses the images.
-#   CTXFLOW_CORE_ENDPOINT=https://core.example.com CTXFLOW_API_KEY=... CTXFLOW_HMAC_KEY=$(openssl rand -hex 32) \
+#   CTXFLOW_CORE_ENDPOINT=https://core.example.com CTXFLOW_API_KEY=... \
 #     docker compose -f examples/compose/docker-compose.yml up -d
+# Default collector config: the text passes to the core (ADR-014), no HMAC key. Custody config
+# (text and raw ids removed here; apps with CTXFLOW_CUSTODY=collector): add
+# --config=/etc/ctxflow/custody.yaml after config.yaml below, uncomment CTXFLOW_HMAC_KEY and pass
+# CTXFLOW_HMAC_KEY=$(openssl rand -hex 32).
 # Image tag: CTXFLOW_TAG (default `0.2.0`). The images are ghcr.io/oscarrollo/ctxflow-collector and ghcr.io/oscarrollo/ctxflow-edge-worker.
 # Building from a repository checkout instead: uncomment the `build:` blocks and run
 #   docker compose -f examples/compose/docker-compose.yml up --build
@@ -14,12 +18,12 @@ services:
     # The image CMD plus the optional content route to the worker.
     command:
       - --config=/etc/ctxflow/config.yaml
-      - --config=/etc/ctxflow/custody.yaml
+      # - --config=/etc/ctxflow/custody.yaml   # custody config (needs CTXFLOW_HMAC_KEY)
       - --config=/etc/ctxflow/worker.yaml
     environment:
       CTXFLOW_CORE_ENDPOINT: ${CTXFLOW_CORE_ENDPOINT:?set the core URL}
       CTXFLOW_API_KEY: ${CTXFLOW_API_KEY:?set the project key}
-      CTXFLOW_HMAC_KEY: ${CTXFLOW_HMAC_KEY:?set a key of at least 32 bytes}
+      # CTXFLOW_HMAC_KEY: ${CTXFLOW_HMAC_KEY:?set a key of at least 32 bytes}   # custody config only
       CTXFLOW_WORKER_ENDPOINT: http://worker:4319
     ports:
       - "127.0.0.1:4317:4317"

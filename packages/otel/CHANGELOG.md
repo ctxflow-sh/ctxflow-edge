@@ -2,6 +2,15 @@
 
 All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Breaking: the text leaves by default (ADR-014).** `CTXFLOW_CUSTODY` takes `off` (new default), `on` or `collector`. With `off` prompts, answers, retrieved and written chunk text, tool results and exceptions are exported as they are; chunk ids leave as stored (`as_id`), with or without a key; text hashes (`item_hashes`, `chunks.text_hashes`) and `ctxflow.source_hash` are plain sha256 (same normalization), or the HMAC when `CTXFLOW_HMAC_KEY` is set, so they equal the custody values; no `ctxflow.custody.ids` marker (an incoming one is dropped); the usage span is emitted without a key, with ids as stored. Without a key and with `off` the `h:` ordinals, source ids and version labels derive from the plain `source_hash`. `on` and `collector` behave as before (ADR-006/013). **`off` no longer means `collector`**: set `collector` explicitly.
+- Each exported span declares the mode it applied on its resource: `ctxflow.custody.mode` (`off`, `on` or `collector`; `on` when `collector` was asked but the exporter sends to ctxflow itself).
+- **Breaking (API):** `Config.custody` is a `CustodyMode` (default `CustodyMode.OFF`) instead of a bool, plus `Config.hashing()`. New `ctxflow_otel.text.Hashing` (id and hash rule of a mode) and `plain_text_hash`. `item_identity`, `usage_attributes` and `emit_usage` take a `Hashing` instead of a key; `UsageProcessor` has a keyword `custody` (default `True`). `ctxflow_otel.ingest.common.hashing()` replaces `hmac_key()`. New `ctxflow_otel.export` (`RebuildingSpanExporter`, `TextSpanExporter` for `off` and `collector`, `SpanParts`, `rebuild_span`); `CustodySpanExporter` (for `on`) is built on it and `redact_span` takes an optional resource.
+- The usage processor runs with `off` and `on` (not with `collector`).
+
 ## [0.2.1] - 2026-11-24
 
 ### Added

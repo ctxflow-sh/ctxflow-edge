@@ -2,6 +2,17 @@
 
 All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `ctxflow.custody.mode` (resource attribute) and the enum `CustodyMode` (`off`, `on`, `collector`): the custody mode the SDK applied (ADR-014).
+- Conformance vectors: `unkeyed_hash` per case in `text-hash.json` and `source-hash.json` (plain sha256, the value with `CTXFLOW_CUSTODY=off` and no key).
+
+### Changed
+
+- Notes of `text-hash.json`, `source-hash.json` and `chunk-id.json` state the rule per mode: with custody (`on`, `collector`) ids and hashes are keyed and none leaves without a key; with `off` (the default since ADR-014) ids leave as stored and hashes are plain sha256 without a key (HMAC with one).
+
 ## [0.2.0] - 2026-11-24
 
 ### Added

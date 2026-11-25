@@ -2,6 +2,12 @@
 
 All notable changes to `ctxflow-edge-worker`. It is not published on PyPI: the container image `ghcr.io/oscarrollo/ctxflow-edge-worker` carries the version as its tag. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Internal: the usage emitter uses `CustodyMode.ON` and `Hashing` of `ctxflow-otel` (ADR-014 API). The worker still exports with custody on.
+
 ## [0.2.0] - 2026-11-24
 
 ### Changed

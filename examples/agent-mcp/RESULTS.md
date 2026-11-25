@@ -22,11 +22,14 @@ The prompt carries a marker string (`SECRET-PROMPT-4711`) that must never reach 
 Each scenario runs one turn with its own stub ("core"), collector (when used), output files and
 conversation id. Paths:
 
-- `direct`: app -> stub. SDK custody alone with the default config (SMART 3).
-- `collector`: app -> real `ctxflow-collector` (gateway config + generated custody,
-  `CTXFLOW_HMAC_KEY` set) -> stub. Both custodies active.
-- `collector-only`: as `collector` but the apps run with `CTXFLOW_CUSTODY=off`: proves the
-  collector custody alone. (Run with `CTXFLOW_CUSTODY=off`, now an alias of `CTXFLOW_CUSTODY=collector`; the results are unchanged.)
+- `direct`: app -> stub. SDK custody alone (SMART 3). The run below used the then default
+  `CTXFLOW_CUSTODY=on`; since ADR-014 the default is `off` (text leaves) and `run_check.py` sets
+  `on` explicitly.
+- `collector`: app (`CTXFLOW_CUSTODY=on`) -> real `ctxflow-collector` (gateway config + generated
+  custody config, `CTXFLOW_HMAC_KEY` set) -> stub. Both custodies active.
+- `collector-only`: as `collector` but the apps run with `CTXFLOW_CUSTODY=collector`: proves the
+  collector custody alone. (The run below used `CTXFLOW_CUSTODY=off`, then an alias of
+  `collector`; since ADR-014 `off` means "text leaves" and `run_check.py` sets `collector`.)
 
 Transports: stdio, and HTTP streamable (server started with `--http` on a free port). Levels: 0
 lines (`ctxflow-instrument python client.py`, the server too) and `--init`.
@@ -54,7 +57,7 @@ covered too).
 | collector-only / http / 0 lines | 5/5 | 5/5 | yes | 0 | 5/5 | 0 (4232 B) | PASS |
 | collector-only / http / --init | 5/5 | 5/5 | yes | 0 | 5/5 | 0 (4160 B) | PASS |
 
-Negative control: the same scenario run directly to the stub with `CTXFLOW_CUSTODY=off` FAILS
+Negative control: the same scenario run directly to the stub with `CTXFLOW_CUSTODY=collector` (then `off`) FAILS
 (5 custody mismatches, content keys at core, marker found 5x in the raw bytes).
 
 Integration lines (counted with manual `# ctxflow` markers in the source, active only with

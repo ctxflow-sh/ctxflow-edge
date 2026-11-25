@@ -2,6 +2,15 @@
 
 All notable changes to the ctxflow collector distribution (`ghcr.io/oscarrollo/ctxflow-collector`). The distribution version is `dist.version` in `builder-config.yaml` and the image tag; the OpenTelemetry Collector version (OCB) is in the `gomod` lines and in the image label `dev.ctxflow.ocb.version`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- **Breaking: the default config passes the text (ADR-014).** `config.gateway.yaml` alone is `memory_limiter` → `usage` (`ids: plain`) → `batch`: text and chunk ids reach the core as sent, and `CTXFLOW_HMAC_KEY` is not needed. The image `CMD` loads only `/etc/ctxflow/config.yaml`.
+- Custody is the custody config: `--config config.gateway.yaml --config generated/custody.yaml` (`/etc/ctxflow/custody.yaml` in the image), the same command as before. `generated/custody.yaml` now holds the whole custody overlay: `usage` with `ids: hmac` and the key, `custody_ids`, `redaction/custody`, the two transform processors and the traces pipeline. It needs `CTXFLOW_HMAC_KEY` and does not start without it. Use it with `CTXFLOW_CUSTODY=collector` in the app.
+- `usage` processor: new setting `ids` (`plain`: chunk ids of the usage span as stored, no key; `hmac`: keyed pseudonyms, the component default).
+- `make collector-run` runs the default config (`CUSTODY=1` for the custody config); `make collector-validate` validates the default config without a key and the custody config with one.
+
 ## [0.2.0] - 2026-11-24
 
 Based on OpenTelemetry Collector (OCB) 0.165.0.

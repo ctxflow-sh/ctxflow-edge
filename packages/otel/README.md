@@ -1,6 +1,6 @@
 # ctxflow-otel
 
-ctxflow OpenTelemetry distribution for Python: identity from baggage and content custody (content never leaves the process) on top of the OpenTelemetry SDK. Install the instrumentations you need (OpenInference, Traceloop...) yourself.
+ctxflow OpenTelemetry distribution for Python: identity from baggage, usage analytics and an optional content custody on top of the OpenTelemetry SDK. By default (ADR-014) the text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow. Install the instrumentations you need (OpenInference, Traceloop...) yourself.
 
 ## Quickstart
 
@@ -8,8 +8,17 @@ ctxflow OpenTelemetry distribution for Python: identity from baggage and content
 pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP
 export OTEL_SERVICE_NAME=my-agent
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # a ctxflow collector, or ctxflow-core's OTLP endpoint
-export CTXFLOW_HMAC_KEY=...      # optional: keeps a keyed hash of each content value instead of only its length
+# Default: text leaves (CTXFLOW_CUSTODY=off), no key needed. For custody (content never leaves):
+# export CTXFLOW_CUSTODY=on CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"
 ```
+
+| `CTXFLOW_CUSTODY` | Text | Chunk ids | Text hashes, `source_hash` | Usage span | `CTXFLOW_HMAC_KEY` |
+|---|---|---|---|---|---|
+| `off` (default) | leaves | as stored | sha256 (HMAC with a key) | yes, without a key | optional |
+| `on` | removed in the SDK | HMAC | HMAC | only with a key | required |
+| `collector` | removed in your collector (custody config) | HMAC (SDK with a key, else the collector) | HMAC with a key | scored by the collector | required in the collector |
+
+Each exported span declares the mode on its resource: `ctxflow.custody.mode` (`off`, `on` or `collector`; `on` when `collector` was asked but the exporter sends to ctxflow itself).
 
 Three integration levels:
 
@@ -31,6 +40,8 @@ ctxflow_otel.attach(provider)
 ```
 
 Identity: `with ctxflow_otel.conversation("conv-42", user_id="u1", turn=3): ...` puts it on every span started inside.
+
+Hashes in the ingestion sections below: a "keyed hash" is the HMAC under `CTXFLOW_HMAC_KEY`. Without a key it is the plain sha256 with `CTXFLOW_CUSTODY=off`, and there is none with custody (the "without a key" cases below apply to custody only).
 
 ## Ingestion (LlamaIndex)
 
@@ -89,8 +100,8 @@ Limits:
 
 ## Custody guarantee
 
-With custody on (default, `CTXFLOW_CUSTODY=on`; `CTXFLOW_CUSTODY=collector` leaves the content to your ctxflow collector, see the quickstart), prompts, completions, messages, document text and tool arguments and results never leave the process towards ctxflow: the value is removed and only its length in bytes (plus an HMAC-SHA256 if `CTXFLOW_HMAC_KEY` is set) is sent. User JSON such as `metadata` keeps only allowed keys. A span that cannot be redacted is dropped (fail closed). This holds at all three levels. Other exporters of the same provider are not changed: set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`).
+Only with `CTXFLOW_CUSTODY=on` (`CTXFLOW_CUSTODY=collector` leaves the content to your ctxflow collector with the custody config, see the quickstart): prompts, completions, messages, document text and tool arguments and results never leave the process towards ctxflow: the value is removed and only its length in bytes (plus an HMAC-SHA256 if `CTXFLOW_HMAC_KEY` is set) is sent. User JSON such as `metadata` keeps only allowed keys. A span that cannot be redacted is dropped (fail closed). This holds at all three levels. Other exporters of the same provider are not changed: set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`). With the default (`off`) the content leaves as the app wrote it.
 
 Apache-2.0. Source: https://github.com/OscarRoLlo/ctxflow-edge
 
-Chunk ids: every chunk id the SDK exports (`ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, `ctxflow.usage.*chunk_ids`, `retrieval.documents.N.document.id`) is the HMAC-SHA256 of the id under `CTXFLOW_HMAC_KEY`; without a key none is exported and no usage span is emitted.
+Chunk ids: with custody (`on`), every chunk id the SDK exports (`ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, `ctxflow.usage.*chunk_ids`, `retrieval.documents.N.document.id`) is the HMAC-SHA256 of the id under `CTXFLOW_HMAC_KEY`; without a key none is exported and no usage span is emitted. With `off` the ids leave as the store holds them, with or without a key.

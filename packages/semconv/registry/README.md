@@ -83,7 +83,7 @@ and `reviewed`, then run `make gen`.
 
 ## Custody keys
 
-`custody.yaml` (`values` only) names the two prefixes of the keys that replace a dropped content value:
+`custody.yaml` holds the resource attribute `ctxflow.custody.mode` (enum `CustodyMode`: `off`, the default since ADR-014, `on`, `collector`), the SDK marker `ctxflow.custody.ids`, and the two prefixes of the keys that replace a dropped content value (custody mode only):
 `ctxflow.custody.hmac.<original key>` (hex HMAC-SHA256, 64 chars) and `ctxflow.custody.len.<original key>`
 (length in bytes, integer >= 0). The generator emits a schema pattern per prefix that allows them
 only when the original key matches a content pattern (`drop` or `filter`: a filter value that is not a JSON

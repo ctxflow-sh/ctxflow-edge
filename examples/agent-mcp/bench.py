@@ -159,6 +159,7 @@ def main() -> None:
         "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{port}",
         "OTEL_SERVICE_NAME": "agent-bench",
         "CTXFLOW_HMAC_KEY": secrets.token_hex(24),
+        "CTXFLOW_CUSTODY": "on",  # the measured mode: custody with HMAC (the default is `off`)
     }
     rounds: dict[str, list[Round]] = {"off": [], "on": []}
     try:
