@@ -10,7 +10,7 @@ export const SOURCE_ID = "ctxflow.source_id";
 /** Version in which the current content of the document first appeared. */
 export const SOURCE_VERSION = "ctxflow.source_version";
 
-/** HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the original document bytes as they are (no normalization). Not emitted without a key. */
+/** HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the original document bytes as they are (no normalization). Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody; the custody collector drops an unkeyed one. */
 export const SOURCE_HASH = "ctxflow.source_hash";
 
 /** Parser and splitter with their settings, e.g. docling-<ver>/llamaindex-<splitter>-<size>-<overlap>. */
@@ -37,7 +37,7 @@ export const CHUNKS_COUNT = "ctxflow.chunks.count";
 /** Pseudonyms of the chunks a step produced or wrote: the HMAC-SHA256 hex of each chunk id under the customer key CTXFLOW_HMAC_KEY (the id as the vector store holds it, exact bytes). The same pseudonym the read side emits. Not emitted without a key. */
 export const CHUNKS_IDS = "ctxflow.chunks.ids";
 
-/** Write-side chunk identity (ADR-013): HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text. Not emitted without a key. */
+/** Write-side chunk identity (ADR-013): HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text. Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody; the custody collector drops unkeyed ones. */
 export const CHUNKS_TEXT_HASHES = "ctxflow.chunks.text_hashes";
 
 /** Skip reason when the source hash is already indexed. */
@@ -147,7 +147,7 @@ export type ActionStatus = (typeof ActionStatus)[keyof typeof ActionStatus];
 /** Read-side item identity (ADR-013): the pseudonym (HMAC-SHA256 hex under the customer key CTXFLOW_HMAC_KEY, of the id exactly as the vector store holds it) of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same pseudonym as ctxflow.chunks.ids. An empty string where the item had no id; without a key it is a list of empty strings, one per document, and every item is not verifiable. */
 export const RETRIEVAL_ITEM_IDS = "ctxflow.retrieval.item_ids";
 
-/** HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes with the same key. An empty string where the item had no text. Not emitted without a key: items are then verifiable by id only. */
+/** HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes with the same key. An empty string where the item had no text. Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody (items are then verifiable by id only); the custody collector recomputes unkeyed ones from the text, or drops them. */
 export const RETRIEVAL_ITEM_HASHES = "ctxflow.retrieval.item_hashes";
 
 /** Same order as the ids. False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale. */
@@ -406,6 +406,9 @@ export const CUSTODY_MODE = "ctxflow.custody.mode";
 
 /** Set by the SDK custody on a span whose document ids it replaced by their keyed pseudonym (value `hmac`: the HMAC-SHA256 of each id under the customer key). Applies to the attributes of the span, its events and its links. A later custody step (the collector) must leave those ids as they are and never hash them again; it pseudonymizes the ids of spans without this marker. */
 export const CUSTODY_IDS = "ctxflow.custody.ids";
+
+/** Set by the SDK (any custody mode) on every span it exports when it has the customer key (value `hmac`): its content hashes (`content_hash` keys, also `ctxflow.source_hash` in document metadata) and its content-derived `h:` labels are keyed. The custody collector keeps them as they are; on a span without this marker (and without `ctxflow.custody.ids=hmac`, which implies it) it recomputes or drops them, because they may be plain sha256 (ADR-014, `CTXFLOW_CUSTODY=off` without a key). Trusted as set by the app's SDK. */
+export const CUSTODY_HASHES = "ctxflow.custody.hashes";
 
 /** Length in bytes (UTF-8) of the span status description that the custody removed. */
 export const CUSTODY_STATUS_DESCRIPTION_LEN = "ctxflow.custody.len.status.description";

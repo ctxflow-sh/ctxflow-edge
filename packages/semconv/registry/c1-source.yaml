@@ -12,7 +12,8 @@ attributes:
   - name: SOURCE_HASH
     key: ctxflow.source_hash
     type: string
-    brief: HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the original document bytes as they are (no normalization). Not emitted without a key.
+    content_hash: true
+    brief: "HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the original document bytes as they are (no normalization). Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody; the custody collector drops an unkeyed one."
   - name: CHUNKER_VERSION
     key: ctxflow.chunker_version
     type: string
@@ -49,7 +50,8 @@ attributes:
   - name: CHUNKS_TEXT_HASHES
     key: ctxflow.chunks.text_hashes
     type: string[]
-    brief: "Write-side chunk identity (ADR-013): HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text. Not emitted without a key."
+    content_hash: true
+    brief: "Write-side chunk identity (ADR-013): HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text. Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody; the custody collector drops unkeyed ones."
 values:
   - name: SKIP_REASON_UNCHANGED_HASH
     value: unchanged_hash

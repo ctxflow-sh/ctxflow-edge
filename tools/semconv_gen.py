@@ -80,7 +80,9 @@ class Attribute:
     enum: str | None
     external: str | None
     template: bool
-    ids: bool = False  # holds chunk ids or marks them keyed: never in the metadata allow-list
+    ids: bool = False  # holds chunk ids: never in the metadata allow-list
+    marker: bool = False  # custody marker (says values are keyed): never in the allow-list
+    content_hash: bool = False  # hash of text or document bytes (keyed only under custody)
 
 
 @dataclass(frozen=True)
@@ -190,7 +192,11 @@ def _opt_str(obj: dict[str, object], field: str, where: str) -> str | None:
 
 
 def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribute:
-    _fields(obj, {"name", "key", "type", "brief", "enum", "external", "ids"}, where)
+    _fields(
+        obj,
+        {"name", "key", "type", "brief", "enum", "external", "ids", "marker", "content_hash"},
+        where,
+    )
     attr = Attribute(
         name=_str(obj, "name", where),
         key=_str(obj, "key", where),
@@ -200,6 +206,8 @@ def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribu
         external=_opt_str(obj, "external", where),
         template=template,
         ids=obj.get("ids") is True,
+        marker=obj.get("marker") is True,
+        content_hash=obj.get("content_hash") is True,
     )
     if attr.type not in JSON_TYPES:
         raise RegistryError(f"{where}: unknown type {attr.type!r}")
@@ -407,13 +415,23 @@ def check_custody_prefixes(sections: list[Section], dialects: list[Dialect]) -> 
                         )
 
 
+def ctxflow_id_keys(sections: list[Section]) -> list[str]:
+    """Registry attributes that hold chunk ids (`ids: true`), sorted."""
+    return sorted(a.key for sec in sections for a in sec.attributes if a.ids)
+
+
+def content_hash_keys(sections: list[Section]) -> list[str]:
+    """Registry attributes that hold a hash of text or document bytes (`content_hash: true`)."""
+    return sorted(a.key for sec in sections for a in sec.attributes if a.content_hash)
+
+
 def filter_allowed(sections: list[Section]) -> tuple[list[str], list[str]]:
     """Keys and key regexes that survive a `filter` entry: our own and external C1 keys."""
     keys: list[str] = []
     patterns: list[str] = []
     for section in sections:
         for attr in section.attributes:
-            if (attr.external is not None and section.contract != "C1") or attr.ids:
+            if (attr.external is not None and section.contract != "C1") or attr.ids or attr.marker:
                 continue
             if attr.template:
                 head, tail = attr.key.split(TEMPLATE_INDEX)
@@ -517,8 +535,18 @@ def render_python(sections: list[Section], dialects: list[Dialect]) -> str:
         "ID_KEY_PATTERNS: Final[tuple[str, ...]] = (",
         *(f"    {json.dumps(id_regex(i.pattern))}," for d in dialects for i in d.ids),
         ")",
+        "",
+        "# Our attributes that hold chunk ids (`ids: true`) or content hashes (`content_hash`).",
+        "CTXFLOW_ID_KEYS: Final[tuple[str, ...]] = (",
+        *(f"    {json.dumps(k)}," for k in ctxflow_id_keys(sections)),
+        ")",
+        "CONTENT_HASH_KEYS: Final[tuple[str, ...]] = (",
+        *(f"    {json.dumps(k)}," for k in content_hash_keys(sections)),
+        ")",
     ]
     names += [
+        "CONTENT_HASH_KEYS",
+        "CTXFLOW_ID_KEYS",
         "ID_KEY_PATTERNS",
         "ContentKey",
         "ContentKind",
@@ -737,6 +765,8 @@ def render_content_json(sections: list[Section], dialects: list[Dialect], versio
         ],
         "filterAllowedKeys": keys,
         "filterAllowedKeyPatterns": key_patterns,
+        "ctxflowIdKeys": ctxflow_id_keys(sections),
+        "contentHashKeys": content_hash_keys(sections),
     }
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 

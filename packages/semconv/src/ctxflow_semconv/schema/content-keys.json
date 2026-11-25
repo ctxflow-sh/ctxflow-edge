@@ -665,5 +665,18 @@
     "ctxflow.usage.unknown_records",
     "ctxflow.usage.used_record_ids"
   ],
-  "filterAllowedKeyPatterns": []
+  "filterAllowedKeyPatterns": [],
+  "ctxflowIdKeys": [
+    "ctxflow.chunks.ids",
+    "ctxflow.observe.chunk_id",
+    "ctxflow.retrieval.item_ids",
+    "ctxflow.usage.chunk_ids",
+    "ctxflow.usage.used_chunk_ids"
+  ],
+  "contentHashKeys": [
+    "ctxflow.chunks.text_hashes",
+    "ctxflow.observe.text_hash",
+    "ctxflow.retrieval.item_hashes",
+    "ctxflow.source_hash"
+  ]
 }

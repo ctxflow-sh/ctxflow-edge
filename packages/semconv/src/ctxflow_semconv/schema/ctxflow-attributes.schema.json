@@ -14,7 +14,7 @@
       "type": "string"
     },
     "ctxflow.source_hash": {
-      "description": "HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the original document bytes as they are (no normalization). Not emitted without a key.",
+      "description": "HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the original document bytes as they are (no normalization). Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody; the custody collector drops an unkeyed one.",
       "type": "string"
     },
     "ctxflow.chunker_version": {
@@ -53,7 +53,7 @@
       }
     },
     "ctxflow.chunks.text_hashes": {
-      "description": "Write-side chunk identity (ADR-013): HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text. Not emitted without a key.",
+      "description": "Write-side chunk identity (ADR-013): HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text. Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody; the custody collector drops unkeyed ones.",
       "type": "array",
       "items": {
         "type": "string"
@@ -152,7 +152,7 @@
       }
     },
     "ctxflow.retrieval.item_hashes": {
-      "description": "HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes with the same key. An empty string where the item had no text. Not emitted without a key: items are then verifiable by id only.",
+      "description": "HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes with the same key. An empty string where the item had no text. Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody (items are then verifiable by id only); the custody collector recomputes unkeyed ones from the text, or drops them.",
       "type": "array",
       "items": {
         "type": "string"
@@ -391,6 +391,10 @@
       "description": "Set by the SDK custody on a span whose document ids it replaced by their keyed pseudonym (value `hmac`: the HMAC-SHA256 of each id under the customer key). Applies to the attributes of the span, its events and its links. A later custody step (the collector) must leave those ids as they are and never hash them again; it pseudonymizes the ids of spans without this marker.",
       "type": "string"
     },
+    "ctxflow.custody.hashes": {
+      "description": "Set by the SDK (any custody mode) on every span it exports when it has the customer key (value `hmac`): its content hashes (`content_hash` keys, also `ctxflow.source_hash` in document metadata) and its content-derived `h:` labels are keyed. The custody collector keeps them as they are; on a span without this marker (and without `ctxflow.custody.ids=hmac`, which implies it) it recomputes or drops them, because they may be plain sha256 (ADR-014, `CTXFLOW_CUSTODY=off` without a key). Trusted as set by the app's SDK.",
+      "type": "string"
+    },
     "ctxflow.custody.len.status.description": {
       "description": "Length in bytes (UTF-8) of the span status description that the custody removed.",
       "type": "integer"
@@ -441,6 +445,7 @@
           "ctxflow.chunks.count",
           "ctxflow.chunks.ids",
           "ctxflow.chunks.text_hashes",
+          "ctxflow.custody.hashes",
           "ctxflow.custody.ids",
           "ctxflow.custody.len.status.description",
           "ctxflow.custody.mode",

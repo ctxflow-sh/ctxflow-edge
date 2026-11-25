@@ -20,6 +20,9 @@ __all__ = [
     "CHUNKS_COUNT",
     "CHUNKS_IDS",
     "CHUNKS_TEXT_HASHES",
+    "CONTENT_HASH_KEYS",
+    "CTXFLOW_ID_KEYS",
+    "CUSTODY_HASHES",
     "CUSTODY_HMAC_PREFIX",
     "CUSTODY_IDS",
     "CUSTODY_LEN_PREFIX",
@@ -141,7 +144,8 @@ SOURCE_ID: Final[str] = "ctxflow.source_id"
 # Version in which the current content of the document first appeared.
 SOURCE_VERSION: Final[str] = "ctxflow.source_version"
 # HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the original document bytes as
-# they are (no normalization). Not emitted without a key.
+# they are (no normalization). Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014),
+# not emitted with custody; the custody collector drops an unkeyed one.
 SOURCE_HASH: Final[str] = "ctxflow.source_hash"
 # Parser and splitter with their settings, e.g.
 # docling-<ver>/llamaindex-<splitter>-<size>-<overlap>.
@@ -165,7 +169,9 @@ CHUNKS_IDS: Final[str] = "ctxflow.chunks.ids"
 # Write-side chunk identity (ADR-013): HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY,
 # of the normalized text of each chunk as stored (the same hash as
 # ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as
-# ctxflow.chunks.ids. An empty string where the chunk has no text. Not emitted without a key.
+# ctxflow.chunks.ids. An empty string where the chunk has no text. Without a key: plain sha256
+# with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody; the custody collector drops
+# unkeyed ones.
 CHUNKS_TEXT_HASHES: Final[str] = "ctxflow.chunks.text_hashes"
 # Skip reason when the source hash is already indexed.
 SKIP_REASON_UNCHANGED_HASH: Final[str] = "unchanged_hash"
@@ -264,7 +270,9 @@ RETRIEVAL_ITEM_IDS: Final[str] = "ctxflow.retrieval.item_ids"
 # HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each
 # returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the
 # same hash the write side computes with the same key. An empty string where the item had no
-# text. Not emitted without a key: items are then verifiable by id only.
+# text. Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody
+# (items are then verifiable by id only); the custody collector recomputes unkeyed ones from the
+# text, or drops them.
 RETRIEVAL_ITEM_HASHES: Final[str] = "ctxflow.retrieval.item_hashes"
 # Same order as the ids. False for an item with neither an id nor a text (for example a
 # summary): it cannot be checked against the index and counts as neither up to date nor stale.
@@ -515,6 +523,13 @@ CUSTODY_MODE: Final[str] = "ctxflow.custody.mode"
 # ids as they are and never hash them again; it pseudonymizes the ids of spans without this
 # marker.
 CUSTODY_IDS: Final[str] = "ctxflow.custody.ids"
+# Set by the SDK (any custody mode) on every span it exports when it has the customer key (value
+# `hmac`): its content hashes (`content_hash` keys, also `ctxflow.source_hash` in document
+# metadata) and its content-derived `h:` labels are keyed. The custody collector keeps them as
+# they are; on a span without this marker (and without `ctxflow.custody.ids=hmac`, which implies
+# it) it recomputes or drops them, because they may be plain sha256 (ADR-014,
+# `CTXFLOW_CUSTODY=off` without a key). Trusted as set by the app's SDK.
+CUSTODY_HASHES: Final[str] = "ctxflow.custody.hashes"
 # Length in bytes (UTF-8) of the span status description that the custody removed.
 CUSTODY_STATUS_DESCRIPTION_LEN: Final[str] = "ctxflow.custody.len.status.description"
 # Prefix of the key that holds the hex HMAC-SHA256 of a dropped content value; the rest of the
@@ -1100,4 +1115,19 @@ ID_KEY_PATTERNS: Final[tuple[str, ...]] = (
     "^reranker\\.output_documents\\.[^.]+\\.document\\.id$",
     "^db\\.query\\.result\\.id$",
     "^db\\.search\\.result\\.id$",
+)
+
+# Our attributes that hold chunk ids (`ids: true`) or content hashes (`content_hash`).
+CTXFLOW_ID_KEYS: Final[tuple[str, ...]] = (
+    "ctxflow.chunks.ids",
+    "ctxflow.observe.chunk_id",
+    "ctxflow.retrieval.item_ids",
+    "ctxflow.usage.chunk_ids",
+    "ctxflow.usage.used_chunk_ids",
+)
+CONTENT_HASH_KEYS: Final[tuple[str, ...]] = (
+    "ctxflow.chunks.text_hashes",
+    "ctxflow.observe.text_hash",
+    "ctxflow.retrieval.item_hashes",
+    "ctxflow.source_hash",
 )

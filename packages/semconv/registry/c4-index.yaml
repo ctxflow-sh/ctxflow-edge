@@ -31,7 +31,8 @@ attributes:
   - name: RETRIEVAL_ITEM_HASHES
     key: ctxflow.retrieval.item_hashes
     type: string[]
-    brief: "HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes with the same key. An empty string where the item had no text. Not emitted without a key: items are then verifiable by id only."
+    content_hash: true
+    brief: "HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes with the same key. An empty string where the item had no text. Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody (items are then verifiable by id only); the custody collector recomputes unkeyed ones from the text, or drops them."
   - name: RETRIEVAL_ITEM_VERIFIABLE
     key: ctxflow.retrieval.item_verifiable
     type: bool[]
@@ -61,6 +62,7 @@ attributes:
   - name: OBSERVE_TEXT_HASH
     key: ctxflow.observe.text_hash
     type: string
+    content_hash: true
     brief: sha256 of the chunk text, computed inside the customer's database (level N2 only).
   - name: OBSERVE_LEVEL
     key: ctxflow.observe.level

@@ -15,8 +15,13 @@ attributes:
   - name: CUSTODY_IDS
     key: ctxflow.custody.ids
     type: string
-    ids: true
+    marker: true
     brief: "Set by the SDK custody on a span whose document ids it replaced by their keyed pseudonym (value `hmac`: the HMAC-SHA256 of each id under the customer key). Applies to the attributes of the span, its events and its links. A later custody step (the collector) must leave those ids as they are and never hash them again; it pseudonymizes the ids of spans without this marker."
+  - name: CUSTODY_HASHES
+    key: ctxflow.custody.hashes
+    type: string
+    marker: true
+    brief: "Set by the SDK (any custody mode) on every span it exports when it has the customer key (value `hmac`): its content hashes (`content_hash` keys, also `ctxflow.source_hash` in document metadata) and its content-derived `h:` labels are keyed. The custody collector keeps them as they are; on a span without this marker (and without `ctxflow.custody.ids=hmac`, which implies it) it recomputes or drops them, because they may be plain sha256 (ADR-014, `CTXFLOW_CUSTODY=off` without a key). Trusted as set by the app's SDK."
   - name: CUSTODY_STATUS_DESCRIPTION_LEN
     key: ctxflow.custody.len.status.description
     type: int
