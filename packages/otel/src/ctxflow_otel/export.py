@@ -49,23 +49,26 @@ SDK_ID_KEYS: Final[frozenset[str]] = frozenset(CTXFLOW_ID_KEYS) - {OBSERVE_CHUNK
 
 
 def rekey_content_hashes(
-    attributes: dict[str, AnyValue], raw: Mapping[str, AnyValue], hashing: Hashing, drop: bool
+    attributes: dict[str, AnyValue], raw: Mapping[str, AnyValue], hashing: Hashing, leave: bool
 ) -> None:
     """Recompute the content hashes with a source on the span (`CONTENT_HASH_SOURCES`: data and
-    action hashes) from that text under `hashing`, so a value the app set is never left unkeyed.
+    action hashes) from that text under `hashing`: a value the app set never leaves unkeyed.
 
-    When no hash may leave (custody without a key) they are removed if `drop`, else left for the
-    collector's custody chain. A hash without its source text on the span is left as set.
+    With the key (the span is then marked keyed) a hash without its source text is removed: it
+    cannot be checked. With custody and no key they are removed, or left for the collector's
+    custody chain if `leave`. With `off` and no key a hash without its source is left as set.
     """
     for key, sources in CONTENT_HASH_SOURCES.items():
         if key not in attributes:
             continue
-        if not hashing.exports:
-            if drop:
+        text = next((v for k in sources if isinstance(v := raw.get(k), str)), None)
+        if hashing.custody and not hashing.key:
+            if not leave:
                 del attributes[key]
             continue
-        text = next((v for k in sources if isinstance(v := raw.get(k), str)), None)
         if text is None:
+            if hashing.key:
+                del attributes[key]
             continue
         digest = hashing.text(text)
         if digest:
@@ -232,7 +235,7 @@ class TextSpanExporter(RebuildingSpanExporter):
             ours = any(k in SDK_ID_KEYS for k in raw) and not any(is_id_key(k) for k in raw)
             if self._hashing.key and ours:
                 attributes[CUSTODY_IDS] = KEYED  # keyed by `hashing()` in collector mode
-            rekey_content_hashes(attributes, raw, Hashing(self._hashing.key, True), False)
+            rekey_content_hashes(attributes, raw, Hashing(self._hashing.key, True), True)
         else:
             attributes = {k: v for k, v in raw.items() if k != CUSTODY_IDS}
             with_item_identity(attributes, raw, self._hashing)
