@@ -16,22 +16,13 @@ from ctxflow_semconv import (
 )
 from opentelemetry.util.types import AnyValue, AttributeValue
 
-from ctxflow_otel.text import id_hash, text_hash
+from ctxflow_otel.text import as_id, id_hash, text_hash
 
 __all__ = ["item_identity"]
 
 _DOC_KEY: Final = "retrieval.documents."
 _GENAI_KEY: Final = "gen_ai.retrieval.documents"
 _FIELD: Final = ".document."
-
-
-def _item_id(value: object) -> str:
-    """The id as a string; empty for a missing, blank or non-scalar value."""
-    if isinstance(value, bool):
-        return ""
-    if isinstance(value, int):
-        return str(value)
-    return value.strip() if isinstance(value, str) else ""
 
 
 def _text(value: object) -> str | None:
@@ -50,7 +41,7 @@ def _indexed(attrs: Mapping[str, AnyValue]) -> list[tuple[str, str | None]]:
         index, _, rest = key[len(_DOC_KEY) :].partition(_FIELD)
         if index.isdigit() and rest:
             fields.setdefault(int(index), {})[rest] = value
-    return [(_item_id(f.get("id")), _text(f.get("content"))) for _, f in sorted(fields.items())]
+    return [(as_id(f.get("id")), _text(f.get("content"))) for _, f in sorted(fields.items())]
 
 
 def _genai(raw: AnyValue) -> list[tuple[str, str | None]]:
@@ -63,7 +54,7 @@ def _genai(raw: AnyValue) -> list[tuple[str, str | None]]:
     if not isinstance(parsed, list):
         return []
     return [
-        (_item_id(e.get("id")), _text(e.get("content")) or _text(e.get("text")))
+        (as_id(e.get("id")), _text(e.get("content")) or _text(e.get("text")))
         if isinstance(e, dict)
         else ("", None)
         for e in parsed
@@ -77,7 +68,7 @@ def item_identity(
 
     Per item, in order: the keyed pseudonym of its id (`""` if none), the keyed hash of its
     normalized text (`""` if none) and whether it is verifiable (it has either). Without `hmac_key`
-    there are no ids and no hashes: both arrays are left out and no item is verifiable. A span
+    every id is `""`, `item_hashes` is left out and no item is verifiable. A span
     that already carries `ctxflow.retrieval.item_ids` is left as it is.
     """
     if RETRIEVAL_ITEM_IDS in attrs:
@@ -88,9 +79,9 @@ def item_identity(
     ids = [id_hash(item_id, hmac_key) or "" for item_id, _ in items]
     hashes = [(text_hash(text, hmac_key) or "") if text else "" for _, text in items]
     out: dict[str, AttributeValue] = {
-        RETRIEVAL_ITEM_VERIFIABLE: [bool(i) or bool(h) for i, h in zip(ids, hashes, strict=True)]
+        RETRIEVAL_ITEM_IDS: ids,  # one entry per document; `""` for all without a key
+        RETRIEVAL_ITEM_VERIFIABLE: [bool(i) or bool(h) for i, h in zip(ids, hashes, strict=True)],
     }
-    if hmac_key:  # ids and hashes are keyed: without the key none is emitted
-        out[RETRIEVAL_ITEM_IDS] = ids
+    if hmac_key:  # text hashes are keyed too: none without the key
         out[RETRIEVAL_ITEM_HASHES] = hashes
     return out

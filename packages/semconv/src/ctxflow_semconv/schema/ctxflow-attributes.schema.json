@@ -378,6 +378,10 @@
         "type": "string"
       }
     },
+    "ctxflow.custody.ids": {
+      "description": "Set by the SDK custody on a span whose document ids it replaced by their keyed pseudonym (value `hmac`: the HMAC-SHA256 of each id under the customer key). Applies to the attributes of the span, its events and its links. A later custody step (the collector) must leave those ids as they are and never hash them again; it pseudonymizes the ids of spans without this marker.",
+      "type": "string"
+    },
     "ctxflow.custody.len.status.description": {
       "description": "Length in bytes (UTF-8) of the span status description that the custody removed.",
       "type": "integer"
@@ -428,6 +432,7 @@
           "ctxflow.chunks.count",
           "ctxflow.chunks.ids",
           "ctxflow.chunks.text_hashes",
+          "ctxflow.custody.ids",
           "ctxflow.custody.len.status.description",
           "ctxflow.data.kind",
           "ctxflow.data.query_hash",

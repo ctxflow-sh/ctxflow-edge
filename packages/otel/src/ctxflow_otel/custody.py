@@ -15,11 +15,13 @@ from typing import Final
 
 from ctxflow_semconv import (
     CUSTODY_HMAC_PREFIX,
+    CUSTODY_IDS,
     CUSTODY_LEN_PREFIX,
     CUSTODY_STATUS_DESCRIPTION_LEN,
     FILTER_ALLOWED_KEY_PATTERNS,
     FILTER_ALLOWED_KEYS,
     content_kind,
+    is_id_key,
 )
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
@@ -27,18 +29,13 @@ from opentelemetry.trace import Link, Status
 from opentelemetry.util.types import AnyValue
 
 from ctxflow_otel.retrieval import item_identity
-from ctxflow_otel.text import id_hash
+from ctxflow_otel.text import as_id, id_hash
 
 __all__ = ["CustodySpanExporter", "redact_attributes", "redact_span"]
 
 _log = logging.getLogger(__name__)
 _identity_warned: list[bool] = []
-# Keys that hold the id of a document in the customer's store: pseudonymized in place (or dropped
-# without a key). They are not content keys: the core still sees the key, with a keyed value.
-_ID_KEY: Final = re.compile(
-    r"(?:retrieval\.documents|reranker\.(?:input|output)_documents|(?:input|output)\.documents)"
-    r"\.[0-9]+\.document\.id"
-)
+CUSTODY_IDS_HMAC: Final = "hmac"  # value of `ctxflow.custody.ids`
 _ALLOWED_KEYS: Final[frozenset[str]] = frozenset(FILTER_ALLOWED_KEYS)
 _ALLOWED_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
     re.compile(p) for p in FILTER_ALLOWED_KEY_PATTERNS
@@ -125,8 +122,8 @@ def redact_attributes(attrs: Mapping[str, AnyValue], hmac_key: bytes | None) -> 
     key_bytes = hmac_key or None
     out: dict[str, AnyValue] = {}
     for key, value in attrs.items():
-        if _ID_KEY.fullmatch(key):
-            hashed = id_hash(str(value), key_bytes) if isinstance(value, str | int) else None
+        if is_id_key(key):
+            hashed = id_hash(as_id(value), key_bytes)
             if hashed is not None:
                 out[key] = hashed
             continue
@@ -156,6 +153,14 @@ def _redact_links(links: Sequence[Link], hmac_key: bytes | None) -> list[Link]:
     return [Link(lk.context, redact_attributes(lk.attributes or {}, hmac_key)) for lk in links]
 
 
+def _has_id_key(span: ReadableSpan) -> bool:
+    """True if the span, an event or a link has an attribute that holds a document id."""
+    groups = [span.attributes or {}]
+    groups += [e.attributes or {} for e in span.events]
+    groups += [lk.attributes or {} for lk in span.links]
+    return any(is_id_key(k) for g in groups for k in g)
+
+
 def redact_span(span: ReadableSpan, hmac_key: bytes | None) -> ReadableSpan:
     """Rebuild `span` with redacted attributes, event attributes and link attributes.
 
@@ -176,6 +181,8 @@ def redact_span(span: ReadableSpan, hmac_key: bytes | None) -> ReadableSpan:
             _log.warning(
                 "read-side item identity failed on a span (%s, logged once)", type(exc).__name__
             )
+    if hmac_key and _has_id_key(span):
+        attributes[CUSTODY_IDS] = CUSTODY_IDS_HMAC  # tells a later custody step: already keyed
     status = span.status
     if status.description:
         attributes[CUSTODY_STATUS_DESCRIPTION_LEN] = len(

@@ -173,8 +173,8 @@ def test_processor_emits_the_vector(case: Case) -> None:
     assert processor.force_flush()
     emitted = [s for s in exporter.get_finished_spans() if s.name == USAGE_SPAN_NAME]
     expected = case["expected"]
-    if expected is None:
-        assert emitted == []
+    if expected is None or not (expected["expected_retrievals"] or expected["chunk_ids"]):
+        assert emitted == []  # no answer, or nothing retrieved: the SDK emits no usage span
         return
     assert len(emitted) == 1
     attrs = emitted[0].attributes or {}

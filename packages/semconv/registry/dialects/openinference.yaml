@@ -133,3 +133,14 @@ content:
   - pattern: reranker.output_documents.*.document.metadata
     kind: filter
     brief: Metadata of a document returned by a reranker.
+id_keys:
+  - pattern: input.documents.*.document.id
+    brief: Id of an input document in the customer's store.
+  - pattern: output.documents.*.document.id
+    brief: Id of an output document in the customer's store.
+  - pattern: retrieval.documents.*.document.id
+    brief: Id of a retrieved document in the customer's store.
+  - pattern: reranker.input_documents.*.document.id
+    brief: Id of a document given to a reranker.
+  - pattern: reranker.output_documents.*.document.id
+    brief: Id of a document a reranker returned.

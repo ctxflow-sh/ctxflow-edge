@@ -31,6 +31,8 @@ from ctxflow_semconv import (
 )
 from opentelemetry.sdk.trace import ReadableSpan
 
+from ctxflow_otel.text import as_id
+
 __all__ = [
     "MAX_IDENTITY_LEN",
     "Doc",
@@ -198,7 +200,7 @@ def _indexed_docs(attrs: Mapping[str, object]) -> list[Doc]:
             fields.setdefault((prefix, int(m[1])), {})[m[2]] = value
     docs = []
     for _, f in sorted(fields.items()):
-        if item_id := _as_text(f.get("id")):
+        if item_id := as_id(f.get("id")):
             docs.append(Doc(item_id, _as_text(f.get("content")), _score(f.get("score"))))
     return docs
 
@@ -213,7 +215,7 @@ def _genai_docs(raw: object) -> list[Doc]:
             return []
     docs = []
     for entry in parsed if isinstance(parsed, list) else []:
-        if isinstance(entry, dict) and (item_id := _as_text(entry.get("id"))):
+        if isinstance(entry, dict) and (item_id := as_id(entry.get("id"))):
             text = _as_text(entry.get("content")) or _as_text(entry.get("text"))
             docs.append(Doc(item_id, text, _score(entry.get("score"))))
     return docs
@@ -242,7 +244,7 @@ def _entry_docs(entries: list[object]) -> list[Doc]:
     for entry in entries:
         if not isinstance(entry, dict):
             continue
-        item_id = next((i for k in _TOOL_ID_KEYS if (i := _as_text(entry.get(k)))), None)
+        item_id = next((i for k in _TOOL_ID_KEYS if (i := as_id(entry.get(k)))), None)
         text = next((t for k in _TOOL_TEXT_KEYS if (t := _as_text(entry.get(k)))), None)
         if item_id is not None and text is not None:
             docs.append(Doc(item_id, text, _score(entry.get("score"))))

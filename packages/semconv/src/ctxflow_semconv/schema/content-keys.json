@@ -562,6 +562,43 @@
       ]
     }
   },
+  "idKeys": [
+    {
+      "pattern": "input.documents.*.document.id",
+      "regex": "^input\\.documents\\.[^.]+\\.document\\.id$",
+      "dialect": "openinference"
+    },
+    {
+      "pattern": "output.documents.*.document.id",
+      "regex": "^output\\.documents\\.[^.]+\\.document\\.id$",
+      "dialect": "openinference"
+    },
+    {
+      "pattern": "retrieval.documents.*.document.id",
+      "regex": "^retrieval\\.documents\\.[^.]+\\.document\\.id$",
+      "dialect": "openinference"
+    },
+    {
+      "pattern": "reranker.input_documents.*.document.id",
+      "regex": "^reranker\\.input_documents\\.[^.]+\\.document\\.id$",
+      "dialect": "openinference"
+    },
+    {
+      "pattern": "reranker.output_documents.*.document.id",
+      "regex": "^reranker\\.output_documents\\.[^.]+\\.document\\.id$",
+      "dialect": "openinference"
+    },
+    {
+      "pattern": "db.query.result.id",
+      "regex": "^db\\.query\\.result\\.id$",
+      "dialect": "openllmetry"
+    },
+    {
+      "pattern": "db.search.result.id",
+      "regex": "^db\\.search\\.result\\.id$",
+      "dialect": "openllmetry"
+    }
+  ],
   "filterAllowedKeys": [
     "ctxflow.action.params_hash",
     "ctxflow.action.status",
@@ -573,8 +610,8 @@
     "ctxflow.agent.tool_calls_seen",
     "ctxflow.chunker_version",
     "ctxflow.chunks.count",
-    "ctxflow.chunks.ids",
     "ctxflow.chunks.text_hashes",
+    "ctxflow.custody.ids",
     "ctxflow.custody.len.status.description",
     "ctxflow.data.kind",
     "ctxflow.data.query_hash",
@@ -590,7 +627,6 @@
     "ctxflow.id_mode",
     "ctxflow.ingest.skip_reason",
     "ctxflow.ingest.skipped",
-    "ctxflow.observe.chunk_id",
     "ctxflow.observe.config_version",
     "ctxflow.observe.etag",
     "ctxflow.observe.event_id",
@@ -609,7 +645,6 @@
     "ctxflow.parse.chars",
     "ctxflow.reingest",
     "ctxflow.retrieval.item_hashes",
-    "ctxflow.retrieval.item_ids",
     "ctxflow.retrieval.item_verifiable",
     "ctxflow.retrieval.tool",
     "ctxflow.source_hash",
@@ -617,7 +652,6 @@
     "ctxflow.source_version",
     "ctxflow.tool.status",
     "ctxflow.turn",
-    "ctxflow.usage.chunk_ids",
     "ctxflow.usage.complete",
     "ctxflow.usage.expected_retrievals",
     "ctxflow.usage.found_retrievals",
@@ -629,7 +663,6 @@
     "ctxflow.usage.stale_records",
     "ctxflow.usage.threshold",
     "ctxflow.usage.unknown_records",
-    "ctxflow.usage.used_chunk_ids",
     "ctxflow.usage.used_record_ids"
   ],
   "filterAllowedKeyPatterns": []
