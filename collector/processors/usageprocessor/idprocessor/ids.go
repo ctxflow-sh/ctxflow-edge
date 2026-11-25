@@ -19,6 +19,10 @@ import (
 	usage "github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor"
 )
 
+// PseudonymizedMarker is the span attribute the ctxflow SDK sets when it has already replaced the
+// ids of the span by their pseudonyms (registry key, set by ctxflow-otel custody).
+const PseudonymizedMarker = "ctxflow.custody.ids_pseudonymized"
+
 // Type is the component type: `custody_ids`.
 var Type = component.MustNewType("custody_ids")
 
@@ -46,11 +50,15 @@ func createTraces(ctx context.Context, set processor.Settings, cfg component.Con
 func Pseudonymize(td ptrace.Traces, key []byte) {
 	rss := td.ResourceSpans()
 	for i := 0; i < rss.Len(); i++ {
+		rewrite(rss.At(i).Resource().Attributes(), key) // edge case: a document id in a resource attribute
 		sss := rss.At(i).ScopeSpans()
 		for j := 0; j < sss.Len(); j++ {
 			spans := sss.At(j).Spans()
 			for k := 0; k < spans.Len(); k++ {
 				s := spans.At(k)
+				if marked(s.Attributes()) {
+					continue // the SDK already pseudonymized this span's ids: hashing again would break the joins
+				}
 				rewrite(s.Attributes(), key)
 				for e := 0; e < s.Events().Len(); e++ {
 					rewrite(s.Events().At(e).Attributes(), key)
@@ -61,6 +69,13 @@ func Pseudonymize(td ptrace.Traces, key []byte) {
 			}
 		}
 	}
+}
+
+// marked: the span carries the SDK marker that says its ids are already pseudonyms. Only the
+// marker counts, never the shape of a value (a raw sha256 id is also 64 hex characters).
+func marked(a pcommon.Map) bool {
+	v, ok := a.Get(PseudonymizedMarker)
+	return ok && v.Type() == pcommon.ValueTypeBool && v.Bool()
 }
 
 func rewrite(m pcommon.Map, key []byte) {

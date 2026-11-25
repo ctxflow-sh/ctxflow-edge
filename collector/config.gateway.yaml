@@ -71,8 +71,8 @@ service:
       processors: [memory_limiter, usage, custody_ids, transform/custody_pre, redaction/custody, transform/custody, batch]
       exporters: [otlp_http/core]
     # There is no logs or metrics pipeline. Any pipeline added here MUST list the custody chain
-    # (transform/custody_pre, redaction/custody, transform/custody) before batch, and `usage` before
-    # them when it carries traces. Log bodies and log
+    # (transform/custody_pre, redaction/custody, transform/custody) before batch, and `usage` and
+    # `custody_ids` before them: without `custody_ids` every raw chunk id reaches the core. Log bodies and log
     # attributes are not covered yet: the generated statements are for traces only.
     # The only allowed exception is `traces/worker` in config.worker.yaml (the content copy for the
     # local edge worker, ADR-006): it must never export to otlp_http/core.

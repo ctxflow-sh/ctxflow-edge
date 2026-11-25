@@ -22,6 +22,8 @@ func traceWith() (ptrace.Traces, ptrace.Span) {
 	a.PutStr("ctxflow.chunks.ids", "kept")
 	ev := s.Events().AppendEmpty()
 	ev.Attributes().PutStr("retrieval.documents.0.document.id", "in-event")
+	ev.Attributes().PutStr("db.query.result.id", "qid")
+	ev.Attributes().PutStr("db.search.result.id", "sid")
 	return td, s
 }
 
@@ -54,6 +56,11 @@ func TestDocumentIDsArePseudonymizedInPlaceOrRemoved(t *testing.T) {
 	if ev.Str() != usage.Pseudonym("in-event", key) {
 		t.Error("the id in a span event was not pseudonymized")
 	}
+	for k, id := range map[string]string{"db.query.result.id": "qid", "db.search.result.id": "sid"} {
+		if v, _ := s.Events().At(0).Attributes().Get(k); v.Str() != usage.Pseudonym(id, key) {
+			t.Errorf("%s was not pseudonymized", k)
+		}
+	}
 }
 
 func TestDocumentIDsAreRemovedWithoutKey(t *testing.T) {
@@ -67,5 +74,35 @@ func TestDocumentIDsAreRemovedWithoutKey(t *testing.T) {
 	})
 	if _, ok := s.Events().At(0).Attributes().Get("retrieval.documents.0.document.id"); ok {
 		t.Error("the id in a span event survived without a key")
+	}
+}
+
+func TestMarkedSpansAreSkippedByMarkerOnly(t *testing.T) {
+	key := []byte("ctxflow-test-hmac-key")
+	already := usage.Pseudonym("doc", key)
+	raw64 := "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" // a raw sha256-shaped id
+	td := ptrace.NewTraces()
+	rs := td.ResourceSpans().AppendEmpty()
+	rs.Resource().Attributes().PutStr("retrieval.documents.0.document.id", "resource-id")
+	spans := rs.ScopeSpans().AppendEmpty().Spans()
+	a := spans.AppendEmpty() // marked: left alone
+	a.Attributes().PutBool(PseudonymizedMarker, true)
+	a.Attributes().PutStr("retrieval.documents.0.document.id", already)
+	b := spans.AppendEmpty() // not marked, id shaped like a hash: hashed
+	b.Attributes().PutStr("retrieval.documents.0.document.id", raw64)
+	c := spans.AppendEmpty() // marker with a value that is not true does not count
+	c.Attributes().PutStr(PseudonymizedMarker, "true")
+	c.Attributes().PutStr("retrieval.documents.0.document.id", raw64)
+	Pseudonymize(td, key)
+	if v, _ := a.Attributes().Get("retrieval.documents.0.document.id"); v.Str() != already {
+		t.Error("a marked span was hashed twice")
+	}
+	for _, s := range []ptrace.Span{b, c} {
+		if v, _ := s.Attributes().Get("retrieval.documents.0.document.id"); v.Str() != usage.Pseudonym(raw64, key) {
+			t.Error("an unmarked span was not hashed (a hash-shaped raw id must never pass)")
+		}
+	}
+	if v, _ := rs.Resource().Attributes().Get("retrieval.documents.0.document.id"); v.Str() != usage.Pseudonym("resource-id", key) {
+		t.Error("a document id in a resource attribute was not pseudonymized")
 	}
 }
