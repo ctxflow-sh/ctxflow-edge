@@ -50,7 +50,7 @@ def text_hash(text: str, key: bytes | None) -> str | None:
 
 
 def id_hash(item_id: str, key: bytes | None) -> str | None:
-    """HMAC-SHA256 (hex) of a chunk id as the store holds it: its exported pseudonym; None, no key."""
+    """HMAC-SHA256 (hex) of a chunk id as the store holds it: its pseudonym; None without a key."""
     if not key or not item_id:
         return None
     return hmac.new(key, item_id.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
