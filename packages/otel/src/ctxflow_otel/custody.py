@@ -155,10 +155,12 @@ def redact_span(span: ReadableSpan, hmac_key: bytes | None) -> ReadableSpan:
     attributes = redact_attributes(span.attributes or {}, hmac_key)
     try:
         attributes.update(item_identity(span.attributes or {}))
-    except Exception:  # identity is an addition: never lose the span for it
+    except Exception as exc:  # identity is an addition: never lose the span for it
         if not _identity_warned:
             _identity_warned.append(True)
-            _log.warning("read-side item identity failed on a span (logged once)", exc_info=True)
+            _log.warning(
+                "read-side item identity failed on a span (%s, logged once)", type(exc).__name__
+            )
     status = span.status
     if status.description:
         attributes[CUSTODY_STATUS_DESCRIPTION_LEN] = len(

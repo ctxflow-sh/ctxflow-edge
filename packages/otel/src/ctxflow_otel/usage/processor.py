@@ -1,18 +1,20 @@
 """`UsageProcessor`: score each turn in the process, from the text the spans still hold.
 
-It sees every finished span before the custody exporter removes its content. Spans of a trace
-are kept (compact records, never the span) until the local root of the turn ends; then the answer
-is compared with the retrieved items (`lexical-overlap-v1`) and one `ctxflow.usage` span with ids
-and scores goes out. The text never leaves the process.
+It sees every finished span before the custody exporter removes its content. `on_end` only queues
+the span; a worker thread keeps compact records per trace (never the span) until the local root of
+the turn ends, compares the answer with the retrieved items (`lexical-overlap-v1`) and emits one
+`ctxflow.usage` span with ids and scores. The text never leaves the process, and the app thread
+(an asyncio loop, for example) never scores.
 
-A local root is a span without parent or with a remote parent. Only a turn with an `agent.turn`
-span or a model output is scored (a tool server has neither). Each one closes its own subtree, so
-a process that serves several calls of one remote trace scores each call apart. A turn that
-retrieves in another process (an MCP server, for example) is scored from the tool result the agent
-receives, when it lists items with ids; the server process has no answer and scores nothing.
+A local root is a span without parent or with a remote parent; each one closes its own subtree, so
+a process that serves several calls of one remote trace scores each call apart. A remote-parent
+root that is a tool call (an MCP tool server) is not a turn and is not scored. A turn that
+retrieves in another process is scored from the result of a retrieval tool the agent calls (see
+`extract`); the server process has no answer and scores nothing.
 """
 
 import logging
+import queue
 import threading
 import time
 from collections import OrderedDict
@@ -38,6 +40,9 @@ _MAX_TRACES: Final = 1000
 _MAX_BYTES: Final = 64 * 1024 * 1024
 _MAX_TRACE_BYTES: Final = 8 * 1024 * 1024
 _TTL_S: Final = 300.0
+_QUEUE: Final = 10_000  # finished spans waiting for the worker thread
+_MEMORY: Final = 10_000  # ids of evicted traces remembered
+_STOP: Final = object()
 
 
 @dataclass(slots=True)
@@ -65,57 +70,98 @@ def _subtree(records: dict[str, SpanRecord], root_id: str) -> list[SpanRecord]:
     return [r for r in records.values() if r.span_id in members]
 
 
-def _is_agent_turn(records: list[SpanRecord]) -> bool:
-    """An `agent.turn` span or a model output: what tells a turn from a tool call or a request."""
-    return any(r.is_agent or r.llm_answer for r in records)
+def _is_turn(root: SpanRecord) -> bool:
+    """False for a tool call served for a remote caller (an MCP tool server): not a turn."""
+    return not (root.remote_parent and root.is_tool)
 
 
 class UsageProcessor(SpanProcessor):
     """Span processor that emits the `ctxflow.usage` span of each finished turn.
 
     `threshold` is the score at or above which an item counts as used. `provider` is where the
-    usage span is created (default: the global provider, resolved when it is needed). Memory is
-    bounded: at most 1000 traces, 64 MiB in total and 8 MiB per trace are held, for at most 5
-    minutes; past a per-trace limit the text of later spans is dropped and the turn is marked
-    incomplete, and an evicted trace is never scored.
+    usage span is created (default: the global provider, resolved when it is needed).
+    `retrieval_tools` are tool names whose result lists retrieved items (as does the
+    `ctxflow.retrieval.tool` attribute). Memory is bounded: at most 1000 traces, 64 MiB in total
+    and 8 MiB per trace are held, for at most 5 minutes, and 10,000 spans wait in the queue (spans
+    past that are dropped and counted). Past the per-trace limit the text of later spans is
+    dropped and the turn is marked incomplete. An evicted trace is remembered (10,000 ids) and
+    never scored: the rest of its spans are ignored, so it cannot come back as a partial turn.
     """
 
     def __init__(
-        self, threshold: float = DEFAULT_THRESHOLD, provider: TracerProvider | None = None
+        self,
+        threshold: float = DEFAULT_THRESHOLD,
+        provider: TracerProvider | None = None,
+        retrieval_tools: frozenset[str] = frozenset(),
     ) -> None:
         """Create the processor (see the class)."""
         self._threshold = threshold
         self._provider = provider
+        self._retrieval_tools = retrieval_tools
+        self._version = version("ctxflow-otel")
         self._lock = threading.Lock()
         self._traces: OrderedDict[str, _Trace] = OrderedDict()
+        self._evicted: OrderedDict[str, None] = OrderedDict()
         self._nbytes = 0
         self._warned = False
+        self._dropped = 0
+        self._queue: queue.Queue[object] = queue.Queue(_QUEUE)
+        self._thread: threading.Thread | None = None
+        self._start_lock = threading.Lock()
 
     def _tracer(self) -> Tracer:
-        name, ver = "ctxflow_otel.usage", version("ctxflow-otel")
-        return (self._provider or trace.get_tracer_provider()).get_tracer(name, ver)
+        return (self._provider or trace.get_tracer_provider()).get_tracer(
+            "ctxflow_otel.usage", self._version
+        )
 
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
         """Nothing to do at start."""
 
     def on_end(self, span: ReadableSpan) -> None:
-        """Record the span; if it closes a local root, score its turn. Never raises."""
+        """Queue the finished span for the worker thread. Never blocks, never raises."""
         if span.name == USAGE_SPAN_NAME:
             return
+        self._ensure_thread()
         try:
-            self._record(span)
-        except Exception:
-            if not self._warned:
-                self._warned = True
-                _log.warning("usage evaluation failed on a turn (logged once)", exc_info=True)
+            self._queue.put_nowait(span)
+        except queue.Full:
+            self._dropped += 1
+            self._warn_once("the usage queue is full: spans are dropped and their turns not scored")
+
+    def _ensure_thread(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        with self._start_lock:  # also after a fork: the child has no thread
+            if self._thread is None or not self._thread.is_alive():
+                thread = threading.Thread(target=self._run, name="ctxflow-usage", daemon=True)
+                thread.start()
+                self._thread = thread
+
+    def _run(self) -> None:
+        while True:
+            item = self._queue.get()
+            try:
+                if item is _STOP:
+                    return
+                if isinstance(item, ReadableSpan):
+                    self._record(item)
+            except Exception as exc:
+                self._warn_once(f"usage evaluation failed on a turn ({type(exc).__name__})")
+            finally:
+                self._queue.task_done()
+
+    def _warn_once(self, message: str) -> None:
+        if not self._warned:
+            self._warned = True
+            _log.warning("%s (logged once)", message)
 
     def _record(self, span: ReadableSpan) -> None:
         raw = from_readable(span)
         if raw is None:
             return
-        record = extract(raw, tool_results=True)
+        record = extract(raw, True, self._retrieval_tools)
         turn = self._add(raw.trace_id, record)
-        if turn is None or not _is_agent_turn(turn[0]):
+        if turn is None or not _is_turn(record):
             return
         usage = evaluate_records(raw.trace_id, turn[0], record, self._threshold, turn[1])
         if usage is not None:
@@ -126,6 +172,8 @@ class UsageProcessor(SpanProcessor):
         is_root = not record.parent_id or record.remote_parent
         now = time.monotonic()
         with self._lock:
+            if trace_id in self._evicted:
+                return None
             state = self._traces.get(trace_id)
             if state is None:
                 state = self._traces[trace_id] = _Trace(now)
@@ -170,13 +218,23 @@ class UsageProcessor(SpanProcessor):
                 return
             self._nbytes -= oldest.nbytes
             del self._traces[oldest_id]
+            self._evicted[oldest_id] = None
+            while len(self._evicted) > _MEMORY:
+                self._evicted.popitem(last=False)
 
     def shutdown(self) -> None:
-        """Drop what is buffered: a turn whose root never ended is not scored."""
+        """Score what is queued, stop the thread and drop what is buffered."""
+        self.force_flush()
+        if self._thread is not None:
+            self._queue.put(_STOP)
+            self._thread.join(timeout=5)
         with self._lock:
             self._traces.clear()
             self._nbytes = 0
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
-        """Nothing is queued: usage spans are emitted when the root ends."""
-        return True
+        """Wait until the queued spans are scored (and their usage spans emitted)."""
+        deadline = time.monotonic() + timeout_millis / 1000
+        while self._queue.unfinished_tasks and time.monotonic() < deadline:
+            time.sleep(0.005)
+        return not self._queue.unfinished_tasks

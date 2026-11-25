@@ -248,6 +248,89 @@ _REFUND = "Refunds are accepted within 30 days of purchase with the original rec
 _SHIPPING = "Standard shipping takes three to five business days within the country."
 _ANSWER = "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
 
+
+def _tool(span_id: str, result: object, end_ns: int, attributes: Json | None = None) -> Json:
+    attrs: Json = {
+        "openinference.span.kind": "TOOL",
+        "input.value": "query",
+        "output.value": result if isinstance(result, str) else json.dumps(result),
+        **(attributes or {}),
+    }
+    return _span(span_id, "execute_tool search", end_ns, attrs, "0000000000000001")
+
+
+def _tool_turn(name: str, tool: Json, extra: Json | None = None) -> Json:
+    """A turn whose only retrieval is a tool result (remote retrieval): SDK-only cases."""
+    return {
+        "name": name,
+        "tool_results": True,
+        "spans": [
+            _turn_root(900, _ANSWER),
+            tool,
+            _llm("0000000000000003", "0000000000000001", 800, _ANSWER),
+        ],
+        **(extra or {}),
+    }
+
+
+_FOUND = [{"id": "refund", "text": _REFUND, "score": 0.9}, {"id": "ship", "text": _SHIPPING}]
+
+
+def _tool_cases() -> list[Json]:
+    marker: Json = {"ctxflow.retrieval.tool": True}
+    return [
+        _tool_turn(
+            "tool result of a marked retrieval tool: items scored, no retrieval span",
+            _tool("0000000000000002", _FOUND, 400, marker),
+        ),
+        _tool_turn(
+            "tool result as an MCP CallToolResult whose text is JSON",
+            _tool(
+                "0000000000000002",
+                {"content": [{"type": "text", "text": json.dumps({"documents": _FOUND})}]},
+                400,
+                marker,
+            ),
+        ),
+        _tool_turn(
+            "tool named in the configured retrieval tools",
+            _tool("0000000000000002", {"results": _FOUND}, 400, {"tool.name": "search"}),
+            {"retrieval_tools": ["search"]},
+        ),
+        _tool_turn(
+            "a tool that is not a retrieval tool is never read (list of ids)",
+            _tool(
+                "0000000000000002",
+                [{"id": "42", "text": "Order 42 shipped on Monday."}],
+                400,
+                {"tool.name": "list_orders"},
+            ),
+        ),
+        _tool_turn(
+            "a tool that is not a retrieval tool is never read (results with content)",
+            _tool(
+                "0000000000000002",
+                {"results": [{"id": "T-9", "content": _REFUND}]},
+                400,
+                {"tool.name": "get_ticket"},
+            ),
+        ),
+        _tool_turn(
+            "entries with an id and no text are not items (turn stays complete)",
+            _tool(
+                "0000000000000002",
+                [{"id": "refund", "text": _REFUND}, {"id": "orphan"}],
+                400,
+                marker,
+            ),
+        ),
+        _tool_turn(
+            "marked tool whose result is plain text: no items",
+            _tool("0000000000000002", "Refunds take 30 days.", 400, marker),
+        ),
+    ]
+
+
 TURN_CASES: list[Json] = [
     {
         "name": "OpenInference RAG turn: plain answer on the root",
@@ -485,6 +568,7 @@ TURN_CASES: list[Json] = [
             ),
         ],
     },
+    *_tool_cases(),
     {
         "name": "custom threshold",
         "spans": [
@@ -517,7 +601,8 @@ def _raw_spans(case: Json) -> list[RawSpan]:
 
 
 def _expected_turn(case: Json) -> Json | None:
-    records = [extract(raw, tool_results=True) for raw in _raw_spans(case)]
+    tools = frozenset(case.get("retrieval_tools", ()))
+    records = [extract(raw, True, tools) for raw in _raw_spans(case)]
     threshold = float(case.get("threshold", DEFAULT_THRESHOLD))
     usage = evaluate_records(
         TRACE, records, find_root(records), threshold, bool(case.get("truncated", False))
@@ -567,6 +652,11 @@ def turn_vectors() -> Json:
             "`reranker.output_documents.*` and `gen_ai.retrieval.documents` (JSON list with "
             "`id` and `content` or `text`). An item needs an id; one id is scored once, its text "
             "filled from any span that has it; only items with text are scored.",
+            "Cases with `tool_results: true` are for the SDK only: it reads the result of a "
+            "retrieval tool call (a tool span with `ctxflow.retrieval.tool` true, or named in "
+            "`retrieval_tools`) as items, and only entries with an id AND a text; the result of "
+            "any other tool is never read. The collector (T9) sees the retrieval span of the "
+            "server in the same trace, so it need not implement these cases and may skip them.",
             "Retrieval span: has documents, or kind RETRIEVER/RERANKER, or is named `retrieval`, "
             "or has `gen_ai.operation.name` = `retrieval`. `found_retrievals` counts those with "
             "no items or with some text.",

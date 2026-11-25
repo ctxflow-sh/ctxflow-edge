@@ -6,6 +6,7 @@
     "Root: among spans without parent or with `remote_parent`, the one that ended last; if there is none, the last `agent.turn` span; else no root. `parent_span_id` is the root, or the span that ended last when there is no root.",
     "Answer: plain-text `output.value` of the root; else the output text of the model span that ended last (OpenInference `llm.output_messages.*`, OpenLLMetry `gen_ai.completion.*`, OTel GenAI `gen_ai.output.messages`); else the root `output.value` (JSON); else the `output.value` of the span that ended last (not of retriever, reranker, tool or embedding spans). No answer: `expected` null.",
     "Items: `retrieval.documents.N.document.{id,content,score}`, `reranker.output_documents.*` and `gen_ai.retrieval.documents` (JSON list with `id` and `content` or `text`). An item needs an id; one id is scored once, its text filled from any span that has it; only items with text are scored.",
+    "Cases with `tool_results: true` are for the SDK only: it reads the result of a retrieval tool call (a tool span with `ctxflow.retrieval.tool` true, or named in `retrieval_tools`) as items, and only entries with an id AND a text; the result of any other tool is never read. The collector (T9) sees the retrieval span of the server in the same trace, so it need not implement these cases and may skip them.",
     "Retrieval span: has documents, or kind RETRIEVER/RERANKER, or is named `retrieval`, or has `gen_ai.operation.name` = `retrieval`. `found_retrievals` counts those with no items or with some text.",
     "`complete`: a root was seen, the turn was not truncated, every retrieval span is found and every item has text.",
     "Identity: first value found, root first: `session.id` or `gen_ai.conversation.id`, `user.id`, `ctxflow.turn` (an int). Strings over 256 characters are dropped."
@@ -923,6 +924,403 @@
         "complete": false,
         "expected_retrievals": 1,
         "found_retrievals": 1,
+        "session_id": null,
+        "user_id": null,
+        "turn": null
+      }
+    },
+    {
+      "name": "tool result of a marked retrieval tool: items scored, no retrieval span",
+      "tool_results": true,
+      "spans": [
+        {
+          "span_id": "0000000000000001",
+          "parent_id": "",
+          "name": "agent.turn",
+          "end_ns": 900,
+          "attributes": {
+            "openinference.span.kind": "AGENT",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        },
+        {
+          "span_id": "0000000000000002",
+          "parent_id": "0000000000000001",
+          "name": "execute_tool search",
+          "end_ns": 400,
+          "attributes": {
+            "openinference.span.kind": "TOOL",
+            "input.value": "query",
+            "output.value": "[{\"id\": \"refund\", \"text\": \"Refunds are accepted within 30 days of purchase with the original receipt.\", \"score\": 0.9}, {\"id\": \"ship\", \"text\": \"Standard shipping takes three to five business days within the country.\"}]",
+            "ctxflow.retrieval.tool": true
+          }
+        },
+        {
+          "span_id": "0000000000000003",
+          "parent_id": "0000000000000001",
+          "name": "llm.answer",
+          "end_ns": 800,
+          "attributes": {
+            "openinference.span.kind": "LLM",
+            "llm.output_messages.0.message.content": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days.",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        }
+      ],
+      "expected": {
+        "parent_span_id": "0000000000000001",
+        "chunk_ids": [
+          "refund",
+          "ship"
+        ],
+        "scores": [
+          0.5455,
+          0.0909
+        ],
+        "used_chunk_ids": [
+          "refund"
+        ],
+        "threshold": 0.2,
+        "complete": true,
+        "expected_retrievals": 0,
+        "found_retrievals": 0,
+        "session_id": null,
+        "user_id": null,
+        "turn": null
+      }
+    },
+    {
+      "name": "tool result as an MCP CallToolResult whose text is JSON",
+      "tool_results": true,
+      "spans": [
+        {
+          "span_id": "0000000000000001",
+          "parent_id": "",
+          "name": "agent.turn",
+          "end_ns": 900,
+          "attributes": {
+            "openinference.span.kind": "AGENT",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        },
+        {
+          "span_id": "0000000000000002",
+          "parent_id": "0000000000000001",
+          "name": "execute_tool search",
+          "end_ns": 400,
+          "attributes": {
+            "openinference.span.kind": "TOOL",
+            "input.value": "query",
+            "output.value": "{\"content\": [{\"type\": \"text\", \"text\": \"{\\\"documents\\\": [{\\\"id\\\": \\\"refund\\\", \\\"text\\\": \\\"Refunds are accepted within 30 days of purchase with the original receipt.\\\", \\\"score\\\": 0.9}, {\\\"id\\\": \\\"ship\\\", \\\"text\\\": \\\"Standard shipping takes three to five business days within the country.\\\"}]}\"}]}",
+            "ctxflow.retrieval.tool": true
+          }
+        },
+        {
+          "span_id": "0000000000000003",
+          "parent_id": "0000000000000001",
+          "name": "llm.answer",
+          "end_ns": 800,
+          "attributes": {
+            "openinference.span.kind": "LLM",
+            "llm.output_messages.0.message.content": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days.",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        }
+      ],
+      "expected": {
+        "parent_span_id": "0000000000000001",
+        "chunk_ids": [
+          "refund",
+          "ship"
+        ],
+        "scores": [
+          0.5455,
+          0.0909
+        ],
+        "used_chunk_ids": [
+          "refund"
+        ],
+        "threshold": 0.2,
+        "complete": true,
+        "expected_retrievals": 0,
+        "found_retrievals": 0,
+        "session_id": null,
+        "user_id": null,
+        "turn": null
+      }
+    },
+    {
+      "name": "tool named in the configured retrieval tools",
+      "tool_results": true,
+      "spans": [
+        {
+          "span_id": "0000000000000001",
+          "parent_id": "",
+          "name": "agent.turn",
+          "end_ns": 900,
+          "attributes": {
+            "openinference.span.kind": "AGENT",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        },
+        {
+          "span_id": "0000000000000002",
+          "parent_id": "0000000000000001",
+          "name": "execute_tool search",
+          "end_ns": 400,
+          "attributes": {
+            "openinference.span.kind": "TOOL",
+            "input.value": "query",
+            "output.value": "{\"results\": [{\"id\": \"refund\", \"text\": \"Refunds are accepted within 30 days of purchase with the original receipt.\", \"score\": 0.9}, {\"id\": \"ship\", \"text\": \"Standard shipping takes three to five business days within the country.\"}]}",
+            "tool.name": "search"
+          }
+        },
+        {
+          "span_id": "0000000000000003",
+          "parent_id": "0000000000000001",
+          "name": "llm.answer",
+          "end_ns": 800,
+          "attributes": {
+            "openinference.span.kind": "LLM",
+            "llm.output_messages.0.message.content": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days.",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        }
+      ],
+      "retrieval_tools": [
+        "search"
+      ],
+      "expected": {
+        "parent_span_id": "0000000000000001",
+        "chunk_ids": [
+          "refund",
+          "ship"
+        ],
+        "scores": [
+          0.5455,
+          0.0909
+        ],
+        "used_chunk_ids": [
+          "refund"
+        ],
+        "threshold": 0.2,
+        "complete": true,
+        "expected_retrievals": 0,
+        "found_retrievals": 0,
+        "session_id": null,
+        "user_id": null,
+        "turn": null
+      }
+    },
+    {
+      "name": "a tool that is not a retrieval tool is never read (list of ids)",
+      "tool_results": true,
+      "spans": [
+        {
+          "span_id": "0000000000000001",
+          "parent_id": "",
+          "name": "agent.turn",
+          "end_ns": 900,
+          "attributes": {
+            "openinference.span.kind": "AGENT",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        },
+        {
+          "span_id": "0000000000000002",
+          "parent_id": "0000000000000001",
+          "name": "execute_tool search",
+          "end_ns": 400,
+          "attributes": {
+            "openinference.span.kind": "TOOL",
+            "input.value": "query",
+            "output.value": "[{\"id\": \"42\", \"text\": \"Order 42 shipped on Monday.\"}]",
+            "tool.name": "list_orders"
+          }
+        },
+        {
+          "span_id": "0000000000000003",
+          "parent_id": "0000000000000001",
+          "name": "llm.answer",
+          "end_ns": 800,
+          "attributes": {
+            "openinference.span.kind": "LLM",
+            "llm.output_messages.0.message.content": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days.",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        }
+      ],
+      "expected": {
+        "parent_span_id": "0000000000000001",
+        "chunk_ids": [],
+        "scores": [],
+        "used_chunk_ids": [],
+        "threshold": 0.2,
+        "complete": true,
+        "expected_retrievals": 0,
+        "found_retrievals": 0,
+        "session_id": null,
+        "user_id": null,
+        "turn": null
+      }
+    },
+    {
+      "name": "a tool that is not a retrieval tool is never read (results with content)",
+      "tool_results": true,
+      "spans": [
+        {
+          "span_id": "0000000000000001",
+          "parent_id": "",
+          "name": "agent.turn",
+          "end_ns": 900,
+          "attributes": {
+            "openinference.span.kind": "AGENT",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        },
+        {
+          "span_id": "0000000000000002",
+          "parent_id": "0000000000000001",
+          "name": "execute_tool search",
+          "end_ns": 400,
+          "attributes": {
+            "openinference.span.kind": "TOOL",
+            "input.value": "query",
+            "output.value": "{\"results\": [{\"id\": \"T-9\", \"content\": \"Refunds are accepted within 30 days of purchase with the original receipt.\"}]}",
+            "tool.name": "get_ticket"
+          }
+        },
+        {
+          "span_id": "0000000000000003",
+          "parent_id": "0000000000000001",
+          "name": "llm.answer",
+          "end_ns": 800,
+          "attributes": {
+            "openinference.span.kind": "LLM",
+            "llm.output_messages.0.message.content": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days.",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        }
+      ],
+      "expected": {
+        "parent_span_id": "0000000000000001",
+        "chunk_ids": [],
+        "scores": [],
+        "used_chunk_ids": [],
+        "threshold": 0.2,
+        "complete": true,
+        "expected_retrievals": 0,
+        "found_retrievals": 0,
+        "session_id": null,
+        "user_id": null,
+        "turn": null
+      }
+    },
+    {
+      "name": "entries with an id and no text are not items (turn stays complete)",
+      "tool_results": true,
+      "spans": [
+        {
+          "span_id": "0000000000000001",
+          "parent_id": "",
+          "name": "agent.turn",
+          "end_ns": 900,
+          "attributes": {
+            "openinference.span.kind": "AGENT",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        },
+        {
+          "span_id": "0000000000000002",
+          "parent_id": "0000000000000001",
+          "name": "execute_tool search",
+          "end_ns": 400,
+          "attributes": {
+            "openinference.span.kind": "TOOL",
+            "input.value": "query",
+            "output.value": "[{\"id\": \"refund\", \"text\": \"Refunds are accepted within 30 days of purchase with the original receipt.\"}, {\"id\": \"orphan\"}]",
+            "ctxflow.retrieval.tool": true
+          }
+        },
+        {
+          "span_id": "0000000000000003",
+          "parent_id": "0000000000000001",
+          "name": "llm.answer",
+          "end_ns": 800,
+          "attributes": {
+            "openinference.span.kind": "LLM",
+            "llm.output_messages.0.message.content": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days.",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        }
+      ],
+      "expected": {
+        "parent_span_id": "0000000000000001",
+        "chunk_ids": [
+          "refund"
+        ],
+        "scores": [
+          0.5455
+        ],
+        "used_chunk_ids": [
+          "refund"
+        ],
+        "threshold": 0.2,
+        "complete": true,
+        "expected_retrievals": 0,
+        "found_retrievals": 0,
+        "session_id": null,
+        "user_id": null,
+        "turn": null
+      }
+    },
+    {
+      "name": "marked tool whose result is plain text: no items",
+      "tool_results": true,
+      "spans": [
+        {
+          "span_id": "0000000000000001",
+          "parent_id": "",
+          "name": "agent.turn",
+          "end_ns": 900,
+          "attributes": {
+            "openinference.span.kind": "AGENT",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        },
+        {
+          "span_id": "0000000000000002",
+          "parent_id": "0000000000000001",
+          "name": "execute_tool search",
+          "end_ns": 400,
+          "attributes": {
+            "openinference.span.kind": "TOOL",
+            "input.value": "query",
+            "output.value": "Refunds take 30 days.",
+            "ctxflow.retrieval.tool": true
+          }
+        },
+        {
+          "span_id": "0000000000000003",
+          "parent_id": "0000000000000001",
+          "name": "llm.answer",
+          "end_ns": 800,
+          "attributes": {
+            "openinference.span.kind": "LLM",
+            "llm.output_messages.0.message.content": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days.",
+            "output.value": "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
+          }
+        }
+      ],
+      "expected": {
+        "parent_span_id": "0000000000000001",
+        "chunk_ids": [],
+        "scores": [],
+        "used_chunk_ids": [],
+        "threshold": 0.2,
+        "complete": true,
+        "expected_retrievals": 0,
+        "found_retrievals": 0,
         "session_id": null,
         "user_id": null,
         "turn": null

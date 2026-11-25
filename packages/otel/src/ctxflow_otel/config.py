@@ -44,12 +44,13 @@ class Config:
             process (see `custody`). With `collector` the SDK leaves the content to a ctxflow
             collector in your network, which strips it there (ADR-006). `off` (and `0`, `false`,
             `no`) still mean `collector`. Any other value raises `ValueError`.
-        CTXFLOW_HMAC_KEY: secret for the HMAC-SHA256 that replaces dropped content.
-            Without it only lengths are kept.
-        CTXFLOW_DETERMINISTIC_IDS: `on` gives each chunk of the ingestion extras a deterministic id.
+        CTXFLOW_HMAC_KEY: secret of the HMAC-SHA256 that replaces dropped content (else lengths).
+        CTXFLOW_DETERMINISTIC_IDS: `on`: deterministic chunk ids in the ingestion extras.
         CTXFLOW_USAGE: `on` (default) or `off`. With custody on, the SDK scores each turn (C5)
             and emits a `ctxflow.usage` span with ids and scores. Any other value raises.
         CTXFLOW_USAGE_THRESHOLD: score in (0, 1] from which an item counts as used (default 0.2).
+        CTXFLOW_USAGE_RETRIEVAL_TOOLS: comma-separated names of tools whose result lists retrieved
+            items (also: the `ctxflow.retrieval.tool` span attribute).
     """
 
     custody: bool = True
@@ -57,6 +58,7 @@ class Config:
     deterministic_ids: bool = False
     usage: bool = True
     usage_threshold: float = DEFAULT_THRESHOLD
+    usage_retrieval_tools: frozenset[str] = frozenset()
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Config":
@@ -73,4 +75,9 @@ class Config:
             deterministic_ids=deterministic,
             usage=_usage_flag(source.get("CTXFLOW_USAGE", "")),
             usage_threshold=_threshold(source.get("CTXFLOW_USAGE_THRESHOLD", "")),
+            usage_retrieval_tools=frozenset(
+                n.strip()
+                for n in source.get("CTXFLOW_USAGE_RETRIEVAL_TOOLS", "").split(",")
+                if n.strip()
+            ),
         )

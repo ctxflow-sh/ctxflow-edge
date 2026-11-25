@@ -24,6 +24,7 @@ from ctxflow_semconv import (
     GEN_AI_OPERATION,
     OPERATION_INVOKE_AGENT,
     RETRIEVAL_SPAN,
+    RETRIEVAL_TOOL,
     SESSION_ID,
     TURN,
     USER_ID,
@@ -117,6 +118,7 @@ class SpanRecord:
     identity_dropped: int = 0
     content_stripped: bool = False
     stripped_turn_kind: bool = False
+    is_tool: bool = False
 
     @property
     def nbytes(self) -> int:
@@ -231,17 +233,18 @@ _TOOL_LISTS: Final = (
 _TOOL_ID_KEYS: Final = ("id", "chunk_id", "document_id")
 _TOOL_TEXT_KEYS: Final = ("text", "content", "page_content", "chunk")
 _TOOL_DEPTH: Final = 3
+_TOOL_NAMES: Final = ("mcp.tool", "tool.", "agent.tool_call", "execute_tool")
 
 
 def _entry_docs(entries: list[object]) -> list[Doc]:
-    """The objects of a list that have an id, as documents."""
+    """The objects of a list that have an id and a text, as documents (an id alone is not one)."""
     docs = []
     for entry in entries:
         if not isinstance(entry, dict):
             continue
         item_id = next((i for k in _TOOL_ID_KEYS if (i := _as_text(entry.get(k)))), None)
-        if item_id is not None:
-            text = next((t for k in _TOOL_TEXT_KEYS if (t := _as_text(entry.get(k)))), None)
+        text = next((t for k in _TOOL_TEXT_KEYS if (t := _as_text(entry.get(k)))), None)
+        if item_id is not None and text is not None:
             docs.append(Doc(item_id, text, _score(entry.get("score"))))
     return docs
 
@@ -325,12 +328,21 @@ def from_readable(span: ReadableSpan) -> RawSpan | None:
     )
 
 
-def extract(span: RawSpan, tool_results: bool = False) -> SpanRecord:
+def _is_retrieval_tool(attrs: Mapping[str, object], names: frozenset[str]) -> bool:
+    """A tool call known to return retrieved items: marked `ctxflow.retrieval.tool`, or named."""
+    name = attrs.get("tool.name") or attrs.get("gen_ai.tool.name")
+    return attrs.get(RETRIEVAL_TOOL) is True or (isinstance(name, str) and name in names)
+
+
+def extract(
+    span: RawSpan, tool_results: bool = False, retrieval_tools: frozenset[str] = frozenset()
+) -> SpanRecord:
     """Compact record of `span`. A span whose content cannot be parsed yields no text.
 
-    With `tool_results`, the items found in the result of a tool call (OpenInference `TOOL` span or
-    GenAI `execute_tool`) count as retrieved items (not as a retrieval span): the SDK uses it for
-    remote retrieval.
+    With `tool_results`, the items (id and text) in the result of a retrieval tool call count as
+    retrieved items, not as a retrieval span: the SDK uses it for remote retrieval. A tool call is
+    a retrieval tool when it has `ctxflow.retrieval.tool` or its name is in `retrieval_tools`; any
+    other tool result is never read (an order list is not retrieved context).
     """
     attrs = span.attributes
     kind = attrs.get(_KIND_KEY)
@@ -338,7 +350,8 @@ def extract(span: RawSpan, tool_results: bool = False) -> SpanRecord:
     try:
         docs = _indexed_docs(attrs) + _genai_docs(attrs.get("gen_ai.retrieval.documents"))
         own_docs = bool(docs)
-        if tool_results and not docs and (kind == "TOOL" or operation in _TOOL_OPS):
+        is_tool = kind == "TOOL" or operation in _TOOL_OPS or span.name.startswith(_TOOL_NAMES)
+        if tool_results and not docs and is_tool and _is_retrieval_tool(attrs, retrieval_tools):
             docs = _tool_docs(attrs)
         answer = _llm_answer(attrs)
     except RecursionError:
@@ -370,6 +383,7 @@ def extract(span: RawSpan, tool_results: bool = False) -> SpanRecord:
         docs=tuple(docs),
         identity=identity,
         identity_dropped=identity_dropped,
+        is_tool=is_tool,
         content_stripped=stripped,
         stripped_turn_kind=stripped
         and (

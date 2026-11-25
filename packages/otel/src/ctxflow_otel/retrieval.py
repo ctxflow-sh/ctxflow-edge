@@ -39,13 +39,16 @@ def _text(value: object) -> str | None:
 
 
 def _indexed(attrs: Mapping[str, AnyValue]) -> list[tuple[str, str | None]]:
-    """`(id, text)` per `retrieval.documents.<i>.document.{id,content}`, in index order."""
+    """`(id, text)` per document index seen in `retrieval.documents.<i>.document.*`, in order.
+
+    An index that has only other keys (a score, metadata) is still a document: no id, no text.
+    """
     fields: dict[int, dict[str, object]] = {}
     for key, value in attrs.items():
         if not key.startswith(_DOC_KEY):
             continue
         index, _, rest = key[len(_DOC_KEY) :].partition(_FIELD)
-        if index.isdigit() and rest in ("id", "content"):
+        if index.isdigit() and rest:
             fields.setdefault(int(index), {})[rest] = value
     return [(_item_id(f.get("id")), _text(f.get("content"))) for _, f in sorted(fields.items())]
 
@@ -61,8 +64,9 @@ def _genai(raw: AnyValue) -> list[tuple[str, str | None]]:
         return []
     return [
         (_item_id(e.get("id")), _text(e.get("content")) or _text(e.get("text")))
-        for e in parsed
         if isinstance(e, dict)
+        else ("", None)
+        for e in parsed
     ]
 
 

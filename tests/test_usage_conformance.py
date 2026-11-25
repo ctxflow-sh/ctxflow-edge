@@ -88,7 +88,7 @@ def _raw(case: Case) -> list[RawSpan]:
 @pytest.mark.parametrize("case", TURNS, ids=_ids(TURNS))
 def test_turn_vectors(case: Case) -> None:
     """Spans -> answer, items, scores and completeness of the turn match the vector."""
-    records = [extract(r, tool_results=True) for r in _raw(case)]
+    records = [extract(r, True, frozenset(case.get("retrieval_tools", []))) for r in _raw(case)]
     usage = evaluate_records(
         TRACE,
         records,
@@ -160,9 +160,11 @@ def test_processor_emits_the_vector(case: Case) -> None:
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
-    processor = UsageProcessor(case.get("threshold", 0.2), provider)
+    tools = frozenset(case.get("retrieval_tools", []))
+    processor = UsageProcessor(case.get("threshold", 0.2), provider, tools)
     for span in sorted(case["spans"], key=lambda s: s["end_ns"]):
         processor.on_end(_readable(span))
+    assert processor.force_flush()
     emitted = [s for s in exporter.get_finished_spans() if s.name == USAGE_SPAN_NAME]
     expected = case["expected"]
     if expected is None:
