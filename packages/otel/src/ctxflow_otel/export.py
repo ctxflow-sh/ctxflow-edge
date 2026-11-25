@@ -8,6 +8,7 @@ attribute `ctxflow.custody.mode` (ADR-014), so the core can show it.
 
 import logging
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
 from ctxflow_semconv import CUSTODY_IDS, CUSTODY_MODE, CustodyMode
 from opentelemetry.sdk.resources import Resource
@@ -19,21 +20,35 @@ from opentelemetry.util.types import AnyValue
 from ctxflow_otel.retrieval import item_identity
 from ctxflow_otel.text import Hashing
 
-__all__ = ["RebuildingSpanExporter", "TextSpanExporter", "rebuild_span", "with_item_identity"]
+__all__ = [
+    "RebuildingSpanExporter",
+    "SpanParts",
+    "TextSpanExporter",
+    "rebuild_span",
+    "with_item_identity",
+]
 
 _log = logging.getLogger(__name__)
 _identity_warned: list[bool] = []
 
 
-def rebuild_span(
-    span: ReadableSpan,
-    attributes: Mapping[str, AnyValue],
-    events: Sequence[Event],
-    links: Sequence[Link],
-    status: Status,
-    resource: Resource,
-) -> ReadableSpan:
-    """A copy of `span` with these attributes, events, links, status and resource.
+@dataclass(frozen=True, slots=True)
+class SpanParts:
+    """The fields of a span that an exporter may change before it leaves."""
+
+    attributes: Mapping[str, AnyValue]
+    events: Sequence[Event]
+    links: Sequence[Link]
+    status: Status
+
+    @classmethod
+    def of(cls, span: ReadableSpan) -> "SpanParts":
+        """The parts of `span` as they are."""
+        return cls(span.attributes or {}, span.events, span.links, span.status)
+
+
+def rebuild_span(span: ReadableSpan, parts: SpanParts, resource: Resource) -> ReadableSpan:
+    """A copy of `span` with these parts and resource.
 
     The span name and every other field are kept. The dropped-attributes/events/links counters are
     not public constructor arguments and are not carried over.
@@ -43,11 +58,11 @@ def rebuild_span(
         context=span.get_span_context(),
         parent=span.parent,
         resource=resource,
-        attributes=attributes,
-        events=events,
-        links=links,
+        attributes=parts.attributes,
+        events=parts.events,
+        links=parts.links,
         kind=span.kind,
-        status=status,
+        status=parts.status,
         start_time=span.start_time,
         end_time=span.end_time,
         instrumentation_scope=span.instrumentation_scope,
@@ -78,6 +93,7 @@ class RebuildingSpanExporter(SpanExporter):
     """
 
     def __init__(self, inner: SpanExporter, mode: CustodyMode) -> None:
+        """Wrap `inner`; `mode` is the custody mode declared on every span's resource."""
         self._inner = inner
         self._mode = mode
         self._resource: tuple[Resource, Resource] | None = None
@@ -96,9 +112,7 @@ class RebuildingSpanExporter(SpanExporter):
 
     def rebuild(self, span: ReadableSpan, resource: Resource) -> ReadableSpan:
         """The span as it must leave, with `resource` (the declared one)."""
-        return rebuild_span(
-            span, span.attributes or {}, span.events, span.links, span.status, resource
-        )
+        return rebuild_span(span, SpanParts.of(span), resource)
 
     def _declared(self, resource: Resource) -> Resource:
         """`resource` plus `ctxflow.custody.mode` (cached: a provider has one resource)."""
@@ -110,6 +124,7 @@ class RebuildingSpanExporter(SpanExporter):
         return merged
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
+        """Rebuild and export `spans`; FAILURE if any span had to be dropped."""
         safe: list[ReadableSpan] = []
         for span in spans:
             try:
@@ -130,9 +145,11 @@ class RebuildingSpanExporter(SpanExporter):
         return result
 
     def shutdown(self) -> None:
+        """Shut the inner exporter down."""
         self._inner.shutdown()
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
+        """Flush the inner exporter."""
         return self._inner.force_flush(timeout_millis)
 
 
@@ -147,15 +164,18 @@ class TextSpanExporter(RebuildingSpanExporter):
     def __init__(
         self, inner: SpanExporter, mode: CustodyMode, hmac_key: bytes | None = None
     ) -> None:
+        """Wrap `inner` for `mode` (`off` or `collector`); `hmac_key` keys the text hashes."""
         if mode is CustodyMode.ON:
             raise ValueError("custody on uses CustodySpanExporter")
         super().__init__(inner, mode)
         self._hashing = Hashing(hmac_key or None, custody=False)
 
     def rebuild(self, span: ReadableSpan, resource: Resource) -> ReadableSpan:
+        """With `off`, add the item identity and drop the marker; with `collector`, as it is."""
         if self.mode is CustodyMode.COLLECTOR:
             return super().rebuild(span, resource)
         raw = span.attributes or {}
         attributes = {k: v for k, v in raw.items() if k != CUSTODY_IDS}
         with_item_identity(attributes, raw, self._hashing)
-        return rebuild_span(span, attributes, span.events, span.links, span.status, resource)
+        parts = SpanParts(attributes, span.events, span.links, span.status)
+        return rebuild_span(span, parts, resource)

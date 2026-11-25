@@ -82,7 +82,8 @@ service:
       # Order matters: usage reads the raw ids and text (its span goes through the chain too),
       # custody_ids pseudonymizes the document ids, pre copies the values, redaction HMACs the
       # copies, custody deletes content.
-      processors: [memory_limiter, usage, custody_ids, transform/custody_pre, redaction/custody, transform/custody, batch]
+      processors: [memory_limiter, usage, custody_ids, transform/custody_pre, redaction/custody,
+        transform/custody, batch]
     # Any pipeline added for custody MUST list the custody chain (transform/custody_pre,
     # redaction/custody, transform/custody) before batch, and `usage` and `custody_ids` before them:
     # without `custody_ids` every raw chunk id reaches the core. Log bodies and log attributes are

@@ -28,7 +28,12 @@ from opentelemetry.sdk.trace.export import SpanExporter
 from opentelemetry.trace import Link, Status
 from opentelemetry.util.types import AnyValue
 
-from ctxflow_otel.export import RebuildingSpanExporter, rebuild_span, with_item_identity
+from ctxflow_otel.export import (
+    RebuildingSpanExporter,
+    SpanParts,
+    rebuild_span,
+    with_item_identity,
+)
 from ctxflow_otel.text import Hashing, as_id, id_hash
 
 __all__ = ["CustodySpanExporter", "redact_attributes", "redact_span"]
@@ -164,20 +169,15 @@ def _keeps_ids(
     return any(is_id_key(k) for g in groups for k in g)
 
 
-def redact_span(span: ReadableSpan, hmac_key: bytes | None) -> ReadableSpan:
+def redact_span(
+    span: ReadableSpan, hmac_key: bytes | None, resource: Resource | None = None
+) -> ReadableSpan:
     """Rebuild `span` with redacted attributes, event attributes and link attributes.
 
-    Before the content goes, a retrieval span gets its read-side item identity (keyed ids and text
-    hashes, see `ctxflow_otel.retrieval`).
-
-    The status code is kept; its description is removed and its length in bytes goes to
-    `CUSTODY_STATUS_DESCRIPTION_LEN`. The span name and every other field are kept (see
-    `rebuild_span`).
+    A retrieval span first gets its read-side item identity (keyed ids and text hashes). The status
+    description is removed and its length in bytes goes to `CUSTODY_STATUS_DESCRIPTION_LEN`. The
+    resource is `resource` if given; every other field is kept (see `rebuild_span`).
     """
-    return _redacted(span, hmac_key, span.resource)
-
-
-def _redacted(span: ReadableSpan, hmac_key: bytes | None, resource: Resource) -> ReadableSpan:
     attributes = redact_attributes(span.attributes or {}, hmac_key)
     with_item_identity(attributes, span.attributes or {}, Hashing(hmac_key, custody=True))
     events = _redact_events(span.events, hmac_key)
@@ -191,7 +191,8 @@ def _redacted(span: ReadableSpan, hmac_key: bytes | None, resource: Resource) ->
             status.description.encode("utf-8", "surrogatepass")
         )
         status = Status(status.status_code)
-    return rebuild_span(span, attributes, events, links, status, resource)
+    parts = SpanParts(attributes, events, links, status)
+    return rebuild_span(span, parts, resource or span.resource)
 
 
 class CustodySpanExporter(RebuildingSpanExporter):
@@ -200,8 +201,10 @@ class CustodySpanExporter(RebuildingSpanExporter):
     """
 
     def __init__(self, inner: SpanExporter, hmac_key: bytes | None = None) -> None:
+        """Wrap `inner`; `hmac_key` keys ids, hashes and the HMAC of dropped values."""
         super().__init__(inner, CustodyMode.ON)
         self._hmac_key = hmac_key or None
 
     def rebuild(self, span: ReadableSpan, resource: Resource) -> ReadableSpan:
-        return _redacted(span, self._hmac_key, resource)
+        """The redacted span (see `redact_span`)."""
+        return redact_span(span, self._hmac_key, resource)

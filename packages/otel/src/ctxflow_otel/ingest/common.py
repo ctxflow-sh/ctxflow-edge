@@ -95,11 +95,7 @@ def sha256_hex(data: bytes | str | memoryview) -> str:
 
 
 def source_hash(data: bytes | str) -> str | None:
-    """`ctxflow.source_hash`: hex hash of the bytes of a document (a string as UTF-8).
-
-    HMAC-SHA256 under `CTXFLOW_HMAC_KEY` when a key is set. Without a key: plain sha256 with
-    `CTXFLOW_CUSTODY=off` (ADR-014), None with custody (never an unkeyed hash).
-    """
+    """`ctxflow.source_hash` of a document's bytes, a str as UTF-8 (rule: `Hashing.data`)."""
     return hashing().data(data)
 
 

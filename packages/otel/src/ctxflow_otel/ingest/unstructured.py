@@ -5,7 +5,7 @@
 BEFORE `init()` (`from unstructured.partition.auto import partition`) keeps the unwrapped one:
 call `init()` first.
 
-Parse. `partition` and `partition_md/text/html/...` -> `ingest.parse` (source id, sha256 of the
+Parse. `partition` and `partition_md/text/html/...` -> `ingest.parse` (source id, source hash of the
 ORIGINAL bytes, text length). Only the outermost call emits: `partition()` calling `partition_md`
 is one span. Each returned element gets the C1 keys `ctxflow.source_id` and `ctxflow.source_hash`
 in its metadata so a later, separate chunk step (the `unstructured-ingest` pipeline serializes

@@ -55,19 +55,14 @@ class Config:
     """ctxflow settings. Standard `OTEL_*` variables are handled by the OpenTelemetry SDK itself.
 
     Variables:
-        CTXFLOW_CUSTODY: `off` (default), `on` or `collector` (ADR-014). With `off` the content
-            (prompts, answers, chunk text, tool results, exceptions) is exported as it is, chunk
-            ids leave as stored and text hashes are plain sha256 (HMAC when a key is set). With
-            `on` content never leaves the process (see `custody`): ids and hashes are HMAC under
-            the key, which is then required. With `collector` the SDK leaves the content to a
-            ctxflow collector in your network running the custody config, which strips it there
-            (ADR-006). Any other value raises `ValueError`.
-        CTXFLOW_HMAC_KEY: secret of the HMAC-SHA256 of ids and hashes. Required with custody;
-            optional with `off`, where it keys the text hashes (not the ids).
+        CTXFLOW_CUSTODY: `off` (default, ADR-014: content, ids as stored and plain sha256 hashes
+            leave), `on` (content never leaves the process, ids and hashes are HMAC; see
+            `custody`) or `collector` (your ctxflow collector strips it, custody config).
+        CTXFLOW_HMAC_KEY: HMAC key of ids and hashes. Required with custody; with `off` it only
+            keys the text hashes.
         CTXFLOW_DETERMINISTIC_IDS: `on`: deterministic chunk ids in the ingestion extras.
-        CTXFLOW_USAGE: `on` (default) or `off`. With custody `off` or `on`, the SDK scores each
-            turn (C5) and emits a `ctxflow.usage` span with ids and scores (with `collector` the
-            collector scores). Any other value raises.
+        CTXFLOW_USAGE: `on` (default) or `off`: the SDK scores each turn (C5, a `ctxflow.usage`
+            span); with `collector` the collector does. Invalid values raise `ValueError`.
         CTXFLOW_USAGE_THRESHOLD: score in (0, 1] from which an item counts as used (default 0.2).
         CTXFLOW_USAGE_RETRIEVAL_TOOLS: comma-separated names of tools whose result lists retrieved
             items (also: the `ctxflow.retrieval.tool` span attribute).
