@@ -14,6 +14,8 @@ All notable changes to the ctxflow collector distribution (`ghcr.io/oscarrollo/c
 - Custody config: the data and action hashes are recomputed (keyed) from their source text on unmarked spans, else removed. `db.query.text` and `db.statement` are removed as content (generated custody chain).
 - `custody_guard` processor (same module) in the default config: drops spans whose resource declares `ctxflow.custody.mode=collector`, with a warning at most once a minute to load the custody config. The custody config sets `ctxflow.custody.mode=collector` on every resource it exports.
 - Custody config, markers: a hash whose source text is on the span is always recomputed (also on a marked span); item hashes only when the item text is still there. On a marked span, our ids and the other hashes stay only with the shape of an HMAC (64 lowercase hex). Document metadata that carries `ctxflow.custody.hashes=hmac` counts as keyed.
+- `custody_guard` matches `ctxflow.custody.mode` case-insensitively and trimmed, on the resource, the scope and the span, and lets through resources with `ctxflow.custody.applied=collector`. The custody config sets `ctxflow.custody.applied=collector`, so a custody collector can feed a collector with the default config.
+- Documented trust boundary: a forged marker can pass 64-hex values and `h:<12 hex>` labels unchanged.
 
 ## [0.2.0] - 2026-11-24
 
