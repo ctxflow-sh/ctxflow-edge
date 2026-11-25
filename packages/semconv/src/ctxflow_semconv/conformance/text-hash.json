@@ -1,0 +1,89 @@
+{
+  "algorithm": "sha256 of the UTF-8 bytes of the normalized text, as lowercase hex",
+  "notes": [
+    "Normalization: Unicode NFC, then every run of Unicode White_Space characters (U+0009-U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029, U+202F, U+205F, U+3000) becomes one space, then trim. Case and other characters (zero-width space, ASCII separators U+001C-U+001F) are kept.",
+    "A text with nothing left after normalization has no hash (`null`)."
+  ],
+  "cases": [
+    {
+      "text": "hello world",
+      "normalized": "hello world",
+      "hash": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+    },
+    {
+      "text": "  hello   world \n",
+      "normalized": "hello world",
+      "hash": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+    },
+    {
+      "text": "hello\tworld\r\nagain",
+      "normalized": "hello world again",
+      "hash": "cbb2d50bd9c870e0f098b9230d66d2f74d55544f2e57f1aabe3830443a040eb6"
+    },
+    {
+      "text": "Hello World",
+      "normalized": "Hello World",
+      "hash": "a591a6d40bf420404a011733cfb7b190d62c65bf0bcda32b57b277d9ad9f146e"
+    },
+    {
+      "text": "café",
+      "normalized": "café",
+      "hash": "850f7dc43910ff890f8879c0ed26fe697c93a067ad93a7d50f466a7028a9bf4e"
+    },
+    {
+      "text": "café",
+      "normalized": "café",
+      "hash": "850f7dc43910ff890f8879c0ed26fe697c93a067ad93a7d50f466a7028a9bf4e"
+    },
+    {
+      "text": "Å ngström",
+      "normalized": "Å ngström",
+      "hash": "815627972e7933ae7230f5caaf02dafb67e7db2316307cb144b28393ad3e79e1"
+    },
+    {
+      "text": "Å ngström",
+      "normalized": "Å ngström",
+      "hash": "815627972e7933ae7230f5caaf02dafb67e7db2316307cb144b28393ad3e79e1"
+    },
+    {
+      "text": "non breaking and　ideographic spaces",
+      "normalized": "non breaking and ideographic spaces",
+      "hash": "1a1b901fd160357b198202200113ef45bc9d8185feabd0a24244ce4933098b3a"
+    },
+    {
+      "text": "zero​width stays",
+      "normalized": "zero​width stays",
+      "hash": "c503ac6258d0f62cb6aa9de856be5b855d6e480e42b520ce245eb1bf38e8c747"
+    },
+    {
+      "text": "line separator paragraphnext",
+      "normalized": "line separator paragraph next",
+      "hash": "8114ef7fbe46645a1d9705ea33bae0dcfe1afbc27f029bd890adf00ee3ec540f"
+    },
+    {
+      "text": "\u001ccontrol\u001d separators are not whitespace",
+      "normalized": "\u001ccontrol\u001d separators are not whitespace",
+      "hash": "fbfc9557b92d91319168614f8f2c6eac92090ee2c010a75e5853569f31a26fbf"
+    },
+    {
+      "text": "한국어 텍스트",
+      "normalized": "한국어 텍스트",
+      "hash": "df3e7d371f512c92b07486de790c4cbc04b24148f107c588df2435ac3c255bf3"
+    },
+    {
+      "text": "emoji 😀 text",
+      "normalized": "emoji 😀 text",
+      "hash": "2445bca3cc8ebb2371f0a8b29e57000b0401d4de7f8298b6157dbbdc7d3c54f3"
+    },
+    {
+      "text": "",
+      "normalized": "",
+      "hash": null
+    },
+    {
+      "text": "   \n\t ",
+      "normalized": "",
+      "hash": null
+    }
+  ]
+}

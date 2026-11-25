@@ -22,6 +22,7 @@ from ctxflow_otel.config import Config
 from ctxflow_otel.custody import CustodySpanExporter
 from ctxflow_otel.guard import keep_custody
 from ctxflow_otel.identity import IdentityProcessor
+from ctxflow_otel.usage.processor import UsageProcessor
 
 __all__ = [
     "DISTRO_NAME",
@@ -31,6 +32,7 @@ __all__ = [
     "configure_sdk",
     "custody_processor_factory",
     "installed",
+    "usage_processors",
 ]
 
 DISTRO_NAME: Final = "ctxflow-otel"
@@ -71,6 +73,16 @@ def installed() -> tuple[TracerProvider, Config] | None:
 def configure_sdk(config: Config) -> None:
     """Install the ctxflow pipeline with `config` (what `init()` calls)."""
     CtxflowConfigurator().configure(ctxflow_config=config)
+
+
+def usage_processors(config: Config, provider: TracerProvider | None = None) -> list[SpanProcessor]:
+    """The usage processor, or none if usage is off or custody is not on.
+
+    With `CTXFLOW_CUSTODY=collector` the text is left to your collector, which scores usage there.
+    """
+    if not (config.usage and config.custody):
+        return []
+    return [UsageProcessor(config.usage_threshold, provider)]
 
 
 def custody_processor_factory(config: Config) -> Callable[[SpanExporter], SpanProcessor]:
@@ -129,7 +141,7 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
             resource_attributes.setdefault("telemetry.distro.name", DISTRO_NAME)
             resource_attributes.setdefault("telemetry.distro.version", version(DISTRO_NAME))
         # Identity first, so the exporter processors see its attributes.
-        kwargs["span_processors"] = [IdentityProcessor()]
+        kwargs["span_processors"] = [IdentityProcessor(), *usage_processors(config)]
         kwargs["export_span_processor"] = custody_processor_factory(config)
         super()._configure(**kwargs)
         provider = trace.get_tracer_provider()

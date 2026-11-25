@@ -26,9 +26,12 @@ from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.trace import Link, Status
 from opentelemetry.util.types import AnyValue
 
+from ctxflow_otel.retrieval import item_identity
+
 __all__ = ["CustodySpanExporter", "redact_attributes", "redact_span"]
 
 _log = logging.getLogger(__name__)
+_identity_warned: list[bool] = []
 _ALLOWED_KEYS: Final[frozenset[str]] = frozenset(FILTER_ALLOWED_KEYS)
 _ALLOWED_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
     re.compile(p) for p in FILTER_ALLOWED_KEY_PATTERNS
@@ -141,12 +144,21 @@ def _redact_links(links: Sequence[Link], hmac_key: bytes | None) -> list[Link]:
 def redact_span(span: ReadableSpan, hmac_key: bytes | None) -> ReadableSpan:
     """Rebuild `span` with redacted attributes, event attributes and link attributes.
 
+    Before the content goes, a retrieval span gets its read-side item identity (ids and text
+    hashes, see `ctxflow_otel.retrieval`).
+
     The status code is kept; its description is removed and its length in bytes goes to
     `CUSTODY_STATUS_DESCRIPTION_LEN`. The span name is not touched. Every other field is kept.
     The dropped-attributes/events/links counters are not public
     constructor arguments and are not carried over.
     """
     attributes = redact_attributes(span.attributes or {}, hmac_key)
+    try:
+        attributes.update(item_identity(span.attributes or {}))
+    except Exception:  # identity is an addition: never lose the span for it
+        if not _identity_warned:
+            _identity_warned.append(True)
+            _log.warning("read-side item identity failed on a span (logged once)", exc_info=True)
     status = span.status
     if status.description:
         attributes[CUSTODY_STATUS_DESCRIPTION_LEN] = len(

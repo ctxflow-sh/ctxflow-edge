@@ -1,0 +1,88 @@
+"""Read-side item identity (ADR-013): the id and the text hash of each item a retrieval returned.
+
+Measured on the retrieval span itself, which holds what the vector store returned: reranker,
+compressor and snippet steps run after it and have their own spans (`reranker.output_documents`,
+which this module never reads). Only the id and the hash leave the process, the text does not.
+"""
+
+import json
+from collections.abc import Mapping
+from typing import Final
+
+from ctxflow_semconv import (
+    RETRIEVAL_ITEM_HASHES,
+    RETRIEVAL_ITEM_IDS,
+    RETRIEVAL_ITEM_VERIFIABLE,
+)
+from opentelemetry.util.types import AnyValue, AttributeValue
+
+from ctxflow_otel.text import text_hash
+
+__all__ = ["item_identity"]
+
+_DOC_KEY: Final = "retrieval.documents."
+_GENAI_KEY: Final = "gen_ai.retrieval.documents"
+_FIELD: Final = ".document."
+
+
+def _item_id(value: object) -> str:
+    """The id as a string; empty for a missing, blank or non-scalar value."""
+    if isinstance(value, bool):
+        return ""
+    if isinstance(value, int):
+        return str(value)
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _indexed(attrs: Mapping[str, AnyValue]) -> list[tuple[str, str | None]]:
+    """`(id, text)` per `retrieval.documents.<i>.document.{id,content}`, in index order."""
+    fields: dict[int, dict[str, object]] = {}
+    for key, value in attrs.items():
+        if not key.startswith(_DOC_KEY):
+            continue
+        index, _, rest = key[len(_DOC_KEY) :].partition(_FIELD)
+        if index.isdigit() and rest in ("id", "content"):
+            fields.setdefault(int(index), {})[rest] = value
+    return [(_item_id(f.get("id")), _text(f.get("content"))) for _, f in sorted(fields.items())]
+
+
+def _genai(raw: AnyValue) -> list[tuple[str, str | None]]:
+    parsed: object = raw
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            return []
+    if not isinstance(parsed, list):
+        return []
+    return [
+        (_item_id(e.get("id")), _text(e.get("content")) or _text(e.get("text")))
+        for e in parsed
+        if isinstance(e, dict)
+    ]
+
+
+def item_identity(attrs: Mapping[str, AnyValue]) -> dict[str, AttributeValue]:
+    """The `ctxflow.retrieval.item_*` attributes of a span, or `{}` if it returned no items.
+
+    Per item, in order: the id (`""` if none), the hash of its normalized text (`""` if none)
+    and whether it is verifiable (it has an id or a text). A span that already carries
+    `ctxflow.retrieval.item_ids` is left as it is.
+    """
+    if RETRIEVAL_ITEM_IDS in attrs:
+        return {}
+    items = _indexed(attrs) or _genai(attrs.get(_GENAI_KEY))
+    if not items:
+        return {}
+    hashes = [(text_hash(text) or "") if text else "" for _, text in items]
+    return {
+        RETRIEVAL_ITEM_IDS: [item_id for item_id, _ in items],
+        RETRIEVAL_ITEM_HASHES: hashes,
+        RETRIEVAL_ITEM_VERIFIABLE: [
+            bool(i) or bool(h) for (i, _), h in zip(items, hashes, strict=True)
+        ],
+    }
