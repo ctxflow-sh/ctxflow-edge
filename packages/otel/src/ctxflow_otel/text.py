@@ -1,19 +1,30 @@
-"""Chunk text identity: the one normalization and keyed hash both sides of the index use (ADR-013).
+"""Chunk text identity: the one normalization and hash both sides of the index use (ADR-013/014).
 
 The write side (ingestion) hashes the text it stores and the read side (retrieval) hashes the text
-the vector store returned. Both must give the same value for the same chunk, so both call
-`text_hash` with the customer's key (`CTXFLOW_HMAC_KEY`): the hash is an HMAC-SHA256, so ctxflow
-cannot test a guessed text against it. Without a key there is no hash at all. Pinned by the
-vectors in `ctxflow-semconv` (`text-hash.json`).
+the vector store returned. Both must give the same value for the same chunk, so both use the same
+`Hashing`. With custody (`CTXFLOW_CUSTODY=on` or `collector`) the hash is an HMAC-SHA256 under the
+customer's key (`CTXFLOW_HMAC_KEY`), so ctxflow cannot test a guessed text against it, and without
+a key there is no hash at all. Without custody (`off`, the default) the text itself leaves, so the
+hash is a plain sha256, or the HMAC when a key is set (the same value as with custody). Pinned by
+the vectors in `ctxflow-semconv` (`text-hash.json`, `source-hash.json`).
 """
 
 import hashlib
 import hmac
 import re
 import unicodedata
-from typing import Final
+from dataclasses import dataclass
+from typing import Final, Protocol
 
-__all__ = ["as_id", "id_hash", "normalize_text", "text_hash"]
+__all__ = [
+    "Digest",
+    "Hashing",
+    "as_id",
+    "id_hash",
+    "normalize_text",
+    "plain_text_hash",
+    "text_hash",
+]
 
 # Unicode `White_Space` as an explicit class: `\s` differs between regex engines (Go's is ASCII).
 _WHITE_SPACE: Final = (
@@ -54,6 +65,72 @@ def id_hash(item_id: str, key: bytes | None) -> str | None:
     if not key or not item_id:
         return None
     return hmac.new(key, item_id.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
+
+
+def plain_text_hash(text: str) -> str | None:
+    """sha256 (hex) of the UTF-8 bytes of `normalize_text(text)`; None if nothing is left."""
+    normalized = normalize_text(text)
+    if not normalized:
+        return None
+    return hashlib.sha256(normalized.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+class Digest(Protocol):
+    """An incremental hash (`hashlib` or `hmac` object)."""
+
+    def update(self, data: bytes, /) -> None:
+        """Add bytes."""
+
+    def hexdigest(self) -> str:
+        """The digest as lowercase hex."""
+
+
+@dataclass(frozen=True, slots=True)
+class Hashing:
+    """How chunk ids and content hashes leave the process (ADR-013, ADR-014).
+
+    With `custody` (`CTXFLOW_CUSTODY=on` or `collector`) every value is keyed: an id leaves as its
+    HMAC pseudonym (`id_hash`), a hash is an HMAC under `key`, and without a key neither leaves.
+    Without custody (`off`) an id leaves as the store holds it (`as_id`), and a hash is the HMAC
+    under `key` when one is set (so hashes are the same in every mode), else a plain sha256.
+    """
+
+    key: bytes | None = None
+    custody: bool = True
+
+    @property
+    def exports(self) -> bool:
+        """True if ids and hashes can leave at all (a key is set, or custody is off)."""
+        return bool(self.key) or not self.custody
+
+    def item_id(self, value: object) -> str:
+        """The exported form of a chunk id (`as_id` rule); `""` if there is none."""
+        item_id = as_id(value)
+        if not self.custody:
+            return item_id
+        return id_hash(item_id, self.key) or ""
+
+    def text(self, text: str | None) -> str:
+        """The exported hash of a chunk text (normalized); `""` if there is none."""
+        if not text:
+            return ""
+        if self.key or self.custody:
+            return text_hash(text, self.key) or ""
+        return plain_text_hash(text) or ""
+
+    def digest(self) -> Digest | None:
+        """An incremental hash of raw bytes (`source_hash`), or None if no hash may leave."""
+        if self.key:
+            return hmac.new(self.key, b"", hashlib.sha256)
+        return None if self.custody else hashlib.sha256()
+
+    def data(self, data: bytes | str) -> str | None:
+        """Hash of the raw bytes of a document (a string as UTF-8), or None (see `digest`)."""
+        digest = self.digest()
+        if digest is None:
+            return None
+        digest.update(data.encode("utf-8", "surrogatepass") if isinstance(data, str) else data)
+        return digest.hexdigest()
 
 
 def as_id(value: object) -> str:

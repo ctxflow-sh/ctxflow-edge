@@ -724,7 +724,7 @@ TEXT_KEY = "ctxflow-test-hmac-key"
 
 
 def text_vectors() -> Json:
-    """Normalized text and keyed hash of every text case (`hash` is `null` for no text)."""
+    """Normalized text, keyed and unkeyed hash of every text case (`null` for no text)."""
     key = TEXT_KEY.encode()
     return {
         "algorithm": "HMAC-SHA256 under the key, over the UTF-8 bytes of the normalized text, "
@@ -737,12 +737,25 @@ def text_vectors() -> Json:
             "(zero-width space, ASCII separators U+001C-U+001F) are kept.",
             "The key is the customer's `CTXFLOW_HMAC_KEY` (UTF-8 bytes); `key` here is a test key.",
             "A text with nothing left after normalization has no hash (`null`).",
-            "Without a key there is no hash at all (`null` for every text): never an unkeyed "
-            "sha256. `no_key_hash` is the expected value of every case in that mode.",
+            "With custody (`CTXFLOW_CUSTODY=on` or `collector`) and without a key there is no "
+            "hash at all (`null` for every text): never an unkeyed sha256. `no_key_hash` is the "
+            "expected value of every case in that mode.",
+            "Without custody (`CTXFLOW_CUSTODY=off`, the default, ADR-014) and without a key the "
+            "hash is the plain sha256 of the same normalized bytes: `unkeyed_hash`. With a key it "
+            "is `hash` in every mode.",
         ],
         "no_key_hash": None,
         "cases": [
-            {"text": t, "normalized": normalize_text(t), "hash": text_hash(t, key)}
+            {
+                "text": t,
+                "normalized": normalize_text(t),
+                "hash": text_hash(t, key),
+                "unkeyed_hash": (
+                    hashlib.sha256(normalize_text(t).encode()).hexdigest()
+                    if normalize_text(t)
+                    else None
+                ),
+            }
             for t in TEXT_CASES
         ],
     }
@@ -760,7 +773,7 @@ SOURCE_CASES: list[bytes] = [
 
 
 def source_vectors() -> Json:
-    """Keyed hash of the bytes of every document case (`null` without a key)."""
+    """Keyed and unkeyed hash of the bytes of every document case."""
     key = TEXT_KEY.encode()
     return {
         "algorithm": "HMAC-SHA256 under the key, over the document bytes as they are, as hex",
@@ -770,13 +783,20 @@ def source_vectors() -> Json:
             "(text is not NFC-normalized and whitespace is kept: a changed byte is a new "
             "document). A string input is its UTF-8 bytes. The key is `CTXFLOW_HMAC_KEY` "
             "(UTF-8 bytes); `key` here is a test key.",
-            "Without a key there is no hash (`null`, the attribute is not emitted), never an "
-            "unkeyed sha256.",
+            "With custody (`CTXFLOW_CUSTODY=on` or `collector`) and without a key there is no "
+            "hash (`null`, the attribute is not emitted), never an unkeyed sha256.",
+            "Without custody (`CTXFLOW_CUSTODY=off`, the default, ADR-014) and without a key the "
+            "hash is the plain sha256 of the same bytes: `unkeyed_hash`. With a key it is `hash` "
+            "in every mode.",
             "`data_hex` is the document as lowercase hex.",
         ],
         "no_key_hash": None,
         "cases": [
-            {"data_hex": d.hex(), "hash": hmac.new(key, d, hashlib.sha256).hexdigest()}
+            {
+                "data_hex": d.hex(),
+                "hash": hmac.new(key, d, hashlib.sha256).hexdigest(),
+                "unkeyed_hash": hashlib.sha256(d).hexdigest(),
+            }
             for d in SOURCE_CASES
         ],
     }
@@ -820,10 +840,14 @@ def chunk_id_vectors() -> Json:
             "hex of the keyed source_hash of the text>` with `CTXFLOW_HMAC_KEY` (same rule as "
             "`source-hash.json`), `o:<occurrence>:<index>` (LlamaIndex) or "
             "`o:<elements>:<page>:<index>` (Unstructured) without a key, and a random "
-            "`u:<12 hex>` source id when there is no filename. Never a plain digest.",
-            "`pseudonym`: every exported chunk id (`ctxflow.chunks.ids`, `ctxflow.retrieval."
-            "item_ids`, `ctxflow.usage.*chunk_ids`, `retrieval.documents.N.document.id`) is the "
-            "HMAC of the id under `CTXFLOW_HMAC_KEY`; without a key there is none.",
+            "`u:<12 hex>` source id when there is no filename. With custody never a plain digest; "
+            "with `CTXFLOW_CUSTODY=off` (ADR-014) and no key the `h:` forms use the unkeyed "
+            "`source_hash` (plain sha256) instead.",
+            "`pseudonym`: with custody (`CTXFLOW_CUSTODY=on` or `collector`) every exported chunk "
+            "id (`ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, `ctxflow.usage.*chunk_ids`, "
+            "`retrieval.documents.N.document.id`) is the HMAC of the id under "
+            "`CTXFLOW_HMAC_KEY`; without a key there is none. With `CTXFLOW_CUSTODY=off` the ids "
+            "leave as the store holds them (`as_id`), with or without a key.",
         ],
         "pseudonym": {
             "algorithm": "HMAC-SHA256 under the key over the UTF-8 bytes of the id exactly as the "

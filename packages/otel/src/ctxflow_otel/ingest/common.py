@@ -2,11 +2,10 @@
 
 Library-agnostic. The extras (`llamaindex`, ...) call these helpers from the extension points of
 their library. Spans carry ids, hashes and lengths only: chunk text is never an attribute (and the
-custody filters content keys anyway).
+custody filters content keys anyway). Ids and hashes follow the custody mode (`hashing()`).
 """
 
 import hashlib
-import hmac
 import logging
 import os
 import threading
@@ -31,14 +30,16 @@ from ctxflow_semconv import (
     SOURCE_HASH,
     SOURCE_ID,
     SOURCE_VERSION,
+    CustodyMode,
     IdMode,
 )
 from opentelemetry import trace
 from opentelemetry.trace import Span, Tracer
 from opentelemetry.util.types import AttributeValue
 
+from ctxflow_otel.config import custody_mode
 from ctxflow_otel.distro import installed
-from ctxflow_otel.text import as_id, id_hash, text_hash
+from ctxflow_otel.text import Hashing
 
 __all__ = [
     "NAMESPACE",
@@ -53,7 +54,7 @@ __all__ = [
     "ingest_span",
     "ingest_tracer",
     "relative_source",
-    "hmac_key",
+    "hashing",
     "chunk_text_hashes",
     "set_chunks",
     "source_hash",
@@ -94,20 +95,19 @@ def sha256_hex(data: bytes | str | memoryview) -> str:
 
 
 def source_hash(data: bytes | str) -> str | None:
-    """`ctxflow.source_hash`: HMAC-SHA256 hex of the bytes of a document, or None (no key)."""
-    key = hmac_key()
-    if key is None:
-        return None
-    raw = data.encode("utf-8", "surrogatepass") if isinstance(data, str) else data
-    return hmac.new(key, raw, hashlib.sha256).hexdigest()
+    """`ctxflow.source_hash`: hex hash of the bytes of a document (a string as UTF-8).
+
+    HMAC-SHA256 under `CTXFLOW_HMAC_KEY` when a key is set. Without a key: plain sha256 with
+    `CTXFLOW_CUSTODY=off` (ADR-014), None with custody (never an unkeyed hash).
+    """
+    return hashing().data(data)
 
 
 def source_hash_file(path: str | Path) -> str | None:
-    """`source_hash` of the bytes of a file (read in blocks); `None` without a key."""
-    key = hmac_key()
-    if key is None:
+    """`source_hash` of the bytes of a file (read in blocks)."""
+    digest = hashing().digest()
+    if digest is None:
         return None
-    digest = hmac.new(key, b"", hashlib.sha256)
     with open(path, "rb") as handle:
         while block := handle.read(1 << 20):
             digest.update(block)
@@ -271,30 +271,43 @@ def ingest_span(
         yield span
 
 
-def hmac_key() -> bytes | None:
-    """The customer's HMAC key: the one `init()` was given, else `CTXFLOW_HMAC_KEY`."""
+def hashing() -> Hashing:
+    """The id and hash rule in force: the mode and key `init()` was given, else the env.
+
+    The key is the one `init()` was given, else `CTXFLOW_HMAC_KEY`. Without `init()` the mode is
+    `CTXFLOW_CUSTODY`; an invalid value counts as `on` (fail closed).
+    """
     active = installed()
     key = (active[1].hmac_key if active is not None else None) or os.environ.get("CTXFLOW_HMAC_KEY")
-    return key.encode("utf-8") if key else None
+    if active is not None:
+        mode = active[1].custody
+    else:
+        try:
+            mode = custody_mode(os.environ.get("CTXFLOW_CUSTODY", ""))
+        except ValueError:
+            warn_once("custody-mode", "Invalid CTXFLOW_CUSTODY: ids and hashes follow `on`")
+            mode = CustodyMode.ON
+    return Hashing(key.encode("utf-8") if key else None, mode is not CustodyMode.OFF)
 
 
 def chunk_text_hashes(texts: Iterable[str | None]) -> list[str]:
-    """Keyed `text_hash` of each chunk text as stored; `""` where there is none (or no key)."""
-    key = hmac_key()
-    return [(text_hash(t, key) or "") if t else "" for t in texts]
+    """`text_hash` of each chunk text as stored (see `Hashing.text`); `""` where there is none."""
+    rule = hashing()
+    return [rule.text(t) for t in texts]
 
 
 def set_chunks(span: Span, ids: Sequence[str], hashes: Sequence[str] | None = None) -> None:
-    """Record the count, the pseudonymous ids and the text hashes of chunks; never ids or text.
+    """Record the count, the ids and the text hashes of chunks; never the text.
 
-    Chunk ids can derive from the text, so only `id_hash(id)` leaves; without a key there are no
-    ids (and no hashes). `hashes` is from `chunk_text_hashes`, same order as `ids`.
+    With custody, chunk ids can derive from the text, so only `id_hash(id)` leaves, and without a
+    key there are no ids (and no hashes). Without custody (ADR-014) the ids leave as stored.
+    `hashes` is from `chunk_text_hashes`, same order as `ids`.
     """
     span.set_attribute(CHUNKS_COUNT, len(ids))
-    key = hmac_key()
-    if key is None:
+    rule = hashing()
+    if not rule.exports:
         return
-    span.set_attribute(CHUNKS_IDS, [id_hash(as_id(i), key) or "" for i in ids])
+    span.set_attribute(CHUNKS_IDS, [rule.item_id(i) for i in ids])
     if hashes is not None and len(hashes) == len(ids) and any(hashes):
         span.set_attribute(CHUNKS_TEXT_HASHES, list(hashes))
 

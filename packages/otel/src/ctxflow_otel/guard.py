@@ -1,8 +1,10 @@
-"""Fail-closed guard for `CTXFLOW_CUSTODY=collector` (ADR-006).
+"""Fail-closed guard for `CTXFLOW_CUSTODY=collector` (ADR-006, still valid in custody mode).
 
-In that mode the SDK leaves content to a collector in the customer's network. If the exporter in
-fact sends to ctxflow itself (a ctxflow key in the headers, or a `*.ctxflow.sh` host), content
-would reach the SaaS: custody then stays on and an error is logged.
+In that mode the SDK leaves content to a collector in the customer's network, which runs the
+custody config. If the exporter in fact sends to ctxflow itself (a ctxflow key in the headers, or a
+`*.ctxflow.sh` host), content would reach the SaaS although the customer chose custody: custody
+then stays on in the SDK (the mode it declares is `on`) and an error is logged. The default mode,
+`off` (ADR-014), sends content on purpose and has no guard.
 """
 
 import ipaddress
@@ -86,7 +88,7 @@ def keep_custody(exporter: SpanExporter, env: Mapping[str, str] | None = None) -
         _log.error(
             "CTXFLOW_CUSTODY=collector ignored: this exporter sends to ctxflow itself (%s). "
             "Content is still removed by the SDK. Point the app at your own ctxflow collector, "
-            "which holds the key and strips content, or unset CTXFLOW_CUSTODY",
+            "which holds the key and strips content (custody config), or set CTXFLOW_CUSTODY=on",
             "a ctxflow API key in the exporter headers" if has_key else f"host {host}",
         )
         return True
@@ -106,6 +108,7 @@ def keep_custody(exporter: SpanExporter, env: Mapping[str, str] | None = None) -
     else:
         _log.warning(
             "CTXFLOW_CUSTODY=collector: the SDK does not remove content. Export only to a "
-            "ctxflow collector in your network, which strips it before ctxflow-core"
+            "ctxflow collector in your network running the custody config, which strips it "
+            "before ctxflow-core"
         )
     return False

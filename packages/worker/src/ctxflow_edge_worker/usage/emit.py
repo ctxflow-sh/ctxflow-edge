@@ -3,8 +3,14 @@
 import os
 
 import ctxflow_otel
+from ctxflow_otel.text import Hashing
 from ctxflow_otel.usage.emit import emit_span, emit_usage
-from ctxflow_semconv import USAGE_NOT_EVALUATED, USAGE_SKIPPED_ITEMS, UsageNotEvaluated
+from ctxflow_semconv import (
+    USAGE_NOT_EVALUATED,
+    USAGE_SKIPPED_ITEMS,
+    CustodyMode,
+    UsageNotEvaluated,
+)
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import Tracer
 from opentelemetry.util.types import AttributeValue
@@ -17,7 +23,7 @@ __all__ = ["UsageEmitter", "init_pipeline"]
 def init_pipeline() -> TracerProvider:
     """Install the ctxflow SDK pipeline with custody forced on (`OTEL_*` and `CTXFLOW_HMAC_KEY`)."""
     config = ctxflow_otel.Config(
-        custody=True, hmac_key=os.environ.get("CTXFLOW_HMAC_KEY") or None, usage=False
+        custody=CustodyMode.ON, hmac_key=os.environ.get("CTXFLOW_HMAC_KEY") or None, usage=False
     )
     return ctxflow_otel.init(config)
 
@@ -33,7 +39,7 @@ class UsageEmitter:
         """Emit the span. Attributes: ids, scores, used flags, method, threshold, complete."""
         key = os.environ.get("CTXFLOW_HMAC_KEY")
         if key:  # chunk ids leave only as keyed pseudonyms
-            emit_usage(self._tracer, usage, key.encode("utf-8"))
+            emit_usage(self._tracer, usage, Hashing(key.encode("utf-8"), custody=True))
 
     def emit_not_evaluated(self, turn: NotEvaluated) -> None:
         """Emit a span that says the turn was not evaluated (text removed before the worker).

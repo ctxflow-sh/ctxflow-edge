@@ -4,7 +4,7 @@ import json
 
 from ctxflow_otel.custody import redact_span
 from ctxflow_otel.retrieval import item_identity
-from ctxflow_otel.text import as_id, id_hash
+from ctxflow_otel.text import Hashing, as_id, id_hash
 from ctxflow_semconv import (
     CHUNKS_IDS,
     CUSTODY_IDS,
@@ -58,19 +58,19 @@ def test_one_id_rule_on_every_path() -> None:
     assert exported["retrieval.documents.0.document.id"] == id_hash("42", KEY)
     assert exported["retrieval.documents.1.document.id"] == id_hash(" padded ", KEY)
     assert "retrieval.documents.2.document.id" not in exported
-    identity = item_identity(attrs, KEY)
+    identity = item_identity(attrs, Hashing(KEY, custody=True))
     assert identity[RETRIEVAL_ITEM_IDS] == [id_hash("42", KEY), id_hash(" padded ", KEY), ""]
     assert as_id(True) == "" and as_id(1.5) == "" and as_id(" x ") == " x "
 
 
 def test_without_a_key_the_items_are_listed_but_not_verifiable() -> None:
-    """One entry per document, every id empty, no text hashes."""
+    """With custody: one entry per document, every id empty, no text hashes."""
     attrs: dict[str, AnyValue] = {
         "retrieval.documents.0.document.id": "a",
         "retrieval.documents.0.document.content": "text",
         "retrieval.documents.1.document.score": 0.5,
     }
-    identity = item_identity(attrs, None)
+    identity = item_identity(attrs, Hashing(None, custody=True))
     assert identity[RETRIEVAL_ITEM_IDS] == ["", ""]
     assert identity[RETRIEVAL_ITEM_VERIFIABLE] == [False, False]
     assert RETRIEVAL_ITEM_HASHES not in identity

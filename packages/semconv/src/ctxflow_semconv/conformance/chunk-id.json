@@ -1,8 +1,8 @@
 {
   "algorithm": "uuid5(NAMESPACE, 'source_id|source_version|chunker_version|ordinal'), NAMESPACE = uuid5(NAMESPACE_DNS, 'ctxflow')",
   "notes": [
-    "The ordinal of a document without a stable id is content-free by itself: `h:<first 16 hex of the keyed source_hash of the text>` with `CTXFLOW_HMAC_KEY` (same rule as `source-hash.json`), `o:<occurrence>:<index>` (LlamaIndex) or `o:<elements>:<page>:<index>` (Unstructured) without a key, and a random `u:<12 hex>` source id when there is no filename. Never a plain digest.",
-    "`pseudonym`: every exported chunk id (`ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, `ctxflow.usage.*chunk_ids`, `retrieval.documents.N.document.id`) is the HMAC of the id under `CTXFLOW_HMAC_KEY`; without a key there is none."
+    "The ordinal of a document without a stable id is content-free by itself: `h:<first 16 hex of the keyed source_hash of the text>` with `CTXFLOW_HMAC_KEY` (same rule as `source-hash.json`), `o:<occurrence>:<index>` (LlamaIndex) or `o:<elements>:<page>:<index>` (Unstructured) without a key, and a random `u:<12 hex>` source id when there is no filename. With custody never a plain digest; with `CTXFLOW_CUSTODY=off` (ADR-014) and no key the `h:` forms use the unkeyed `source_hash` (plain sha256) instead.",
+    "`pseudonym`: with custody (`CTXFLOW_CUSTODY=on` or `collector`) every exported chunk id (`ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, `ctxflow.usage.*chunk_ids`, `retrieval.documents.N.document.id`) is the HMAC of the id under `CTXFLOW_HMAC_KEY`; without a key there is none. With `CTXFLOW_CUSTODY=off` the ids leave as the store holds them (`as_id`), with or without a key."
   ],
   "pseudonym": {
     "algorithm": "HMAC-SHA256 under the key over the UTF-8 bytes of the id exactly as the store holds it (no normalization), as lowercase hex",

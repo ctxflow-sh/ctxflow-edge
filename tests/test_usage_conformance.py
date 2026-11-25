@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from ctxflow_otel import source_hash
 from ctxflow_otel.ingest.common import chunk_id
-from ctxflow_otel.text import id_hash, normalize_text, text_hash
+from ctxflow_otel.text import Hashing, id_hash, normalize_text, text_hash
 from ctxflow_otel.usage.evaluate import evaluate_records, find_root
 from ctxflow_otel.usage.extract import RawSpan, extract
 from ctxflow_otel.usage.processor import UsageProcessor
@@ -196,21 +196,28 @@ def test_processor_emits_the_vector(case: Case) -> None:
 
 @pytest.mark.parametrize("case", TEXTS, ids=_ids(TEXTS))
 def test_text_hash_vectors(case: Case) -> None:
-    """Normalization and sha256 of a chunk text match the vector."""
+    """Normalization and hash of a chunk text match the vector, in every custody mode."""
     assert normalize_text(case["text"]) == case["normalized"]
     assert text_hash(case["text"], TEXT_KEY) == case["hash"]
     assert text_hash(case["text"], None) is None
+    for custody in (True, False):
+        assert Hashing(TEXT_KEY, custody).text(case["text"]) == (case["hash"] or "")
+    assert Hashing(None, custody=True).text(case["text"]) == ""
+    assert Hashing(None, custody=False).text(case["text"]) == (case["unkeyed_hash"] or "")
 
 
 def test_source_hash_vectors(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`source_hash` of the document bytes matches the vector; without a key there is none."""
+    """`source_hash` matches the vector; without a key: none with custody, sha256 without."""
     data = json.loads(conformance_vectors("source-hash.json").read_text(encoding="utf-8"))
     monkeypatch.setenv("CTXFLOW_HMAC_KEY", data["key"])
+    key = data["key"].encode()
     for case in data["cases"]:
         document = bytes.fromhex(case["data_hex"])
         assert source_hash(document) == case["hash"]
-    monkeypatch.delenv("CTXFLOW_HMAC_KEY")
-    assert all(source_hash(bytes.fromhex(c["data_hex"])) is None for c in data["cases"])
+        for custody in (True, False):
+            assert Hashing(key, custody).data(document) == case["hash"]
+        assert Hashing(None, custody=True).data(document) is None
+        assert Hashing(None, custody=False).data(document) == case["unkeyed_hash"]
 
 
 def test_chunk_id_vectors() -> None:
@@ -227,9 +234,13 @@ def test_chunk_id_vectors() -> None:
 
 
 def test_id_pseudonym_vectors() -> None:
-    """The pseudonym of a chunk id matches the vector under the test key; none without a key."""
+    """With custody the pseudonym matches the vector (none without a key); without, the id."""
     data = json.loads(conformance_vectors("chunk-id.json").read_text(encoding="utf-8"))
     pseudonyms = data["pseudonym"]
+    key = pseudonyms["key"].encode()
     for case in pseudonyms["cases"]:
-        assert id_hash(case["id"], pseudonyms["key"].encode()) == case["hash"]
+        assert id_hash(case["id"], key) == case["hash"]
         assert id_hash(case["id"], None) is None
+        assert Hashing(key, custody=True).item_id(case["id"]) == case["hash"]
+        assert Hashing(key, custody=False).item_id(case["id"]) == case["id"]
+        assert Hashing(None, custody=False).item_id(case["id"]) == case["id"]

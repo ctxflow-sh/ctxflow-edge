@@ -15,9 +15,13 @@ from typing import Any
 
 import pytest
 
-_PREVIOUS = {k: os.environ.get(k) for k in ("OTEL_TRACES_EXPORTER", "CTXFLOW_DETERMINISTIC_IDS")}
+_PREVIOUS = {
+    k: os.environ.get(k)
+    for k in ("OTEL_TRACES_EXPORTER", "CTXFLOW_DETERMINISTIC_IDS", "CTXFLOW_CUSTODY")
+}
 os.environ["OTEL_TRACES_EXPORTER"] = "none"  # only while init() reads them: children inherit
 os.environ["CTXFLOW_DETERMINISTIC_IDS"] = "on"
+os.environ["CTXFLOW_CUSTODY"] = "on"  # these checks are about the keyed ids and hashes of custody
 
 import ctxflow_otel  # noqa: E402
 from ctxflow_otel import CustodySpanExporter, source_hash  # noqa: E402

@@ -3,38 +3,46 @@
   "key": "ctxflow-test-hmac-key",
   "notes": [
     "`ctxflow.source_hash`: the bytes of the original document, with no normalization (text is not NFC-normalized and whitespace is kept: a changed byte is a new document). A string input is its UTF-8 bytes. The key is `CTXFLOW_HMAC_KEY` (UTF-8 bytes); `key` here is a test key.",
-    "Without a key there is no hash (`null`, the attribute is not emitted), never an unkeyed sha256.",
+    "With custody (`CTXFLOW_CUSTODY=on` or `collector`) and without a key there is no hash (`null`, the attribute is not emitted), never an unkeyed sha256.",
+    "Without custody (`CTXFLOW_CUSTODY=off`, the default, ADR-014) and without a key the hash is the plain sha256 of the same bytes: `unkeyed_hash`. With a key it is `hash` in every mode.",
     "`data_hex` is the document as lowercase hex."
   ],
   "no_key_hash": null,
   "cases": [
     {
       "data_hex": "",
-      "hash": "cee01349dadca91536876c2ba17cebfdf5e90aa678706a8041a964f35af7f2ba"
+      "hash": "cee01349dadca91536876c2ba17cebfdf5e90aa678706a8041a964f35af7f2ba",
+      "unkeyed_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
       "data_hex": "68656c6c6f20776f726c64",
-      "hash": "100705ebf6d89685e9d0980aa9b0e82e5b3a4b30d9d0a743a81a108ba1640f01"
+      "hash": "100705ebf6d89685e9d0980aa9b0e82e5b3a4b30d9d0a743a81a108ba1640f01",
+      "unkeyed_hash": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
     },
     {
       "data_hex": "202068656c6c6f202020776f726c64200a",
-      "hash": "e3f8a5440123bb5a60e95f47bf19de4956ed4d3edfa2b933744ce7eccb1c983e"
+      "hash": "e3f8a5440123bb5a60e95f47bf19de4956ed4d3edfa2b933744ce7eccb1c983e",
+      "unkeyed_hash": "a753ebb269cf29d77b2ca52a435dcba55243ed343c6606d3e6af7b2f3b06c07c"
     },
     {
       "data_hex": "636166c3a9",
-      "hash": "363e39e8e1d48dd2b511e54f31fa20a662c58c2e9611f533a88d9cffb2ce4a78"
+      "hash": "363e39e8e1d48dd2b511e54f31fa20a662c58c2e9611f533a88d9cffb2ce4a78",
+      "unkeyed_hash": "850f7dc43910ff890f8879c0ed26fe697c93a067ad93a7d50f466a7028a9bf4e"
     },
     {
       "data_hex": "63616665cc81",
-      "hash": "36a4d6371c39febe6664e21021ce6b5fbe9d7ff2690d629b7b5f2f8fc845b69f"
+      "hash": "36a4d6371c39febe6664e21021ce6b5fbe9d7ff2690d629b7b5f2f8fc845b69f",
+      "unkeyed_hash": "81ef060bcd98adc7824eb5c1ada83c32491b16018e11e79f00ab9d09e04b015a"
     },
     {
       "data_hex": "0001fffe2062696e617279",
-      "hash": "ef33f243a7b954f3452386732a911c28c214dcd32c63f13e4c1589d793cbdcb3"
+      "hash": "ef33f243a7b954f3452386732a911c28c214dcd32c63f13e4c1589d793cbdcb3",
+      "unkeyed_hash": "920c4a551c86f106cb3c4909e84d46d00cdff53586f375dd41adf160cd47c66c"
     },
     {
       "data_hex": "23205469746c650a0a4120646f63756d656e742077697468207365766572616c206c696e65732e0d0a5365636f6e64206c696e652e0a",
-      "hash": "4331cc92c1739f530e71c1f07e6bb0157ddad92be239ba0c9335701021994b3c"
+      "hash": "4331cc92c1739f530e71c1f07e6bb0157ddad92be239ba0c9335701021994b3c",
+      "unkeyed_hash": "c0ea0ad89110dba4ceb07856e6c5ca358ee2c4c16b4b002784162e37594bf371"
     }
   ]
 }

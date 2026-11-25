@@ -47,10 +47,11 @@ _attached: weakref.WeakSet[TracerProvider] = weakref.WeakSet()
 def attach(provider: TracerProvider, config: Config | None = None) -> None:
     """Add ctxflow to an existing `TracerProvider` ("processors only"). Idempotent per provider.
 
-    Adds `IdentityProcessor`, `UsageProcessor` (unless `CTXFLOW_USAGE=off` or custody is not on:
-    it scores each turn from the text the spans hold) and a `BatchSpanProcessor` over the
-    custody exporter (an `OTLPSpanExporter` that reads `OTEL_EXPORTER_OTLP_*`).
-    Everything that reaches ctxflow passed the custody.
+    Adds `IdentityProcessor`, `UsageProcessor` (unless `CTXFLOW_USAGE=off` or
+    `CTXFLOW_CUSTODY=collector`: it scores each turn from the text the spans hold) and a
+    `BatchSpanProcessor` over the exporter of the custody mode (wrapping an `OTLPSpanExporter`
+    that reads `OTEL_EXPORTER_OTLP_*`): with `on` content is removed, with `off` (the default) it
+    leaves as it is. Each span it exports declares the mode (`ctxflow.custody.mode`).
     The other exporters of the same provider are not altered and still see the raw spans.
     """
     cfg = config or Config.from_env()

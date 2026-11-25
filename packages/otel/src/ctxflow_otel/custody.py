@@ -1,14 +1,12 @@
-"""Custody: no content leaves the process. Wraps the span exporter (see ADR-006).
+"""Custody (`CTXFLOW_CUSTODY=on`): no content leaves the process. Wraps the span exporter.
 
-A span cannot be changed in `on_end` (and, in SDK 1.45, not in `_on_ending` either), so the
-custody rebuilds each finished span with the public API (`ReadableSpan`, `Event`) right before it
-reaches the inner exporter.
+ADR-006 and ADR-013, optional since ADR-014. The exporter rebuilds each finished span before the
+inner exporter (see `ctxflow_otel.export`).
 """
 
 import hashlib
 import hmac
 import json
-import logging
 import re
 from collections.abc import Mapping, Sequence
 from typing import Final
@@ -20,21 +18,21 @@ from ctxflow_semconv import (
     CUSTODY_STATUS_DESCRIPTION_LEN,
     FILTER_ALLOWED_KEY_PATTERNS,
     FILTER_ALLOWED_KEYS,
+    CustodyMode,
     content_kind,
     is_id_key,
 )
+from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan
-from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
+from opentelemetry.sdk.trace.export import SpanExporter
 from opentelemetry.trace import Link, Status
 from opentelemetry.util.types import AnyValue
 
-from ctxflow_otel.retrieval import item_identity
-from ctxflow_otel.text import as_id, id_hash
+from ctxflow_otel.export import RebuildingSpanExporter, rebuild_span, with_item_identity
+from ctxflow_otel.text import Hashing, as_id, id_hash
 
 __all__ = ["CustodySpanExporter", "redact_attributes", "redact_span"]
 
-_log = logging.getLogger(__name__)
-_identity_warned: list[bool] = []
 CUSTODY_IDS_HMAC: Final = "hmac"  # value of `ctxflow.custody.ids`
 _ALLOWED_KEYS: Final[frozenset[str]] = frozenset(FILTER_ALLOWED_KEYS)
 _ALLOWED_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
@@ -169,23 +167,19 @@ def _keeps_ids(
 def redact_span(span: ReadableSpan, hmac_key: bytes | None) -> ReadableSpan:
     """Rebuild `span` with redacted attributes, event attributes and link attributes.
 
-    Before the content goes, a retrieval span gets its read-side item identity (ids and text
+    Before the content goes, a retrieval span gets its read-side item identity (keyed ids and text
     hashes, see `ctxflow_otel.retrieval`).
 
     The status code is kept; its description is removed and its length in bytes goes to
-    `CUSTODY_STATUS_DESCRIPTION_LEN`. The span name is not touched. Every other field is kept.
-    The dropped-attributes/events/links counters are not public
-    constructor arguments and are not carried over.
+    `CUSTODY_STATUS_DESCRIPTION_LEN`. The span name and every other field are kept (see
+    `rebuild_span`).
     """
+    return _redacted(span, hmac_key, span.resource)
+
+
+def _redacted(span: ReadableSpan, hmac_key: bytes | None, resource: Resource) -> ReadableSpan:
     attributes = redact_attributes(span.attributes or {}, hmac_key)
-    try:
-        attributes.update(item_identity(span.attributes or {}, hmac_key))
-    except Exception as exc:  # identity is an addition: never lose the span for it
-        if not _identity_warned:
-            _identity_warned.append(True)
-            _log.warning(
-                "read-side item identity failed on a span (%s, logged once)", type(exc).__name__
-            )
+    with_item_identity(attributes, span.attributes or {}, Hashing(hmac_key, custody=True))
     events = _redact_events(span.events, hmac_key)
     links = _redact_links(span.links, hmac_key)
     if hmac_key and _keeps_ids(attributes, events, links):
@@ -197,55 +191,17 @@ def redact_span(span: ReadableSpan, hmac_key: bytes | None) -> ReadableSpan:
             status.description.encode("utf-8", "surrogatepass")
         )
         status = Status(status.status_code)
-    return ReadableSpan(
-        name=span.name,
-        context=span.get_span_context(),
-        parent=span.parent,
-        resource=span.resource,
-        attributes=attributes,
-        events=events,
-        links=links,
-        kind=span.kind,
-        status=status,
-        start_time=span.start_time,
-        end_time=span.end_time,
-        instrumentation_scope=span.instrumentation_scope,
-    )
+    return rebuild_span(span, attributes, events, links, status, resource)
 
 
-class CustodySpanExporter(SpanExporter):
-    """Redacts every span, then hands it to `inner`. Fails closed: a failing span is dropped."""
+class CustodySpanExporter(RebuildingSpanExporter):
+    """`CTXFLOW_CUSTODY=on`: redacts every span, then hands it to `inner`. Fails closed: a failing
+    span is dropped. Declares `ctxflow.custody.mode=on` on the resource.
+    """
 
     def __init__(self, inner: SpanExporter, hmac_key: bytes | None = None) -> None:
-        self._inner = inner
+        super().__init__(inner, CustodyMode.ON)
         self._hmac_key = hmac_key or None
-        self._warned = False
-        self._dropped = 0
 
-    @property
-    def dropped_spans(self) -> int:
-        """Number of spans dropped because the custody failed on them."""
-        return self._dropped
-
-    def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
-        safe: list[ReadableSpan] = []
-        for span in spans:
-            try:
-                safe.append(redact_span(span, self._hmac_key))
-            except Exception:
-                self._dropped += 1
-                if not self._warned:
-                    self._warned = True
-                    _log.exception("custody failed on a span; dropping it (logged once)")
-        if not safe:
-            return SpanExportResult.SUCCESS if not spans else SpanExportResult.FAILURE
-        result = self._inner.export(safe)
-        if len(safe) < len(spans):
-            return SpanExportResult.FAILURE
-        return result
-
-    def shutdown(self) -> None:
-        self._inner.shutdown()
-
-    def force_flush(self, timeout_millis: int = 30000) -> bool:
-        return self._inner.force_flush(timeout_millis)
+    def rebuild(self, span: ReadableSpan, resource: Resource) -> ReadableSpan:
+        return _redacted(span, self._hmac_key, resource)

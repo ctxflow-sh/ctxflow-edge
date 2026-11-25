@@ -2,7 +2,9 @@
 
 Measured on the retrieval span itself, which holds what the vector store returned: reranker,
 compressor and snippet steps run after it and have their own spans (`reranker.output_documents`,
-which this module never reads). Only the id and the hash leave the process, the text does not.
+which this module never reads). With custody only the id and the hash leave the process, the text
+does not; without custody (ADR-014) the text leaves too, and the id and the hash are what the core
+joins on.
 """
 
 import json
@@ -16,7 +18,7 @@ from ctxflow_semconv import (
 )
 from opentelemetry.util.types import AnyValue, AttributeValue
 
-from ctxflow_otel.text import as_id, id_hash, text_hash
+from ctxflow_otel.text import Hashing, as_id
 
 __all__ = ["item_identity"]
 
@@ -61,27 +63,25 @@ def _genai(raw: AnyValue) -> list[tuple[str, str | None]]:
     ]
 
 
-def item_identity(
-    attrs: Mapping[str, AnyValue], hmac_key: bytes | None
-) -> dict[str, AttributeValue]:
+def item_identity(attrs: Mapping[str, AnyValue], hashing: Hashing) -> dict[str, AttributeValue]:
     """The `ctxflow.retrieval.item_*` attributes of a span, or `{}` if it returned no items.
 
-    Per item, in order: the keyed pseudonym of its id (`""` if none), the keyed hash of its
-    normalized text (`""` if none) and whether it is verifiable (it has either). Without `hmac_key`
-    every id is `""`, `item_hashes` is left out and no item is verifiable. A span
-    that already carries `ctxflow.retrieval.item_ids` is left as it is.
+    Per item, in order: its id as `hashing` exports it (`""` if none), the hash of its normalized
+    text (`""` if none) and whether it is verifiable (it has either). With custody and without a
+    key every id is `""`, `item_hashes` is left out and no item is verifiable. A span that already
+    carries `ctxflow.retrieval.item_ids` is left as it is.
     """
     if RETRIEVAL_ITEM_IDS in attrs:
         return {}
     items = _indexed(attrs) or _genai(attrs.get(_GENAI_KEY))
     if not items:
         return {}
-    ids = [id_hash(item_id, hmac_key) or "" for item_id, _ in items]
-    hashes = [(text_hash(text, hmac_key) or "") if text else "" for _, text in items]
+    ids = [hashing.item_id(item_id) for item_id, _ in items]
+    hashes = [hashing.text(text) for _, text in items]
     out: dict[str, AttributeValue] = {
-        RETRIEVAL_ITEM_IDS: ids,  # one entry per document; `""` for all without a key
+        RETRIEVAL_ITEM_IDS: ids,  # one entry per document; `""` for all when none may leave
         RETRIEVAL_ITEM_VERIFIABLE: [bool(i) or bool(h) for i, h in zip(ids, hashes, strict=True)],
     }
-    if hmac_key:  # text hashes are keyed too: none without the key
+    if hashing.exports:  # with custody, text hashes are keyed too: none without the key
         out[RETRIEVAL_ITEM_HASHES] = hashes
     return out
