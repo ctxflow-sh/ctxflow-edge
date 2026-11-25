@@ -123,6 +123,8 @@ from ctxflow_otel.ingest.common import (
     ingest_span,
     ingest_tracer,
     is_random_id,
+    own_label,
+    own_source_hash,
     relative_source,
     set_chunks,
     set_parse_chars,
@@ -305,8 +307,8 @@ def _doc_meta(node: BaseNode, parent: BaseNode | None) -> Mapping[str, Any]:
 def _source_id(node: BaseNode, doc_meta: Mapping[str, Any], ref: str) -> str:
     """The C1 `source_id` of a chunk (see the module docstring for the precedence)."""
     for meta in (node.metadata, doc_meta):
-        if value := meta.get(SOURCE_ID):
-            return str(value)
+        if value := own_label(meta.get(SOURCE_ID)):
+            return value
     for meta in (node.metadata, doc_meta):
         if relative := relative_source(meta.get("file_path")):
             return relative
@@ -396,7 +398,7 @@ def stamp_chunks(
             todo.append(node)
             continue
         ref = node.ref_doc_id or node.node_id
-        expected = _doc_meta(node, parents.get(ref)).get(SOURCE_VERSION) or version
+        expected = own_label(_doc_meta(node, parents.get(ref)).get(SOURCE_VERSION)) or version
         upgrade = deterministic and node.metadata.get(ID_MODE) != mode.value
         if upgrade or (expected and node.metadata.get(SOURCE_VERSION) != expected):
             todo.append(node)
@@ -422,11 +424,12 @@ def stamp_chunks(
                 "Set `ctxflow.source_id` in the metadata, `CTXFLOW_SOURCE_ROOT` or `id_=`",
                 ref,
             )
-        # the chunk's own value is the one stamped before (restamp): kept, so it stays the same
+        # the chunk's own value is the one stamped before (restamp): kept, so it stays the same;
+        # with the key only if this process computed it (`own_source_hash`), else recomputed
         given = (
-            group[0].metadata.get(SOURCE_HASH)
-            or prior.get(ref, {}).get(SOURCE_HASH)
-            or dmeta.get(SOURCE_HASH)
+            own_source_hash(group[0].metadata.get(SOURCE_HASH))
+            or own_source_hash(prior.get(ref, {}).get(SOURCE_HASH))
+            or own_source_hash(dmeta.get(SOURCE_HASH))
         )
         text = parent.get_content() if parent else "\n".join(n.get_content() for n in group)
         source_ids[ref], hashes[ref] = sid, str(given or source_hash(text) or "")
@@ -445,8 +448,8 @@ def stamp_chunks(
                 fresh and node.metadata.get(ID_MODE) == IdMode.DETERMINISTIC.value
             )
             node_mode = IdMode.DETERMINISTIC if det else IdMode.DEFAULT
-            carried = None if fresh else known.get(SOURCE_VERSION)
-            explicit = carried or metas[ref].get(SOURCE_VERSION) or version
+            carried = None if fresh else own_label(known.get(SOURCE_VERSION))
+            explicit = carried or own_label(metas[ref].get(SOURCE_VERSION)) or version
             if not explicit:
                 warn_unversioned(sid)
             ver = str(explicit or fallback[sid])

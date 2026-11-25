@@ -140,8 +140,9 @@ def test_unstructured_parse_and_chunks_share_the_version(
 
 def test_docling_label_is_the_llamaindex_chunk_label(spans: InMemorySpanExporter) -> None:
     """A Docling-read single-page document without a version gets the label its chunks get."""
-    digest = "ab" * 32
-    document = Document(text=TEXT, metadata={SOURCE_ID: "kb/a.md", SOURCE_HASH: digest})
+    digest = source_hash(TEXT) or ""  # computed in this process, as Docling does
+    metadata = {SOURCE_ID: "kb/a.md", **({SOURCE_HASH: digest} if digest else {})}
+    document = Document(text=TEXT, metadata=metadata)
     IngestionPipeline(transformations=[SentenceSplitter(chunk_size=64, chunk_overlap=8)]).run(
         documents=[document]
     )

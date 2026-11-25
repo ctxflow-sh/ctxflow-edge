@@ -39,7 +39,7 @@ from ctxflow_otel.export import (
     rekey_content_hashes,
     with_item_identity,
 )
-from ctxflow_otel.seal import own_span, seal_ids, seal_span
+from ctxflow_otel.seal import seal_ids, seal_span
 from ctxflow_otel.text import Hashing, as_id, id_hash
 
 __all__ = ["CustodySpanExporter", "redact_attributes", "redact_span"]
@@ -188,8 +188,7 @@ def redact_span(
     keyed = Hashing(hmac_key, custody=True)
     with_item_identity(attributes, span.attributes or {}, keyed)
     rekey_content_hashes(attributes, span.attributes or {}, keyed, False)
-    if not own_span(span):
-        seal_ids(attributes, span.attributes or {}, hmac_key)
+    seal_ids(attributes, hmac_key)
     events, links = seal_span(
         span,
         attributes,

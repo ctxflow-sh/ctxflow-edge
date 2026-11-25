@@ -83,6 +83,8 @@ from ctxflow_otel.ingest.common import (
     current_source_version,
     ingest_span,
     is_random_id,
+    own_label,
+    own_source_hash,
     relative_source,
     set_chunks,
     set_parse_chars,
@@ -358,8 +360,8 @@ def _split_by_source(
 
 def _version_for(inputs: Sequence[Element], source_id: str, source_hash: str) -> str:
     for element in inputs:
-        if value := getattr(element.metadata, SOURCE_VERSION, None):
-            return str(value)
+        if value := own_label(getattr(element.metadata, SOURCE_VERSION, None)):
+            return value
     explicit = current_source_version()
     if explicit:
         return explicit
@@ -408,7 +410,7 @@ def stamp_chunks(
             source_id,
         )
     document_hash = next(
-        (str(h) for e in inputs if (h := getattr(e.metadata, SOURCE_HASH, None))),
+        (h for e in inputs if (h := own_source_hash(getattr(e.metadata, SOURCE_HASH, None)))),
         parsing.source_hash if parsing and parsing.source_hash else fallback_hash,
     )
     version = _version_for(inputs, source_id, document_hash)

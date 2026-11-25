@@ -12,7 +12,9 @@ the vectors in `ctxflow-semconv` (`text-hash.json`, `source-hash.json`).
 import hashlib
 import hmac
 import re
+import threading
 import unicodedata
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Final, Protocol
 
@@ -24,6 +26,8 @@ __all__ = [
     "normalize_text",
     "plain_text_hash",
     "text_hash",
+    "vouch",
+    "vouched",
 ]
 
 # Unicode `White_Space` as an explicit class: `\s` differs between regex engines (Go's is ASCII).
@@ -67,6 +71,32 @@ def id_hash(item_id: str, key: bytes | None) -> str | None:
     return hmac.new(key, item_id.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
 
 
+# Keyed values this process computed (ids, hashes, labels): the only ones the SDK vouches for when
+# it marks a span keyed (see `ctxflow_otel.seal`). Bounded: the oldest go first.
+_VOUCHED: OrderedDict[str, None] = OrderedDict()
+_VOUCHED_MAX: Final = 262_144
+_VOUCHED_LOCK = threading.Lock()
+
+
+def vouch(value: str) -> str:
+    """Remember `value` as a keyed value computed in this process; returns it."""
+    if value:
+        with _VOUCHED_LOCK:
+            _VOUCHED[value] = None
+            _VOUCHED.move_to_end(value)
+            while len(_VOUCHED) > _VOUCHED_MAX:
+                _VOUCHED.popitem(last=False)
+    return value
+
+
+def vouched(value: object) -> bool:
+    """True if `value` is a keyed value this process computed (see `vouch`)."""
+    if not isinstance(value, str) or not value:
+        return False
+    with _VOUCHED_LOCK:
+        return value in _VOUCHED
+
+
 def plain_text_hash(text: str) -> str | None:
     """sha256 (hex) of the UTF-8 bytes of `normalize_text(text)`; None if nothing is left."""
     normalized = normalize_text(text)
@@ -108,14 +138,14 @@ class Hashing:
         item_id = as_id(value)
         if not self.custody:
             return item_id
-        return id_hash(item_id, self.key) or ""
+        return vouch(id_hash(item_id, self.key) or "")
 
     def text(self, text: str | None) -> str:
         """The exported hash of a chunk text (normalized); `""` if there is none."""
         if not text:
             return ""
         if self.key or self.custody:
-            return text_hash(text, self.key) or ""
+            return vouch(text_hash(text, self.key) or "")
         return plain_text_hash(text) or ""
 
     def digest(self) -> Digest | None:
@@ -130,7 +160,7 @@ class Hashing:
         if digest is None:
             return None
         digest.update(data.encode("utf-8", "surrogatepass") if isinstance(data, str) else data)
-        return digest.hexdigest()
+        return vouch(digest.hexdigest()) if self.key else digest.hexdigest()
 
 
 def as_id(value: object) -> str:

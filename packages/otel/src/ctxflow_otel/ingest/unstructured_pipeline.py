@@ -54,8 +54,12 @@ from ctxflow_otel.ingest.common import (
     ChunkSource,
     chunk_text_hashes,
     ingest_span,
+    own_label,
+    own_source_hash,
     set_chunks,
+    source_hash,
     source_hash_file,
+    unversioned_label,
 )
 from ctxflow_otel.ingest.unstructured import (
     Identity,
@@ -104,8 +108,12 @@ def _stamped_from_dicts(items: Sequence[Mapping[str, Any]]) -> list[Stamped]:
     out: list[Stamped] = []
     for source_id, rows in groups.items():
         meta = _c1(rows[0])
-        source = ChunkSource(source_id, meta.get(SOURCE_VERSION, ""), meta.get(SOURCE_HASH, ""))
         stored = [r for r in rows if r.get("element_id")]
+        digest = own_source_hash(meta.get(SOURCE_HASH)) or source_hash(
+            "\n".join(str(r.get("text") or "") for r in rows)
+        )
+        version = own_label(meta.get(SOURCE_VERSION)) or unversioned_label([digest or ""])
+        source = ChunkSource(source_id, version, digest or "")
         ids = [str(r["element_id"]) for r in stored]
         hashes = chunk_text_hashes(r.get("text") for r in stored)
         out.append(Stamped(source, meta.get(CHUNKER_VERSION, ""), ids, hashes))

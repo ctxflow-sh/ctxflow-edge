@@ -8,6 +8,7 @@ custody filters content keys anyway). Ids and hashes follow the custody mode (`h
 import hashlib
 import logging
 import os
+import re
 import threading
 import uuid
 from collections.abc import Iterable, Iterator, Sequence
@@ -40,7 +41,7 @@ from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel.config import custody_mode
 from ctxflow_otel.distro import installed
-from ctxflow_otel.text import Hashing
+from ctxflow_otel.text import Hashing, vouch, vouched
 
 __all__ = [
     "NAMESPACE",
@@ -56,6 +57,8 @@ __all__ = [
     "ingest_tracer",
     "relative_source",
     "hashing",
+    "own_label",
+    "own_source_hash",
     "chunk_text_hashes",
     "set_chunks",
     "content_hash",
@@ -73,6 +76,7 @@ __all__ = [
 
 SOURCE_VERSION_ENV: Final = "CTXFLOW_SOURCE_VERSION"
 SOURCE_ROOT_ENV: Final = "CTXFLOW_SOURCE_ROOT"
+_LABEL: Final = re.compile(r"h:[0-9a-f]{12}")
 NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_DNS, NAMESPACE_NAME)  # ADR-012: seed "ctxflow"
 
 _log = logging.getLogger(__name__)
@@ -114,7 +118,37 @@ def source_hash_file(path: str | Path) -> str | None:
     with open(path, "rb") as handle:
         while block := handle.read(1 << 20):
             digest.update(block)
-    return digest.hexdigest()
+    return vouch(digest.hexdigest()) if hashing().key else digest.hexdigest()
+
+
+def own_source_hash(given: object) -> str | None:
+    """A `source_hash` read from metadata, only when this SDK may use it as its own.
+
+    With the key only a value this process computed (`vouched`): one inherited from an earlier
+    run without the key may be a plain sha256, so the caller recomputes it. With custody and no
+    key none (no hash leaves). With `off` and no key the value as it is.
+    """
+    if not isinstance(given, str) or not given:
+        return None
+    rule = hashing()
+    if rule.key:
+        return given if vouched(given) else None
+    return None if rule.custody else given
+
+
+def own_label(label: object) -> str | None:
+    """A version or source label read from metadata, by the `own_source_hash` rule.
+
+    Only a content-derived label (`h:<12 hex>`) is checked; any other label is the user's own.
+    """
+    if not isinstance(label, str) or not label:
+        return None
+    if not _LABEL.fullmatch(label):
+        return label
+    rule = hashing()
+    if rule.key:
+        return label if vouched(label) else None
+    return None if rule.custody else label
 
 
 def sha256_file(path: str | Path) -> str:
@@ -176,7 +210,8 @@ def chunk_id(source_id: str, source_version: str, chunker_version: str, ordinal:
 
 def fallback_source_version(content_hash: str) -> str:
     """Version label `h:<12 hex>` derived from a content hash (used when no version is known)."""
-    return f"h:{content_hash[:12]}"
+    label = f"h:{content_hash[:12]}"
+    return vouch(label) if vouched(content_hash) else label
 
 
 UNVERSIONED: Final = "unversioned"
@@ -186,7 +221,8 @@ def unversioned_label(page_hashes: Sequence[str]) -> str:
     """`h:<12 hex>` of the page hashes, or `unversioned` without them (custody, no key)."""
     if not page_hashes or not all(page_hashes):
         return UNVERSIONED
-    return fallback_source_version(sha256_hex("|".join(page_hashes)))
+    label = fallback_source_version(sha256_hex("|".join(page_hashes)))
+    return vouch(label) if all(vouched(h) for h in page_hashes) else label
 
 
 def warn_once(key: str, message: str, *args: object) -> None:
@@ -228,7 +264,7 @@ def chunk_metadata(
     }
     if source.source_hash:
         meta[SOURCE_HASH] = source.source_hash
-        if hashing().key:  # keyed: an SDK reading it back keeps it (see `ctxflow_otel.seal`)
+        if hashing().key and vouched(source.source_hash):  # keyed here: kept when read back
             meta[CUSTODY_HASHES] = "hmac"
     if embed_model is not None:
         meta[EMBED_MODEL] = embed_model

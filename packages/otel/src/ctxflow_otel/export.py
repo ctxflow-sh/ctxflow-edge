@@ -28,7 +28,7 @@ from opentelemetry.trace import Link, Status
 from opentelemetry.util.types import AnyValue
 
 from ctxflow_otel.retrieval import item_identity
-from ctxflow_otel.seal import own_span, seal_span
+from ctxflow_otel.seal import seal_ids, seal_span
 from ctxflow_otel.text import Hashing
 
 __all__ = [
@@ -243,8 +243,9 @@ class TextSpanExporter(RebuildingSpanExporter):
         if key:  # the span is marked keyed: everything on it must be (see `seal`)
             events, links = seal_span(span, attributes, events, links, key)
             ours = any(k in SDK_ID_KEYS for k in raw) and not any(is_id_key(k) for k in raw)
-            if self.mode is CustodyMode.COLLECTOR and ours and own_span(span):
-                attributes[CUSTODY_IDS] = KEYED  # keyed by `hashing()` in collector mode
+            if self.mode is CustodyMode.COLLECTOR and ours:
+                seal_ids(attributes, key)  # now all keyed: the collector must not hash them again
+                attributes[CUSTODY_IDS] = KEYED
         mark_hashes(attributes, key)
         parts = SpanParts(attributes, events, links, span.status)
         return rebuild_span(span, parts, resource)
