@@ -52,6 +52,7 @@ ALL_CONTEXTS = ("resource", "scope", *TRACE_CONTEXTS)
 NESTED = r"^.+\{|\[\[|,\["
 STATUS_LEN_KEY = "ctxflow.custody.len.status.description"
 MODE_KEY = "ctxflow.custody.mode"
+APPLIED_KEY = "ctxflow.custody.applied"  # a default collector downstream lets these spans pass
 # The hand-written part of the custody config: the keyed processors and the pipeline order.
 CUSTODY_PROCESSORS = """\
   # In custody the chunk ids of the usage span are pseudonyms under the key (as the SDK with
@@ -389,7 +390,14 @@ def render() -> str:
     ]
     # The custody config did the custody: everything it exports declares it.
     built[POST].append(
-        _group("resource", "propagate", [f'set(resource.attributes["{MODE_KEY}"], "collector")'])
+        _group(
+            "resource",
+            "propagate",
+            [
+                f'set(resource.attributes["{MODE_KEY}"], "collector")',
+                f'set(resource.attributes["{APPLIED_KEY}"], "collector")',
+            ],
+        )
     )
     for name, groups in built.items():
         out += [f"  {name}:", "    trace_statements:", *_render_groups(groups)]

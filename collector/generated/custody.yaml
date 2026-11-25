@@ -8218,6 +8218,7 @@ processors:
         error_mode: propagate
         statements:
           - "set(resource.attributes[\"ctxflow.custody.mode\"], \"collector\")"
+          - "set(resource.attributes[\"ctxflow.custody.applied\"], \"collector\")"
 service:
   pipelines:
     traces:
