@@ -32,7 +32,9 @@ attributes:
   - name: ACTION_PARAMS_HASH
     key: ctxflow.action.params_hash
     type: string
-    brief: sha256 of the canonical action parameters.
+    content_hash: true
+    hash_source: [gen_ai.tool.call.arguments, input.value]
+    brief: "Hash of the action parameters as recorded on the span (`gen_ai.tool.call.arguments` or `input.value`), same rule as ctxflow.data.result_hash."
   - name: ACTION_STATUS
     key: ctxflow.action.status
     type: string

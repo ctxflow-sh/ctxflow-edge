@@ -93,7 +93,7 @@
       "type": "string"
     },
     "ctxflow.action.params_hash": {
-      "description": "sha256 of the canonical action parameters.",
+      "description": "Hash of the action parameters as recorded on the span (`gen_ai.tool.call.arguments` or `input.value`), same rule as ctxflow.data.result_hash.",
       "type": "string"
     },
     "ctxflow.action.status": {
@@ -325,11 +325,11 @@
       "type": "string"
     },
     "ctxflow.data.result_hash": {
-      "description": "sha256 of the canonical result.",
+      "description": "Hash of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim): HMAC-SHA256 under CTXFLOW_HMAC_KEY with a key, plain sha256 with CTXFLOW_CUSTODY=off and no key, not emitted with custody and no key. Compute it with `ctxflow_otel.content_hash`.",
       "type": "string"
     },
     "ctxflow.data.query_hash": {
-      "description": "sha256 of the SQL text or the request line.",
+      "description": "Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same rule as ctxflow.data.result_hash.",
       "type": "string"
     },
     "ctxflow.data.row_count": {

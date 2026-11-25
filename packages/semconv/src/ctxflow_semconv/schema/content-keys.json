@@ -674,9 +674,25 @@
     "ctxflow.usage.used_chunk_ids"
   ],
   "contentHashKeys": [
+    "ctxflow.action.params_hash",
     "ctxflow.chunks.text_hashes",
+    "ctxflow.data.query_hash",
+    "ctxflow.data.result_hash",
     "ctxflow.observe.text_hash",
     "ctxflow.retrieval.item_hashes",
     "ctxflow.source_hash"
-  ]
+  ],
+  "contentHashSources": {
+    "ctxflow.action.params_hash": [
+      "gen_ai.tool.call.arguments",
+      "input.value"
+    ],
+    "ctxflow.data.query_hash": [
+      "db.query.text",
+      "db.statement"
+    ],
+    "ctxflow.data.result_hash": [
+      "output.value"
+    ]
+  }
 }

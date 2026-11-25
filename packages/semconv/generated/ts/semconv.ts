@@ -82,7 +82,7 @@ export const TOOL_NAME = "tool.name";
 /** Destination of an action without content (collection name or recipient domain, never an address). */
 export const ACTION_TARGET = "ctxflow.action.target";
 
-/** sha256 of the canonical action parameters. */
+/** Hash of the action parameters as recorded on the span (`gen_ai.tool.call.arguments` or `input.value`), same rule as ctxflow.data.result_hash. */
 export const ACTION_PARAMS_HASH = "ctxflow.action.params_hash";
 
 /** Outcome of the action (server side). */
@@ -327,10 +327,10 @@ export const DATA_RECORD_VERSIONS = "ctxflow.data.record_versions";
 /** JSON object {id -> HMAC tags of its values}. */
 export const DATA_RECORD_TAGS = "ctxflow.data.record_tags";
 
-/** sha256 of the canonical result. */
+/** Hash of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim): HMAC-SHA256 under CTXFLOW_HMAC_KEY with a key, plain sha256 with CTXFLOW_CUSTODY=off and no key, not emitted with custody and no key. Compute it with `ctxflow_otel.content_hash`. */
 export const DATA_RESULT_HASH = "ctxflow.data.result_hash";
 
-/** sha256 of the SQL text or the request line. */
+/** Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same rule as ctxflow.data.result_hash. */
 export const DATA_QUERY_HASH = "ctxflow.data.query_hash";
 
 /** Rows or resources returned. */

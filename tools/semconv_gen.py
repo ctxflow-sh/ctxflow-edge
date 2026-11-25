@@ -83,6 +83,7 @@ class Attribute:
     ids: bool = False  # holds chunk ids: never in the metadata allow-list
     marker: bool = False  # custody marker (says values are keyed): never in the allow-list
     content_hash: bool = False  # hash of text or document bytes (keyed only under custody)
+    hash_source: tuple[str, ...] = ()  # keys whose text the hash is of, when on the same span
 
 
 @dataclass(frozen=True)
@@ -191,10 +192,30 @@ def _opt_str(obj: dict[str, object], field: str, where: str) -> str | None:
     return _str(obj, field, where) if field in obj else None
 
 
+def _hash_source(obj: dict[str, object], where: str) -> tuple[str, ...]:
+    raw = obj.get("hash_source", [])
+    if not isinstance(raw, list) or not all(isinstance(k, str) and k for k in raw):
+        raise RegistryError(f"{where}: hash_source must be a list of keys")
+    if raw and obj.get("content_hash") is not True:
+        raise RegistryError(f"{where}: hash_source needs content_hash: true")
+    return tuple(raw)
+
+
 def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribute:
     _fields(
         obj,
-        {"name", "key", "type", "brief", "enum", "external", "ids", "marker", "content_hash"},
+        {
+            "name",
+            "key",
+            "type",
+            "brief",
+            "enum",
+            "external",
+            "ids",
+            "marker",
+            "content_hash",
+            "hash_source",
+        },
         where,
     )
     attr = Attribute(
@@ -208,6 +229,7 @@ def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribu
         ids=obj.get("ids") is True,
         marker=obj.get("marker") is True,
         content_hash=obj.get("content_hash") is True,
+        hash_source=_hash_source(obj, where),
     )
     if attr.type not in JSON_TYPES:
         raise RegistryError(f"{where}: unknown type {attr.type!r}")
@@ -425,6 +447,16 @@ def content_hash_keys(sections: list[Section]) -> list[str]:
     return sorted(a.key for sec in sections for a in sec.attributes if a.content_hash)
 
 
+def content_hash_sources(sections: list[Section]) -> dict[str, list[str]]:
+    """Content hashes recomputable from a source key on the same span: key -> source keys."""
+    return {
+        a.key: list(a.hash_source)
+        for sec in sections
+        for a in sorted(sec.attributes, key=lambda x: x.key)
+        if a.hash_source
+    }
+
+
 def filter_allowed(sections: list[Section]) -> tuple[list[str], list[str]]:
     """Keys and key regexes that survive a `filter` entry: our own and external C1 keys."""
     keys: list[str] = []
@@ -543,9 +575,17 @@ def render_python(sections: list[Section], dialects: list[Dialect]) -> str:
         "CONTENT_HASH_KEYS: Final[tuple[str, ...]] = (",
         *(f"    {json.dumps(k)}," for k in content_hash_keys(sections)),
         ")",
+        "# Content hashes of the text of another key on the same span (first one present).",
+        "CONTENT_HASH_SOURCES: Final[dict[str, tuple[str, ...]]] = {",
+        *(
+            f"    {json.dumps(k)}: ({''.join(json.dumps(x) + ', ' for x in v).rstrip()}),"
+            for k, v in sorted(content_hash_sources(sections).items())
+        ),
+        "}",
     ]
     names += [
         "CONTENT_HASH_KEYS",
+        "CONTENT_HASH_SOURCES",
         "CTXFLOW_ID_KEYS",
         "ID_KEY_PATTERNS",
         "ContentKey",
@@ -767,6 +807,7 @@ def render_content_json(sections: list[Section], dialects: list[Dialect], versio
         "filterAllowedKeyPatterns": key_patterns,
         "ctxflowIdKeys": ctxflow_id_keys(sections),
         "contentHashKeys": content_hash_keys(sections),
+        "contentHashSources": dict(sorted(content_hash_sources(sections).items())),
     }
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 

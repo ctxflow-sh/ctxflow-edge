@@ -21,6 +21,7 @@ __all__ = [
     "CHUNKS_IDS",
     "CHUNKS_TEXT_HASHES",
     "CONTENT_HASH_KEYS",
+    "CONTENT_HASH_SOURCES",
     "CTXFLOW_ID_KEYS",
     "CUSTODY_HASHES",
     "CUSTODY_HMAC_PREFIX",
@@ -210,7 +211,8 @@ TOOL_NAME: Final[str] = "tool.name"
 # Destination of an action without content (collection name or recipient domain, never an
 # address).
 ACTION_TARGET: Final[str] = "ctxflow.action.target"
-# sha256 of the canonical action parameters.
+# Hash of the action parameters as recorded on the span (`gen_ai.tool.call.arguments` or
+# `input.value`), same rule as ctxflow.data.result_hash.
 ACTION_PARAMS_HASH: Final[str] = "ctxflow.action.params_hash"
 # Outcome of the action (server side).
 ACTION_STATUS: Final[str] = "ctxflow.action.status"
@@ -448,9 +450,13 @@ DATA_RECORD_IDS: Final[str] = "ctxflow.data.record_ids"
 DATA_RECORD_VERSIONS: Final[str] = "ctxflow.data.record_versions"
 # JSON object {id -> HMAC tags of its values}.
 DATA_RECORD_TAGS: Final[str] = "ctxflow.data.record_tags"
-# sha256 of the canonical result.
+# Hash of the result text (`output.value` on the span), normalized as the chunk text hashes
+# (NFC, whitespace runs as one space, trim): HMAC-SHA256 under CTXFLOW_HMAC_KEY with a key,
+# plain sha256 with CTXFLOW_CUSTODY=off and no key, not emitted with custody and no key. Compute
+# it with `ctxflow_otel.content_hash`.
 DATA_RESULT_HASH: Final[str] = "ctxflow.data.result_hash"
-# sha256 of the SQL text or the request line.
+# Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same
+# rule as ctxflow.data.result_hash.
 DATA_QUERY_HASH: Final[str] = "ctxflow.data.query_hash"
 # Rows or resources returned.
 DATA_ROW_COUNT: Final[str] = "ctxflow.data.row_count"
@@ -1126,8 +1132,23 @@ CTXFLOW_ID_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.usage.used_chunk_ids",
 )
 CONTENT_HASH_KEYS: Final[tuple[str, ...]] = (
+    "ctxflow.action.params_hash",
     "ctxflow.chunks.text_hashes",
+    "ctxflow.data.query_hash",
+    "ctxflow.data.result_hash",
     "ctxflow.observe.text_hash",
     "ctxflow.retrieval.item_hashes",
     "ctxflow.source_hash",
 )
+# Content hashes of the text of another key on the same span (first one present).
+CONTENT_HASH_SOURCES: Final[dict[str, tuple[str, ...]]] = {
+    "ctxflow.action.params_hash": (
+        "gen_ai.tool.call.arguments",
+        "input.value",
+    ),
+    "ctxflow.data.query_hash": (
+        "db.query.text",
+        "db.statement",
+    ),
+    "ctxflow.data.result_hash": ("output.value",),
+}

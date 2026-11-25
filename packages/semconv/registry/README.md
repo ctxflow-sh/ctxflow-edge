@@ -7,14 +7,14 @@ Every file has the same optional sections:
 
 | Section | Entry | Generates |
 |---|---|---|
-| `attributes` | `name`, `key`, `type`, `brief`, optional `enum`, `external`, `ids`, `marker`, `content_hash` | constant + JSON Schema property |
+| `attributes` | `name`, `key`, `type`, `brief`, optional `enum`, `external`, `ids`, `marker`, `content_hash`, `hash_source` | constant + JSON Schema property |
 | `templates` | same as `attributes`; `key` has an `{i}` placeholder | constant + JSON Schema pattern |
 | `values` | `name`, `value`, `brief` | constant (attribute values, header names, seeds) |
 | `spans` | `name`, `value`, `brief` | constant (span names; `{name}` placeholder allowed) |
 | `enums` | `name`, `brief`, `members` (`name`, `value`, `brief`) | `StrEnum` / TS `as const` object |
 
 - `type`: `string`, `int`, `double`, `bool`, `string[]`, `double[]`.
-- `ids: true`: the attribute holds chunk ids (generated `CTXFLOW_ID_KEYS` / `ctxflowIdKeys`); `marker: true`: a custody marker; `content_hash: true`: a hash of text or document bytes (`CONTENT_HASH_KEYS` / `contentHashKeys`). None of the `ids` or `marker` keys is allowed in document metadata. The custody collector pseudonymizes `ids` keys and keeps `content_hash` keys only when the SDK marked them keyed.
+- `ids: true`: the attribute holds chunk ids (generated `CTXFLOW_ID_KEYS` / `ctxflowIdKeys`); `marker: true`: a custody marker; `content_hash: true`: a hash of text or document bytes (`CONTENT_HASH_KEYS` / `contentHashKeys`). None of the `ids` or `marker` keys is allowed in document metadata. `hash_source` (with `content_hash`) lists the keys whose text the hash is of, when on the same span (generated `CONTENT_HASH_SOURCES` / `contentHashSources`). The custody collector pseudonymizes `ids` keys and keeps `content_hash` keys only when the SDK marked them keyed; otherwise it recomputes them from their source text or drops them.
 - `external`: the convention that owns the key (`openinference`, `otel-genai`, `n8n`). Keys without
   it use the `ctxflow.` prefix (ADR-012).
 - `name` is the constant name in Python and TS. Keep the names of the spike's `contracts.py`.
