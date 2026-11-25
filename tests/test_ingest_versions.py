@@ -6,10 +6,12 @@ LlamaIndex chunk label for a document read through it.
 """
 
 import hashlib
+import inspect
 import json
 import os
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -40,13 +42,19 @@ from ctxflow_semconv import (  # noqa: E402
     SOURCE_ID,
     SOURCE_VERSION,
 )
-from llama_index.core import Document  # noqa: E402
+from llama_index.core import Document, VectorStoreIndex  # noqa: E402
+from llama_index.core.embeddings import MockEmbedding  # noqa: E402
 from llama_index.core.ingestion import IngestionPipeline  # noqa: E402
+from llama_index.core.instrumentation import get_dispatcher  # type: ignore[attr-defined]  # noqa: E402
+from llama_index.core.instrumentation.span import BaseSpan  # noqa: E402
+from llama_index.core.instrumentation.span_handlers import BaseSpanHandler  # noqa: E402
 from llama_index.core.node_parser import SentenceSplitter  # noqa: E402
+from opentelemetry import context, trace  # noqa: E402
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor  # noqa: E402
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (  # noqa: E402
     InMemorySpanExporter,
 )
+from pydantic import PrivateAttr  # noqa: E402
 from unstructured.chunking.title import chunk_by_title  # noqa: E402
 from unstructured.documents.elements import DataSourceMetadata, Element  # noqa: E402
 from unstructured.partition.text import partition_text  # noqa: E402
@@ -250,3 +258,72 @@ def test_no_raw_chunk_id_in_any_exported_attribute(
         assert pseudonym is not None and pseudonym in flat
     else:
         assert CHUNKS_IDS not in flat and ".document.id" not in flat
+
+
+class _AttachingHandler(BaseSpanHandler[BaseSpan]):
+    """What the OpenInference LlamaIndex handler does: make each span current, restore on exit."""
+
+    _tokens: dict[str, Any] = PrivateAttr(default_factory=dict)
+
+    @classmethod
+    def class_name(cls) -> str:
+        """Class name."""
+        return "AttachingHandler"
+
+    def new_span(
+        self,
+        id_: str,
+        bound_args: inspect.BoundArguments,
+        instance: Any | None = None,
+        parent_span_id: str | None = None,
+        tags: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> BaseSpan | None:
+        """Start a span and make it the current one."""
+        span = PROVIDER.get_tracer("oi").start_span(id_.split("-", 1)[0])
+        self._tokens[id_] = (span, context.attach(trace.set_span_in_context(span)))
+        return None
+
+    def prepare_to_exit_span(
+        self,
+        id_: str,
+        bound_args: inspect.BoundArguments,
+        instance: Any | None = None,
+        result: Any | None = None,
+        **kwargs: Any,
+    ) -> BaseSpan | None:
+        """Restore the context and end the span."""
+        span, token = self._tokens.pop(id_, (None, None))
+        if span is not None:
+            context.detach(token)
+            span.end()
+        return None
+
+    def prepare_to_drop_span(
+        self,
+        id_: str,
+        bound_args: inspect.BoundArguments,
+        instance: Any | None = None,
+        err: BaseException | None = None,
+        **kwargs: Any,
+    ) -> BaseSpan | None:
+        """Same as on exit."""
+        return self.prepare_to_exit_span(id_, bound_args)
+
+
+def test_our_spans_never_stay_the_current_span_next_to_another_handler(
+    spans: InMemorySpanExporter,
+) -> None:
+    """A second handler that attaches and detaches in the same order leaves no span current."""
+    handler = _AttachingHandler()
+    get_dispatcher().add_span_handler(handler)
+    try:
+        document = Document(text=TEXT * 5, metadata={SOURCE_ID: "kb/a.md"})
+        VectorStoreIndex.from_documents([document], embed_model=MockEmbedding(embed_dim=8))
+        pipeline = IngestionPipeline(
+            transformations=[SentenceSplitter(chunk_size=64, chunk_overlap=8)]
+        )
+        pipeline.run(documents=[document])
+    finally:
+        get_dispatcher().span_handlers.remove(handler)
+    assert not trace.get_current_span().get_span_context().is_valid
