@@ -80,7 +80,7 @@ class Attribute:
     enum: str | None
     external: str | None
     template: bool
-    ids: bool = False  # the value holds chunk ids: never in the metadata allow-list
+    ids: bool = False  # holds chunk ids or marks them keyed: never in the metadata allow-list
 
 
 @dataclass(frozen=True)

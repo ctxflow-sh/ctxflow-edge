@@ -38,7 +38,7 @@ from opentelemetry.trace import Span, Tracer
 from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel.distro import installed
-from ctxflow_otel.text import id_hash, text_hash
+from ctxflow_otel.text import as_id, id_hash, text_hash
 
 __all__ = [
     "NAMESPACE",
@@ -294,7 +294,7 @@ def set_chunks(span: Span, ids: Sequence[str], hashes: Sequence[str] | None = No
     key = hmac_key()
     if key is None:
         return
-    span.set_attribute(CHUNKS_IDS, [id_hash(i, key) or "" for i in ids])
+    span.set_attribute(CHUNKS_IDS, [id_hash(as_id(i), key) or "" for i in ids])
     if hashes is not None and len(hashes) == len(ids) and any(hashes):
         span.set_attribute(CHUNKS_TEXT_HASHES, list(hashes))
 

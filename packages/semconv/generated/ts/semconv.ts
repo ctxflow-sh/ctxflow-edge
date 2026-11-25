@@ -144,7 +144,7 @@ export type ActionStatus = (typeof ActionStatus)[keyof typeof ActionStatus];
 
 // --- C4: Index observer events ---
 
-/** Read-side item identity (ADR-013): the pseudonym (HMAC-SHA256 hex under the customer key CTXFLOW_HMAC_KEY, of the id exactly as the vector store holds it) of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same pseudonym as ctxflow.chunks.ids. An empty string where the item had no id. Not emitted without a key: items are then not verifiable. */
+/** Read-side item identity (ADR-013): the pseudonym (HMAC-SHA256 hex under the customer key CTXFLOW_HMAC_KEY, of the id exactly as the vector store holds it) of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same pseudonym as ctxflow.chunks.ids. An empty string where the item had no id; without a key it is a list of empty strings, one per document, and every item is not verifiable. */
 export const RETRIEVAL_ITEM_IDS = "ctxflow.retrieval.item_ids";
 
 /** HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes with the same key. An empty string where the item had no text. Not emitted without a key: items are then verifiable by id only. */
@@ -631,7 +631,6 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.chunker_version",
   "ctxflow.chunks.count",
   "ctxflow.chunks.text_hashes",
-  "ctxflow.custody.ids",
   "ctxflow.custody.len.status.description",
   "ctxflow.data.kind",
   "ctxflow.data.query_hash",
