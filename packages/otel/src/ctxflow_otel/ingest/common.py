@@ -94,7 +94,7 @@ def sha256_hex(data: bytes | str | memoryview) -> str:
 
 
 def source_hash(data: bytes | str) -> str | None:
-    """`ctxflow.source_hash`: HMAC-SHA256 hex of the document bytes as they are; None without a key."""
+    """`ctxflow.source_hash`: HMAC-SHA256 hex of the bytes of a document, or None (no key)."""
     key = hmac_key()
     if key is None:
         return None

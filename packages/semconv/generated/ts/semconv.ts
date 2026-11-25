@@ -10,7 +10,7 @@ export const SOURCE_ID = "ctxflow.source_id";
 /** Version in which the current content of the document first appeared. */
 export const SOURCE_VERSION = "ctxflow.source_version";
 
-/** sha256 of the original document. */
+/** HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the original document bytes as they are (no normalization). Not emitted without a key. */
 export const SOURCE_HASH = "ctxflow.source_hash";
 
 /** Parser and splitter with their settings, e.g. docling-<ver>/llamaindex-<splitter>-<size>-<overlap>. */
