@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"go.opentelemetry.io/collector/config/configopaque"
 )
 
 // Config of the usage processor. Zero values are not defaults: use createDefaultConfig.
@@ -18,6 +20,9 @@ type Config struct {
 	IdleTimeout time.Duration `mapstructure:"idle_timeout"`
 	// TTL is the longest a trace without a root is held; it is then dropped, never scored.
 	TTL time.Duration `mapstructure:"ttl"`
+	// HMACKey is the customer key (CTXFLOW_HMAC_KEY). The chunk ids of the usage span are keyed
+	// pseudonyms under it; without a key no usage span is emitted (as in the SDK).
+	HMACKey configopaque.String `mapstructure:"hmac_key"`
 	// MaxTraces, MaxBytes and MaxTraceBytes bound the buffer (traces, total and per trace).
 	MaxTraces     int `mapstructure:"max_traces"`
 	MaxBytes      int `mapstructure:"max_bytes"`

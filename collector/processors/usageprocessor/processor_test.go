@@ -14,6 +14,7 @@ import (
 )
 
 const (
+	testKey    = "ctxflow-test-hmac-key"
 	answerText = "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
 	docText    = "Refunds are accepted within 30 days of purchase with the original receipt."
 )
@@ -26,6 +27,7 @@ type harness struct {
 
 func newHarness(mutate func(*Config)) *harness {
 	cfg := createDefaultConfig().(*Config)
+	cfg.HMACKey = testKey
 	if mutate != nil {
 		mutate(cfg)
 	}
@@ -251,5 +253,14 @@ func TestConfigValidate(t *testing.T) {
 				t.Fatalf("error %v does not mention %q", err, c.want)
 			}
 		})
+	}
+}
+
+// Without a key no chunk id may leave, so no scored usage span is emitted (as in the SDK).
+func TestNoUsageSpanWithoutKey(t *testing.T) {
+	h := newHarness(func(c *Config) { c.HMACKey = "" })
+	h.send(t, turn(1, "x", nil))
+	if got := h.settle(); len(got) != 0 {
+		t.Fatalf("%d usage spans emitted without a key", len(got))
 	}
 }

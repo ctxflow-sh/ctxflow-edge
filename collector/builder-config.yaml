@@ -19,6 +19,10 @@ processors:
   # ctxflow usage processor (our code, in this repo): scores usage of third-party instrumentation (ADR-013).
   - gomod: github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor v0.2.0
     path: ./processors/usageprocessor
+  # Same module, second component: pseudonymizes chunk ids in place (custody of ids, ADR-013).
+  - gomod: github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor v0.2.0
+    import: github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor/idprocessor
+    path: ./processors/usageprocessor
 
 exporters:
   - gomod: go.opentelemetry.io/collector/exporter/otlphttpexporter v0.165.0

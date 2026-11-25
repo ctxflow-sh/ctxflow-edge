@@ -325,6 +325,7 @@ func TestUsageTurnVectorsProcessor(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			cfg := createDefaultConfig().(*Config)
 			cfg.Threshold = c.threshold(f.DefaultThreshold)
+			cfg.HMACKey = testKey
 			next := &sink{}
 			p := newUsageProcessor(processor.Settings{TelemetrySettings: component.TelemetrySettings{Logger: zap.NewNop()}}, cfg, next)
 			now := time.Now()
@@ -388,16 +389,49 @@ func TestUsageTurnVectorsProcessor(t *testing.T) {
 				t.Errorf("status %v with complete=%v", s.Status().Code(), got.Complete)
 			}
 			want := *c.Expected
-			if want.ChunkIDs == nil {
-				want.ChunkIDs = []string{}
-			}
-			if want.UsedChunkIDs == nil {
-				want.UsedChunkIDs = []string{}
-			}
+			want.ChunkIDs = pseudonyms(want.ChunkIDs)
+			want.UsedChunkIDs = pseudonyms(want.UsedChunkIDs)
 			if want.Scores == nil {
 				want.Scores = []float64{}
 			}
 			want.check(t, got)
 		})
+	}
+}
+
+// pseudonyms maps ids to their keyed pseudonyms (the usage span never carries a raw id).
+func pseudonyms(ids []string) []string {
+	out := []string{}
+	for _, id := range ids {
+		out = append(out, Pseudonym(id, []byte(testKey)))
+	}
+	return out
+}
+
+type pseudonymFile struct {
+	Pseudonym struct {
+		Key       string  `json:"key"`
+		NoKeyHash *string `json:"no_key_hash"`
+		Cases     []struct {
+			ID   string `json:"id"`
+			Hash string `json:"hash"`
+		} `json:"cases"`
+	} `json:"pseudonym"`
+}
+
+// TestChunkIDPseudonymVectors: the pseudonym of an id is the same HMAC the SDK computes.
+func TestChunkIDPseudonymVectors(t *testing.T) {
+	var f pseudonymFile
+	load(t, "chunk-id.json", &f)
+	if f.Pseudonym.Key != testKey || len(f.Pseudonym.Cases) == 0 {
+		t.Fatalf("unexpected vector header: %+v", f.Pseudonym)
+	}
+	for _, c := range f.Pseudonym.Cases {
+		if got := Pseudonym(c.ID, []byte(f.Pseudonym.Key)); got != c.Hash {
+			t.Errorf("%q: got %s, want %s", c.ID, got, c.Hash)
+		}
+	}
+	if f.Pseudonym.NoKeyHash != nil || Pseudonym("any-id", nil) != "" {
+		t.Error("without a key there is no pseudonym")
 	}
 }

@@ -98,6 +98,9 @@ func (p *usageProcessor) Capabilities() consumer.Capabilities {
 // Start launches the sweeper that scores the traces that settled.
 func (p *usageProcessor) Start(context.Context, component.Host) error {
 	p.started = true
+	if len(p.cfg.HMACKey) == 0 && p.cfg.Enabled {
+		p.logger.Warn("usage: no hmac_key (CTXFLOW_HMAC_KEY): chunk ids cannot be pseudonymized, so no usage span is emitted")
+	}
 	go p.run()
 	return nil
 }
@@ -288,6 +291,7 @@ func (p *usageProcessor) emit(ctx context.Context, batches []ptrace.Traces) {
 func (p *usageProcessor) build(r readyTrace) (ptrace.Traces, bool) {
 	st := r.state
 	usage := Evaluate(st.id, st.records, r.root, p.cfg.Threshold, st.truncated)
+	key := []byte(p.cfg.HMACKey)
 	if no := NotEvaluatedNoText(st.id, st.records, r.root, usage); no != nil {
 		p.mNotEvaluated.Add(p.ctx, 1)
 		return newSpan(st.id, no.Anchor, st.resource, no.Identity, func(a pcommon.Map) {
@@ -295,8 +299,8 @@ func (p *usageProcessor) build(r readyTrace) (ptrace.Traces, bool) {
 			a.PutInt(attrSkippedItems, int64(no.SkippedItems))
 		}, ""), true
 	}
-	if usage == nil {
-		return ptrace.Traces{}, false
+	if usage == nil || len(key) == 0 {
+		return ptrace.Traces{}, false // no key: no chunk id may leave, so no usage span
 	}
 	status := ""
 	if !usage.Complete {
@@ -308,10 +312,10 @@ func (p *usageProcessor) build(r readyTrace) (ptrace.Traces, bool) {
 		scores := a.PutEmptySlice(attrScores)
 		used := a.PutEmptySlice(attrUsedChunkIDs)
 		for _, it := range usage.Items {
-			ids.AppendEmpty().SetStr(it.ID)
+			ids.AppendEmpty().SetStr(Pseudonym(it.ID, key))
 			scores.AppendEmpty().SetDouble(it.Score)
 			if it.Used {
-				used.AppendEmpty().SetStr(it.ID)
+				used.AppendEmpty().SetStr(Pseudonym(it.ID, key))
 			}
 		}
 		a.PutStr(attrMethod, Method)
