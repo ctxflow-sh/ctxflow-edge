@@ -154,7 +154,7 @@ def redact_span(span: ReadableSpan, hmac_key: bytes | None) -> ReadableSpan:
     """
     attributes = redact_attributes(span.attributes or {}, hmac_key)
     try:
-        attributes.update(item_identity(span.attributes or {}))
+        attributes.update(item_identity(span.attributes or {}, hmac_key))
     except Exception as exc:  # identity is an addition: never lose the span for it
         if not _identity_warned:
             _identity_warned.append(True)

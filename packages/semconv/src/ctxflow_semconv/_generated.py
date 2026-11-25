@@ -155,9 +155,10 @@ PARSE_CHARS: Final[str] = "ctxflow.parse.chars"
 CHUNKS_COUNT: Final[str] = "ctxflow.chunks.count"
 # Ids of the chunks a step produced or wrote.
 CHUNKS_IDS: Final[str] = "ctxflow.chunks.ids"
-# Write-side chunk identity (ADR-013): sha256 hex of the normalized text of each chunk as stored
-# (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space,
-# trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text.
+# Write-side chunk identity (ADR-013): HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY,
+# of the normalized text of each chunk as stored (the same hash as
+# ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as
+# ctxflow.chunks.ids. An empty string where the chunk has no text. Not emitted without a key.
 CHUNKS_TEXT_HASHES: Final[str] = "ctxflow.chunks.text_hashes"
 # Skip reason when the source hash is already indexed.
 SKIP_REASON_UNCHANGED_HASH: Final[str] = "unchanged_hash"
@@ -247,9 +248,10 @@ class ActionStatus(StrEnum):
 # order, measured at the retrieval call before any reranker, compressor or snippet. An empty
 # string where the item had no id.
 RETRIEVAL_ITEM_IDS: Final[str] = "ctxflow.retrieval.item_ids"
-# sha256 hex of the normalized text of each returned item (Unicode NFC, whitespace runs as one
-# space, trimmed), same order as the ids; the same hash the write side computes. An empty string
-# where the item had no text.
+# HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each
+# returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the
+# same hash the write side computes with the same key. An empty string where the item had no
+# text. Not emitted without a key: items are then verifiable by id only.
 RETRIEVAL_ITEM_HASHES: Final[str] = "ctxflow.retrieval.item_hashes"
 # Same order as the ids. False for an item with neither an id nor a text (for example a
 # summary): it cannot be checked against the index and counts as neither up to date nor stale.

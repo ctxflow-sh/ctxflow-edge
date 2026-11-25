@@ -70,11 +70,14 @@ def _genai(raw: AnyValue) -> list[tuple[str, str | None]]:
     ]
 
 
-def item_identity(attrs: Mapping[str, AnyValue]) -> dict[str, AttributeValue]:
+def item_identity(
+    attrs: Mapping[str, AnyValue], hmac_key: bytes | None
+) -> dict[str, AttributeValue]:
     """The `ctxflow.retrieval.item_*` attributes of a span, or `{}` if it returned no items.
 
-    Per item, in order: the id (`""` if none), the hash of its normalized text (`""` if none)
-    and whether it is verifiable (it has an id or a text). A span that already carries
+    Per item, in order: the id (`""` if none), the keyed hash of its normalized text (`""` if none)
+    and whether it is verifiable (it has an id or a hash). Without `hmac_key` there are no hashes:
+    `item_hashes` is left out and an item is verifiable by its id only. A span that already carries
     `ctxflow.retrieval.item_ids` is left as it is.
     """
     if RETRIEVAL_ITEM_IDS in attrs:
@@ -82,11 +85,13 @@ def item_identity(attrs: Mapping[str, AnyValue]) -> dict[str, AttributeValue]:
     items = _indexed(attrs) or _genai(attrs.get(_GENAI_KEY))
     if not items:
         return {}
-    hashes = [(text_hash(text) or "") if text else "" for _, text in items]
-    return {
+    hashes = [(text_hash(text, hmac_key) or "") if text else "" for _, text in items]
+    out: dict[str, AttributeValue] = {
         RETRIEVAL_ITEM_IDS: [item_id for item_id, _ in items],
-        RETRIEVAL_ITEM_HASHES: hashes,
         RETRIEVAL_ITEM_VERIFIABLE: [
             bool(i) or bool(h) for (i, _), h in zip(items, hashes, strict=True)
         ],
     }
+    if hmac_key:
+        out[RETRIEVAL_ITEM_HASHES] = hashes
+    return out

@@ -49,6 +49,9 @@ def _ids(cases: list[Case]) -> list[str]:
 SCORE = _cases("usage-score.json")
 TURNS = _cases("usage-turns.json")
 TEXTS = _cases("text-hash.json")
+TEXT_KEY = json.loads(conformance_vectors("text-hash.json").read_text(encoding="utf-8"))[
+    "key"
+].encode()
 
 
 def test_vectors_declare_the_method() -> None:
@@ -189,4 +192,5 @@ def test_processor_emits_the_vector(case: Case) -> None:
 def test_text_hash_vectors(case: Case) -> None:
     """Normalization and sha256 of a chunk text match the vector."""
     assert normalize_text(case["text"]) == case["normalized"]
-    assert text_hash(case["text"]) == case["hash"]
+    assert text_hash(case["text"], TEXT_KEY) == case["hash"]
+    assert text_hash(case["text"], None) is None

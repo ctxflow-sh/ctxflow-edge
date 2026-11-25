@@ -30,7 +30,7 @@ attributes:
   - name: RETRIEVAL_ITEM_HASHES
     key: ctxflow.retrieval.item_hashes
     type: string[]
-    brief: "sha256 hex of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes. An empty string where the item had no text."
+    brief: "HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes with the same key. An empty string where the item had no text. Not emitted without a key: items are then verifiable by id only."
   - name: RETRIEVAL_ITEM_VERIFIABLE
     key: ctxflow.retrieval.item_verifiable
     type: bool[]

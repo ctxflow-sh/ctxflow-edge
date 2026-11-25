@@ -36,6 +36,7 @@ from opentelemetry import trace
 from opentelemetry.trace import Span, Tracer
 from opentelemetry.util.types import AttributeValue
 
+from ctxflow_otel.distro import installed
 from ctxflow_otel.text import text_hash
 
 __all__ = [
@@ -51,6 +52,7 @@ __all__ = [
     "ingest_span",
     "ingest_tracer",
     "relative_source",
+    "chunk_key",
     "chunk_text_hashes",
     "set_chunks",
     "source_read_attributes",
@@ -234,16 +236,24 @@ def ingest_span(
         yield span
 
 
+def chunk_key() -> bytes | None:
+    """The customer's HMAC key: the one `init()` was given, else `CTXFLOW_HMAC_KEY`."""
+    active = installed()
+    key = (active[1].hmac_key if active is not None else None) or os.environ.get("CTXFLOW_HMAC_KEY")
+    return key.encode("utf-8") if key else None
+
+
 def chunk_text_hashes(texts: Iterable[str | None]) -> list[str]:
-    """`text_hash` of each chunk text as stored in the index; `""` where there is none."""
-    return [(text_hash(t) or "") if t else "" for t in texts]
+    """Keyed `text_hash` of each chunk text as stored; `""` where there is none (or no key)."""
+    key = chunk_key()
+    return [(text_hash(t, key) or "") if t else "" for t in texts]
 
 
 def set_chunks(span: Span, ids: Sequence[str], hashes: Sequence[str] | None = None) -> None:
     """Record the count, ids and text hashes (`chunk_text_hashes`) of chunks, never text."""
     span.set_attribute(CHUNKS_COUNT, len(ids))
     span.set_attribute(CHUNKS_IDS, list(ids))
-    if hashes is not None and len(hashes) == len(ids):
+    if hashes is not None and len(hashes) == len(ids) and any(hashes):
         span.set_attribute(CHUNKS_TEXT_HASHES, list(hashes))
 
 

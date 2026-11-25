@@ -1,11 +1,14 @@
-"""Chunk text identity: the one normalization and hash both sides of the index use (ADR-013).
+"""Chunk text identity: the one normalization and keyed hash both sides of the index use (ADR-013).
 
 The write side (ingestion) hashes the text it stores and the read side (retrieval) hashes the text
 the vector store returned. Both must give the same value for the same chunk, so both call
-`text_hash`. Pinned by the vectors in `ctxflow-semconv` (`text-hash.json`).
+`text_hash` with the customer's key (`CTXFLOW_HMAC_KEY`): the hash is an HMAC-SHA256, so ctxflow
+cannot test a guessed text against it. Without a key there is no hash at all. Pinned by the
+vectors in `ctxflow-semconv` (`text-hash.json`).
 """
 
 import hashlib
+import hmac
 import re
 import unicodedata
 from typing import Final
@@ -34,9 +37,13 @@ def normalize_text(text: str) -> str:
     return _WHITESPACE.sub(" ", unicodedata.normalize("NFC", text)).strip(" ")
 
 
-def text_hash(text: str) -> str | None:
-    """sha256 hex of the UTF-8 bytes of `normalize_text(text)`; `None` if nothing is left."""
+def text_hash(text: str, key: bytes | None) -> str | None:
+    """HMAC-SHA256 (hex) of the UTF-8 bytes of `normalize_text(text)` under `key`.
+
+    `None` if there is no key (never an unkeyed hash) or nothing is left after normalization.
+    """
     normalized = normalize_text(text)
-    if not normalized:
+    if not key or not normalized:
         return None
-    return hashlib.sha256(normalized.encode("utf-8", "surrogatepass")).hexdigest()
+    data = normalized.encode("utf-8", "surrogatepass")
+    return hmac.new(key, data, hashlib.sha256).hexdigest()

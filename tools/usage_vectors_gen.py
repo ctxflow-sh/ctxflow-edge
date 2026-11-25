@@ -691,19 +691,30 @@ TEXT_CASES: list[str] = [
 ]
 
 
+TEXT_KEY = "ctxflow-test-hmac-key"
+
+
 def text_vectors() -> Json:
-    """Normalized text and hash of every text case (`hash` is `null` when nothing is left)."""
+    """Normalized text and keyed hash of every text case (`hash` is `null` for no text)."""
+    key = TEXT_KEY.encode()
     return {
-        "algorithm": "sha256 of the UTF-8 bytes of the normalized text, as lowercase hex",
+        "algorithm": "HMAC-SHA256 under the key, over the UTF-8 bytes of the normalized text, "
+        "as lowercase hex (no tag prefix)",
+        "key": TEXT_KEY,
         "notes": [
             "Normalization: Unicode NFC, then every run of Unicode White_Space characters "
             "(U+0009-U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029, "
             "U+202F, U+205F, U+3000) becomes one space, then trim. Case and other characters "
             "(zero-width space, ASCII separators U+001C-U+001F) are kept.",
+            "The key is the customer's `CTXFLOW_HMAC_KEY` (UTF-8 bytes); `key` here is a test key.",
             "A text with nothing left after normalization has no hash (`null`).",
+            "Without a key there is no hash at all (`null` for every text): never an unkeyed "
+            "sha256. `no_key_hash` is the expected value of every case in that mode.",
         ],
+        "no_key_hash": None,
         "cases": [
-            {"text": t, "normalized": normalize_text(t), "hash": text_hash(t)} for t in TEXT_CASES
+            {"text": t, "normalized": normalize_text(t), "hash": text_hash(t, key)}
+            for t in TEXT_CASES
         ],
     }
 
