@@ -1,6 +1,7 @@
 package idprocessor
 
 import (
+	"strings"
 	"testing"
 
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -102,6 +103,29 @@ func TestMarkedSpansAreSkippedByMarkerOnly(t *testing.T) {
 		if v, _ := s.Attributes().Get("retrieval.documents.0.document.id"); v.Str() != usage.Pseudonym(raw64, key) {
 			t.Error("an unmarked span was not hashed (a hash-shaped raw id must never pass)")
 		}
+	}
+	// A forged marker on raw ids: anything that is not a 64-hex pseudonym is dropped.
+	forged := ptrace.NewTraces()
+	f := forged.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+	f.Attributes().PutStr(IDsMarker, IDsMarkerHMAC)
+	f.Attributes().PutStr("retrieval.documents.0.document.id", "raw-id")
+	f.Attributes().PutStr("retrieval.documents.1.document.id", strings.ToUpper(already))
+	f.Attributes().PutStr("retrieval.documents.2.document.id", already[:63])
+	f.Attributes().PutInt("retrieval.documents.3.document.id", 7)
+	f.Attributes().PutStr("retrieval.documents.4.document.id", already)
+	ev := f.Events().AppendEmpty()
+	ev.Attributes().PutStr("db.query.result.id", "raw-event-id")
+	Pseudonymize(forged, key)
+	for _, k := range []string{"0", "1", "2", "3"} {
+		if _, ok := f.Attributes().Get("retrieval.documents." + k + ".document.id"); ok {
+			t.Errorf("a forged id %s on a marked span was exported", k)
+		}
+	}
+	if v, _ := f.Attributes().Get("retrieval.documents.4.document.id"); v.Str() != already {
+		t.Error("a pseudonym on a marked span must stay as it is")
+	}
+	if _, ok := ev.Attributes().Get("db.query.result.id"); ok {
+		t.Error("a forged raw id in an event of a marked span was exported")
 	}
 	if v, _ := rs.Resource().Attributes().Get("retrieval.documents.0.document.id"); v.Str() != usage.Pseudonym("resource-id", key) {
 		t.Error("a document id in a resource attribute was not pseudonymized")

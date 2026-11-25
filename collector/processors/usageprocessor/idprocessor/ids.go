@@ -6,6 +6,7 @@ package idprocessor
 
 import (
 	"context"
+	"regexp"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configopaque"
@@ -52,21 +53,22 @@ func createTraces(ctx context.Context, set processor.Settings, cfg component.Con
 func Pseudonymize(td ptrace.Traces, key []byte) {
 	rss := td.ResourceSpans()
 	for i := 0; i < rss.Len(); i++ {
-		rewrite(rss.At(i).Resource().Attributes(), key) // edge case: a document id in a resource attribute
+		rewrite(rss.At(i).Resource().Attributes(), key, false) // edge case: a document id in a resource attribute
 		sss := rss.At(i).ScopeSpans()
 		for j := 0; j < sss.Len(); j++ {
 			spans := sss.At(j).Spans()
 			for k := 0; k < spans.Len(); k++ {
 				s := spans.At(k)
-				if marked(s.Attributes()) {
-					continue // the SDK already pseudonymized this span's ids: hashing again would break the joins
-				}
-				rewrite(s.Attributes(), key)
+				// A span the SDK marked already carries pseudonyms: hashing again would break the
+				// joins. Its id values must still be exactly 64 lowercase hex characters, else they
+				// are dropped, so a forged marker cannot export a raw id.
+				done := marked(s.Attributes())
+				rewrite(s.Attributes(), key, done)
 				for e := 0; e < s.Events().Len(); e++ {
-					rewrite(s.Events().At(e).Attributes(), key)
+					rewrite(s.Events().At(e).Attributes(), key, done)
 				}
 				for l := 0; l < s.Links().Len(); l++ {
-					rewrite(s.Links().At(l).Attributes(), key)
+					rewrite(s.Links().At(l).Attributes(), key, done)
 				}
 			}
 		}
@@ -80,7 +82,11 @@ func marked(a pcommon.Map) bool {
 	return ok && v.Type() == pcommon.ValueTypeStr && v.Str() == IDsMarkerHMAC
 }
 
-func rewrite(m pcommon.Map, key []byte) {
+var pseudonymShape = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// rewrite replaces the document ids of m by their pseudonyms. With done (the span is marked) the
+// values are kept only if they have the shape of a pseudonym, and are never hashed again.
+func rewrite(m pcommon.Map, key []byte, done bool) {
 	var ids []string
 	m.Range(func(k string, _ pcommon.Value) bool {
 		if usage.IsDocumentIDKey(k) {
@@ -90,6 +96,12 @@ func rewrite(m pcommon.Map, key []byte) {
 	})
 	for _, k := range ids {
 		v, _ := m.Get(k)
+		if done {
+			if v.Type() != pcommon.ValueTypeStr || !pseudonymShape.MatchString(v.Str()) {
+				m.Remove(k)
+			}
+			continue
+		}
 		if p := usage.Pseudonym(usage.AsID(v.AsRaw()), key); p != "" {
 			m.PutStr(k, p)
 		} else {
