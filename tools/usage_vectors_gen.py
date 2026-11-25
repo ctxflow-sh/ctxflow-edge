@@ -773,6 +773,19 @@ ID_CASES: list[tuple[str, str, str, str]] = [
 ]
 
 
+PSEUDONYM_IDS: list[str] = [
+    "refund-policy#0",
+    "3f1c2b6e-0f4a-5c1d-9a52-7b9a2d7e4c10",
+    "9f86d081884c7d659a2feaa0c55ad015",  # a library id: sha256(filename+text+page+seq)[:32]
+    "kb/Caf\u00e9.md:3",
+    "  spaces kept  ",
+]
+
+
+def _hmac_hex(key: str, data: bytes) -> str:
+    return hmac.new(key.encode(), data, hashlib.sha256).hexdigest()
+
+
 def chunk_id_vectors() -> Json:
     """Chunk id (C2) of the coordinates of a chunk."""
     return {
@@ -784,7 +797,23 @@ def chunk_id_vectors() -> Json:
             "`source-hash.json`), `o:<occurrence>:<index>` (LlamaIndex) or "
             "`o:<elements>:<page>:<index>` (Unstructured) without a key, and a random "
             "`u:<12 hex>` source id when there is no filename. Never a plain digest.",
+            "`pseudonym`: every exported chunk id (`ctxflow.chunks.ids`, `ctxflow.retrieval."
+            "item_ids`, `ctxflow.usage.*chunk_ids`, `retrieval.documents.N.document.id`) is the "
+            "HMAC of the id under `CTXFLOW_HMAC_KEY`; without a key there is none.",
         ],
+        "pseudonym": {
+            "algorithm": "HMAC-SHA256 under the key over the UTF-8 bytes of the id exactly as the "
+            "store holds it (no normalization), as lowercase hex",
+            "key": TEXT_KEY,
+            "no_key_hash": None,
+            "cases": [
+                {
+                    "id": i,
+                    "hash": hmac.new(TEXT_KEY.encode(), i.encode(), hashlib.sha256).hexdigest(),
+                }
+                for i in PSEUDONYM_IDS
+            ],
+        },
         "cases": [
             {
                 "source_id": s,

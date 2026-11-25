@@ -42,7 +42,7 @@ def _setup() -> tuple[UsageProcessor, InMemorySpanExporter]:
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
-    return UsageProcessor(0.2, provider), exporter
+    return UsageProcessor(0.2, provider, hmac_key=b"customer-key"), exporter
 
 
 def _usage(exporter: InMemorySpanExporter) -> list[ReadableSpan]:

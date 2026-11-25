@@ -4,7 +4,7 @@ attributes:
   - name: USAGE_CHUNK_IDS
     key: ctxflow.usage.chunk_ids
     type: string[]
-    brief: Retrieved chunk ids that the usage evaluator scored.
+    brief: Pseudonyms (HMAC-SHA256 under the customer key, as in ctxflow.retrieval.item_ids) of the retrieved chunks that the usage evaluator scored. No usage span without a key.
   - name: USAGE_SCORES
     key: ctxflow.usage.scores
     type: double[]
@@ -12,7 +12,7 @@ attributes:
   - name: USAGE_USED_CHUNK_IDS
     key: ctxflow.usage.used_chunk_ids
     type: string[]
-    brief: Chunk ids with a score at or above the threshold.
+    brief: Pseudonyms of the chunks with a score at or above the threshold.
   - name: USAGE_METHOD
     key: ctxflow.usage.method
     type: string
