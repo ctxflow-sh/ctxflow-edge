@@ -3,7 +3,7 @@
 import logging
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 
@@ -24,6 +24,7 @@ __all__ = ["UsageService", "UsageStats"]
 
 _log = logging.getLogger("ctxflow_edge_worker.usage")
 _SWEEP_S = 0.5
+_SCORED_MEMORY = 10_000
 _LATENCY_WINDOW = 2000
 _STRIPPED_WARN_PERIOD_S = 300.0
 _STRIPPED_WARNING = (
@@ -76,6 +77,7 @@ class UsageService:
         self._emit_not_evaluated = emit_not_evaluated
         self._clock = clock
         self._buffer = TraceBuffer(config)
+        self._scored_by_sdk: OrderedDict[str, None] = OrderedDict()
         self._lock = threading.Lock()
         self._spans = self._evaluated = self._incomplete = 0
         self._not_evaluated = 0
@@ -91,8 +93,9 @@ class UsageService:
         count = 0
         ignored = dropped = stripped = 0
         for span in spans:
-            if span.name == USAGE_SPAN_NAME:  # our own output coming back: never score it
+            if span.name == USAGE_SPAN_NAME:  # already scored (by the SDK or by us): never again
                 ignored += 1
+                self._remember_scored(span.trace_id)
                 continue
             record = extract(span)
             dropped += record.identity_dropped
@@ -113,6 +116,13 @@ class UsageService:
         if warn:
             _log.warning(_STRIPPED_WARNING)
         return count
+
+    def _remember_scored(self, trace_id: str) -> None:
+        """Note a trace that carries a usage span; the SDK scored it (best effort, bounded)."""
+        with self._lock:
+            self._scored_by_sdk[trace_id] = None
+            while len(self._scored_by_sdk) > _SCORED_MEMORY:
+                self._scored_by_sdk.popitem(last=False)
 
     def sweep(self) -> int:
         """Score and emit the traces that are ready now; returns how many were processed."""
@@ -136,6 +146,10 @@ class UsageService:
                     self._errors += 1
 
     def _score_and_emit(self, item: ReadyTrace) -> None:
+        with self._lock:
+            if item.state.trace_id in self._scored_by_sdk:
+                self._skipped += 1
+                return
         started = time.perf_counter()
         usage = evaluate_trace(item, self._cfg.threshold)
         elapsed_ms = (time.perf_counter() - started) * 1000
