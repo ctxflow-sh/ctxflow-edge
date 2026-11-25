@@ -5,6 +5,7 @@ One check per extra; Docling has no chunks of its own, so its label is checked a
 LlamaIndex chunk label for a document read through it.
 """
 
+import hashlib
 import os
 from collections.abc import Iterator
 from pathlib import Path
@@ -15,6 +16,7 @@ _PREVIOUS = os.environ.get("OTEL_TRACES_EXPORTER")
 os.environ["OTEL_TRACES_EXPORTER"] = "none"  # only while init() reads it: child processes inherit
 
 import ctxflow_otel  # noqa: E402
+from ctxflow_otel import source_hash  # noqa: E402
 
 PROVIDER = ctxflow_otel.init()  # before the libraries: the extras register when they are imported
 if _PREVIOUS is None:
@@ -46,10 +48,16 @@ from unstructured.partition.text import partition_text  # noqa: E402
 TEXT = "# Refunds\n\nRefunds are accepted within 30 days.\n\nShipping takes five business days.\n"
 
 
-@pytest.fixture
-def spans(monkeypatch: pytest.MonkeyPatch) -> Iterator[InMemorySpanExporter]:
-    """An in-memory exporter on the ctxflow provider (the extras trace through the global one)."""
+@pytest.fixture(params=[None, "customer-key"], ids=["no-key", "key"])
+def spans(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[InMemorySpanExporter]:
+    """An in-memory exporter on the ctxflow provider, with and without the customer key."""
     monkeypatch.delenv("CTXFLOW_SOURCE_VERSION", raising=False)
+    if request.param is None:
+        monkeypatch.delenv("CTXFLOW_HMAC_KEY", raising=False)
+    else:
+        monkeypatch.setenv("CTXFLOW_HMAC_KEY", request.param)
     exporter = InMemorySpanExporter()
     PROVIDER.add_span_processor(SimpleSpanProcessor(exporter))
     yield exporter
@@ -121,3 +129,21 @@ def test_docling_label_is_the_llamaindex_chunk_label(spans: InMemorySpanExporter
     )
     read = _Identity("kb/a.md", digest, True, 0).attributes()
     assert _versions(spans, INGEST_CHUNK_SPAN) == {read[SOURCE_VERSION]}
+
+
+def test_source_hash_is_keyed_and_the_unversioned_label_reveals_nothing(
+    spans: InMemorySpanExporter, tmp_path: Path
+) -> None:
+    """With a key `source_hash` is the file HMAC and the label `h:<hex>`; without a key, neither."""
+    (tmp_path / "a.md").write_text(TEXT)
+    _read_and_chunk_llamaindex(tmp_path)
+    finished = [s for s in spans.get_finished_spans() if s.name.startswith("ingest.")]
+    hashes = {(s.attributes or {}).get(SOURCE_HASH) for s in finished} - {None}
+    versions = {(s.attributes or {}).get(SOURCE_VERSION) for s in finished} - {None}
+    if os.environ.get("CTXFLOW_HMAC_KEY"):
+        assert hashes == {source_hash((tmp_path / "a.md").read_bytes())}
+        assert all(str(v).startswith("h:") for v in versions)
+        assert hashes != {hashlib.sha256((tmp_path / "a.md").read_bytes()).hexdigest()}
+    else:
+        assert hashes == set()
+        assert versions == {"unversioned"}

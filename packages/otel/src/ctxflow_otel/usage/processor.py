@@ -263,11 +263,7 @@ class UsageProcessor(SpanProcessor):
 
 
 def _after_fork_in_child() -> None:
-    """A child process starts with no thread and no pending work of its parent: reset them.
-
-    The parent's lock may have been held by its worker thread at the fork, and its queued spans
-    belong to the parent (the child would score them again).
-    """
+    """A forked child starts with no thread and none of its parent's locks or queued work."""
     for processor in list(_processors):
         processor.reset()
 

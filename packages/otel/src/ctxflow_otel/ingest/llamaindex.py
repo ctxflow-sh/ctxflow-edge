@@ -44,8 +44,9 @@ metadata) is consulted when the chunk has no metadata of its own (`include_metad
 `source_version` lives on the chunk only: `ctxflow.source_version` metadata, else
 `source_version()` (context manager), else `CTXFLOW_SOURCE_VERSION`, else `h:<12 hex>` of the
 content hash (one-time warning; content-derived, not a corpus version, and it can differ between
-levels). `source_hash`: metadata, else sha256 of the document text (level 0) or of the chunk
-texts (level 1). C1 keys are hidden from embedding models and LLMs through the chunk's own
+levels). `source_hash`: metadata, else the HMAC of the document text (level 0) or of the chunk
+texts (level 1). The hashes are HMACs with `CTXFLOW_HMAC_KEY`, and absent without a key.
+C1 keys are hidden from embedding models and LLMs through the chunk's own
 `excluded_embed_metadata_keys` / `excluded_llm_metadata_keys` (copies; the user's Document is
 never mutated).
 
@@ -125,6 +126,7 @@ from ctxflow_otel.ingest.common import (
     set_chunks,
     set_parse_chars,
     sha256_hex,
+    source_hash,
     source_read_attributes,
     source_version,
     unversioned_label,
@@ -424,7 +426,7 @@ def stamp_chunks(
             or dmeta.get(SOURCE_HASH)
         )
         text = parent.get_content() if parent else "\n".join(n.get_content() for n in group)
-        source_ids[ref], hashes[ref] = sid, str(given or sha256_hex(text))
+        source_ids[ref], hashes[ref] = sid, str(given or source_hash(text) or "")
         pages[sid].append(hashes[ref])
     fallback = {sid: unversioned_label(h) for sid, h in pages.items()}
 
@@ -807,7 +809,8 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
     """Read the files under `root` with `SimpleDirectoryReader`, ready for an ingestion pipeline.
 
     Each document gets `ctxflow.source_id` (path relative to `root`, POSIX separators, extension
-    kept) and `ctxflow.source_hash` (sha256 of the file bytes) in its metadata. The source version
+    kept) and `ctxflow.source_hash` (HMAC of the file bytes, with a key) in its metadata.
+    The source version
     is not put on the document (it would change `Document.hash` and re-embed on upserts):
     set it with `source_version()` or `CTXFLOW_SOURCE_VERSION`. The document id is the relative
     path WITH its extension (one document per file) or `<path>#i` (several, e.g. PDF pages), so
@@ -822,7 +825,8 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
     for file in _visible_files(base):
         relative = file.relative_to(base).as_posix()
         source_id = relative
-        meta = {SOURCE_ID: source_id, SOURCE_HASH: sha256_hex(file.read_bytes())}
+        file_hash = source_hash(file.read_bytes()) or ""
+        meta = {SOURCE_ID: source_id, **({SOURCE_HASH: file_hash} if file_hash else {})}
 
         def file_metadata(path: str, extra: dict[str, str] = meta) -> dict[str, Any]:
             return {**(user_metadata(path) if user_metadata else {}), **extra}
@@ -845,11 +849,9 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
             set_parse_chars(span, sum(len(d.text) for d in loaded))
             # The read of the original: its version in force now, changed or not (ADR-013). The
             # unversioned label is the one `stamp_chunks` gives the pages of this file.
-            label = unversioned_label([meta[SOURCE_HASH]] * len(loaded))
+            label = unversioned_label([file_hash] * len(loaded))
             span.set_attributes(
-                source_read_attributes(
-                    source_id, meta[SOURCE_HASH], current_source_version() or label
-                )
+                source_read_attributes(source_id, file_hash, current_source_version() or label)
             )
         documents.extend(loaded)
     return documents

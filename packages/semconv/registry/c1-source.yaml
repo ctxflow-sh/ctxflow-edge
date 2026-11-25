@@ -12,7 +12,7 @@ attributes:
   - name: SOURCE_HASH
     key: ctxflow.source_hash
     type: string
-    brief: sha256 of the original document.
+    brief: HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the original document bytes as they are (no normalization). Not emitted without a key.
   - name: CHUNKER_VERSION
     key: ctxflow.chunker_version
     type: string
