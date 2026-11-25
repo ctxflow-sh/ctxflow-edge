@@ -148,6 +148,8 @@ When a turn ends (its local root span: no parent, or a parent in another process
 
 Each retrieval span also gets, from the same moment, the identity of what the vector store returned: `ctxflow.retrieval.item_ids`, `ctxflow.retrieval.item_hashes` (sha256 of the text after Unicode NFC and one space per whitespace run) and `ctxflow.retrieval.item_verifiable` (false for an item with neither id nor text). They are measured on the retriever span, so before any reranker, compressor or snippet step that runs after it. A retriever that wraps a compressor reports what it returns.
 
+The ingestion extras give the write side the same identity: `ctxflow.chunks.ids` with `ctxflow.chunks.text_hashes` (same hash as `item_hashes`, over the chunk text as stored) on the chunk, embed and upsert spans, and `source_id`, `source_version` and `source_hash` on every document read, changed or not. Example: `examples/usage/ingest_and_read.py`.
+
 A complete example with local and MCP retrieval: `examples/usage/rag_agent.py` (`python rag_agent.py local` or `mcp`).
 
 <a id="source-hash"></a>
