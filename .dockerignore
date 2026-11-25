@@ -3,6 +3,8 @@
 !collector/config.gateway.yaml
 !collector/config.worker.yaml
 !collector/generated/custody.yaml
+!collector/processors/usageprocessor/**
+collector/processors/usageprocessor/*_test.go
 !pyproject.toml
 !uv.lock
 !packages/**

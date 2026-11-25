@@ -14,6 +14,9 @@
 # turns, and they come out as incomplete). The core pipeline has its own exporter and queue and
 # never waits for the worker. Both share one memory_limiter, hence the byte-sized queue below.
 processors:
+  # The worker scores usage until T11 removes it: the collector usage processor must not score the same trace twice.
+  usage:
+    enabled: false
   # Loop guard: the worker exports `ctxflow.usage` spans back to this collector. They must go to
   # the core pipeline (they carry ids and scores only) and must NOT come back to the worker.
   filter/worker_loop:
