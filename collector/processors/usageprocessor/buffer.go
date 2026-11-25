@@ -105,6 +105,10 @@ func (b *traceBuffer) setResource(st *traceState, rec *SpanRecord, res *pcommon.
 	if res == nil || (st.resource != nil && (st.resFromRoot || !root)) {
 		return
 	}
+	if st.nbytes+resBytes-st.resBytes > b.cfg.MaxTraceBytes {
+		st.truncated = true // a resource that does not fit is not kept; the turn is incomplete
+		return
+	}
 	b.nbytes += resBytes - st.resBytes
 	st.nbytes += resBytes - st.resBytes
 	st.resource, st.resBytes, st.resFromRoot = res, resBytes, root

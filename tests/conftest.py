@@ -48,7 +48,7 @@ def running_collector(
         "receivers:\n  otlp:\n    protocols:\n      grpc:\n"
         f"        endpoint: 127.0.0.1:{grpc_port}\n"
         f"      http:\n        endpoint: 127.0.0.1:{http_port}\n"
-        "processors:\n  usage:\n    enabled: false  # these tests are about custody; usage has its own vectors\n"
+        "processors:\n  usage:\n    enabled: false  # these tests are about custody\n"
         "service:\n  telemetry:\n    metrics:\n      level: none\n"
     )
     env = {
