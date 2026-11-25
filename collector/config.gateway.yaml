@@ -19,6 +19,26 @@ processors:
     limit_percentage: 80
     spike_limit_percentage: 25
   batch: {}
+  # usage scores, per trace, how much of the retrieved context the answer used (S7) for third-party
+  # instrumentation (OpenInference, OTel GenAI) and emits the `ctxflow.usage` span. It MUST come
+  # before the custody chain: it needs the text, custody removes it. It forwards every span as it
+  # came and keeps only ids, scores and flags. A trace that already carries a `ctxflow.usage` span
+  # (the ctxflow SDK scored it) is skipped. Memory is bounded; an evicted trace is never scored.
+  usage:
+    enabled: true
+    hmac_key: ${env:CTXFLOW_HMAC_KEY}   # chunk ids in the usage span are pseudonyms under this key
+    threshold: 0.2          # score at or above which an item counts as used
+    settle: 8s              # quiet time after the root span before the trace is scored
+    idle_timeout: 30s       # a trace without a root is scored (incomplete) after this long
+    ttl: 300s               # a trace without a root is dropped after this long, never scored
+    max_traces: 1000
+    max_bytes: 67108864     # 64 MiB in total
+    max_trace_bytes: 8388608  # 8 MiB per trace; past it the turn is incomplete
+  # custody_ids replaces the id of each retrieved document (`retrieval.documents.N.document.id` and the
+  # reranker and input/output variants) by its HMAC-SHA256 under the key, in place (same value as the
+  # SDK `id_hash`), or removes it without a key. A raw chunk id can derive from the text.
+  custody_ids:
+    hmac_key: ${env:CTXFLOW_HMAC_KEY}
   # transform/custody_pre and transform/custody are defined in generated/custody.yaml (load it with
   # a second --config).
   # redaction/custody only turns the values of `ctxflow.custody.hmac.*` into hex HMAC-SHA256 (keyed).
@@ -45,11 +65,14 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      # Order matters: pre copies the values, redaction HMACs the copies, custody deletes content.
-      processors: [memory_limiter, transform/custody_pre, redaction/custody, transform/custody, batch]
+      # Order matters: usage reads the raw ids and text (its span goes through the chain too),
+      # custody_ids pseudonymizes the document ids,
+      # pre copies the values, redaction HMACs the copies, custody deletes content.
+      processors: [memory_limiter, usage, custody_ids, transform/custody_pre, redaction/custody, transform/custody, batch]
       exporters: [otlp_http/core]
     # There is no logs or metrics pipeline. Any pipeline added here MUST list the custody chain
-    # (transform/custody_pre, redaction/custody, transform/custody) before batch. Log bodies and log
+    # (transform/custody_pre, redaction/custody, transform/custody) before batch, and `usage` and
+    # `custody_ids` before them: without `custody_ids` every raw chunk id reaches the core. Log bodies and log
     # attributes are not covered yet: the generated statements are for traces only.
     # The only allowed exception is `traces/worker` in config.worker.yaml (the content copy for the
     # local edge worker, ADR-006): it must never export to otlp_http/core.

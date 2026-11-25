@@ -1,4 +1,4 @@
-# ctxflow collector distribution: upstream components only, no fork.
+# ctxflow collector distribution: upstream components plus one own processor (processors/usageprocessor); no fork.
 # Build: make collector (OCB v0.165.0). Core and contrib share one version.
 dist:
   name: ctxflow-collector
@@ -16,6 +16,13 @@ processors:
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/attributesprocessor v0.165.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/redactionprocessor v0.165.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor v0.165.0
+  # ctxflow usage processor (our code, in this repo): scores usage of third-party instrumentation (ADR-013).
+  - gomod: github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor v0.2.0
+    path: ./processors/usageprocessor
+  # Same module, second component: pseudonymizes chunk ids in place (custody of ids, ADR-013).
+  - gomod: github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor v0.2.0
+    import: github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor/idprocessor
+    path: ./processors/usageprocessor
 
 exporters:
   - gomod: go.opentelemetry.io/collector/exporter/otlphttpexporter v0.165.0

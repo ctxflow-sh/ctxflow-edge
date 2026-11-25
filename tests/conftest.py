@@ -32,7 +32,7 @@ def collector_binary() -> Path:
 
 @contextmanager
 def running_collector(
-    binary: Path, tmp: Path, with_worker: bool
+    binary: Path, tmp: Path, with_worker: bool, usage: bool = False
 ) -> Iterator[tuple[Collector, Path | None]]:
     """Stub core + collector (+ stub worker) on free ports; yields the client and the worker dump.
 
@@ -48,7 +48,12 @@ def running_collector(
         "receivers:\n  otlp:\n    protocols:\n      grpc:\n"
         f"        endpoint: 127.0.0.1:{grpc_port}\n"
         f"      http:\n        endpoint: 127.0.0.1:{http_port}\n"
-        "service:\n  telemetry:\n    metrics:\n      level: none\n"
+        + (
+            "processors:\n  usage:\n    settle: 1s\n    idle_timeout: 2s\n"
+            if usage
+            else "processors:\n  usage:\n    enabled: false  # these tests are about custody\n"
+        )
+        + "service:\n  telemetry:\n    metrics:\n      level: none\n"
     )
     env = {
         **os.environ,
@@ -106,3 +111,14 @@ def worker_route(
     ):
         assert worker_raw is not None
         yield client, worker_raw
+
+
+@pytest.fixture(scope="session")
+def usage_collector(
+    collector_binary: Path, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[Collector]:
+    """As `collector`, with the usage processor on and short settle times."""
+    with running_collector(
+        collector_binary, tmp_path_factory.mktemp("usage-collector"), False, usage=True
+    ) as (client, _):
+        yield client
