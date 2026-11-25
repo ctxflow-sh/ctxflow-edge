@@ -15,20 +15,27 @@ from typing import Final
 
 from ctxflow_semconv import (
     CUSTODY_HMAC_PREFIX,
+    CUSTODY_IDS,
     CUSTODY_LEN_PREFIX,
     CUSTODY_STATUS_DESCRIPTION_LEN,
     FILTER_ALLOWED_KEY_PATTERNS,
     FILTER_ALLOWED_KEYS,
     content_kind,
+    is_id_key,
 )
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.trace import Link, Status
 from opentelemetry.util.types import AnyValue
 
+from ctxflow_otel.retrieval import item_identity
+from ctxflow_otel.text import as_id, id_hash
+
 __all__ = ["CustodySpanExporter", "redact_attributes", "redact_span"]
 
 _log = logging.getLogger(__name__)
+_identity_warned: list[bool] = []
+CUSTODY_IDS_HMAC: Final = "hmac"  # value of `ctxflow.custody.ids`
 _ALLOWED_KEYS: Final[frozenset[str]] = frozenset(FILTER_ALLOWED_KEYS)
 _ALLOWED_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
     re.compile(p) for p in FILTER_ALLOWED_KEY_PATTERNS
@@ -107,11 +114,20 @@ def redact_attributes(attrs: Mapping[str, AnyValue], hmac_key: bytes | None) -> 
     - `filter` keys hold a JSON object: only the keys allowed by `FILTER_ALLOWED_KEYS` and
       `FILTER_ALLOWED_KEY_PATTERNS` stay, and only if their value is a scalar or a list of scalars.
       A value that is not a JSON object is treated as `drop`.
+    - Id keys (`is_id_key`) become their HMAC under `hmac_key` (`id_hash`), or go without a key.
+      An incoming `ctxflow.custody.ids` goes too: only `redact_span` sets it.
     - Any other key is kept as is.
     """
     key_bytes = hmac_key or None
     out: dict[str, AnyValue] = {}
     for key, value in attrs.items():
+        if key == CUSTODY_IDS:
+            continue  # only this custody sets the marker, never an incoming value
+        if is_id_key(key):
+            hashed = id_hash(as_id(value), key_bytes)
+            if hashed is not None:
+                out[key] = hashed
+            continue
         kind = content_kind(key)
         if kind is None:
             out[key] = value
@@ -138,8 +154,23 @@ def _redact_links(links: Sequence[Link], hmac_key: bytes | None) -> list[Link]:
     return [Link(lk.context, redact_attributes(lk.attributes or {}, hmac_key)) for lk in links]
 
 
+def _keeps_ids(
+    attributes: Mapping[str, AnyValue], events: Sequence[Event], links: Sequence[Link]
+) -> bool:
+    """True if a redacted attribute set, event or link still holds a (keyed) document id."""
+    groups = [
+        attributes,
+        *(e.attributes or {} for e in events),
+        *(k.attributes or {} for k in links),
+    ]
+    return any(is_id_key(k) for g in groups for k in g)
+
+
 def redact_span(span: ReadableSpan, hmac_key: bytes | None) -> ReadableSpan:
     """Rebuild `span` with redacted attributes, event attributes and link attributes.
+
+    Before the content goes, a retrieval span gets its read-side item identity (ids and text
+    hashes, see `ctxflow_otel.retrieval`).
 
     The status code is kept; its description is removed and its length in bytes goes to
     `CUSTODY_STATUS_DESCRIPTION_LEN`. The span name is not touched. Every other field is kept.
@@ -147,6 +178,19 @@ def redact_span(span: ReadableSpan, hmac_key: bytes | None) -> ReadableSpan:
     constructor arguments and are not carried over.
     """
     attributes = redact_attributes(span.attributes or {}, hmac_key)
+    try:
+        attributes.update(item_identity(span.attributes or {}, hmac_key))
+    except Exception as exc:  # identity is an addition: never lose the span for it
+        if not _identity_warned:
+            _identity_warned.append(True)
+            _log.warning(
+                "read-side item identity failed on a span (%s, logged once)", type(exc).__name__
+            )
+    events = _redact_events(span.events, hmac_key)
+    links = _redact_links(span.links, hmac_key)
+    if hmac_key and _keeps_ids(attributes, events, links):
+        # Set only here, when this SDK replaced the ids: a later custody step must not hash again.
+        attributes[CUSTODY_IDS] = CUSTODY_IDS_HMAC
     status = span.status
     if status.description:
         attributes[CUSTODY_STATUS_DESCRIPTION_LEN] = len(
@@ -159,8 +203,8 @@ def redact_span(span: ReadableSpan, hmac_key: bytes | None) -> ReadableSpan:
         parent=span.parent,
         resource=span.resource,
         attributes=attributes,
-        events=_redact_events(span.events, hmac_key),
-        links=_redact_links(span.links, hmac_key),
+        events=events,
+        links=links,
         kind=span.kind,
         status=status,
         start_time=span.start_time,

@@ -63,6 +63,7 @@ JSON_TYPES: dict[str, dict[str, object]] = {
     "bool": {"type": "boolean"},
     "string[]": {"type": "array", "items": {"type": "string"}},
     "double[]": {"type": "array", "items": {"type": "number"}},
+    "bool[]": {"type": "array", "items": {"type": "boolean"}},
 }
 
 
@@ -79,6 +80,7 @@ class Attribute:
     enum: str | None
     external: str | None
     template: bool
+    ids: bool = False  # holds chunk ids or marks them keyed: never in the metadata allow-list
 
 
 @dataclass(frozen=True)
@@ -135,6 +137,13 @@ class Dialect:
     spec: str
     reviewed: str
     content: tuple[ContentPattern, ...]
+    ids: tuple[ContentPattern, ...] = ()  # keys that hold the id of a document in a store
+
+
+def id_regex(pattern: str) -> str:
+    """Regex of an id key pattern (`*` is one segment); the whole key, no sub-keys."""
+    segments = ("[^.]+" if seg == "*" else seg for seg in pattern.split("."))
+    return "^" + r"\.".join(segments) + "$"
 
 
 def pattern_regex(pattern: str) -> str:
@@ -181,7 +190,7 @@ def _opt_str(obj: dict[str, object], field: str, where: str) -> str | None:
 
 
 def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribute:
-    _fields(obj, {"name", "key", "type", "brief", "enum", "external"}, where)
+    _fields(obj, {"name", "key", "type", "brief", "enum", "external", "ids"}, where)
     attr = Attribute(
         name=_str(obj, "name", where),
         key=_str(obj, "key", where),
@@ -190,6 +199,7 @@ def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribu
         enum=_opt_str(obj, "enum", where),
         external=_opt_str(obj, "external", where),
         template=template,
+        ids=obj.get("ids") is True,
     )
     if attr.type not in JSON_TYPES:
         raise RegistryError(f"{where}: unknown type {attr.type!r}")
@@ -313,7 +323,7 @@ def load_dialect(path: Path) -> Dialect:
     """Parse one dialect file and check its patterns."""
     where = f"dialects/{path.name}"
     doc = _mapping(yaml.safe_load(path.read_text(encoding="utf-8")), where)
-    _fields(doc, {"dialect", "version", "spec", "reviewed", "content"}, where)
+    _fields(doc, {"dialect", "version", "spec", "reviewed", "content", "id_keys"}, where)
     dialect = Dialect(
         name=_str(doc, "dialect", where),
         version=_str(doc, "version", where),
@@ -322,6 +332,10 @@ def load_dialect(path: Path) -> Dialect:
         content=tuple(
             _content(c, f"{where}.content[{i}]")
             for i, c in enumerate(_items(doc, "content", where))
+        ),
+        ids=tuple(
+            _content(c, f"{where}.id_keys[{i}]")
+            for i, c in enumerate(_items(doc, "id_keys", where))
         ),
     )
     if dialect.name != path.stem or not DIALECT_NAME.match(dialect.name):
@@ -399,7 +413,7 @@ def filter_allowed(sections: list[Section]) -> tuple[list[str], list[str]]:
     patterns: list[str] = []
     for section in sections:
         for attr in section.attributes:
-            if attr.external is not None and section.contract != "C1":
+            if (attr.external is not None and section.contract != "C1") or attr.ids:
                 continue
             if attr.template:
                 head, tail = attr.key.split(TEMPLATE_INDEX)
@@ -497,8 +511,15 @@ def render_python(sections: list[Section], dialects: list[Dialect]) -> str:
         "FILTER_ALLOWED_KEY_PATTERNS: Final[tuple[str, ...]] = (",
         *(f"    {json.dumps(k)}," for k in key_patterns),
         ")",
+        "",
+        "# Keys that hold the id of a document in the customer's store (regexes, `re.fullmatch`):",
+        "# the SDK replaces the value by its keyed pseudonym (see ctxflow-otel custody).",
+        "ID_KEY_PATTERNS: Final[tuple[str, ...]] = (",
+        *(f"    {json.dumps(id_regex(i.pattern))}," for d in dialects for i in d.ids),
+        ")",
     ]
     names += [
+        "ID_KEY_PATTERNS",
         "ContentKey",
         "ContentKind",
         "Dialect",
@@ -644,6 +665,15 @@ def render_ts(sections: list[Section], dialects: list[Dialect], version: str) ->
         *(f"  {json.dumps(k)}," for k in key_patterns),
         "];",
         "",
+        "/** Keys that hold the id of a document in a store (the SDK pseudonymizes them). */",
+        "export const ID_KEY_PATTERNS: readonly string[] = [",
+        *(f"  {json.dumps(id_regex(i.pattern))}," for d in dialects for i in d.ids),
+        "];",
+        "const ID_MATCHERS = ID_KEY_PATTERNS.map((p) => new RegExp(p));",
+        "export function isIdKey(key: string): boolean {",
+        "  return ID_MATCHERS.some((m) => m.test(key));",
+        "}",
+        "",
         "const DIALECT_LIST: readonly Dialect[] = Object.values(DIALECTS);",
         "const CONTENT_MATCHERS = DIALECT_LIST.flatMap((d) =>",
         "  d.content.map((c) => ({ regex: new RegExp(c.regex), kind: c.kind })),",
@@ -700,6 +730,11 @@ def render_content_json(sections: list[Section], dialects: list[Dialect], versio
             }
             for d in dialects
         },
+        "idKeys": [
+            {"pattern": i.pattern, "regex": id_regex(i.pattern), "dialect": d.name}
+            for d in dialects
+            for i in d.ids
+        ],
         "filterAllowedKeys": keys,
         "filterAllowedKeyPatterns": key_patterns,
     }

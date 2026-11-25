@@ -70,7 +70,6 @@ The core links turns to a conversation and a user through `session.id` (or `gen_
 The minimal agent shows only a model call. To see which documents the agent retrieved, whether it used them, tool failures and tokens, the turn needs this shape: one trace per user turn, with a root span `agent.turn`, a retriever span, a tool span and a model span. `rag_agent.py` below is a complete example with a fake LLM (about 50 lines). It uses the public constants of `ctxflow_semconv` (imported as `sc`); there are no other helpers.
 
 ```python
-import hashlib
 import json
 
 import ctxflow_otel
@@ -97,10 +96,11 @@ def answer(question: str) -> str:
         with tracer.start_as_current_span(sc.RETRIEVAL_SPAN) as span:
             span.set_attribute("openinference.span.kind", "RETRIEVER")
             for i, (doc_id, version, original, text) in enumerate(KB):
-                digest = hashlib.sha256(original).hexdigest()  # of the whole original document
-                meta = json.dumps(
-                    {sc.SOURCE_ID: doc_id, sc.SOURCE_VERSION: version, sc.SOURCE_HASH: digest}
-                )
+                digest = ctxflow_otel.source_hash(
+                    original
+                )  # HMAC of the whole original; None: no key
+                keys = {sc.SOURCE_ID: doc_id, sc.SOURCE_VERSION: version}
+                meta = json.dumps(keys | ({sc.SOURCE_HASH: digest} if digest else {}))
                 span.set_attribute(sc.RETRIEVAL_DOC_ID_FMT.format(i=i), doc_id)
                 span.set_attribute(f"retrieval.documents.{i}.document.content", text)
                 span.set_attribute(sc.RETRIEVAL_DOC_SCORE_FMT.format(i=i), 0.9 - i / 10)
@@ -118,7 +118,9 @@ def answer(question: str) -> str:
             llm.set_attribute("gen_ai.usage.input_tokens", 120)
             llm.set_attribute("gen_ai.usage.output_tokens", 18)
         reply = "Shipping takes 3 to 5 days."  # fake LLM answer
-        turn.set_attribute("output.value", reply)  # plain-text answer: the worker reads it
+        turn.set_attribute(
+            "output.value", reply
+        )  # plain-text answer: usage compares it with the items
         return reply
 
 
@@ -129,10 +131,28 @@ provider.shutdown()
 
 What each part does:
 
-- **Root `agent.turn`** (`openinference.span.kind=AGENT`): `output.value` is the plain-text answer. The worker compares it with the retrieved documents. Without it the turn is skipped.
-- **Retriever span** (`retrieval`, kind `RETRIEVER`): `retrieval.documents.N.document.{id,content,score,metadata}`. `metadata` is a JSON string with `ctxflow.source_id`, `ctxflow.source_version` and `ctxflow.source_hash` (next section). `content` (the text) only reaches the worker, never the core.
+- **Root `agent.turn`** (`openinference.span.kind=AGENT`): `output.value` is the plain-text answer. The SDK compares it with the retrieved documents when the turn ends (next section). Without it the turn is skipped.
+- **Retriever span** (`retrieval`, kind `RETRIEVER`): `retrieval.documents.N.document.{id,content,score,metadata}`. `metadata` is a JSON string with `ctxflow.source_id`, `ctxflow.source_version` and `ctxflow.source_hash` (next section). `content` (the text) never leaves your process.
 - **Tool span** (`execute_tool <name>`, kind `TOOL`, `tool.name`): the failure is the **span status ERROR**. An exception that leaves the `with tracer.start_as_current_span(...)` block sets it for you; otherwise call `span.set_status(StatusCode.ERROR)`. `ctxflow.tool.status` (`OK` or `ERROR`) is **optional**: the core reads it first if present, and falls back to the span status. You do not need it.
 - **Tokens and model**: on the model span set `gen_ai.operation.name` (`chat`, `text_completion` or `generate_content`), `gen_ai.request.model` (or `gen_ai.response.model`) and `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens`. The core recognizes a model call by `gen_ai.operation.name`; without it the usage attributes are ignored and the turn shows tokens and model as "n/a".
+
+<a id="usage-sdk"></a>
+
+### Usage analytics in the SDK (signal S7)
+
+When a turn ends (its local root span: no parent, or a parent in another process), the SDK compares the answer with the text of the items the turn retrieved and emits one `ctxflow.usage` span with **ids and scores only**. The text is read in your process before the custody removes it and never leaves it. There is **no worker**: it works with the default `CTXFLOW_CUSTODY=on`, with `init()`, `attach()` and `ctxflow-instrument`.
+
+- **Method**: `lexical-overlap-v1`: the share of the answer's word 3-grams (lowercase, no accents) that also occur in the item. An item counts as used at a score of 0.2 or more. Items without text are not scored and the turn is marked incomplete.
+- **Where the items come from**: retriever spans with OpenInference (`retrieval.documents.N.document.*`) or OTel GenAI (`gen_ai.retrieval.documents`) attributes, from your own code or an instrumentation in the same process. The answer is the plain-text `output.value` of the root span, or the output of the last model span (OpenInference, OTel GenAI or OpenLLMetry). For retrieval in **another process** (an MCP server), the agent scores the **result of the retrieval tool**: mark that tool span with `ctxflow.retrieval.tool=true` (or list the tool name in `CTXFLOW_USAGE_RETRIEVAL_TOOLS`), and make the result JSON with a list of `{id, text}` objects (also under `documents`, `results`, `items` or `chunks`, or inside the text of an MCP `CallToolResult`). Only entries with an id **and** a text count. The result of any other tool is never read: an order list is not retrieved context.
+- **Settings**: `CTXFLOW_USAGE=off` disables it (default `on`). The usage span needs `CTXFLOW_HMAC_KEY`: its chunk ids are keyed pseudonyms, and without a key it is not emitted. `CTXFLOW_USAGE_RETRIEVAL_TOOLS` lists retrieval tool names (comma separated). `CTXFLOW_USAGE_THRESHOLD` sets the score, above 0 and up to 1, from which an item counts as used (default `0.2`). With `CTXFLOW_CUSTODY=collector` the SDK does not score: the text goes to your collector and the worker route below scores there.
+
+Each retrieval span also gets, from the same moment, the identity of what the vector store returned: `ctxflow.retrieval.item_ids` (the keyed pseudonym of each chunk id), `ctxflow.retrieval.item_hashes` (HMAC-SHA256 of the text after Unicode NFC and one space per whitespace run, with your `CTXFLOW_HMAC_KEY`) and `ctxflow.retrieval.item_verifiable` (false for an item with neither id nor text). They are measured on the retriever span, so before any reranker, compressor or snippet step that runs after it. A retriever that wraps a compressor reports what it returns.
+
+The ingestion extras give the write side the same identity: `ctxflow.chunks.ids` with `ctxflow.chunks.text_hashes` (same hash as `item_hashes`, over the chunk text as stored) on the chunk, embed and upsert spans, and `source_id`, `source_version` and `source_hash` on every document read, changed or not. Example: `examples/usage/ingest_and_read.py` (`ingest` and `read` steps, the same `CTXFLOW_HMAC_KEY` in both).
+
+> **Chunk ids and hashes need your key (`CTXFLOW_HMAC_KEY`).** Chunk ids can derive from the text (Unstructured's default id is a hash of filename, text, page and position), so no id leaves your process as the vector store holds it. Every exported chunk id is its **HMAC-SHA256 under your key**: `ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, the ids of `ctxflow.usage` and the `retrieval.documents.N.document.id` attributes (replaced in place, also the reranker and input/output document variants). The ingestion pipeline and the agent must use the **same key**, or ids and hashes do not match. `source_id` (the document path or name) stays readable. A span whose ids the SDK replaced carries `ctxflow.custody.ids=hmac`, so a collector in front of the core does not hash them a second time. **Without a key there are no chunk ids at all**: retrieved items are not verifiable by id, the per-chunk lineage (stale context, "never retrieved") and `ctxflow.usage` are not emitted, and the document id attributes are removed (`item_ids` becomes empty strings with `item_verifiable` false). Set the key for any of these signals.
+
+A complete example with local and MCP retrieval: `examples/usage/rag_agent.py` (`python rag_agent.py local` or `mcp`).
 
 <a id="source-hash"></a>
 
@@ -144,9 +164,9 @@ Each retrieved item has to say which document it comes from and which state of i
 |---|---|
 | `ctxflow.source_id` | Stable id of the **original document** in its source system (for example its path relative to the document root, as the source observer reports it) |
 | `ctxflow.source_version` | Version in which the current content of the document first appeared (your own label; it identifies the item in the core catalog) |
-| `ctxflow.source_hash` | `sha256` of the **original document as it was indexed**, 64 lowercase hex characters (`hashlib.sha256(original_bytes).hexdigest()`). It is the hash of the whole original file, not of the chunk text |
+| `ctxflow.source_hash` | **HMAC-SHA256 with your `CTXFLOW_HMAC_KEY`** of the **original document as it was indexed**, 64 lowercase hex characters: `ctxflow_otel.source_hash(original_bytes)` (a string is its UTF-8 bytes). The bytes are hashed as they are, with no normalization. It is the hash of the whole original file, not of the chunk text. Without a key it is **not emitted** (`source_hash` returns `None`): never an unkeyed sha256 |
 
-`source_hash` is what lets ctxflow tell whether the agent was working with stale context (contract C6). The core compares it with the `sha256` that the source observer publishes at level N2 (`observe source`, see [Observers](#observers)), which is the sha256 of the original file bytes: if you hash something else (the parsed text, the chunk), every item will look `stale · hash_mismatch`. Set it **when you index** and keep it in the chunk metadata, so the retriever can return it.
+`source_hash` is what lets ctxflow tell whether the agent was working with stale context (contract C6). Hash the **original file bytes** with `ctxflow_otel.source_hash`, in the ingestion pipeline and anywhere you set it by hand, **with the same key** everywhere: if you hash something else (the parsed text, the chunk) or use another key, every item will look `stale · hash_mismatch`. The ingestion extras do it for you (`source_hash` on `ingest.parse`, `ingest.chunk`, `ingest.embed`, `ingest.upsert` and in the chunk metadata, only with a key). **Stable ids.** Chunk ids (with `CTXFLOW_DETERMINISTIC_IDS=on`) and source ids stay the same across runs when the document has a filename or a document id (`CTXFLOW_SOURCE_ROOT`, `ctxflow.source_id`, `id_`) or when `CTXFLOW_HMAC_KEY` is set: ids that would come from the text are derived from the keyed hash, never from a plain digest. Without a key, a document with neither gets a random id per run (re-ingesting it is not idempotent), and ids never follow the content: the same file name and chunk position give the same id even if the text changed, so give each version of a document its own `source_version`. A document without an explicit version gets the label `h:<12 hex>` derived from that keyed hash, or `unversioned` without a key: set `source_version()` or `CTXFLOW_SOURCE_VERSION` to version your documents. Set it **when you index** and keep it in the chunk metadata, so the retriever can return it.
 
 Without `ctxflow.source_hash` every retrieved item shows C6 as `unknown` with reason `no_item_hash` ("needs `ctxflow.source_hash` in the document metadata, or an index observer that declares it"), even if the source observer runs. Two ways to provide it:
 
@@ -159,7 +179,7 @@ Using LangChain or LlamaIndex? With the OpenInference instrumentation (`openinfe
 
 <a id="custody"></a>
 
-> **Usage analytics needs the text to reach the worker.** With the worker route, set `CTXFLOW_CUSTODY=collector` **in the app**. Values: `on` (default) or `collector` (`off` still works as an old name of `collector`). Any other value is an error: `init()` raises `ValueError` and stops the app, while with `ctxflow-instrument` the app starts **without telemetry** and the error is only in its log, so look there if no data arrives. With `on` the SDK removes the text before it leaves the process (safe default), so the worker receives only lengths and hashes, evaluates nothing, and `used` and `assessed` stay at 0. With `collector` the SDK leaves the text to **your own** collector, which removes it per dialect before the core: the core never receives it (the SDK logs a warning as a reminder). Set it only when the app exports to your collector, in a private network. **Fail-closed:** if the app's exporter carries a ctxflow API key (`Bearer ctx_...` in `OTEL_EXPORTER_OTLP_HEADERS`) or points at a `*.ctxflow.sh` host, the SDK ignores `collector`, keeps removing the text and logs an error; any other public host only gets a warning (your collector may have a public name). The worker logs a warning (at most one every 5 minutes) when spans arrive without text, `/healthz` shows `content_stripped`, and for each such turn the worker emits a `ctxflow.usage` span with `ctxflow.usage.not_evaluated=no_text` (no text, no scores): the core counts those turns apart on the Usage signal (S7) and shows one line with a link here. They never count as assessed or used.
+> **Usage analytics in the SDK needs nothing here** (see [Usage analytics in the SDK](#usage-sdk)). Only for third-party instrumentation scored by the **worker route**, set `CTXFLOW_CUSTODY=collector` **in the app**. Values: `on` (default) or `collector` (`off` still works as an old name of `collector`). Any other value is an error: `init()` raises `ValueError` and stops the app, while with `ctxflow-instrument` the app starts **without telemetry** and the error is only in its log, so look there if no data arrives. With `on` the SDK removes the text before it leaves the process (safe default), so the worker receives only lengths and hashes, evaluates nothing, and `used` and `assessed` stay at 0. With `collector` the SDK leaves the text to **your own** collector, which removes it per dialect before the core: the core never receives it (the SDK logs a warning as a reminder). Set it only when the app exports to your collector, in a private network. **Fail-closed:** if the app's exporter carries a ctxflow API key (`Bearer ctx_...` in `OTEL_EXPORTER_OTLP_HEADERS`) or points at a `*.ctxflow.sh` host, the SDK ignores `collector`, keeps removing the text and logs an error; any other public host only gets a warning (your collector may have a public name). The worker logs a warning (at most one every 5 minutes) when spans arrive without text, `/healthz` shows `content_stripped`, and for each such turn the worker emits a `ctxflow.usage` span with `ctxflow.usage.not_evaluated=no_text` (no text, no scores): the core counts those turns apart on the Usage signal (S7) and shows one line with a link here. They never count as assessed or used.
 
 ### Run the collector
 
@@ -278,7 +298,7 @@ No collector. The key is in the app environment, as an OTLP header (spaces are U
 export OTEL_SERVICE_NAME=my-agent
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://core.example.com
 export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20API_KEY"
-export CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"   # optional: keyed hash of each content value
+export CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"   # keyed hash of each content value and of every chunk id; needed for usage and lineage
 python agent.py
 ```
 

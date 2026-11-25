@@ -16,12 +16,26 @@ from opentelemetry.trace import ProxyTracerProvider
 from ctxflow_otel.config import Config
 from ctxflow_otel.conversation import conversation
 from ctxflow_otel.custody import CustodySpanExporter
-from ctxflow_otel.distro import configure_sdk, custody_processor_factory, installed
+from ctxflow_otel.distro import (
+    configure_sdk,
+    custody_processor_factory,
+    installed,
+    usage_processors,
+)
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
+from ctxflow_otel.ingest.common import source_hash
 from ctxflow_otel.mcp import instrument_mcp
 
-__all__ = ["Config", "CustodySpanExporter", "IdentityProcessor", "attach", "conversation", "init"]
+__all__ = [
+    "Config",
+    "CustodySpanExporter",
+    "IdentityProcessor",
+    "attach",
+    "conversation",
+    "init",
+    "source_hash",
+]
 
 _log = logging.getLogger(__name__)
 _lock = threading.RLock()
@@ -33,8 +47,9 @@ _attached: weakref.WeakSet[TracerProvider] = weakref.WeakSet()
 def attach(provider: TracerProvider, config: Config | None = None) -> None:
     """Add ctxflow to an existing `TracerProvider` ("processors only"). Idempotent per provider.
 
-    Adds `IdentityProcessor` and a `BatchSpanProcessor` over the custody exporter
-    (an `OTLPSpanExporter` that reads `OTEL_EXPORTER_OTLP_*`).
+    Adds `IdentityProcessor`, `UsageProcessor` (unless `CTXFLOW_USAGE=off` or custody is not on:
+    it scores each turn from the text the spans hold) and a `BatchSpanProcessor` over the
+    custody exporter (an `OTLPSpanExporter` that reads `OTEL_EXPORTER_OTLP_*`).
     Everything that reaches ctxflow passed the custody.
     The other exporters of the same provider are not altered and still see the raw spans.
     """
@@ -44,6 +59,8 @@ def attach(provider: TracerProvider, config: Config | None = None) -> None:
             return
         _attached.add(provider)
     provider.add_span_processor(IdentityProcessor())
+    for processor in usage_processors(cfg, provider):
+        provider.add_span_processor(processor)
     provider.add_span_processor(custody_processor_factory(cfg)(OTLPSpanExporter()))
 
 

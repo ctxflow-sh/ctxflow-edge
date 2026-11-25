@@ -1,0 +1,93 @@
+{
+  "algorithm": "HMAC-SHA256 under the key, over the UTF-8 bytes of the normalized text, as lowercase hex (no tag prefix)",
+  "key": "ctxflow-test-hmac-key",
+  "notes": [
+    "Normalization: Unicode NFC, then every run of Unicode White_Space characters (U+0009-U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029, U+202F, U+205F, U+3000) becomes one space, then trim. Case and other characters (zero-width space, ASCII separators U+001C-U+001F) are kept.",
+    "The key is the customer's `CTXFLOW_HMAC_KEY` (UTF-8 bytes); `key` here is a test key.",
+    "A text with nothing left after normalization has no hash (`null`).",
+    "Without a key there is no hash at all (`null` for every text): never an unkeyed sha256. `no_key_hash` is the expected value of every case in that mode."
+  ],
+  "no_key_hash": null,
+  "cases": [
+    {
+      "text": "hello world",
+      "normalized": "hello world",
+      "hash": "100705ebf6d89685e9d0980aa9b0e82e5b3a4b30d9d0a743a81a108ba1640f01"
+    },
+    {
+      "text": "  hello   world \n",
+      "normalized": "hello world",
+      "hash": "100705ebf6d89685e9d0980aa9b0e82e5b3a4b30d9d0a743a81a108ba1640f01"
+    },
+    {
+      "text": "hello\tworld\r\nagain",
+      "normalized": "hello world again",
+      "hash": "c8a48e8b5b256307a7a6b1af9a3a2f4437e7367cbe99f3d94fc1a1e36d0a5eb3"
+    },
+    {
+      "text": "Hello World",
+      "normalized": "Hello World",
+      "hash": "24c30c75e2c0bef9e37663b9c0a0e611f3f9d6c9c9ba9c4366644a4c71c1505a"
+    },
+    {
+      "text": "café",
+      "normalized": "café",
+      "hash": "363e39e8e1d48dd2b511e54f31fa20a662c58c2e9611f533a88d9cffb2ce4a78"
+    },
+    {
+      "text": "café",
+      "normalized": "café",
+      "hash": "363e39e8e1d48dd2b511e54f31fa20a662c58c2e9611f533a88d9cffb2ce4a78"
+    },
+    {
+      "text": "Å ngström",
+      "normalized": "Å ngström",
+      "hash": "b27528564eb36f4f232d8ff9367ec1de04670790b5b627b202fcfc64fe6e7a24"
+    },
+    {
+      "text": "Å ngström",
+      "normalized": "Å ngström",
+      "hash": "b27528564eb36f4f232d8ff9367ec1de04670790b5b627b202fcfc64fe6e7a24"
+    },
+    {
+      "text": "non breaking and　ideographic spaces",
+      "normalized": "non breaking and ideographic spaces",
+      "hash": "11a555aa284f4e92fadd234a611440c76049bfad25b5a026bad1b48a9bd7ee4a"
+    },
+    {
+      "text": "zero​width stays",
+      "normalized": "zero​width stays",
+      "hash": "3b75c9ec3d1241f4521697edbd1d261614f46e40666afab3291dbf51a56ac3cb"
+    },
+    {
+      "text": "line separator paragraphnext",
+      "normalized": "line separator paragraph next",
+      "hash": "3d7587abc641fcb2cf1512b2669c2424bb5d92bb4e7b44f66389859a5014bf96"
+    },
+    {
+      "text": "\u001ccontrol\u001d separators are not whitespace",
+      "normalized": "\u001ccontrol\u001d separators are not whitespace",
+      "hash": "0232c0a3733b062d838e999dcf1a733f34fba50d865c194d980890e1a1571f5a"
+    },
+    {
+      "text": "한국어 텍스트",
+      "normalized": "한국어 텍스트",
+      "hash": "9e63dee52d37ac3aa3349b24e15a5d8ec783c832295612491243790b0647e9f8"
+    },
+    {
+      "text": "emoji 😀 text",
+      "normalized": "emoji 😀 text",
+      "hash": "84b39aeb84b3d8f33783d3de48b8e2954426dda87e82cec2e880267a94f6e013"
+    },
+    {
+      "text": "",
+      "normalized": "",
+      "hash": null
+    },
+    {
+      "text": "   \n\t ",
+      "normalized": "",
+      "hash": null
+    }
+  ]
+}

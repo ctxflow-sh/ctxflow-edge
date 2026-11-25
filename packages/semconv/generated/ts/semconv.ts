@@ -10,7 +10,7 @@ export const SOURCE_ID = "ctxflow.source_id";
 /** Version in which the current content of the document first appeared. */
 export const SOURCE_VERSION = "ctxflow.source_version";
 
-/** sha256 of the original document. */
+/** HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the original document bytes as they are (no normalization). Not emitted without a key. */
 export const SOURCE_HASH = "ctxflow.source_hash";
 
 /** Parser and splitter with their settings, e.g. docling-<ver>/llamaindex-<splitter>-<size>-<overlap>. */
@@ -34,8 +34,11 @@ export const PARSE_CHARS = "ctxflow.parse.chars";
 /** Number of chunks a step produced or wrote. */
 export const CHUNKS_COUNT = "ctxflow.chunks.count";
 
-/** Ids of the chunks a step produced or wrote. */
+/** Pseudonyms of the chunks a step produced or wrote: the HMAC-SHA256 hex of each chunk id under the customer key CTXFLOW_HMAC_KEY (the id as the vector store holds it, exact bytes). The same pseudonym the read side emits. Not emitted without a key. */
 export const CHUNKS_IDS = "ctxflow.chunks.ids";
+
+/** Write-side chunk identity (ADR-013): HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text. Not emitted without a key. */
+export const CHUNKS_TEXT_HASHES = "ctxflow.chunks.text_hashes";
 
 /** Skip reason when the source hash is already indexed. */
 export const SKIP_REASON_UNCHANGED_HASH = "unchanged_hash";
@@ -112,7 +115,7 @@ export const GEN_AI_OPERATION = "gen_ai.operation.name";
 /** n8n execution id; join key of the n8n connector. */
 export const N8N_EXECUTION_ID = "n8n.execution.id";
 
-/** Chunk id of the i-th retrieved document. */
+/** Id of the i-th retrieved document. The SDK replaces it in place by its HMAC-SHA256 under the customer key CTXFLOW_HMAC_KEY (the same pseudonym as ctxflow.retrieval.item_ids) and removes it without a key: a library id can derive from the text, so the raw id never leaves the process. */
 export const RETRIEVAL_DOC_ID_FMT = "retrieval.documents.{i}.document.id";
 
 /** Retrieval score of the i-th retrieved document. */
@@ -140,6 +143,18 @@ export const ActionStatus = {
 export type ActionStatus = (typeof ActionStatus)[keyof typeof ActionStatus];
 
 // --- C4: Index observer events ---
+
+/** Read-side item identity (ADR-013): the pseudonym (HMAC-SHA256 hex under the customer key CTXFLOW_HMAC_KEY, of the id exactly as the vector store holds it) of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same pseudonym as ctxflow.chunks.ids. An empty string where the item had no id; without a key it is a list of empty strings, one per document, and every item is not verifiable. */
+export const RETRIEVAL_ITEM_IDS = "ctxflow.retrieval.item_ids";
+
+/** HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes with the same key. An empty string where the item had no text. Not emitted without a key: items are then verifiable by id only. */
+export const RETRIEVAL_ITEM_HASHES = "ctxflow.retrieval.item_hashes";
+
+/** Same order as the ids. False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale. */
+export const RETRIEVAL_ITEM_VERIFIABLE = "ctxflow.retrieval.item_verifiable";
+
+/** Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved items as JSON objects with an id and a text (remote retrieval, for example an MCP search tool). Without it, or a tool name listed in CTXFLOW_USAGE_RETRIEVAL_TOOLS, the SDK does not read the result as retrieved context. */
+export const RETRIEVAL_TOOL = "ctxflow.retrieval.tool";
 
 /** Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`. */
 export const OBSERVE_INDEX = "ctxflow.observe.index";
@@ -199,13 +214,13 @@ export type ObserveLevel = (typeof ObserveLevel)[keyof typeof ObserveLevel];
 
 // --- C5: Context usage and omissions ---
 
-/** Retrieved chunk ids that the usage evaluator scored. */
+/** Pseudonyms (HMAC-SHA256 under the customer key, as in ctxflow.retrieval.item_ids) of the retrieved chunks that the usage evaluator scored. No usage span without a key. */
 export const USAGE_CHUNK_IDS = "ctxflow.usage.chunk_ids";
 
 /** Usage score of each id, same order as the ids. */
 export const USAGE_SCORES = "ctxflow.usage.scores";
 
-/** Chunk ids with a score at or above the threshold. */
+/** Pseudonyms of the chunks with a score at or above the threshold. */
 export const USAGE_USED_CHUNK_IDS = "ctxflow.usage.used_chunk_ids";
 
 /** Usage scoring method and version. */
@@ -385,6 +400,9 @@ export const DataOmissionKind = {
 export type DataOmissionKind = (typeof DataOmissionKind)[keyof typeof DataOmissionKind];
 
 // --- Custody (derived keys that replace dropped content) ---
+
+/** Set by the SDK custody on a span whose document ids it replaced by their keyed pseudonym (value `hmac`: the HMAC-SHA256 of each id under the customer key). Applies to the attributes of the span, its events and its links. A later custody step (the collector) must leave those ids as they are and never hash them again; it pseudonymizes the ids of spans without this marker. */
+export const CUSTODY_IDS = "ctxflow.custody.ids";
 
 /** Length in bytes (UTF-8) of the span status description that the custody removed. */
 export const CUSTODY_STATUS_DESCRIPTION_LEN = "ctxflow.custody.len.status.description";
@@ -612,7 +630,7 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.agent.tool_calls_seen",
   "ctxflow.chunker_version",
   "ctxflow.chunks.count",
-  "ctxflow.chunks.ids",
+  "ctxflow.chunks.text_hashes",
   "ctxflow.custody.len.status.description",
   "ctxflow.data.kind",
   "ctxflow.data.query_hash",
@@ -628,7 +646,6 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.id_mode",
   "ctxflow.ingest.skip_reason",
   "ctxflow.ingest.skipped",
-  "ctxflow.observe.chunk_id",
   "ctxflow.observe.config_version",
   "ctxflow.observe.etag",
   "ctxflow.observe.event_id",
@@ -646,12 +663,14 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.observe.version",
   "ctxflow.parse.chars",
   "ctxflow.reingest",
+  "ctxflow.retrieval.item_hashes",
+  "ctxflow.retrieval.item_verifiable",
+  "ctxflow.retrieval.tool",
   "ctxflow.source_hash",
   "ctxflow.source_id",
   "ctxflow.source_version",
   "ctxflow.tool.status",
   "ctxflow.turn",
-  "ctxflow.usage.chunk_ids",
   "ctxflow.usage.complete",
   "ctxflow.usage.expected_retrievals",
   "ctxflow.usage.found_retrievals",
@@ -663,11 +682,25 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.usage.stale_records",
   "ctxflow.usage.threshold",
   "ctxflow.usage.unknown_records",
-  "ctxflow.usage.used_chunk_ids",
   "ctxflow.usage.used_record_ids",
 ];
 export const FILTER_ALLOWED_KEY_PATTERNS: readonly string[] = [
 ];
+
+/** Keys that hold the id of a document in a store (the SDK pseudonymizes them). */
+export const ID_KEY_PATTERNS: readonly string[] = [
+  "^input\\.documents\\.[^.]+\\.document\\.id$",
+  "^output\\.documents\\.[^.]+\\.document\\.id$",
+  "^retrieval\\.documents\\.[^.]+\\.document\\.id$",
+  "^reranker\\.input_documents\\.[^.]+\\.document\\.id$",
+  "^reranker\\.output_documents\\.[^.]+\\.document\\.id$",
+  "^db\\.query\\.result\\.id$",
+  "^db\\.search\\.result\\.id$",
+];
+const ID_MATCHERS = ID_KEY_PATTERNS.map((p) => new RegExp(p));
+export function isIdKey(key: string): boolean {
+  return ID_MATCHERS.some((m) => m.test(key));
+}
 
 const DIALECT_LIST: readonly Dialect[] = Object.values(DIALECTS);
 const CONTENT_MATCHERS = DIALECT_LIST.flatMap((d) =>

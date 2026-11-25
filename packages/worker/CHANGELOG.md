@@ -4,6 +4,10 @@ All notable changes to `ctxflow-edge-worker`. It is not published on PyPI: the c
 
 ## [0.2.0] - 2026-11-24
 
+### Changed
+
+- The usage scoring, extraction and turn evaluation live in `ctxflow-otel` now (the SDK scores usage itself, ADR-013); the worker imports them. Same results. Its own SDK pipeline runs with `usage` off. The `usage` subcommand stays for third-party instrumentation until the collector processor replaces it.
+
 ### Added
 
 - A turn it cannot evaluate because its text was removed before the worker (SDK custody on) is reported to the core as a `ctxflow.usage` span with `ctxflow.usage.not_evaluated=no_text` and `ctxflow.usage.skipped_items` (no scores, no method, no text). `/healthz` counts them as `not_evaluated` (they no longer add to `skipped`).

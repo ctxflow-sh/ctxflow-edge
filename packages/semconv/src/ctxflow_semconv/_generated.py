@@ -19,7 +19,9 @@ __all__ = [
     "CHUNKER_VERSION",
     "CHUNKS_COUNT",
     "CHUNKS_IDS",
+    "CHUNKS_TEXT_HASHES",
     "CUSTODY_HMAC_PREFIX",
+    "CUSTODY_IDS",
     "CUSTODY_LEN_PREFIX",
     "CUSTODY_STATUS_DESCRIPTION_LEN",
     "Confidence",
@@ -46,6 +48,7 @@ __all__ = [
     "GEN_AI_AGENT_ID",
     "GEN_AI_CONVERSATION_ID",
     "GEN_AI_OPERATION",
+    "ID_KEY_PATTERNS",
     "ID_MODE",
     "ID_MODE_HEADER",
     "INDEX_CHANGE_SPAN",
@@ -92,7 +95,11 @@ __all__ = [
     "RETRIEVAL_DOC_ID_FMT",
     "RETRIEVAL_DOC_METADATA_FMT",
     "RETRIEVAL_DOC_SCORE_FMT",
+    "RETRIEVAL_ITEM_HASHES",
+    "RETRIEVAL_ITEM_IDS",
+    "RETRIEVAL_ITEM_VERIFIABLE",
     "RETRIEVAL_SPAN",
+    "RETRIEVAL_TOOL",
     "SESSION_ID",
     "SKIP_REASON_UNCHANGED_HASH",
     "SOURCE_HASH",
@@ -131,7 +138,8 @@ __all__ = [
 SOURCE_ID: Final[str] = "ctxflow.source_id"
 # Version in which the current content of the document first appeared.
 SOURCE_VERSION: Final[str] = "ctxflow.source_version"
-# sha256 of the original document.
+# HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the original document bytes as
+# they are (no normalization). Not emitted without a key.
 SOURCE_HASH: Final[str] = "ctxflow.source_hash"
 # Parser and splitter with their settings, e.g.
 # docling-<ver>/llamaindex-<splitter>-<size>-<overlap>.
@@ -148,8 +156,15 @@ REINGEST: Final[str] = "ctxflow.reingest"
 PARSE_CHARS: Final[str] = "ctxflow.parse.chars"
 # Number of chunks a step produced or wrote.
 CHUNKS_COUNT: Final[str] = "ctxflow.chunks.count"
-# Ids of the chunks a step produced or wrote.
+# Pseudonyms of the chunks a step produced or wrote: the HMAC-SHA256 hex of each chunk id under
+# the customer key CTXFLOW_HMAC_KEY (the id as the vector store holds it, exact bytes). The same
+# pseudonym the read side emits. Not emitted without a key.
 CHUNKS_IDS: Final[str] = "ctxflow.chunks.ids"
+# Write-side chunk identity (ADR-013): HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY,
+# of the normalized text of each chunk as stored (the same hash as
+# ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as
+# ctxflow.chunks.ids. An empty string where the chunk has no text. Not emitted without a key.
+CHUNKS_TEXT_HASHES: Final[str] = "ctxflow.chunks.text_hashes"
 # Skip reason when the source hash is already indexed.
 SKIP_REASON_UNCHANGED_HASH: Final[str] = "unchanged_hash"
 
@@ -209,7 +224,10 @@ AGENT_EVENTS_INVALID: Final[str] = "ctxflow.agent.events_invalid"
 GEN_AI_OPERATION: Final[str] = "gen_ai.operation.name"
 # n8n execution id; join key of the n8n connector.
 N8N_EXECUTION_ID: Final[str] = "n8n.execution.id"
-# Chunk id of the i-th retrieved document.
+# Id of the i-th retrieved document. The SDK replaces it in place by its HMAC-SHA256 under the
+# customer key CTXFLOW_HMAC_KEY (the same pseudonym as ctxflow.retrieval.item_ids) and removes
+# it without a key: a library id can derive from the text, so the raw id never leaves the
+# process.
 RETRIEVAL_DOC_ID_FMT: Final[str] = "retrieval.documents.{i}.document.id"
 # Retrieval score of the i-th retrieved document.
 RETRIEVAL_DOC_SCORE_FMT: Final[str] = "retrieval.documents.{i}.document.score"
@@ -234,6 +252,26 @@ class ActionStatus(StrEnum):
 
 # --- C4: Index observer events ---
 
+# Read-side item identity (ADR-013): the pseudonym (HMAC-SHA256 hex under the customer key
+# CTXFLOW_HMAC_KEY, of the id exactly as the vector store holds it) of each item the vector
+# store returned, in order, measured at the retrieval call before any reranker, compressor or
+# snippet; the same pseudonym as ctxflow.chunks.ids. An empty string where the item had no id;
+# without a key it is a list of empty strings, one per document, and every item is not
+# verifiable.
+RETRIEVAL_ITEM_IDS: Final[str] = "ctxflow.retrieval.item_ids"
+# HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each
+# returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the
+# same hash the write side computes with the same key. An empty string where the item had no
+# text. Not emitted without a key: items are then verifiable by id only.
+RETRIEVAL_ITEM_HASHES: Final[str] = "ctxflow.retrieval.item_hashes"
+# Same order as the ids. False for an item with neither an id nor a text (for example a
+# summary): it cannot be checked against the index and counts as neither up to date nor stale.
+RETRIEVAL_ITEM_VERIFIABLE: Final[str] = "ctxflow.retrieval.item_verifiable"
+# Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved
+# items as JSON objects with an id and a text (remote retrieval, for example an MCP search
+# tool). Without it, or a tool name listed in CTXFLOW_USAGE_RETRIEVAL_TOOLS, the SDK does not
+# read the result as retrieved context.
+RETRIEVAL_TOOL: Final[str] = "ctxflow.retrieval.tool"
 # Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of
 # the event id is `index`.
 OBSERVE_INDEX: Final[str] = "ctxflow.observe.index"
@@ -298,11 +336,12 @@ class ObserveLevel(StrEnum):
 
 # --- C5: Context usage and omissions ---
 
-# Retrieved chunk ids that the usage evaluator scored.
+# Pseudonyms (HMAC-SHA256 under the customer key, as in ctxflow.retrieval.item_ids) of the
+# retrieved chunks that the usage evaluator scored. No usage span without a key.
 USAGE_CHUNK_IDS: Final[str] = "ctxflow.usage.chunk_ids"
 # Usage score of each id, same order as the ids.
 USAGE_SCORES: Final[str] = "ctxflow.usage.scores"
-# Chunk ids with a score at or above the threshold.
+# Pseudonyms of the chunks with a score at or above the threshold.
 USAGE_USED_CHUNK_IDS: Final[str] = "ctxflow.usage.used_chunk_ids"
 # Usage scoring method and version.
 USAGE_METHOD: Final[str] = "ctxflow.usage.method"
@@ -464,6 +503,12 @@ class DataOmissionKind(StrEnum):
 
 # --- Custody (derived keys that replace dropped content) ---
 
+# Set by the SDK custody on a span whose document ids it replaced by their keyed pseudonym
+# (value `hmac`: the HMAC-SHA256 of each id under the customer key). Applies to the attributes
+# of the span, its events and its links. A later custody step (the collector) must leave those
+# ids as they are and never hash them again; it pseudonymizes the ids of spans without this
+# marker.
+CUSTODY_IDS: Final[str] = "ctxflow.custody.ids"
 # Length in bytes (UTF-8) of the span status description that the custody removed.
 CUSTODY_STATUS_DESCRIPTION_LEN: Final[str] = "ctxflow.custody.len.status.description"
 # Prefix of the key that holds the hex HMAC-SHA256 of a dropped content value; the rest of the
@@ -969,7 +1014,7 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.agent.tool_calls_seen",
     "ctxflow.chunker_version",
     "ctxflow.chunks.count",
-    "ctxflow.chunks.ids",
+    "ctxflow.chunks.text_hashes",
     "ctxflow.custody.len.status.description",
     "ctxflow.data.kind",
     "ctxflow.data.query_hash",
@@ -985,7 +1030,6 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.id_mode",
     "ctxflow.ingest.skip_reason",
     "ctxflow.ingest.skipped",
-    "ctxflow.observe.chunk_id",
     "ctxflow.observe.config_version",
     "ctxflow.observe.etag",
     "ctxflow.observe.event_id",
@@ -1003,12 +1047,14 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.observe.version",
     "ctxflow.parse.chars",
     "ctxflow.reingest",
+    "ctxflow.retrieval.item_hashes",
+    "ctxflow.retrieval.item_verifiable",
+    "ctxflow.retrieval.tool",
     "ctxflow.source_hash",
     "ctxflow.source_id",
     "ctxflow.source_version",
     "ctxflow.tool.status",
     "ctxflow.turn",
-    "ctxflow.usage.chunk_ids",
     "ctxflow.usage.complete",
     "ctxflow.usage.expected_retrievals",
     "ctxflow.usage.found_retrievals",
@@ -1020,7 +1066,18 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.usage.stale_records",
     "ctxflow.usage.threshold",
     "ctxflow.usage.unknown_records",
-    "ctxflow.usage.used_chunk_ids",
     "ctxflow.usage.used_record_ids",
 )
 FILTER_ALLOWED_KEY_PATTERNS: Final[tuple[str, ...]] = ()
+
+# Keys that hold the id of a document in the customer's store (regexes, `re.fullmatch`):
+# the SDK replaces the value by its keyed pseudonym (see ctxflow-otel custody).
+ID_KEY_PATTERNS: Final[tuple[str, ...]] = (
+    "^input\\.documents\\.[^.]+\\.document\\.id$",
+    "^output\\.documents\\.[^.]+\\.document\\.id$",
+    "^retrieval\\.documents\\.[^.]+\\.document\\.id$",
+    "^reranker\\.input_documents\\.[^.]+\\.document\\.id$",
+    "^reranker\\.output_documents\\.[^.]+\\.document\\.id$",
+    "^db\\.query\\.result\\.id$",
+    "^db\\.search\\.result\\.id$",
+)

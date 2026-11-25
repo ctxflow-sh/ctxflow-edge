@@ -7,6 +7,11 @@ values:
     value: ctxflow.custody.len.
     brief: Prefix of the key that holds the length in UTF-8 bytes of a dropped content value; the rest of the key is the original key.
 attributes:
+  - name: CUSTODY_IDS
+    key: ctxflow.custody.ids
+    type: string
+    ids: true
+    brief: "Set by the SDK custody on a span whose document ids it replaced by their keyed pseudonym (value `hmac`: the HMAC-SHA256 of each id under the customer key). Applies to the attributes of the span, its events and its links. A later custody step (the collector) must leave those ids as they are and never hash them again; it pseudonymizes the ids of spans without this marker."
   - name: CUSTODY_STATUS_DESCRIPTION_LEN
     key: ctxflow.custody.len.status.description
     type: int

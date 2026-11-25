@@ -32,7 +32,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ctxflow_semconv import CUSTODY_HMAC_PREFIX, CUSTODY_LEN_PREFIX, is_content_key
+from ctxflow_semconv import CUSTODY_HMAC_PREFIX, CUSTODY_LEN_PREFIX, USAGE_SPAN_NAME, is_content_key
 from turn import SECRET, expected_content
 
 HERE = Path(__file__).resolve().parent
@@ -124,9 +124,19 @@ class Result:
         return not self.problems
 
 
+def split_usage(
+    name: str, spans: list[dict[str, object]]
+) -> tuple[list[dict[str, object]], list[str]]:
+    """Take `ctxflow.usage` spans out of `spans`; this turn retrieves nothing: none expected."""
+    usage = [s for s in spans if s["name"] == USAGE_SPAN_NAME]
+    problems = [f"{len(usage)} ctxflow.usage spans, expected 0"] if usage else []
+    return [s for s in spans if s["name"] != USAGE_SPAN_NAME], problems
+
+
 def analyze(name: str, conv: str, key: str, spans: list[dict[str, object]], raw: bytes) -> Result:
     """Apply every check to what reached the stub."""
-    r = Result(name, spans=len(spans), raw_bytes=len(raw))
+    spans, usage_problems = split_usage(name, spans)
+    r = Result(name, spans=len(spans), raw_bytes=len(raw), problems=usage_problems)
     counts = {n: sum(s["name"] == n for s in spans) for n in EXPECTED}
     if counts != EXPECTED or len(spans) != sum(EXPECTED.values()):
         r.problems.append(f"span set {counts} (total {len(spans)}), expected {EXPECTED}")

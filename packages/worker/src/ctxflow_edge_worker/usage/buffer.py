@@ -2,9 +2,10 @@
 
 import threading
 from collections import OrderedDict
-from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import Final
+
+from ctxflow_otel.usage.evaluate import find_root
 
 from ctxflow_edge_worker.config import UsageConfig
 from ctxflow_edge_worker.usage.extract import SpanRecord
@@ -44,17 +45,6 @@ class BufferStats:
     dropped_ttl: int = 0
     dropped_late_spans: int = 0
     late_spans: int = 0
-
-
-def find_root(spans: Iterable[SpanRecord]) -> SpanRecord | None:
-    """The turn's root: empty parent or remote-parent flag, else an `agent.turn` span.
-
-    A span whose parent has not arrived yet is not a root: it would end the wait too early.
-    """
-    records = list(spans)
-    tops = [r for r in records if not r.parent_id or r.remote_parent]
-    pool = tops or [r for r in records if r.is_agent]
-    return max(pool, key=lambda r: r.end_ns, default=None)
 
 
 class TraceBuffer:
