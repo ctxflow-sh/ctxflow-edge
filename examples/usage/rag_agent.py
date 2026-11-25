@@ -5,7 +5,8 @@
 the chunks only as the tool result, and still scores them.
 
 Telemetry goes where `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` say (default
-custody: the text never leaves the process). The answer is composed from two of the three chunks,
+custody: the text never leaves the process; set `CTXFLOW_HMAC_KEY` too: chunk ids and the
+usage span exist only keyed). The answer is composed from two of the three chunks,
 so the third one is "retrieved but ignored".
 """
 
