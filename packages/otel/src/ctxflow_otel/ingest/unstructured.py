@@ -76,6 +76,7 @@ from ctxflow_semconv import (
 from unstructured.documents.elements import Element
 
 from ctxflow_otel.ingest.common import (
+    CHUNK_OWNED_KEYS,
     ChunkSource,
     chunk_id,
     chunk_metadata,
@@ -421,6 +422,9 @@ def stamp_chunks(
     base = _ordinal_base(inputs) if deterministic else ""
     renamed: dict[str, str] = {}
     for i, chunk in enumerate(chunks):
+        for key in CHUNK_OWNED_KEYS:
+            if key not in meta and getattr(chunk.metadata, key, None) is not None:
+                setattr(chunk.metadata, key, None)  # inherited: never left on the chunk
         for key, value in meta.items():
             setattr(chunk.metadata, key, value)
         if deterministic:

@@ -114,6 +114,7 @@ from pydantic import BaseModel, PrivateAttr
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.ingest.common import (
+    CHUNK_OWNED_KEYS,
     SOURCE_ROOT_ENV,
     ChunkSource,
     chunk_id,
@@ -476,7 +477,8 @@ def stamp_chunks(
 
     _rewrite_links(todo, renamed)
     for node, meta, new in plans:
-        node.metadata = {**node.metadata, **meta}
+        kept = {k: v for k, v in node.metadata.items() if k not in CHUNK_OWNED_KEYS}
+        node.metadata = {**kept, **meta}
         _hide(node, meta)
         if new is not None:
             node.id_ = new

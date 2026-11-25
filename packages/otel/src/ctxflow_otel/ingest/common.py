@@ -50,6 +50,7 @@ __all__ = [
     "ChunkSource",
     "chunk_id",
     "fallback_source_version",
+    "CHUNK_OWNED_KEYS",
     "chunk_metadata",
     "current_source_version",
     "is_random_id",
@@ -243,6 +244,11 @@ def warn_unversioned(source_id: str) -> None:
         "document metadata to label them",
         source_id,
     )
+
+
+# Keys `chunk_metadata` owns: a stamp clears them when it does not set them (an inherited hash or
+# marker must not stay on the chunk).
+CHUNK_OWNED_KEYS: Final = (SOURCE_HASH, CUSTODY_HASHES)
 
 
 def chunk_metadata(
