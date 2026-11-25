@@ -7,6 +7,7 @@ from ctxflow_otel.retrieval import item_identity
 from ctxflow_otel.text import Hashing, as_id, id_hash
 from ctxflow_semconv import (
     CHUNKS_IDS,
+    CUSTODY_HASHES,
     CUSTODY_IDS,
     RETRIEVAL_ITEM_HASHES,
     RETRIEVAL_ITEM_IDS,
@@ -91,7 +92,10 @@ def test_an_incoming_marker_is_removed_and_only_a_real_replacement_sets_it() -> 
     forged = _span({CUSTODY_IDS: "hmac", "retrieval.documents.0.document.id": "raw"})
     unkeyed = redact_span(forged, None).attributes or {}
     assert CUSTODY_IDS not in unkeyed and "retrieval.documents.0.document.id" not in unkeyed
-    assert (redact_span(_span({CUSTODY_IDS: "hmac"}), KEY).attributes or {}) == {}
+    # With the key only the keyed-hashes marker is set: no id was replaced.
+    assert (redact_span(_span({CUSTODY_IDS: "hmac"}), KEY).attributes or {}) == {
+        CUSTODY_HASHES: "hmac"
+    }
     metadata = json.dumps({"ctxflow.source_id": "a", CUSTODY_IDS: "hmac"})
     out = redact_span(_span({"retrieval.documents.0.document.metadata": metadata}), KEY)
     kept = json.loads(str((out.attributes or {})["retrieval.documents.0.document.metadata"]))

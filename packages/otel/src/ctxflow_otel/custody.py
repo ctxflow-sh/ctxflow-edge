@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from typing import Final
 
 from ctxflow_semconv import (
+    CUSTODY_HASHES,
     CUSTODY_HMAC_PREFIX,
     CUSTODY_IDS,
     CUSTODY_LEN_PREFIX,
@@ -29,8 +30,10 @@ from opentelemetry.trace import Link, Status
 from opentelemetry.util.types import AnyValue
 
 from ctxflow_otel.export import (
+    KEYED,
     RebuildingSpanExporter,
     SpanParts,
+    mark_hashes,
     rebuild_span,
     with_item_identity,
 )
@@ -38,7 +41,7 @@ from ctxflow_otel.text import Hashing, as_id, id_hash
 
 __all__ = ["CustodySpanExporter", "redact_attributes", "redact_span"]
 
-CUSTODY_IDS_HMAC: Final = "hmac"  # value of `ctxflow.custody.ids`
+CUSTODY_IDS_HMAC: Final = KEYED  # value of `ctxflow.custody.ids`
 _ALLOWED_KEYS: Final[frozenset[str]] = frozenset(FILTER_ALLOWED_KEYS)
 _ALLOWED_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
     re.compile(p) for p in FILTER_ALLOWED_KEY_PATTERNS
@@ -124,8 +127,8 @@ def redact_attributes(attrs: Mapping[str, AnyValue], hmac_key: bytes | None) -> 
     key_bytes = hmac_key or None
     out: dict[str, AnyValue] = {}
     for key, value in attrs.items():
-        if key == CUSTODY_IDS:
-            continue  # only this custody sets the marker, never an incoming value
+        if key in (CUSTODY_IDS, CUSTODY_HASHES):
+            continue  # only this SDK sets the markers, never an incoming value
         if is_id_key(key):
             hashed = id_hash(as_id(value), key_bytes)
             if hashed is not None:
@@ -185,6 +188,7 @@ def redact_span(
     if hmac_key and _keeps_ids(attributes, events, links):
         # Set only here, when this SDK replaced the ids: a later custody step must not hash again.
         attributes[CUSTODY_IDS] = CUSTODY_IDS_HMAC
+    mark_hashes(attributes, hmac_key)
     status = span.status
     if status.description:
         attributes[CUSTODY_STATUS_DESCRIPTION_LEN] = len(

@@ -9,8 +9,16 @@ attribute `ctxflow.custody.mode` (ADR-014), so the core can show it.
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Final
 
-from ctxflow_semconv import CUSTODY_IDS, CUSTODY_MODE, CustodyMode
+from ctxflow_semconv import (
+    CTXFLOW_ID_KEYS,
+    CUSTODY_HASHES,
+    CUSTODY_IDS,
+    CUSTODY_MODE,
+    CustodyMode,
+    is_id_key,
+)
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
@@ -21,6 +29,7 @@ from ctxflow_otel.retrieval import item_identity
 from ctxflow_otel.text import Hashing
 
 __all__ = [
+    "KEYED",
     "RebuildingSpanExporter",
     "SpanParts",
     "TextSpanExporter",
@@ -30,6 +39,17 @@ __all__ = [
 
 _log = logging.getLogger(__name__)
 _identity_warned: list[bool] = []
+KEYED: Final = "hmac"  # value of the markers `ctxflow.custody.ids` and `ctxflow.custody.hashes`
+_ID_KEYS: Final[frozenset[str]] = frozenset(CTXFLOW_ID_KEYS)
+
+
+def mark_hashes(attributes: dict[str, AnyValue], hmac_key: bytes | None) -> None:
+    """Set `ctxflow.custody.hashes=hmac` when this SDK has the key (its content hashes and `h:`
+    labels are then keyed), else remove any incoming one: only this SDK sets the marker.
+    """
+    attributes.pop(CUSTODY_HASHES, None)
+    if hmac_key:
+        attributes[CUSTODY_HASHES] = KEYED
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,7 +178,10 @@ class TextSpanExporter(RebuildingSpanExporter):
 
     With `off` a retrieval span gets its read-side item identity (ids as stored, plain or keyed
     text hashes, see `Hashing`) and an incoming `ctxflow.custody.ids` marker is dropped: no id was
-    pseudonymized. With `collector` the span is left as it is for the collector's custody chain.
+    pseudonymized. With `collector` the content is left to the collector's custody chain; with the
+    key, a span that holds our (keyed) chunk ids and no store document id is marked
+    `ctxflow.custody.ids=hmac`, so the collector does not hash them again. In both modes
+    `ctxflow.custody.hashes=hmac` says the hashes are keyed (see `mark_hashes`).
     """
 
     def __init__(
@@ -171,11 +194,16 @@ class TextSpanExporter(RebuildingSpanExporter):
         self._hashing = Hashing(hmac_key or None, custody=False)
 
     def rebuild(self, span: ReadableSpan, resource: Resource) -> ReadableSpan:
-        """With `off`, add the item identity and drop the marker; with `collector`, as it is."""
-        if self.mode is CustodyMode.COLLECTOR:
-            return super().rebuild(span, resource)
+        """With `off`, add the item identity; set the markers (see the class)."""
         raw = span.attributes or {}
-        attributes = {k: v for k, v in raw.items() if k != CUSTODY_IDS}
-        with_item_identity(attributes, raw, self._hashing)
+        if self.mode is CustodyMode.COLLECTOR:
+            attributes = dict(raw)
+            ours = any(k in _ID_KEYS for k in raw) and not any(is_id_key(k) for k in raw)
+            if self._hashing.key and ours:
+                attributes[CUSTODY_IDS] = KEYED  # keyed by `hashing()` in collector mode
+        else:
+            attributes = {k: v for k, v in raw.items() if k != CUSTODY_IDS}
+            with_item_identity(attributes, raw, self._hashing)
+        mark_hashes(attributes, self._hashing.key)
         parts = SpanParts(attributes, span.events, span.links, span.status)
         return rebuild_span(span, parts, resource)
