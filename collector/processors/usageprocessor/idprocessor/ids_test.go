@@ -21,7 +21,7 @@ func traceWith() (ptrace.Traces, ptrace.Span) {
 	a.PutBool("output.documents.1.document.id", true) // a boolean is no id: removed
 	a.PutDouble("input.documents.2.document.id", 1.5) // a float is no id: removed
 	a.PutStr("retrieval.documents.0.document.score", "0.9")
-	a.PutStr("ctxflow.chunks.ids", "kept")
+	a.PutStr("ctxflow.source_id", "kept")
 	ev := s.Events().AppendEmpty()
 	ev.Attributes().PutStr("retrieval.documents.0.document.id", "in-event")
 	ev.Attributes().PutStr("db.query.result.id", "qid")
@@ -51,7 +51,7 @@ func TestDocumentIDsArePseudonymizedInPlaceOrRemoved(t *testing.T) {
 	if v, _ := s.Attributes().Get("retrieval.documents.0.document.score"); v.Str() != "0.9" {
 		t.Error("another document attribute changed")
 	}
-	if v, _ := s.Attributes().Get("ctxflow.chunks.ids"); v.Str() != "kept" {
+	if v, _ := s.Attributes().Get("ctxflow.source_id"); v.Str() != "kept" {
 		t.Error("an unrelated key changed")
 	}
 	ev, _ := s.Events().At(0).Attributes().Get("retrieval.documents.0.document.id")

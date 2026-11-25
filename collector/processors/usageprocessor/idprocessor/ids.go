@@ -1,7 +1,8 @@
 // Package idprocessor replaces the id of every retrieved document in the span attributes by its
 // keyed pseudonym (HMAC-SHA256 under CTXFLOW_HMAC_KEY, as the SDK does), in place, and removes it
 // when there is no key: a raw chunk id can derive from the text and never leaves the collector.
-// It is part of the custody chain of the gateway pipeline.
+// It applies the same rule to our own chunk id attributes and keeps only keyed content hashes
+// (see own.go). It is part of the custody config.
 package idprocessor
 
 import (
@@ -19,11 +20,11 @@ import (
 	usage "github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor"
 )
 
-// IDsMarker is the span attribute (registry `CUSTODY_IDS`) the ctxflow SDK sets to the string
-// IDsMarkerHMAC when it has already replaced the ids of the span by their pseudonyms.
+// The SDK markers (see usageprocessor.IDsMarker).
 const (
-	IDsMarker     = "ctxflow.custody.ids"
-	IDsMarkerHMAC = "hmac"
+	IDsMarker     = usage.IDsMarker
+	HashesMarker  = usage.HashesMarker
+	IDsMarkerHMAC = usage.MarkerHMAC
 )
 
 // Type is the component type: `custody_ids`.
@@ -49,7 +50,8 @@ func createTraces(ctx context.Context, set processor.Settings, cfg component.Con
 	}, processorhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}))
 }
 
-// Pseudonymize rewrites the document id attributes of spans, span events and links.
+// Pseudonymize rewrites the document and chunk id attributes and the content hashes of spans,
+// span events and links.
 func Pseudonymize(td ptrace.Traces, key []byte) {
 	rss := td.ResourceSpans()
 	for i := 0; i < rss.Len(); i++ {
@@ -62,23 +64,30 @@ func Pseudonymize(td ptrace.Traces, key []byte) {
 				// A span the SDK marked already carries pseudonyms: hashing again would break the
 				// joins. Its id values must still be exactly 64 lowercase hex characters, else they
 				// are dropped, so a forged marker cannot export a raw id.
-				done := marked(s.Attributes())
-				rewrite(s.Attributes(), key, done)
+				done, keyedHashes := marks(s.Attributes())
+				maps := []pcommon.Map{s.Attributes()}
 				for e := 0; e < s.Events().Len(); e++ {
-					rewrite(s.Events().At(e).Attributes(), key, done)
+					maps = append(maps, s.Events().At(e).Attributes())
 				}
 				for l := 0; l < s.Links().Len(); l++ {
-					rewrite(s.Links().At(l).Attributes(), key, done)
+					maps = append(maps, s.Links().At(l).Attributes())
+				}
+				for n, m := range maps {
+					if !keyedHashes { // first: item hashes are recomputed from the raw texts
+						rewriteHashes(m, key, n == 0)
+					}
+					rewrite(m, key, done)
+					rewriteOwnIDs(m, key, done)
 				}
 			}
 		}
 	}
 }
 
-// marked: the span carries the SDK marker that says its ids are already pseudonyms. Only the
-// marker counts, never the shape of a value (a raw sha256 id is also 64 hex characters).
-func marked(a pcommon.Map) bool {
-	v, ok := a.Get(IDsMarker)
+// marked: the span carries the SDK marker `name` (its ids, or its hashes, are already keyed).
+// Only the marker counts, never the shape of a value (a raw sha256 is also 64 hex characters).
+func marked(a pcommon.Map, name string) bool {
+	v, ok := a.Get(name)
 	return ok && v.Type() == pcommon.ValueTypeStr && v.Str() == IDsMarkerHMAC
 }
 

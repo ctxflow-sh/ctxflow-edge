@@ -103,6 +103,9 @@ func isSpace(r rune) bool {
 	return unicode.IsSpace(r) || (r >= 0x1c && r <= 0x1f)
 }
 
+// AsText is the SDK's `_text` (retrieval item text): the string when it is not blank, else "".
+func AsText(v any) string { return asText(v) }
+
 // asText returns s when it has a non-blank value, else "".
 func asText(v any) string {
 	s, ok := v.(string)

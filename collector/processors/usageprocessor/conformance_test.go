@@ -438,12 +438,15 @@ func TestChunkIDPseudonymVectors(t *testing.T) {
 	}
 }
 
-// TestDocumentIDPatternsMatchTheRegistry: the id key regexes are the generated ones (`idKeys`).
+// TestDocumentIDPatternsMatchTheRegistry: the id key regexes are the generated ones (`idKeys`),
+// and so are our chunk id and content hash keys (`ctxflowIdKeys`, `contentHashKeys`).
 func TestDocumentIDPatternsMatchTheRegistry(t *testing.T) {
 	var f struct {
 		IDKeys []struct {
 			Regex string `json:"regex"`
 		} `json:"idKeys"`
+		CtxflowIDKeys   []string `json:"ctxflowIdKeys"`
+		ContentHashKeys []string `json:"contentHashKeys"`
 	}
 	raw, err := os.ReadFile(filepath.Join(conformanceDir, "..", "schema", "content-keys.json"))
 	if err != nil {
@@ -461,5 +464,35 @@ func TestDocumentIDPatternsMatchTheRegistry(t *testing.T) {
 	sort.Strings(got)
 	if !reflect.DeepEqual(got, generated) {
 		t.Fatalf("id key patterns differ from the registry:\n got  %v\n want %v", got, generated)
+	}
+	if !reflect.DeepEqual(CtxflowIDKeys, f.CtxflowIDKeys) {
+		t.Errorf("CtxflowIDKeys differ from the registry: %v, want %v", CtxflowIDKeys, f.CtxflowIDKeys)
+	}
+	if !reflect.DeepEqual(ContentHashKeys, f.ContentHashKeys) {
+		t.Errorf("ContentHashKeys differ from the registry: %v, want %v", ContentHashKeys, f.ContentHashKeys)
+	}
+}
+
+// TestTextHashVectors: the keyed text hash (the custody collector recomputes item hashes with it)
+// matches the shared vectors, normalization included.
+func TestTextHashVectors(t *testing.T) {
+	var f struct {
+		Key   string `json:"key"`
+		Cases []struct {
+			Text       string  `json:"text"`
+			Normalized string  `json:"normalized"`
+			Hash       *string `json:"hash"`
+		} `json:"cases"`
+	}
+	load(t, "text-hash.json", &f)
+	for _, c := range f.Cases {
+		want := ""
+		if c.Hash != nil {
+			want = *c.Hash
+		}
+		if NormalizeText(c.Text) != c.Normalized || TextHash(c.Text, []byte(f.Key)) != want {
+			t.Errorf("%q: normalized %q, hash %s; want %q, %s",
+				c.Text, NormalizeText(c.Text), TextHash(c.Text, []byte(f.Key)), c.Normalized, want)
+		}
 	}
 }
