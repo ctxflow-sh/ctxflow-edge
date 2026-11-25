@@ -15,6 +15,7 @@ Files:
 - `usage-score.json`: `answer` + items -> score and `used` per item (`lexical-overlap-v1`).
 - `usage-turns.json`: the spans of one turn (OTLP-like attributes) -> the usage of the turn.
 - `source-hash.json`: document bytes -> keyed hash (`ctxflow.source_hash`).
+- `chunk-id.json`: coordinates of a chunk -> its deterministic id (C2).
 - `text-hash.json`: text -> normalized text and sha256 (chunk identity, both sides of the index).
 """
 
@@ -28,6 +29,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from ctxflow_otel.ingest.common import chunk_id
 from ctxflow_otel.text import normalize_text, text_hash
 from ctxflow_otel.usage.evaluate import evaluate_records, find_root
 from ctxflow_otel.usage.extract import RawSpan, extract
@@ -756,7 +758,46 @@ def source_vectors() -> Json:
     }
 
 
+ID_CASES: list[tuple[str, str, str, str]] = [
+    ("kb/refund-policy.md", "v2", "llamaindex-sentence-1a2b3c4d5e", "kb/refund-policy.md:0"),
+    ("kb/refund-policy.md", "v2", "llamaindex-sentence-1a2b3c4d5e", "kb/refund-policy.md:1"),
+    ("kb/refund-policy.md", "v3", "llamaindex-sentence-1a2b3c4d5e", "kb/refund-policy.md:0"),
+    ("doc.txt", "unversioned", "unstructured-by_title-0123456789", "o:0:0"),
+    (
+        "h:0123456789ab",
+        "h:cafebabecafe",
+        "unstructured-by_title-0123456789",
+        "h:0123456789abcdef:3",
+    ),
+]
+
+
+def chunk_id_vectors() -> Json:
+    """Chunk id (C2) of the coordinates of a chunk."""
+    return {
+        "algorithm": "uuid5(NAMESPACE, 'source_id|source_version|chunker_version|ordinal'), "
+        "NAMESPACE = uuid5(NAMESPACE_DNS, 'ctxflow')",
+        "notes": [
+            "The ordinal of a document without a stable id is content-free by itself: `h:<first 16 "
+            "hex of the keyed source_hash of the text>` with `CTXFLOW_HMAC_KEY` (same rule as "
+            "`source-hash.json`), `o:<occurrence>:<index>` without a key, or a random token "
+            "(`u:<16 hex>`) when the library gives no stable element id. Never a plain digest.",
+        ],
+        "cases": [
+            {
+                "source_id": s,
+                "source_version": v,
+                "chunker_version": c,
+                "ordinal": o,
+                "id": chunk_id(s, v, c, o),
+            }
+            for s, v, c, o in ID_CASES
+        ],
+    }
+
+
 FILES: dict[str, Any] = {
+    "chunk-id.json": chunk_id_vectors,
     "source-hash.json": source_vectors,
     "usage-score.json": score_vectors,
     "usage-turns.json": turn_vectors,
