@@ -7,13 +7,14 @@ Every file has the same optional sections:
 
 | Section | Entry | Generates |
 |---|---|---|
-| `attributes` | `name`, `key`, `type`, `brief`, optional `enum`, optional `external` | constant + JSON Schema property |
+| `attributes` | `name`, `key`, `type`, `brief`, optional `enum`, `external`, `ids`, `marker`, `content_hash` | constant + JSON Schema property |
 | `templates` | same as `attributes`; `key` has an `{i}` placeholder | constant + JSON Schema pattern |
 | `values` | `name`, `value`, `brief` | constant (attribute values, header names, seeds) |
 | `spans` | `name`, `value`, `brief` | constant (span names; `{name}` placeholder allowed) |
 | `enums` | `name`, `brief`, `members` (`name`, `value`, `brief`) | `StrEnum` / TS `as const` object |
 
 - `type`: `string`, `int`, `double`, `bool`, `string[]`, `double[]`.
+- `ids: true`: the attribute holds chunk ids (generated `CTXFLOW_ID_KEYS` / `ctxflowIdKeys`); `marker: true`: a custody marker; `content_hash: true`: a hash of text or document bytes (`CONTENT_HASH_KEYS` / `contentHashKeys`). None of the `ids` or `marker` keys is allowed in document metadata. The custody collector pseudonymizes `ids` keys and keeps `content_hash` keys only when the SDK marked them keyed.
 - `external`: the convention that owns the key (`openinference`, `otel-genai`, `n8n`). Keys without
   it use the `ctxflow.` prefix (ADR-012).
 - `name` is the constant name in Python and TS. Keep the names of the spike's `contracts.py`.
@@ -83,7 +84,7 @@ and `reviewed`, then run `make gen`.
 
 ## Custody keys
 
-`custody.yaml` holds the resource attribute `ctxflow.custody.mode` (enum `CustodyMode`: `off`, the default since ADR-014, `on`, `collector`), the SDK marker `ctxflow.custody.ids`, and the two prefixes of the keys that replace a dropped content value (custody mode only):
+`custody.yaml` holds the resource attribute `ctxflow.custody.mode` (enum `CustodyMode`: `off`, the default since ADR-014, `on`, `collector`), the SDK markers `ctxflow.custody.ids` and `ctxflow.custody.hashes`, and the two prefixes of the keys that replace a dropped content value (custody mode only):
 `ctxflow.custody.hmac.<original key>` (hex HMAC-SHA256, 64 chars) and `ctxflow.custody.len.<original key>`
 (length in bytes, integer >= 0). The generator emits a schema pattern per prefix that allows them
 only when the original key matches a content pattern (`drop` or `filter`: a filter value that is not a JSON

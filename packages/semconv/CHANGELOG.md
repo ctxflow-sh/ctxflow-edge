@@ -12,6 +12,7 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 ### Changed
 
 - Notes of `text-hash.json`, `source-hash.json` and `chunk-id.json` state the rule per mode: with custody (`on`, `collector`) ids and hashes are keyed and none leaves without a key; with `off` (the default since ADR-014) ids leave as stored and hashes are plain sha256 without a key (HMAC with one).
+- `ctxflow.custody.hashes` marker (`hmac`). Registry flags `marker: true` (custody markers, never in the metadata allow-list; `ctxflow.custody.ids` now uses it) and `content_hash: true` (`ctxflow.source_hash`, `ctxflow.chunks.text_hashes`, `ctxflow.retrieval.item_hashes`, `ctxflow.observe.text_hash`). Generated `CTXFLOW_ID_KEYS` and `CONTENT_HASH_KEYS` (Python) and `ctxflowIdKeys`, `contentHashKeys` in `content-keys.json`.
 
 ## [0.2.0] - 2026-11-24
 

@@ -10,6 +10,7 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 - Each exported span declares the mode it applied on its resource: `ctxflow.custody.mode` (`off`, `on` or `collector`; `on` when `collector` was asked but the exporter sends to ctxflow itself).
 - **Breaking (API):** `Config.custody` is a `CustodyMode` (default `CustodyMode.OFF`) instead of a bool, plus `Config.hashing()`. New `ctxflow_otel.text.Hashing` (id and hash rule of a mode) and `plain_text_hash`. `item_identity`, `usage_attributes` and `emit_usage` take a `Hashing` instead of a key; `UsageProcessor` has a keyword `custody` (default `True`). `ctxflow_otel.ingest.common.hashing()` replaces `hmac_key()`. New `ctxflow_otel.export` (`RebuildingSpanExporter`, `TextSpanExporter` for `off` and `collector`, `SpanParts`, `rebuild_span`); `CustodySpanExporter` (for `on`) is built on it and `redact_span` takes an optional resource.
 - The usage processor runs with `off` and `on` (not with `collector`).
+- `ctxflow.custody.hashes=hmac` on every span the SDK exports with the key (any mode): its content hashes and `h:` labels are keyed. `ctxflow.custody.ids=hmac` is also set on spans whose own chunk ids (`ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, usage ids) the SDK keyed: with `on`, and with `collector` and the key on spans with no store document id. Incoming markers are dropped. A custody collector uses them to avoid hashing twice.
 
 ## [0.2.1] - 2026-11-24
 
