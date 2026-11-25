@@ -23,6 +23,7 @@ __all__ = [
     "CONTENT_HASH_KEYS",
     "CONTENT_HASH_SOURCES",
     "CTXFLOW_ID_KEYS",
+    "CUSTODY_APPLIED",
     "CUSTODY_HASHES",
     "CUSTODY_HMAC_PREFIX",
     "CUSTODY_IDS",
@@ -523,6 +524,11 @@ class DataOmissionKind(StrEnum):
 # can show it. The SDK reports the mode it applied: `on` also when `collector` was asked but the
 # exporter sends to ctxflow itself.
 CUSTODY_MODE: Final[str] = "ctxflow.custody.mode"
+# Resource attribute set by the ctxflow collector custody config (value `collector`) on
+# everything it exports: the custody was applied there. A collector with the default config lets
+# such spans pass although they declare `ctxflow.custody.mode=collector` (a chain custody
+# collector -> default collector -> core). Trusted as set by your own collectors.
+CUSTODY_APPLIED: Final[str] = "ctxflow.custody.applied"
 # Set by the SDK custody on a span whose document ids it replaced by their keyed pseudonym
 # (value `hmac`: the HMAC-SHA256 of each id under the customer key). Applies to the attributes
 # of the span, its events and its links. A later custody step (the collector) must leave those
