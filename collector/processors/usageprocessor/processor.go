@@ -299,8 +299,8 @@ func (p *usageProcessor) build(r readyTrace) (ptrace.Traces, bool) {
 			a.PutInt(attrSkippedItems, int64(no.SkippedItems))
 		}, ""), true
 	}
-	if usage == nil || len(key) == 0 {
-		return ptrace.Traces{}, false // no key: no chunk id may leave, so no usage span
+	if usage == nil || len(key) == 0 || (usage.ExpectedRetrievals == 0 && len(usage.Items) == 0) {
+		return ptrace.Traces{}, false // no key: no chunk id may leave; no retrieval: nothing to score (as the SDK)
 	}
 	status := ""
 	if !usage.Complete {

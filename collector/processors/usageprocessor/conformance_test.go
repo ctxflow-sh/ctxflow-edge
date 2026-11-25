@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"testing"
 	"time"
 
@@ -338,9 +339,10 @@ func TestUsageTurnVectorsProcessor(t *testing.T) {
 				t.Fatal("the batch was not forwarded as it came")
 			}
 			p.emit(context.Background(), p.sweep(now.Add(cfg.IdleTimeout)))
-			if c.Expected == nil {
+			// Like the SDK: no span without an answer, nor for a turn that retrieved nothing.
+			if c.Expected == nil || (c.Expected.ExpectedRetrievals == 0 && len(c.Expected.ChunkIDs) == 0) {
 				if len(next.batches) != 1 {
-					t.Fatal("a usage span was emitted for a turn without an answer")
+					t.Fatal("a usage span was emitted for a turn without an answer or retrieval")
 				}
 				return
 			}
@@ -433,5 +435,31 @@ func TestChunkIDPseudonymVectors(t *testing.T) {
 	}
 	if f.Pseudonym.NoKeyHash != nil || Pseudonym("any-id", nil) != "" {
 		t.Error("without a key there is no pseudonym")
+	}
+}
+
+// TestDocumentIDPatternsMatchTheRegistry: the id key regexes are the generated ones (`idKeys`).
+func TestDocumentIDPatternsMatchTheRegistry(t *testing.T) {
+	var f struct {
+		IDKeys []struct {
+			Regex string `json:"regex"`
+		} `json:"idKeys"`
+	}
+	raw, err := os.ReadFile(filepath.Join(conformanceDir, "..", "schema", "content-keys.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	var generated []string
+	for _, k := range f.IDKeys {
+		generated = append(generated, k.Regex)
+	}
+	sort.Strings(generated)
+	got := append([]string(nil), DocumentIDPatterns...)
+	sort.Strings(got)
+	if !reflect.DeepEqual(got, generated) {
+		t.Fatalf("id key patterns differ from the registry:\n got  %v\n want %v", got, generated)
 	}
 }

@@ -6,7 +6,6 @@ package idprocessor
 
 import (
 	"context"
-	"strconv"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configopaque"
@@ -19,9 +18,12 @@ import (
 	usage "github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor"
 )
 
-// PseudonymizedMarker is the span attribute the ctxflow SDK sets when it has already replaced the
-// ids of the span by their pseudonyms (registry key, set by ctxflow-otel custody).
-const PseudonymizedMarker = "ctxflow.custody.ids_pseudonymized"
+// IDsMarker is the span attribute (registry `CUSTODY_IDS`) the ctxflow SDK sets to the string
+// IDsMarkerHMAC when it has already replaced the ids of the span by their pseudonyms.
+const (
+	IDsMarker     = "ctxflow.custody.ids"
+	IDsMarkerHMAC = "hmac"
+)
 
 // Type is the component type: `custody_ids`.
 var Type = component.MustNewType("custody_ids")
@@ -74,28 +76,21 @@ func Pseudonymize(td ptrace.Traces, key []byte) {
 // marked: the span carries the SDK marker that says its ids are already pseudonyms. Only the
 // marker counts, never the shape of a value (a raw sha256 id is also 64 hex characters).
 func marked(a pcommon.Map) bool {
-	v, ok := a.Get(PseudonymizedMarker)
-	return ok && v.Type() == pcommon.ValueTypeBool && v.Bool()
+	v, ok := a.Get(IDsMarker)
+	return ok && v.Type() == pcommon.ValueTypeStr && v.Str() == IDsMarkerHMAC
 }
 
 func rewrite(m pcommon.Map, key []byte) {
 	var ids []string
 	m.Range(func(k string, _ pcommon.Value) bool {
-		if usage.DocumentIDKey.MatchString(k) {
+		if usage.IsDocumentIDKey(k) {
 			ids = append(ids, k)
 		}
 		return true
 	})
 	for _, k := range ids {
 		v, _ := m.Get(k)
-		raw := ""
-		switch v.Type() {
-		case pcommon.ValueTypeStr:
-			raw = v.Str()
-		case pcommon.ValueTypeInt:
-			raw = strconv.FormatInt(v.Int(), 10)
-		}
-		if p := usage.Pseudonym(raw, key); p != "" {
+		if p := usage.Pseudonym(usage.AsID(v.AsRaw()), key); p != "" {
 			m.PutStr(k, p)
 		} else {
 			m.Remove(k)

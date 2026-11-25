@@ -17,7 +17,8 @@ func traceWith() (ptrace.Traces, ptrace.Span) {
 	a.PutInt("reranker.output_documents.3.document.id", 42)
 	a.PutStr("reranker.input_documents.0.document.id", "kb/Café.md:3")
 	a.PutStr("input.documents.1.document.id", "x")
-	a.PutBool("output.documents.1.document.id", true) // not a string or an int: removed
+	a.PutBool("output.documents.1.document.id", true) // a boolean is no id: removed
+	a.PutDouble("input.documents.2.document.id", 1.5) // a float is no id: removed
 	a.PutStr("retrieval.documents.0.document.score", "0.9")
 	a.PutStr("ctxflow.chunks.ids", "kept")
 	ev := s.Events().AppendEmpty()
@@ -67,7 +68,7 @@ func TestDocumentIDsAreRemovedWithoutKey(t *testing.T) {
 	td, s := traceWith()
 	Pseudonymize(td, nil)
 	s.Attributes().Range(func(k string, _ pcommon.Value) bool {
-		if usage.DocumentIDKey.MatchString(k) {
+		if usage.IsDocumentIDKey(k) {
 			t.Errorf("%s survived without a key", k)
 		}
 		return true
@@ -86,12 +87,12 @@ func TestMarkedSpansAreSkippedByMarkerOnly(t *testing.T) {
 	rs.Resource().Attributes().PutStr("retrieval.documents.0.document.id", "resource-id")
 	spans := rs.ScopeSpans().AppendEmpty().Spans()
 	a := spans.AppendEmpty() // marked: left alone
-	a.Attributes().PutBool(PseudonymizedMarker, true)
+	a.Attributes().PutStr(IDsMarker, IDsMarkerHMAC)
 	a.Attributes().PutStr("retrieval.documents.0.document.id", already)
 	b := spans.AppendEmpty() // not marked, id shaped like a hash: hashed
 	b.Attributes().PutStr("retrieval.documents.0.document.id", raw64)
 	c := spans.AppendEmpty() // marker with a value that is not true does not count
-	c.Attributes().PutStr(PseudonymizedMarker, "true")
+	c.Attributes().PutStr(IDsMarker, "true")
 	c.Attributes().PutStr("retrieval.documents.0.document.id", raw64)
 	Pseudonymize(td, key)
 	if v, _ := a.Attributes().Get("retrieval.documents.0.document.id"); v.Str() != already {

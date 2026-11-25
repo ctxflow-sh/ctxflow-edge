@@ -2,6 +2,8 @@ package usageprocessor
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"regexp"
 	"sort"
 	"strconv"
@@ -273,18 +275,31 @@ func indexedDocs(a Attrs) []Doc {
 	})
 	var docs []Doc
 	for _, s := range slots {
-		if id := asText(fields[s]["id"]); id != "" {
+		if id := AsID(fields[s]["id"]); id != "" {
 			docs = append(docs, Doc{ID: id, Text: asText(fields[s]["content"])})
 		}
 	}
 	return docs
 }
 
+// decodeJSON decodes with numbers kept as json.Number, so an integer id stays an integer.
+func decodeJSON(s string, into *any) error {
+	dec := json.NewDecoder(strings.NewReader(s))
+	dec.UseNumber()
+	if err := dec.Decode(into); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("trailing data")
+	}
+	return nil
+}
+
 // genaiDocs are the documents of `gen_ai.retrieval.documents` (JSON string or native list).
 func genaiDocs(raw any) []Doc {
 	parsed := raw
 	if s, ok := raw.(string); ok {
-		if err := json.Unmarshal([]byte(s), &parsed); err != nil {
+		if err := decodeJSON(s, &parsed); err != nil {
 			return nil
 		}
 	}
@@ -295,7 +310,7 @@ func genaiDocs(raw any) []Doc {
 		if !ok {
 			continue
 		}
-		id := asText(entry["id"])
+		id := AsID(entry["id"])
 		if id == "" {
 			continue
 		}
