@@ -73,9 +73,7 @@ func Pseudonymize(td ptrace.Traces, key []byte) {
 					maps = append(maps, s.Links().At(l).Attributes())
 				}
 				for n, m := range maps {
-					if !keyedHashes { // first: item hashes are recomputed from the raw texts
-						rewriteHashes(m, key, n == 0)
-					}
+					rewriteHashes(m, key, n == 0, keyedHashes) // first: hashes use the raw texts
 					rewrite(m, key, done)
 					rewriteOwnIDs(m, key, done)
 				}

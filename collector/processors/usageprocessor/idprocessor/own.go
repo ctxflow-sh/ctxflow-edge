@@ -23,7 +23,10 @@ import (
 //   - a content-derived label (`h:<12 hex>` in `ctxflow.source_id` / `ctxflow.source_version`,
 //     on the span or in document metadata) becomes `h:` + the first 12 hex of its HMAC, and
 //     `ctxflow.source_hash` in document metadata is removed.
-// A span the SDK marked keeps its keyed values: ids must still have the shape of a pseudonym.
+// Source texts on the span always win: item and data/action hashes are recomputed (keyed) even on a
+// marked span. A span the SDK marked keeps its other keyed values only with the shape of an HMAC
+// (ids and hashes: 64 lowercase hex); like the id marker, the hashes marker is trusted as set by
+// the app's SDK, so a forged marker can pass a raw 64-hex value but nothing of another shape.
 
 var (
 	labelShape = regexp.MustCompile(`^h:[0-9a-f]{12}$`)
@@ -76,8 +79,12 @@ func ownID(v any, key []byte, done bool) string {
 	return usage.Pseudonym(usage.AsID(v), key)
 }
 
-// rewriteHashes applies the hash and label rules to an unmarked span's attributes.
-func rewriteHashes(m pcommon.Map, key []byte, isSpan bool) {
+// rewriteHashes applies the hash and label rules to m. Hashes with their source text on the span
+// are always recomputed (keyed: the value the SDK would send). Otherwise, on a span the SDK marked
+// keyed (`keyed`) a hash stays only with the shape of an HMAC (64 lowercase hex; the marker is
+// trusted as set by the app's SDK, as for ids) and labels stay; on an unmarked span the hash is
+// removed and an `h:` label pseudonymized.
+func rewriteHashes(m pcommon.Map, key []byte, isSpan, keyed bool) {
 	recomputed := map[string]bool{itemHashesKey: isSpan && recomputeItemHashes(m, key)}
 	if isSpan {
 		for k, sources := range usage.ContentHashSources {
@@ -85,13 +92,20 @@ func rewriteHashes(m pcommon.Map, key []byte, isSpan bool) {
 		}
 	}
 	for _, k := range usage.ContentHashKeys {
-		if !recomputed[k] {
+		if recomputed[k] {
+			continue
+		}
+		if keyed {
+			keepHashShape(m, k)
+		} else {
 			m.Remove(k)
 		}
 	}
-	for _, k := range labelKeys {
-		if v, ok := m.Get(k); ok && v.Type() == pcommon.ValueTypeStr {
-			m.PutStr(k, relabel(v.Str(), key))
+	if !keyed {
+		for _, k := range labelKeys {
+			if v, ok := m.Get(k); ok && v.Type() == pcommon.ValueTypeStr {
+				m.PutStr(k, relabel(v.Str(), key))
+			}
 		}
 	}
 	var meta []string
@@ -105,18 +119,46 @@ func rewriteHashes(m pcommon.Map, key []byte, isSpan bool) {
 		v, _ := m.Get(k)
 		switch v.Type() {
 		case pcommon.ValueTypeStr:
-			if s, ok := rewriteMetadataJSON(v.Str(), key); ok {
-				m.PutStr(k, s)
+			var obj map[string]any
+			if json.Unmarshal([]byte(v.Str()), &obj) != nil || obj == nil {
+				continue
+			}
+			rewriteMetadata(obj, key, keyed)
+			if out, err := json.Marshal(obj); err == nil {
+				m.PutStr(k, string(out))
 			}
 		case pcommon.ValueTypeMap:
-			mm := v.Map()
-			mm.Remove(sourceHashKey)
-			for _, lk := range labelKeys {
-				if lv, ok := mm.Get(lk); ok && lv.Type() == pcommon.ValueTypeStr {
-					mm.PutStr(lk, relabel(lv.Str(), key))
-				}
-			}
+			obj := v.Map().AsRaw()
+			rewriteMetadata(obj, key, keyed)
+			_ = m.PutEmptyMap(k).FromRaw(obj)
 		}
+	}
+}
+
+// keepHashShape keeps hash `k` only where it has the shape of an HMAC ("" keeps a list position).
+func keepHashShape(m pcommon.Map, k string) {
+	v, ok := m.Get(k)
+	if !ok {
+		return
+	}
+	if v.Type() == pcommon.ValueTypeStr {
+		if !pseudonymShape.MatchString(v.Str()) {
+			m.Remove(k)
+		}
+		return
+	}
+	if v.Type() != pcommon.ValueTypeSlice {
+		m.Remove(k)
+		return
+	}
+	raw := v.Slice().AsRaw()
+	out := m.PutEmptySlice(k)
+	for _, item := range raw {
+		s, _ := item.(string)
+		if !pseudonymShape.MatchString(s) {
+			s = ""
+		}
+		out.AppendEmpty().SetStr(s)
 	}
 }
 
@@ -132,11 +174,15 @@ func relabel(v string, key []byte) string {
 	return "h:" + p[:12]
 }
 
-// rewriteMetadataJSON applies the rules to a JSON object string; false if it is not one.
-func rewriteMetadataJSON(s string, key []byte) (string, bool) {
-	var obj map[string]any
-	if err := json.Unmarshal([]byte(s), &obj); err != nil || obj == nil {
-		return "", false
+// rewriteMetadata applies the rules to document metadata. Metadata a keyed ingest wrote carries
+// `ctxflow.custody.hashes=hmac` itself and counts as keyed, like a marked span.
+func rewriteMetadata(obj map[string]any, key []byte, keyed bool) {
+	keyed = keyed || obj[HashesMarker] == IDsMarkerHMAC
+	if keyed {
+		if h, ok := obj[sourceHashKey].(string); ok && !pseudonymShape.MatchString(h) {
+			delete(obj, sourceHashKey)
+		}
+		return
 	}
 	delete(obj, sourceHashKey)
 	for _, lk := range labelKeys {
@@ -144,11 +190,6 @@ func rewriteMetadataJSON(s string, key []byte) (string, bool) {
 			obj[lk] = relabel(lv, key)
 		}
 	}
-	out, err := json.Marshal(obj)
-	if err != nil {
-		return "", false
-	}
-	return string(out), true
 }
 
 // recomputeFromSource replaces the hash `k` by the keyed hash of the first source text present on
