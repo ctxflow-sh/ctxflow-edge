@@ -17,7 +17,7 @@ Both use the same SDK and the same agent code. Only the environment variables ch
 
 **Text and custody.** By default the text leaves (ADR-014): prompts, answers, chunk text, tool results and exceptions reach the core, so it can show where an answer comes from. No HMAC key is needed. Custody is an option, chosen with `CTXFLOW_CUSTODY` in the app:
 
-| `CTXFLOW_CUSTODY` | Text | Chunk ids | Text hashes, `source_hash` | Usage span | `CTXFLOW_HMAC_KEY` |
+| `CTXFLOW_CUSTODY` | Text | Chunk ids | Text hashes, `source_hash`, data and action hashes (`ctxflow_otel.content_hash`) | Usage span | `CTXFLOW_HMAC_KEY` |
 |---|---|---|---|---|---|
 | `off` (default) | leaves | as stored | sha256 (HMAC with a key, so they equal the custody values) | yes, without a key | optional |
 | `on` | removed in the SDK | HMAC | HMAC | only with a key | required |

@@ -11,6 +11,7 @@ All notable changes to the ctxflow collector distribution (`ghcr.io/oscarrollo/c
 - `usage` processor: new setting `ids` (`plain`: chunk ids of the usage span as stored, no key; `hmac`: keyed pseudonyms, the component default).
 - `make collector-run` runs the default config (`CUSTODY=1` for the custody config); `make collector-validate` validates the default config without a key and the custody config with one.
 - Custody config, whatever the app's SDK mode (ADR-013 holds for everything that leaves it): on spans without the SDK markers, `custody_ids` also pseudonymizes our chunk id attributes (`ctxflowIdKeys`), recomputes `ctxflow.retrieval.item_hashes` as the keyed text hash from the span's document text (or removes it), removes the other content hashes (`contentHashKeys`, and `ctxflow.source_hash` in document metadata) and turns `h:<12 hex>` labels in `ctxflow.source_id` / `ctxflow.source_version` into `h:` + 12 hex of their HMAC. `ctxflow.custody.hashes=hmac` (or `ctxflow.custody.ids=hmac`) keeps keyed values. The usage processor marks its span `ctxflow.custody.ids=hmac` with `ids: hmac`. Before, an app with `CTXFLOW_CUSTODY=off` could send raw chunk ids and plain sha256 hashes through the custody config.
+- Custody config: the data and action hashes are recomputed (keyed) from their source text on unmarked spans, else removed. `db.query.text` and `db.statement` are removed as content (generated custody chain).
 
 ## [0.2.0] - 2026-11-24
 
