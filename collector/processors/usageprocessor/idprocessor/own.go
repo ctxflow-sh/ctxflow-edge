@@ -223,7 +223,7 @@ func recomputeItemHashes(m pcommon.Map, key []byte) bool {
 		return false
 	}
 	texts := itemTexts(m)
-	if texts == nil || len(texts) != v.Slice().Len() {
+	if len(texts) != v.Slice().Len() || allEmpty(texts) { // no text on the span (custody upstream)
 		return false
 	}
 	out := m.PutEmptySlice(itemHashesKey)
@@ -233,6 +233,15 @@ func recomputeItemHashes(m pcommon.Map, key []byte) bool {
 			h = usage.TextHash(t, key)
 		}
 		out.AppendEmpty().SetStr(h)
+	}
+	return true
+}
+
+func allEmpty(texts []string) bool {
+	for _, t := range texts {
+		if t != "" {
+			return false
+		}
 	}
 	return true
 }
