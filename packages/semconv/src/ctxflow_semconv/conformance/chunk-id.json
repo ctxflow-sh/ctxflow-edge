@@ -1,8 +1,36 @@
 {
   "algorithm": "uuid5(NAMESPACE, 'source_id|source_version|chunker_version|ordinal'), NAMESPACE = uuid5(NAMESPACE_DNS, 'ctxflow')",
   "notes": [
-    "The ordinal of a document without a stable id is content-free by itself: `h:<first 16 hex of the keyed source_hash of the text>` with `CTXFLOW_HMAC_KEY` (same rule as `source-hash.json`), `o:<occurrence>:<index>` (LlamaIndex) or `o:<elements>:<page>:<index>` (Unstructured) without a key, and a random `u:<12 hex>` source id when there is no filename. Never a plain digest."
+    "The ordinal of a document without a stable id is content-free by itself: `h:<first 16 hex of the keyed source_hash of the text>` with `CTXFLOW_HMAC_KEY` (same rule as `source-hash.json`), `o:<occurrence>:<index>` (LlamaIndex) or `o:<elements>:<page>:<index>` (Unstructured) without a key, and a random `u:<12 hex>` source id when there is no filename. Never a plain digest.",
+    "`pseudonym`: every exported chunk id (`ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, `ctxflow.usage.*chunk_ids`, `retrieval.documents.N.document.id`) is the HMAC of the id under `CTXFLOW_HMAC_KEY`; without a key there is none."
   ],
+  "pseudonym": {
+    "algorithm": "HMAC-SHA256 under the key over the UTF-8 bytes of the id exactly as the store holds it (no normalization), as lowercase hex",
+    "key": "ctxflow-test-hmac-key",
+    "no_key_hash": null,
+    "cases": [
+      {
+        "id": "refund-policy#0",
+        "hash": "4ef129fa95a78c6770a3d5da71310a726756b22362733893b293ca2f3f43ea84"
+      },
+      {
+        "id": "3f1c2b6e-0f4a-5c1d-9a52-7b9a2d7e4c10",
+        "hash": "f37c8a655454bf73f665b3fc3e255be70a78651a5a5fe5810d18d3a7dc88cf35"
+      },
+      {
+        "id": "9f86d081884c7d659a2feaa0c55ad015",
+        "hash": "af6375344c0e2ba08f198b501d46870503bbc0218d7750a6544ef9a569264df7"
+      },
+      {
+        "id": "kb/Café.md:3",
+        "hash": "04a44930c3ef1cc67834f99ab28f03fbe191d2c09c1feda21e329da5aee5e997"
+      },
+      {
+        "id": "  spaces kept  ",
+        "hash": "927508356978dd11307df9c4d0256a2c7876555a48244d6451e28b37d9ec7b4b"
+      }
+    ]
+  },
   "cases": [
     {
       "source_id": "kb/refund-policy.md",

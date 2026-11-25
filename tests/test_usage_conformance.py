@@ -224,3 +224,12 @@ def test_chunk_id_vectors() -> None:
             case["ordinal"],
         )
         assert chunk_id(*coordinates) == case["id"]
+
+
+def test_id_pseudonym_vectors() -> None:
+    """The pseudonym of a chunk id matches the vector under the test key; none without a key."""
+    data = json.loads(conformance_vectors("chunk-id.json").read_text(encoding="utf-8"))
+    pseudonyms = data["pseudonym"]
+    for case in pseudonyms["cases"]:
+        assert id_hash(case["id"], pseudonyms["key"].encode()) == case["hash"]
+        assert id_hash(case["id"], None) is None

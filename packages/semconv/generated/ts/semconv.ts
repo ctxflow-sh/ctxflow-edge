@@ -34,7 +34,7 @@ export const PARSE_CHARS = "ctxflow.parse.chars";
 /** Number of chunks a step produced or wrote. */
 export const CHUNKS_COUNT = "ctxflow.chunks.count";
 
-/** Ids of the chunks a step produced or wrote. */
+/** Pseudonyms of the chunks a step produced or wrote: the HMAC-SHA256 hex of each chunk id under the customer key CTXFLOW_HMAC_KEY (the id as the vector store holds it, exact bytes). The same pseudonym the read side emits. Not emitted without a key. */
 export const CHUNKS_IDS = "ctxflow.chunks.ids";
 
 /** Write-side chunk identity (ADR-013): HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text. Not emitted without a key. */
@@ -115,7 +115,7 @@ export const GEN_AI_OPERATION = "gen_ai.operation.name";
 /** n8n execution id; join key of the n8n connector. */
 export const N8N_EXECUTION_ID = "n8n.execution.id";
 
-/** Chunk id of the i-th retrieved document. */
+/** Id of the i-th retrieved document. The SDK replaces it in place by its HMAC-SHA256 under the customer key CTXFLOW_HMAC_KEY (the same pseudonym as ctxflow.retrieval.item_ids) and removes it without a key: a library id can derive from the text, so the raw id never leaves the process. */
 export const RETRIEVAL_DOC_ID_FMT = "retrieval.documents.{i}.document.id";
 
 /** Retrieval score of the i-th retrieved document. */
@@ -144,7 +144,7 @@ export type ActionStatus = (typeof ActionStatus)[keyof typeof ActionStatus];
 
 // --- C4: Index observer events ---
 
-/** Read-side item identity (ADR-013): the chunk id of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet. An empty string where the item had no id. */
+/** Read-side item identity (ADR-013): the pseudonym (HMAC-SHA256 hex under the customer key CTXFLOW_HMAC_KEY, of the id exactly as the vector store holds it) of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same pseudonym as ctxflow.chunks.ids. An empty string where the item had no id. Not emitted without a key: items are then not verifiable. */
 export const RETRIEVAL_ITEM_IDS = "ctxflow.retrieval.item_ids";
 
 /** HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes with the same key. An empty string where the item had no text. Not emitted without a key: items are then verifiable by id only. */
@@ -214,13 +214,13 @@ export type ObserveLevel = (typeof ObserveLevel)[keyof typeof ObserveLevel];
 
 // --- C5: Context usage and omissions ---
 
-/** Retrieved chunk ids that the usage evaluator scored. */
+/** Pseudonyms (HMAC-SHA256 under the customer key, as in ctxflow.retrieval.item_ids) of the retrieved chunks that the usage evaluator scored. No usage span without a key. */
 export const USAGE_CHUNK_IDS = "ctxflow.usage.chunk_ids";
 
 /** Usage score of each id, same order as the ids. */
 export const USAGE_SCORES = "ctxflow.usage.scores";
 
-/** Chunk ids with a score at or above the threshold. */
+/** Pseudonyms of the chunks with a score at or above the threshold. */
 export const USAGE_USED_CHUNK_IDS = "ctxflow.usage.used_chunk_ids";
 
 /** Usage scoring method and version. */

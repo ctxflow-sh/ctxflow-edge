@@ -6,6 +6,7 @@ LlamaIndex chunk label for a document read through it.
 """
 
 import hashlib
+import json
 import os
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -17,7 +18,8 @@ os.environ["OTEL_TRACES_EXPORTER"] = "none"  # only while init() reads them: chi
 os.environ["CTXFLOW_DETERMINISTIC_IDS"] = "on"
 
 import ctxflow_otel  # noqa: E402
-from ctxflow_otel import source_hash  # noqa: E402
+from ctxflow_otel import CustodySpanExporter, source_hash  # noqa: E402
+from ctxflow_otel.ingest.common import chunk_text_hashes, set_chunks  # noqa: E402
 from ctxflow_otel.text import id_hash  # noqa: E402
 
 PROVIDER = ctxflow_otel.init()  # before the libraries: the extras register when they are imported
@@ -74,11 +76,11 @@ def _versions(exporter: InMemorySpanExporter, name: str) -> set[object]:
     return {(s.attributes or {}).get(SOURCE_VERSION) for s in found}
 
 
-def _read_and_chunk_llamaindex(root: Path) -> None:
+def _read_and_chunk_llamaindex(root: Path) -> list[str]:
+    """Read and chunk the folder; the chunk ids."""
     documents = load_documents(root)
-    IngestionPipeline(transformations=[SentenceSplitter(chunk_size=64, chunk_overlap=8)]).run(
-        documents=documents
-    )
+    pipeline = IngestionPipeline(transformations=[SentenceSplitter(chunk_size=64, chunk_overlap=8)])
+    return [n.node_id for n in pipeline.run(documents=documents)]
 
 
 @pytest.mark.parametrize("explicit", [None, "v7"])
@@ -212,3 +214,39 @@ def test_unstructured_ids_with_a_filename_never_follow_the_content_without_a_key
         assert first != other
     else:
         assert first == other
+
+
+def test_no_raw_chunk_id_in_any_exported_attribute(
+    spans: InMemorySpanExporter, tmp_path: Path
+) -> None:
+    """After the custody, no attribute holds a chunk id as the store holds it (key or no key)."""
+    key = os.environ.get("CTXFLOW_HMAC_KEY")
+    exported = InMemorySpanExporter()
+    custody = CustodySpanExporter(exported, key.encode() if key else None)
+    library_id = "9f86d081884c7d659a2feaa0c55ad015"  # sha256(filename+text+page+seq)[:32]
+    (tmp_path / "a.md").write_text(TEXT)
+    node_ids = _read_and_chunk_llamaindex(tmp_path)
+    chunks = chunk_by_title(partition_text(filename=str(tmp_path / "a.md")), max_characters=60)
+    raw = {library_id, *node_ids, *(c.id for c in chunks)}
+    tracer = PROVIDER.get_tracer("sweep")
+    for kind, prefix in (
+        ("retrieval", "retrieval.documents"),
+        ("rerank", "reranker.output_documents"),
+    ):
+        with tracer.start_as_current_span(kind) as span:
+            for i, item in enumerate(sorted(raw)):
+                span.set_attribute(f"{prefix}.{i}.document.id", item)
+                span.set_attribute(f"{prefix}.{i}.document.content", "some text")
+    with tracer.start_as_current_span("ingest.upsert") as span:
+        set_chunks(span, sorted(raw), chunk_text_hashes(["t"] * len(raw)))
+    custody.export([s for s in spans.get_finished_spans()])
+    flat = json.dumps(
+        [dict(s.attributes or {}) for s in exported.get_finished_spans()], default=str
+    )
+    assert len(raw) > 3
+    assert not [i for i in raw if i in flat]
+    pseudonym = id_hash(library_id, key.encode() if key else None)
+    if key:
+        assert pseudonym is not None and pseudonym in flat
+    else:
+        assert CHUNKS_IDS not in flat and ".document.id" not in flat

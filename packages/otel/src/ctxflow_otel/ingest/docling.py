@@ -5,8 +5,8 @@ that never converts):
 
 - `DocumentConverter.convert_all` (`convert` calls it, so one hook covers both). Every converted
   document gets an `ingest.parse` span: `ctxflow.source_id` (path relative to
-  `CTXFLOW_SOURCE_ROOT`, extension kept; outside the root `h:<12 hex>` of the file hash, with a
-  one-time warning: never the bare file name, which would collide),
+  `CTXFLOW_SOURCE_ROOT`, extension kept; outside the root `h:<12 hex>` of the keyed file hash,
+  or the bare file name without `CTXFLOW_HMAC_KEY`, with a one-time warning),
   `ctxflow.source_hash` (keyed HMAC of the ORIGINAL file bytes, not of the text) and
   `ctxflow.parse.chars` (characters of the text items of the Docling document; size only). A failed
   conversion marks the span as an error, a skipped one gets `ctxflow.ingest.skipped`. Sources that
