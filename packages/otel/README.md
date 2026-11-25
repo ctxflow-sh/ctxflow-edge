@@ -15,8 +15,8 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # a ctxflow collector
 | `CTXFLOW_CUSTODY` | Text | Chunk ids | Text hashes, `source_hash` | Usage span | `CTXFLOW_HMAC_KEY` |
 |---|---|---|---|---|---|
 | `off` (default) | leaves | as stored | sha256 (HMAC with a key) | yes, without a key | optional |
-| `on` | removed in the SDK | HMAC | HMAC | only with a key | required |
-| `collector` | removed in your collector (custody config) | HMAC (SDK with a key, else the collector) | HMAC with a key | scored by the collector | required in the collector |
+| `on` | removed in the SDK | HMAC | HMAC | only with a key | required: without it no chunk ids, hashes or usage span leave (the SDK does not warn about it yet) |
+| `collector` | removed in your collector (custody config) | HMAC (SDK with a key, else the collector; ingestion without a key in the SDK emits no `ctxflow.chunks.ids`) | HMAC with a key (else recomputed or removed by the collector) | scored by the collector | required in the collector |
 
 Each exported span declares the mode on its resource: `ctxflow.custody.mode` (`off`, `on` or `collector`; `on` when `collector` was asked but the exporter sends to ctxflow itself).
 

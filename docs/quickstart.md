@@ -20,8 +20,8 @@ Both use the same SDK and the same agent code. Only the environment variables ch
 | `CTXFLOW_CUSTODY` | Text | Chunk ids | Text hashes, `source_hash`, data and action hashes (`ctxflow_otel.content_hash`) | Usage span | `CTXFLOW_HMAC_KEY` |
 |---|---|---|---|---|---|
 | `off` (default) | leaves | as stored | sha256 (HMAC with a key, so they equal the custody values) | yes, without a key | optional |
-| `on` | removed in the SDK | HMAC | HMAC | only with a key | required |
-| `collector` | removed in your collector (custody config, section 4A) | HMAC | HMAC with a key | scored by the collector | required in the collector |
+| `on` | removed in the SDK | HMAC | HMAC | only with a key | required: without it no chunk ids, hashes or usage span leave (the SDK does not warn about it yet) |
+| `collector` | removed in your collector (custody config, section 4A) | HMAC; ingestion without the key in the SDK emits no `ctxflow.chunks.ids` (set the key in the ingestion process too for lineage) | HMAC with a key, else recomputed by the collector from the text on the span or removed | scored by the collector | required in the collector; a collector with the default config drops these spans and warns |
 
 Create a key with `openssl rand -hex 32`; ingestion and agent must use the same one. The SDK declares its mode to the core (`ctxflow.custody.mode` on the resource). Without a valid key the core answers `401 Unauthorized`: this is expected, and the exporter only logs it.
 
@@ -200,7 +200,7 @@ If the app is instrumented by someone else's library (OpenInference for LangChai
 - **Set in the app:** with the custody config, `CTXFLOW_CUSTODY=collector` if the app runs the ctxflow SDK for identity only (see the box above); with no SDK, nothing. Point the app's OTLP exporter at the collector (`http://collector:4318`). The app must send the text: if something strips it before the collector, the turn is reported as not evaluated (`no_text`), never as scored.
 - **Skipped when the SDK already scored it:** a trace that carries a `ctxflow.usage` span is not scored again. Apps with the ctxflow SDK need nothing here.
 - **Chunk ids:** with the default config they leave as stored (`usage.ids: plain`). With the custody config the collector replaces every document id by its HMAC under `CTXFLOW_HMAC_KEY` (the same value the SDK sends) in the spans and in the usage span; no raw id leaves it, and without a key no usage span is emitted.
-- **Not computed here:** the per-item ID and hash of the read side (`ctxflow.retrieval.item_ids`, `item_hashes`) come from the SDK. The collector never computes the hash of an item, so third-party spans give usage (S7) but no hash join for the index.
+- **Not created here:** the per-item ID and hash of the read side (`ctxflow.retrieval.item_ids`, `item_hashes`) come from the SDK. The custody config re-keys an `item_hashes` the SDK sent (recomputed from the item text still on the span), but never creates one, so third-party spans give usage (S7) but no hash join for the index.
 - **When the score arrives:** after the root span ended and the trace was quiet for `settle` (8 s), or after `idle_timeout` (30 s) without a root (the turn is then marked incomplete). Memory is bounded (`max_traces`, `max_bytes`, `max_trace_bytes`, `ttl`); a trace evicted for size is never scored, and a turn that hit the per-trace limit is marked incomplete. Set `usage.enabled: false` in `config.gateway.yaml` to turn it off, or `usage.threshold` to change the cut (default 0.2).
 - **Worker route:** `config.worker.yaml` turns `usage` off (the worker scores), so a trace is never scored twice.
 
