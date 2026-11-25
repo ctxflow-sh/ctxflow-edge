@@ -42,4 +42,4 @@ class UsageEmitter:
             USAGE_NOT_EVALUATED: UsageNotEvaluated.NO_TEXT.value,
             USAGE_SKIPPED_ITEMS: turn.skipped_items,
         }
-        emit_span(self._tracer, turn.trace_id, turn.parent_span_id, turn.identity, attrs, None)
+        emit_span(self._tracer, turn, attrs, None)

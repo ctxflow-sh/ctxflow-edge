@@ -35,11 +35,7 @@ def adapter_schema() -> Traversable:
 
 
 def conformance_vectors(name: str) -> Traversable:
-    """Path to a conformance vector file (`usage-score.json`, `usage-turns.json`, `text-hash.json`).
-
-    Language-neutral JSON that every implementation of the usage score and of the chunk text hash
-    (the Python SDK, the collector processor, other SDKs) must reproduce.
-    """
+    """Path to a conformance vector file (usage score, usage turns, text hash)."""
     return files(__package__).joinpath("conformance", name)
 
 

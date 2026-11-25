@@ -18,6 +18,10 @@ from pathlib import Path
 import ctxflow_otel
 import ctxflow_semconv as sc
 from corpus import retrieval_span
+from ctxflow_otel.mcp import child_env
+from mcp import ClientSession, StdioServerParameters
+from mcp.client import stdio
+from mcp.types import TextContent
 from opentelemetry import trace
 
 QUESTION = "What is the refund policy and how long does shipping take?"
@@ -62,11 +66,6 @@ async def run_turn(search: Search | None) -> str:
 
 async def run_mcp() -> str:
     """Start the MCP server over stdio and run the turn with its `search` tool."""
-    from ctxflow_otel.mcp import child_env
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client import stdio
-    from mcp.types import TextContent
-
     server = Path(__file__).with_name("rag_server.py")
     params = StdioServerParameters(
         command=sys.executable,
@@ -85,6 +84,7 @@ async def run_mcp() -> str:
 
 
 def main() -> None:
+    """Parse the mode, install the SDK and run one turn."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["local", "mcp"])
     parser.add_argument("--conversation", default="conv-usage-1")

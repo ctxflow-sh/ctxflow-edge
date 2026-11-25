@@ -74,12 +74,12 @@ SCORE_CASES: list[Json] = [
     },
     {
         "name": "compatibility forms (ligature, full-width digits)",
-        "answer": "open the ﬁle number １２３ now",
+        "answer": "open the \ufb01le number \uff11\uff12\uff13 now",
         "items": [_item("compat", "open the file number 123 now")],
     },
     {
         "name": "dotted capital I lowercases to i",
-        "answer": "visit İstanbul in spring",
+        "answer": "visit \u0130stanbul in spring",
         "items": [_item("istanbul", "visit istanbul in spring")],
     },
     {
@@ -203,18 +203,14 @@ def _span(
     end_ns: int,
     attributes: Json | None = None,
     parent: str = "",
-    remote: bool = False,
 ) -> Json:
-    out: Json = {
+    return {
         "span_id": span_id,
         "parent_id": parent,
         "name": name,
         "end_ns": end_ns,
         "attributes": attributes or {},
     }
-    if remote:
-        out["remote_parent"] = True
-    return out
 
 
 def _docs(prefix: str, docs: list[tuple[str, str | None]]) -> Json:
@@ -449,14 +445,16 @@ TURN_CASES: list[Json] = [
     {
         "name": "root with a remote parent",
         "spans": [
-            _span(
-                "0000000000000001",
-                "agent.turn",
-                900,
-                {"output.value": _ANSWER},
-                "00000000000000ff",
-                True,
-            ),
+            {
+                **_span(
+                    "0000000000000001",
+                    "agent.turn",
+                    900,
+                    {"output.value": _ANSWER},
+                    "00000000000000ff",
+                ),
+                "remote_parent": True,
+            },
             _retriever("0000000000000002", "0000000000000001", 400, [("refund", _REFUND)]),
         ],
     },
@@ -590,11 +588,11 @@ TEXT_CASES: list[str] = [
     "Hello World",
     "café",
     "café",
-    "Å ngström",
+    "\u212b ngström",
     "Å ngström",
-    "non breaking and　ideographic spaces",
-    "zero​width stays",
-    "line separator paragraph\x85next",
+    "non\u00a0breaking\u2003and\u3000ideographic spaces",
+    "zero\u200bwidth stays",
+    "line\u2028separator\u2029paragraph\x85next",
     "\x1ccontrol\x1d separators are not whitespace",
     "한국어 텍스트",
     "emoji \U0001f600 text",

@@ -13,7 +13,20 @@ from typing import Final
 __all__ = ["normalize_text", "text_hash"]
 
 # Unicode `White_Space` as an explicit class: `\s` differs between regex engines (Go's is ASCII).
-_WHITESPACE: Final = re.compile("[\t\n\x0b\x0c\r \x85\xa0  -     　]+")
+_WHITE_SPACE: Final = (
+    *range(0x09, 0x0E),
+    0x20,
+    0x85,
+    0xA0,
+    0x1680,
+    *range(0x2000, 0x200B),
+    0x2028,
+    0x2029,
+    0x202F,
+    0x205F,
+    0x3000,
+)
+_WHITESPACE: Final = re.compile("[" + "".join(f"\\u{cp:04x}" for cp in _WHITE_SPACE) + "]+")
 
 
 def normalize_text(text: str) -> str:

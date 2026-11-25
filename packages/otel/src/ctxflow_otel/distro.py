@@ -76,10 +76,7 @@ def configure_sdk(config: Config) -> None:
 
 
 def usage_processors(config: Config, provider: TracerProvider | None = None) -> list[SpanProcessor]:
-    """The usage processor, or none if usage is off or custody is not on.
-
-    With `CTXFLOW_CUSTODY=collector` the text is left to your collector, which scores usage there.
-    """
+    """The usage processor, or none if usage is off or custody is not on."""
     if not (config.usage and config.custody):
         return []
     return [UsageProcessor(config.usage_threshold, provider)]

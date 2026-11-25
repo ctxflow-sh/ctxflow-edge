@@ -1,5 +1,7 @@
 """Build and emit the `ctxflow.usage` span (signal S7) of one turn: ids, scores and flags only."""
 
+from typing import Protocol
+
 from ctxflow_semconv import (
     GEN_AI_CONVERSATION_ID,
     SESSION_ID,
@@ -48,17 +50,29 @@ def usage_attributes(usage: TurnUsage) -> dict[str, AttributeValue]:
     }
 
 
+class Anchored(Protocol):
+    """A result that belongs to a turn: its trace, the span it hangs from and its identity."""
+
+    @property
+    def trace_id(self) -> str:
+        """Trace of the turn."""
+
+    @property
+    def parent_span_id(self) -> str:
+        """Span the usage span is a child of."""
+
+    @property
+    def identity(self) -> Identity:
+        """Session, user and turn number found on the turn."""
+
+
 def emit_span(
-    tracer: Tracer,
-    trace_id: str,
-    parent_span_id: str,
-    ident: Identity,
-    attrs: dict[str, AttributeValue],
-    error: str | None,
+    tracer: Tracer, turn: Anchored, attrs: dict[str, AttributeValue], error: str | None
 ) -> None:
-    """Emit a `ctxflow.usage` span as a child of (and linked to) the span `parent_span_id`."""
-    parent = SpanContext(int(trace_id, 16), int(parent_span_id, 16), True, TraceFlags(1))
+    """Emit a `ctxflow.usage` span as a child of (and linked to) the turn's span."""
+    parent = SpanContext(int(turn.trace_id, 16), int(turn.parent_span_id, 16), True, TraceFlags(1))
     context = trace.set_span_in_context(NonRecordingSpan(parent))
+    ident = turn.identity
     if ident.session_id:
         attrs[SESSION_ID] = ident.session_id
         attrs[GEN_AI_CONVERSATION_ID] = ident.session_id
@@ -81,6 +95,4 @@ def emit_span(
 def emit_usage(tracer: Tracer, usage: TurnUsage) -> None:
     """Emit the span of a scored turn (status ERROR "usage incomplete" when it is not complete)."""
     error = None if usage.complete else "usage incomplete"
-    emit_span(
-        tracer, usage.trace_id, usage.parent_span_id, usage.identity, usage_attributes(usage), error
-    )
+    emit_span(tracer, usage, usage_attributes(usage), error)

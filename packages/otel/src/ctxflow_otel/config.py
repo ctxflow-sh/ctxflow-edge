@@ -42,19 +42,14 @@ class Config:
     Variables:
         CTXFLOW_CUSTODY: `on` (default) or `collector`. With `on`, content never leaves the
             process (see `custody`). With `collector` the SDK leaves the content to a ctxflow
-            collector in your network, which strips it there (ADR-006); use it with the edge
-            worker route, whose usage analytics needs the text. `off` (and `0`, `false`, `no`)
-            still mean `collector`. Any other value raises `ValueError`.
+            collector in your network, which strips it there (ADR-006). `off` (and `0`, `false`,
+            `no`) still mean `collector`. Any other value raises `ValueError`.
         CTXFLOW_HMAC_KEY: secret for the HMAC-SHA256 that replaces dropped content.
             Without it only lengths are kept.
-        CTXFLOW_DETERMINISTIC_IDS: `off` (default) or `on`. When on, the ingestion extras give each
-            chunk a deterministic id (uuid5 of source, version, chunker and index; C2).
-        CTXFLOW_USAGE: `on` (default) or `off`. When on, and custody is on, the SDK scores each
-            agent turn (how much of the retrieved text the answer used, C5) and emits a
-            `ctxflow.usage` span with ids and scores. The text stays in the process. `off` (also
-            `0`, `false`, `no`) disables it. Any other value raises `ValueError`.
-        CTXFLOW_USAGE_THRESHOLD: score in (0, 1] at or above which an item counts as used
-            (default 0.2).
+        CTXFLOW_DETERMINISTIC_IDS: `on` gives each chunk of the ingestion extras a deterministic id.
+        CTXFLOW_USAGE: `on` (default) or `off`. With custody on, the SDK scores each turn (C5)
+            and emits a `ctxflow.usage` span with ids and scores. Any other value raises.
+        CTXFLOW_USAGE_THRESHOLD: score in (0, 1] from which an item counts as used (default 0.2).
     """
 
     custody: bool = True

@@ -233,34 +233,35 @@ _TOOL_TEXT_KEYS: Final = ("text", "content", "page_content", "chunk")
 _TOOL_DEPTH: Final = 3
 
 
+def _entry_docs(entries: list[object]) -> list[Doc]:
+    """The objects of a list that have an id, as documents."""
+    docs = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        item_id = next((i for k in _TOOL_ID_KEYS if (i := _as_text(entry.get(k)))), None)
+        if item_id is not None:
+            text = next((t for k in _TOOL_TEXT_KEYS if (t := _as_text(entry.get(k)))), None)
+            docs.append(Doc(item_id, text, _score(entry.get("score"))))
+    return docs
+
+
 def _tool_entries(parsed: object, depth: int) -> list[Doc]:
     """Documents in a decoded tool result: a list of objects, an object that holds such a list, or
     an MCP `CallToolResult` whose text parts are themselves JSON."""
     if depth > _TOOL_DEPTH:
         return []
     if isinstance(parsed, list):
-        docs = []
-        for entry in parsed:
-            if not isinstance(entry, dict):
-                continue
-            item_id = next((i for k in _TOOL_ID_KEYS if (i := _as_text(entry.get(k)))), None)
-            if item_id is None:
-                continue
-            text = next((t for k in _TOOL_TEXT_KEYS if (t := _as_text(entry.get(k)))), None)
-            docs.append(Doc(item_id, text, _score(entry.get("score"))))
-        return docs
+        return _entry_docs(parsed)
     if not isinstance(parsed, dict):
         return []
-    for key in _TOOL_LISTS:
-        if found := _tool_entries(parsed.get(key), depth + 1):
-            return found
+    nested = [parsed.get(key) for key in _TOOL_LISTS]
     parts = parsed.get("content")
     if isinstance(parts, list):
-        for part in parts:
-            text = _as_text(part.get("text")) if isinstance(part, dict) else None
-            if text is not None and (found := _tool_entries(_loads(text), depth + 1)):
-                return found
-    return []
+        nested += [
+            _loads(t) for p in parts if isinstance(p, dict) and (t := _as_text(p.get("text")))
+        ]
+    return next((found for n in nested if (found := _tool_entries(n, depth + 1))), [])
 
 
 def _loads(raw: str) -> object:

@@ -5,7 +5,8 @@ are kept (compact records, never the span) until the local root of the turn ends
 is compared with the retrieved items (`lexical-overlap-v1`) and one `ctxflow.usage` span with ids
 and scores goes out. The text never leaves the process.
 
-A local root is a span without parent or with a remote parent. Each one closes its own subtree, so
+A local root is a span without parent or with a remote parent. Only a turn with an `agent.turn`
+span or a model output is scored (a tool server has neither). Each one closes its own subtree, so
 a process that serves several calls of one remote trace scores each call apart. A turn that
 retrieves in another process (an MCP server, for example) is scored from the tool result the agent
 receives, when it lists items with ids; the server process has no answer and scores nothing.
@@ -64,6 +65,11 @@ def _subtree(records: dict[str, SpanRecord], root_id: str) -> list[SpanRecord]:
     return [r for r in records.values() if r.span_id in members]
 
 
+def _is_agent_turn(records: list[SpanRecord]) -> bool:
+    """An `agent.turn` span or a model output: what tells a turn from a tool call or a request."""
+    return any(r.is_agent or r.llm_answer for r in records)
+
+
 class UsageProcessor(SpanProcessor):
     """Span processor that emits the `ctxflow.usage` span of each finished turn.
 
@@ -77,6 +83,7 @@ class UsageProcessor(SpanProcessor):
     def __init__(
         self, threshold: float = DEFAULT_THRESHOLD, provider: TracerProvider | None = None
     ) -> None:
+        """Create the processor (see the class)."""
         self._threshold = threshold
         self._provider = provider
         self._lock = threading.Lock()
@@ -96,21 +103,23 @@ class UsageProcessor(SpanProcessor):
         if span.name == USAGE_SPAN_NAME:
             return
         try:
-            raw = from_readable(span)
-            if raw is None:
-                return
-            record = extract(raw, tool_results=True)
-            turn = self._add(raw.trace_id, record)
-            if turn is None:
-                return
-            records, truncated = turn
-            usage = evaluate_records(raw.trace_id, records, record, self._threshold, truncated)
-            if usage is not None:
-                emit_usage(self._tracer(), usage)
+            self._record(span)
         except Exception:
             if not self._warned:
                 self._warned = True
                 _log.warning("usage evaluation failed on a turn (logged once)", exc_info=True)
+
+    def _record(self, span: ReadableSpan) -> None:
+        raw = from_readable(span)
+        if raw is None:
+            return
+        record = extract(raw, tool_results=True)
+        turn = self._add(raw.trace_id, record)
+        if turn is None or not _is_agent_turn(turn[0]):
+            return
+        usage = evaluate_records(raw.trace_id, turn[0], record, self._threshold, turn[1])
+        if usage is not None:
+            emit_usage(self._tracer(), usage)
 
     def _add(self, trace_id: str, record: SpanRecord) -> tuple[list[SpanRecord], bool] | None:
         """Keep `record`; when it is a local root, take its subtree out and return it."""

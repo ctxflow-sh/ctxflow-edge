@@ -4,16 +4,19 @@ The tool runs a retrieval span (ids and, in the process, the text) and returns t
 Run it through the client (`rag_agent.py`), which starts it over stdio.
 """
 
+import importlib
 import json
+from typing import TYPE_CHECKING
 
 import ctxflow_otel
 from corpus import retrieval_span
 
+if TYPE_CHECKING:
+    from mcp.server.fastmcp import FastMCP
+
 ctxflow_otel.init()
 # Imported after `init()` on purpose: FastMCP binds the transport by name (see agent-mcp/server.py).
-from mcp.server.fastmcp import FastMCP  # noqa: E402
-
-mcp = FastMCP("ctxflow-usage-example")
+mcp: "FastMCP" = importlib.import_module("mcp.server.fastmcp").FastMCP("ctxflow-usage-example")
 
 
 @mcp.tool()
