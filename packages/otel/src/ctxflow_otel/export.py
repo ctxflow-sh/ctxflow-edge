@@ -16,6 +16,7 @@ from ctxflow_semconv import (
     CUSTODY_HASHES,
     CUSTODY_IDS,
     CUSTODY_MODE,
+    OBSERVE_CHUNK_ID,
     CustodyMode,
     is_id_key,
 )
@@ -30,6 +31,7 @@ from ctxflow_otel.text import Hashing
 
 __all__ = [
     "KEYED",
+    "SDK_ID_KEYS",
     "RebuildingSpanExporter",
     "SpanParts",
     "TextSpanExporter",
@@ -40,7 +42,9 @@ __all__ = [
 _log = logging.getLogger(__name__)
 _identity_warned: list[bool] = []
 KEYED: Final = "hmac"  # value of the markers `ctxflow.custody.ids` and `ctxflow.custody.hashes`
-_ID_KEYS: Final[frozenset[str]] = frozenset(CTXFLOW_ID_KEYS)
+# Our chunk id keys that this SDK writes, always through `Hashing` (keyed with custody). The
+# index observer's `ctxflow.observe.chunk_id` is raw: never counted as keyed.
+SDK_ID_KEYS: Final[frozenset[str]] = frozenset(CTXFLOW_ID_KEYS) - {OBSERVE_CHUNK_ID}
 
 
 def mark_hashes(attributes: dict[str, AnyValue], hmac_key: bytes | None) -> None:
@@ -198,7 +202,7 @@ class TextSpanExporter(RebuildingSpanExporter):
         raw = span.attributes or {}
         if self.mode is CustodyMode.COLLECTOR:
             attributes = dict(raw)
-            ours = any(k in _ID_KEYS for k in raw) and not any(is_id_key(k) for k in raw)
+            ours = any(k in SDK_ID_KEYS for k in raw) and not any(is_id_key(k) for k in raw)
             if self._hashing.key and ours:
                 attributes[CUSTODY_IDS] = KEYED  # keyed by `hashing()` in collector mode
         else:

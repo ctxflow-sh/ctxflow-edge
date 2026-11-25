@@ -31,6 +31,7 @@ from opentelemetry.util.types import AnyValue
 
 from ctxflow_otel.export import (
     KEYED,
+    SDK_ID_KEYS,
     RebuildingSpanExporter,
     SpanParts,
     mark_hashes,
@@ -163,13 +164,13 @@ def _redact_links(links: Sequence[Link], hmac_key: bytes | None) -> list[Link]:
 def _keeps_ids(
     attributes: Mapping[str, AnyValue], events: Sequence[Event], links: Sequence[Link]
 ) -> bool:
-    """True if a redacted attribute set, event or link still holds a (keyed) document id."""
+    """True if a redacted attribute set, event or link still holds a keyed document or chunk id."""
     groups = [
         attributes,
         *(e.attributes or {} for e in events),
         *(k.attributes or {} for k in links),
     ]
-    return any(is_id_key(k) for g in groups for k in g)
+    return any(is_id_key(k) or k in SDK_ID_KEYS for g in groups for k in g)
 
 
 def redact_span(
