@@ -31,6 +31,8 @@ const (
 	maxIdentityLen     = 256
 	recordOverhead     = 400
 	docOverhead        = 200
+	sdkScopePrefix     = "ctxflow_otel"
+	sdkAttrPrefix      = "ctxflow.retrieval.item_"
 	parentIsRemoteMask = 0x200 // OTLP SpanFlags.SPAN_FLAGS_PARENT_IS_REMOTE_MASK
 )
 
@@ -90,6 +92,7 @@ type RawSpan struct {
 	EndNS        uint64
 	Name         string
 	RemoteParent bool
+	Scope        string // instrumentation scope name
 	Attrs        Attrs
 }
 
@@ -122,7 +125,9 @@ type SpanRecord struct {
 	IdentityDropped  int
 	ContentStripped  bool
 	StrippedTurnKind bool
-	Resource         *pcommon.Resource
+	// SDK: the span comes from the ctxflow SDK (its scope or its read-side attributes), which does
+	// its own usage and reports its own state; never a "no text" case.
+	SDK bool
 }
 
 // NBytes estimates the memory held by the record.
@@ -323,6 +328,19 @@ func identityOf(a Attrs) (Identity, int) {
 	return id, dropped
 }
 
+// fromSDK: the span carries ctxflow SDK signals (scope `ctxflow_otel*` or `ctxflow.retrieval.item_*`).
+func fromSDK(scope string, a Attrs) bool {
+	if strings.HasPrefix(scope, sdkScopePrefix) {
+		return true
+	}
+	for _, k := range a.keys {
+		if strings.HasPrefix(k, sdkAttrPrefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // custodyMarked: the span carries markers of removed content (not only the status text).
 func custodyMarked(a Attrs) bool {
 	for _, k := range a.keys {
@@ -355,7 +373,7 @@ func Extract(s RawSpan) SpanRecord {
 		IsAgent: s.Name == agentTurnSpan,
 		IsRetrieval: len(docs) > 0 || in(retrievalKinds, kind) || s.Name == retrievalSpan ||
 			operation == genAIRetrievalOp,
-		LLMAnswer: answer, OutputValue: output, Docs: docs,
+		SDK: fromSDK(s.Scope, a), LLMAnswer: answer, OutputValue: output, Docs: docs,
 		Identity: identity, IdentityDropped: dropped, ContentStripped: stripped,
 		StrippedTurnKind: stripped && (in(turnKinds, kind) || in(genAITurnOps, operation) ||
 			in(ollTurnTypes, a.vals[olTypeKey])),

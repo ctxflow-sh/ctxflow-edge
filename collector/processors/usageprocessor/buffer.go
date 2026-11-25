@@ -3,6 +3,8 @@ package usageprocessor
 import (
 	"container/list"
 	"time"
+
+	"go.opentelemetry.io/collector/pdata/pcommon"
 )
 
 const memorySize = 10_000 // ids of finished, dropped or already scored traces remembered
@@ -40,6 +42,10 @@ type traceState struct {
 	nbytes     int
 	truncated  bool
 	elem       *list.Element
+	// resource of the trace (one copy, counted in nbytes); from a root candidate when one is seen.
+	resource    *pcommon.Resource
+	resBytes    int
+	resFromRoot bool
 }
 
 // readyTrace is a trace taken out of the buffer; Root is nil when no turn root was seen.
@@ -74,7 +80,8 @@ func newTraceBuffer(cfg *Config) *traceBuffer {
 	}
 }
 
-func (b *traceBuffer) add(traceID string, rec *SpanRecord, now time.Time) {
+// add keeps rec; res (may be nil, resBytes its size) is the resource of the batch the span came in.
+func (b *traceBuffer) add(traceID string, rec *SpanRecord, res *pcommon.Resource, resBytes int, now time.Time) {
 	if b.finished.has(traceID) || b.dropped.has(traceID) {
 		b.stats.lateSpans++
 		return
@@ -88,7 +95,19 @@ func (b *traceBuffer) add(traceID string, rec *SpanRecord, now time.Time) {
 	b.order.MoveToBack(st.elem)
 	st.lastUpdate = now
 	b.store(st, rec)
+	b.setResource(st, rec, res, resBytes)
 	b.evict()
+}
+
+// setResource keeps one resource per trace: the first seen, replaced by the one of a root candidate.
+func (b *traceBuffer) setResource(st *traceState, rec *SpanRecord, res *pcommon.Resource, resBytes int) {
+	root := rec.ParentID == "" || rec.RemoteParent
+	if res == nil || (st.resource != nil && (st.resFromRoot || !root)) {
+		return
+	}
+	b.nbytes += resBytes - st.resBytes
+	st.nbytes += resBytes - st.resBytes
+	st.resource, st.resBytes, st.resFromRoot = res, resBytes, root
 }
 
 // store keeps rec; past the per-trace cap its text is dropped and the trace is truncated.

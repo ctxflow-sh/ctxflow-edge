@@ -27,8 +27,8 @@ type Config struct {
 // Validate checks the limits.
 func (c *Config) Validate() error {
 	var errs []error
-	if c.Threshold < 0 || c.Threshold > 1 {
-		errs = append(errs, fmt.Errorf("threshold must be between 0 and 1, got %v", c.Threshold))
+	if c.Threshold <= 0 || c.Threshold > 1 {
+		errs = append(errs, fmt.Errorf("threshold must be above 0 and at most 1, got %v", c.Threshold))
 	}
 	if c.Settle < 0 {
 		errs = append(errs, errors.New("settle must not be negative"))
@@ -41,6 +41,9 @@ func (c *Config) Validate() error {
 	}
 	if c.MaxTraces < 1 || c.MaxBytes < 1 || c.MaxTraceBytes < 1 {
 		errs = append(errs, errors.New("max_traces, max_bytes and max_trace_bytes must be positive"))
+	}
+	if c.MaxTraceBytes > c.MaxBytes {
+		errs = append(errs, errors.New("max_trace_bytes must not exceed max_bytes"))
 	}
 	return errors.Join(errs...)
 }

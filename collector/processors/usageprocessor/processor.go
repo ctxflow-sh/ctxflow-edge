@@ -12,6 +12,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.opentelemetry.io/collector/processor"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/metric/noop"
 	"go.uber.org/zap"
 )
 
@@ -29,6 +31,7 @@ const (
 	attrNotEvaluated  = "ctxflow.usage.not_evaluated"
 	attrSkippedItems  = "ctxflow.usage.skipped_items"
 	notEvaluatedNoTxt = "no_text"
+	strippedWarnEvery = 5 * time.Minute
 )
 
 // usageProcessor buffers compact records of the spans it sees (never the spans), forwards the
@@ -49,13 +52,41 @@ type usageProcessor struct {
 	warn sync.Once
 
 	started bool
+	once    sync.Once
+	ctx     context.Context
+	cancel  context.CancelFunc
+
+	reported         bufferStats
+	lastStrippedWarn time.Time
+	mEvaluated       metric.Int64Counter
+	mNotEvaluated    metric.Int64Counter
+	mEvicted         metric.Int64Counter
+	mDroppedTTL      metric.Int64Counter
+	mLate            metric.Int64Counter
 }
 
 func newUsageProcessor(set processor.Settings, cfg *Config, next consumer.Traces) *usageProcessor {
+	var meter metric.Meter = noop.NewMeterProvider().Meter(scopeName)
+	if set.MeterProvider != nil {
+		meter = set.MeterProvider.Meter(scopeName)
+	}
+	counter := func(name, desc string) metric.Int64Counter {
+		c, err := meter.Int64Counter(name, metric.WithDescription(desc))
+		if err != nil {
+			c, _ = noop.NewMeterProvider().Meter(scopeName).Int64Counter(name)
+		}
+		return c
+	}
+	ctx, cancel := context.WithCancel(context.Background())
 	return &usageProcessor{
 		cfg: cfg, next: next, logger: set.Logger, now: time.Now,
 		buf: newTraceBuffer(cfg), scored: newMemory(),
-		stop: make(chan struct{}), done: make(chan struct{}),
+		stop: make(chan struct{}), done: make(chan struct{}), ctx: ctx, cancel: cancel,
+		mEvaluated:    counter("ctxflow_usage_evaluated", "Traces scored (a usage span was emitted)"),
+		mNotEvaluated: counter("ctxflow_usage_not_evaluated", "Traces reported as not evaluated (no text)"),
+		mEvicted:      counter("ctxflow_usage_evicted", "Traces evicted for size and never scored"),
+		mDroppedTTL:   counter("ctxflow_usage_dropped_ttl", "Traces without a root dropped after the ttl"),
+		mLate:         counter("ctxflow_usage_late_spans", "Spans that arrived after their trace was scored or dropped"),
 	}
 }
 
@@ -80,25 +111,29 @@ func (p *usageProcessor) run() {
 		case <-p.stop:
 			return
 		case <-ticker.C:
-			p.emit(context.Background(), p.sweep(p.now()))
+			p.emit(p.ctx, p.sweep(p.now()))
 		}
 	}
 }
 
-// Shutdown stops the sweeper and scores what is still buffered (traces without a root are
-// incomplete).
+// Shutdown stops the sweeper (also when ctx expires first) and scores what is still buffered
+// (traces without a root are incomplete). Safe to call more than once.
 func (p *usageProcessor) Shutdown(ctx context.Context) error {
-	if p.started {
-		close(p.stop)
-		select {
-		case <-p.done:
-		case <-ctx.Done():
+	p.once.Do(func() {
+		if p.started {
+			close(p.stop)
+			select {
+			case <-p.done:
+			case <-ctx.Done():
+				p.cancel() // the sweeper stops emitting; it exits on its own
+			}
 		}
-	}
-	p.mu.Lock()
-	ready := p.buf.drain()
-	p.mu.Unlock()
-	p.emit(ctx, p.evaluateAll(ready))
+		p.mu.Lock()
+		ready := p.buf.drain()
+		p.flushStats()
+		p.mu.Unlock()
+		p.emit(ctx, p.evaluateAll(ready))
+	})
 	return nil
 }
 
@@ -111,50 +146,97 @@ func (p *usageProcessor) ConsumeTraces(ctx context.Context, td ptrace.Traces) er
 	return p.next.ConsumeTraces(ctx, td)
 }
 
+// seen is one span of a batch, extracted without the lock.
+type seen struct {
+	traceID  string
+	rec      SpanRecord
+	usage    bool // the span is a `ctxflow.usage` span
+	res      *pcommon.Resource
+	resBytes int
+}
+
+func resourceBytes(r pcommon.Resource) int {
+	n := recordOverhead
+	r.Attributes().Range(func(k string, v pcommon.Value) bool {
+		n += len(k) + len(v.AsString())
+		return true
+	})
+	return n
+}
+
 func (p *usageProcessor) record(td ptrace.Traces) {
-	now := p.now()
+	var items []seen
 	rss := td.ResourceSpans()
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	for i := 0; i < rss.Len(); i++ {
 		rs := rss.At(i)
 		var res *pcommon.Resource
+		resBytes := 0
 		for j := 0; j < rs.ScopeSpans().Len(); j++ {
-			spans := rs.ScopeSpans().At(j).Spans()
+			ss := rs.ScopeSpans().At(j)
+			spans := ss.Spans()
 			for k := 0; k < spans.Len(); k++ {
 				s := spans.At(k)
 				if s.TraceID().IsEmpty() || s.SpanID().IsEmpty() {
 					continue
 				}
 				tid, sid := s.TraceID(), s.SpanID()
-				traceID := hex.EncodeToString(tid[:])
-				if s.Name() == usageSpanName { // already scored (by an SDK): never again
-					p.scored.add(traceID)
-					p.buf.forget(traceID)
+				it := seen{traceID: hex.EncodeToString(tid[:])}
+				if s.Name() == usageSpanName {
+					it.usage = true
+					items = append(items, it)
 					continue
 				}
-				if p.scored.has(traceID) {
-					continue
-				}
-				rec := Extract(RawSpan{
-					TraceID: traceID, SpanID: hex.EncodeToString(sid[:]),
+				it.rec = Extract(RawSpan{
+					TraceID: it.traceID, SpanID: hex.EncodeToString(sid[:]),
 					ParentID:     parentHex(s),
 					EndNS:        uint64(s.EndTimestamp()),
 					Name:         s.Name(),
 					RemoteParent: s.Flags()&parentIsRemoteMask != 0,
+					Scope:        ss.Scope().Name(),
 					Attrs:        attrsFromMap(s.Attributes()),
 				})
 				if res == nil {
 					c := pcommon.NewResource()
 					rs.Resource().CopyTo(c)
-					res = &c
+					res, resBytes = &c, resourceBytes(c)
 				}
-				rec.Resource = res
-				p.buf.add(traceID, &rec, now)
+				it.res, it.resBytes = res, resBytes
+				items = append(items, it)
 			}
 		}
 	}
-	p.noteDrops()
+	now := p.now()
+	stripped := 0
+	p.mu.Lock()
+	for i := range items {
+		it := &items[i]
+		switch {
+		case it.usage: // already scored (by an SDK): never again
+			p.scored.add(it.traceID)
+			p.buf.forget(it.traceID)
+		case p.scored.has(it.traceID):
+		default:
+			if it.rec.ContentStripped && !it.rec.SDK {
+				stripped++
+			}
+			p.buf.add(it.traceID, &it.rec, it.res, it.resBytes, now)
+		}
+	}
+	warnFull := p.buf.stats.droppedCapacity > 0
+	warnStripped := stripped > 0 && (p.lastStrippedWarn.IsZero() || now.Sub(p.lastStrippedWarn) >= strippedWarnEvery)
+	if warnStripped {
+		p.lastStrippedWarn = now
+	}
+	p.flushStats()
+	p.mu.Unlock()
+	if warnFull {
+		p.warn.Do(func() {
+			p.logger.Warn("usage buffer is full: the oldest traces are dropped and never scored; raise max_traces/max_bytes (logged once)")
+		})
+	}
+	if warnStripped {
+		p.logger.Warn("spans arrive without text (stripped before the collector): usage is not evaluated for them; send the text to the collector (CTXFLOW_CUSTODY=collector in apps with the ctxflow SDK)")
+	}
 }
 
 func parentHex(s ptrace.Span) string {
@@ -165,19 +247,21 @@ func parentHex(s ptrace.Span) string {
 	return hex.EncodeToString(parent[:])
 }
 
-// noteDrops warns once when the buffer starts to evict traces (caller holds the lock).
-func (p *usageProcessor) noteDrops() {
-	if p.buf.stats.droppedCapacity > 0 {
-		p.warn.Do(func() {
-			p.logger.Warn("usage buffer is full: the oldest traces are dropped and never scored; raise max_traces/max_bytes (logged once)")
-		})
-	}
+// flushStats adds the buffer counters that grew since the last call to the metrics (lock held).
+func (p *usageProcessor) flushStats() {
+	cur := p.buf.stats
+	ctx := context.Background()
+	p.mEvicted.Add(ctx, int64(cur.droppedCapacity-p.reported.droppedCapacity))
+	p.mDroppedTTL.Add(ctx, int64(cur.droppedTTL-p.reported.droppedTTL))
+	p.mLate.Add(ctx, int64(cur.lateSpans-p.reported.lateSpans))
+	p.reported = cur
 }
 
 // sweep takes the traces ready at now out of the buffer and evaluates them.
 func (p *usageProcessor) sweep(now time.Time) []ptrace.Traces {
 	p.mu.Lock()
 	ready := p.buf.popReady(now)
+	p.flushStats()
 	p.mu.Unlock()
 	return p.evaluateAll(ready)
 }
@@ -205,7 +289,8 @@ func (p *usageProcessor) build(r readyTrace) (ptrace.Traces, bool) {
 	st := r.state
 	usage := Evaluate(st.id, st.records, r.root, p.cfg.Threshold, st.truncated)
 	if no := NotEvaluatedNoText(st.id, st.records, r.root, usage); no != nil {
-		return newSpan(st.id, no.Anchor, no.Identity, func(a pcommon.Map) {
+		p.mNotEvaluated.Add(p.ctx, 1)
+		return newSpan(st.id, no.Anchor, st.resource, no.Identity, func(a pcommon.Map) {
 			a.PutStr(attrNotEvaluated, notEvaluatedNoTxt)
 			a.PutInt(attrSkippedItems, int64(no.SkippedItems))
 		}, ""), true
@@ -217,7 +302,8 @@ func (p *usageProcessor) build(r readyTrace) (ptrace.Traces, bool) {
 	if !usage.Complete {
 		status = "usage incomplete"
 	}
-	return newSpan(st.id, usage.Anchor, usage.Identity, func(a pcommon.Map) {
+	p.mEvaluated.Add(p.ctx, 1)
+	return newSpan(st.id, usage.Anchor, st.resource, usage.Identity, func(a pcommon.Map) {
 		ids := a.PutEmptySlice(attrChunkIDs)
 		scores := a.PutEmptySlice(attrScores)
 		used := a.PutEmptySlice(attrUsedChunkIDs)
@@ -237,11 +323,11 @@ func (p *usageProcessor) build(r readyTrace) (ptrace.Traces, bool) {
 }
 
 // newSpan builds a one-span trace: a child of (and linked to) the anchor, in its resource.
-func newSpan(traceID string, anchor *SpanRecord, id Identity, fill func(pcommon.Map), errStatus string) ptrace.Traces {
+func newSpan(traceID string, anchor *SpanRecord, res *pcommon.Resource, id Identity, fill func(pcommon.Map), errStatus string) ptrace.Traces {
 	td := ptrace.NewTraces()
 	rs := td.ResourceSpans().AppendEmpty()
-	if anchor.Resource != nil {
-		anchor.Resource.CopyTo(rs.Resource())
+	if res != nil {
+		res.CopyTo(rs.Resource())
 	}
 	ss := rs.ScopeSpans().AppendEmpty()
 	ss.Scope().SetName(scopeName)

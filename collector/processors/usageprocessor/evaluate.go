@@ -176,6 +176,9 @@ func NotEvaluatedNoText(traceID string, records []*SpanRecord, root *SpanRecord,
 	}
 	stripped, turnLike := false, false
 	for _, r := range records {
+		if r.SDK {
+			return nil // an SDK app: its own custody and usage setting explain the missing text
+		}
 		stripped = stripped || r.ContentStripped
 		turnLike = turnLike || r.IsAgent || r.IsRetrieval || r.StrippedTurnKind
 	}

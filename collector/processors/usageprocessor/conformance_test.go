@@ -142,6 +142,14 @@ type turnFile struct {
 	Cases            []turnCase `json:"cases"`
 }
 
+// skipForCollector: the `tool_results` cases whose expected items come from reading a tool result
+// are SDK-only (the collector sees the retrieval span of the tool server in the same trace and
+// reads no tool result). The ones that expect no item, "a tool that is not a retrieval tool is
+// never read" and "marked tool whose result is plain text", hold for the collector too and run.
+func skipForCollector(c turnCase) bool {
+	return c.ToolResults && c.Expected != nil && len(c.Expected.ChunkIDs) > 0
+}
+
 func (c turnCase) threshold(def float64) float64 {
 	if c.Threshold != nil {
 		return *c.Threshold
@@ -190,8 +198,8 @@ func TestUsageTurnVectorsEvaluate(t *testing.T) {
 	var f turnFile
 	load(t, "usage-turns.json", &f)
 	for _, c := range f.Cases {
-		if c.ToolResults {
-			continue // SDK-only: the collector sees the retrieval span of the server instead
+		if skipForCollector(c) {
+			continue
 		}
 		t.Run(c.Name, func(t *testing.T) {
 			var records []*SpanRecord
@@ -311,8 +319,8 @@ func TestUsageTurnVectorsProcessor(t *testing.T) {
 	var f turnFile
 	load(t, "usage-turns.json", &f)
 	for _, c := range f.Cases {
-		if c.ToolResults || c.Truncated {
-			continue // SDK-only / truncation is driven by the byte limit, covered by the evaluate test
+		if skipForCollector(c) || c.Truncated {
+			continue // truncation is driven by the byte limit, covered by the evaluate test
 		}
 		t.Run(c.Name, func(t *testing.T) {
 			cfg := createDefaultConfig().(*Config)
