@@ -37,6 +37,9 @@ export const CHUNKS_COUNT = "ctxflow.chunks.count";
 /** Ids of the chunks a step produced or wrote. */
 export const CHUNKS_IDS = "ctxflow.chunks.ids";
 
+/** Write-side chunk identity (ADR-013): sha256 hex of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text. */
+export const CHUNKS_TEXT_HASHES = "ctxflow.chunks.text_hashes";
+
 /** Skip reason when the source hash is already indexed. */
 export const SKIP_REASON_UNCHANGED_HASH = "unchanged_hash";
 
@@ -622,6 +625,7 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.chunker_version",
   "ctxflow.chunks.count",
   "ctxflow.chunks.ids",
+  "ctxflow.chunks.text_hashes",
   "ctxflow.custody.len.status.description",
   "ctxflow.data.kind",
   "ctxflow.data.query_hash",

@@ -105,7 +105,7 @@ from llama_index.core.instrumentation import get_dispatcher  # type: ignore[attr
 from llama_index.core.instrumentation.span import BaseSpan
 from llama_index.core.instrumentation.span_handlers import BaseSpanHandler
 from llama_index.core.node_parser import NodeParser
-from llama_index.core.schema import BaseNode, RelatedNodeInfo, TransformComponent
+from llama_index.core.schema import BaseNode, MetadataMode, RelatedNodeInfo, TransformComponent
 from opentelemetry import context, trace
 from opentelemetry.trace import Span
 from pydantic import BaseModel, PrivateAttr
@@ -116,6 +116,7 @@ from ctxflow_otel.ingest.common import (
     ChunkSource,
     chunk_id,
     chunk_metadata,
+    chunk_text_hashes,
     current_source_version,
     fallback_source_version,
     ingest_span,
@@ -125,6 +126,7 @@ from ctxflow_otel.ingest.common import (
     set_chunks,
     set_parse_chars,
     sha256_hex,
+    source_read_attributes,
     source_version,
     warn_once,
     warn_unversioned,
@@ -153,6 +155,7 @@ class Stamped:
     source: ChunkSource
     chunker_version: str
     ids: list[str] = field(default_factory=list)
+    hashes: list[str] = field(default_factory=list)  # text hash of each chunk, same order as ids
 
 
 _DROPPED_CONFIG_KEYS: Final = frozenset({"id_func", "callback_manager", "callbacks", "class_name"})
@@ -453,7 +456,9 @@ def stamp_chunks(
                 new = chunk_id(sid, ver, chunker, ordinal)
                 renamed[node.node_id] = new
             plans.append((node, chunk_metadata(source, chunker, id_mode=node_mode), new))
-            summary.setdefault(sid, Stamped(source, chunker)).ids.append(new or node.node_id)
+            item = summary.setdefault(sid, Stamped(source, chunker))
+            item.ids.append(new or node.node_id)
+            item.hashes.extend(chunk_text_hashes([_stored_text(node)]))
 
     _rewrite_links(todo, renamed)
     for node, meta, new in plans:
@@ -462,6 +467,11 @@ def stamp_chunks(
         if new is not None:
             node.id_ = new
     return list(summary.values())
+
+
+def _stored_text(node: BaseNode) -> str:
+    """The text a vector store keeps for `node` (its content without the metadata)."""
+    return node.get_content(metadata_mode=MetadataMode.NONE)
 
 
 def _emit_chunk_spans(
@@ -477,7 +487,7 @@ def _emit_chunk_spans(
             id_mode=mode,
             start_time=start_ns,
         ) as span:
-            set_chunks(span, item.ids)
+            set_chunks(span, item.ids, item.hashes)
 
 
 # --- Level 1: explicit stage ----------------------------------------------------------------------
@@ -561,7 +571,10 @@ class _RunState:
     def open_upsert(self, nodes: Sequence[BaseNode]) -> None:
         """Start `ingest.upsert` for the nodes the vector store receives (those with embeddings)."""
         span = ingest_tracer().start_span(INGEST_UPSERT_SPAN)
-        set_chunks(span, [n.node_id for n in nodes if n.embedding is not None])
+        written = [n for n in nodes if n.embedding is not None]
+        set_chunks(
+            span, [n.node_id for n in written], chunk_text_hashes(_stored_text(n) for n in written)
+        )
         self.upsert = span
         self.upsert_token = context.attach(trace.set_span_in_context(span))
 
@@ -830,6 +843,16 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
                     *meta,
                 ]
             set_parse_chars(span, sum(len(d.text) for d in loaded))
+            # The read of the original: its version in force now, changed or not (ADR-013). The
+            # unversioned label is the one `stamp_chunks` gives the pages of this file.
+            pages = "|".join([meta[SOURCE_HASH]] * len(loaded))
+            span.set_attributes(
+                source_read_attributes(
+                    source_id,
+                    meta[SOURCE_HASH],
+                    current_source_version() or fallback_source_version(sha256_hex(pages)),
+                )
+            )
         documents.extend(loaded)
     return documents
 

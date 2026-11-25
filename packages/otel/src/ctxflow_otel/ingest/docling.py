@@ -49,6 +49,7 @@ from ctxflow_otel.ingest.common import (
     set_parse_chars,
     sha256_file,
     sha256_hex,
+    source_read_attributes,
     warn_once,
 )
 
@@ -73,7 +74,7 @@ class _Identity:
     ready_ns: int
 
     def attributes(self) -> dict[str, AttributeValue]:
-        return {SOURCE_ID: self.source_id, SOURCE_HASH: self.source_hash}
+        return source_read_attributes(self.source_id, self.source_hash)
 
 
 def _make(source_hash: str, relative: str | None, source_id_hint: str) -> _Identity:

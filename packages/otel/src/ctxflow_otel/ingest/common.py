@@ -10,7 +10,7 @@ import logging
 import os
 import threading
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -22,6 +22,7 @@ from ctxflow_semconv import (
     CHUNKER_VERSION,
     CHUNKS_COUNT,
     CHUNKS_IDS,
+    CHUNKS_TEXT_HASHES,
     EMBED_MODEL,
     ID_MODE,
     NAMESPACE_NAME,
@@ -34,6 +35,8 @@ from ctxflow_semconv import (
 from opentelemetry import trace
 from opentelemetry.trace import Span, Tracer
 from opentelemetry.util.types import AttributeValue
+
+from ctxflow_otel.text import text_hash
 
 __all__ = [
     "NAMESPACE",
@@ -48,7 +51,9 @@ __all__ = [
     "ingest_span",
     "ingest_tracer",
     "relative_source",
+    "chunk_text_hashes",
     "set_chunks",
+    "source_read_attributes",
     "set_parse_chars",
     "sha256_file",
     "sha256_hex",
@@ -223,10 +228,32 @@ def ingest_span(
         yield span
 
 
-def set_chunks(span: Span, ids: Sequence[str]) -> None:
-    """Record how many chunks a step produced or wrote, and their ids (never their text)."""
+def chunk_text_hashes(texts: Iterable[str | None]) -> list[str]:
+    """`text_hash` of each chunk text as stored in the index; `""` where there is none."""
+    return [(text_hash(t) or "") if t else "" for t in texts]
+
+
+def set_chunks(span: Span, ids: Sequence[str], hashes: Sequence[str] | None = None) -> None:
+    """Record the count, ids and text hashes (`chunk_text_hashes`) of chunks, never text."""
     span.set_attribute(CHUNKS_COUNT, len(ids))
     span.set_attribute(CHUNKS_IDS, list(ids))
+    if hashes is not None and len(hashes) == len(ids):
+        span.set_attribute(CHUNKS_TEXT_HASHES, list(hashes))
+
+
+def source_read_attributes(
+    source_id: str, source_hash: str, version: str | None = None
+) -> dict[str, AttributeValue]:
+    """C1 of a document the pipeline just read: its version is the one in force now (ADR-013).
+
+    The version is `version`, else `source_version()` / `CTXFLOW_SOURCE_VERSION`, else the
+    content-hash label `h:<12 hex>` of `source_hash`. Emitted on every read, changed or not.
+    """
+    return {
+        SOURCE_ID: source_id,
+        SOURCE_VERSION: version or current_source_version() or fallback_source_version(source_hash),
+        SOURCE_HASH: source_hash,
+    }
 
 
 def set_parse_chars(span: Span, chars: int) -> None:

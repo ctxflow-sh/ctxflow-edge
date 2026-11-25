@@ -19,6 +19,7 @@ __all__ = [
     "CHUNKER_VERSION",
     "CHUNKS_COUNT",
     "CHUNKS_IDS",
+    "CHUNKS_TEXT_HASHES",
     "CUSTODY_HMAC_PREFIX",
     "CUSTODY_LEN_PREFIX",
     "CUSTODY_STATUS_DESCRIPTION_LEN",
@@ -153,6 +154,10 @@ PARSE_CHARS: Final[str] = "ctxflow.parse.chars"
 CHUNKS_COUNT: Final[str] = "ctxflow.chunks.count"
 # Ids of the chunks a step produced or wrote.
 CHUNKS_IDS: Final[str] = "ctxflow.chunks.ids"
+# Write-side chunk identity (ADR-013): sha256 hex of the normalized text of each chunk as stored
+# (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space,
+# trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text.
+CHUNKS_TEXT_HASHES: Final[str] = "ctxflow.chunks.text_hashes"
 # Skip reason when the source hash is already indexed.
 SKIP_REASON_UNCHANGED_HASH: Final[str] = "unchanged_hash"
 
@@ -984,6 +989,7 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.chunker_version",
     "ctxflow.chunks.count",
     "ctxflow.chunks.ids",
+    "ctxflow.chunks.text_hashes",
     "ctxflow.custody.len.status.description",
     "ctxflow.data.kind",
     "ctxflow.data.query_hash",

@@ -77,6 +77,7 @@ from ctxflow_otel.ingest.common import (
     ChunkSource,
     chunk_id,
     chunk_metadata,
+    chunk_text_hashes,
     current_source_version,
     fallback_source_version,
     ingest_span,
@@ -86,6 +87,7 @@ from ctxflow_otel.ingest.common import (
     set_parse_chars,
     sha256_file,
     sha256_hex,
+    source_read_attributes,
     warn_once,
     warn_unversioned,
 )
@@ -138,6 +140,7 @@ class Stamped:
     source: ChunkSource
     chunker_version: str
     ids: list[str] = field(default_factory=list)
+    hashes: list[str] = field(default_factory=list)  # text hash of each chunk, same order as ids
 
 
 @dataclass(slots=True)
@@ -254,9 +257,11 @@ def wrap_parse(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: An
     identity = _parse_identity(wrapped, args, kwargs)
     token = _parsing.set(identity)
     attributes: dict[str, Any] = {}
-    if identity.source_id:
+    if identity.source_id and identity.source_hash:
+        attributes = dict(source_read_attributes(identity.source_id, identity.source_hash))
+    elif identity.source_id:
         attributes[SOURCE_ID] = identity.source_id
-    if identity.source_hash:
+    elif identity.source_hash:
         attributes[SOURCE_HASH] = identity.source_hash
     try:
         with ingest_span(INGEST_PARSE_SPAN, attributes=attributes) as span:
@@ -404,7 +409,9 @@ def stamp_chunks(
         for chunk in chunks:
             if chunk.metadata.parent_id in renamed:
                 chunk.metadata.parent_id = renamed[chunk.metadata.parent_id]
-    return Stamped(source, chunker_ver, [c.id for c in chunks])
+    return Stamped(
+        source, chunker_ver, [c.id for c in chunks], chunk_text_hashes(c.text for c in chunks)
+    )
 
 
 def emit_chunk_spans(stamped: Sequence[Stamped], deterministic: bool, start_ns: int) -> None:
@@ -418,7 +425,7 @@ def emit_chunk_spans(stamped: Sequence[Stamped], deterministic: bool, start_ns: 
             id_mode=mode,
             start_time=start_ns,
         ) as span:
-            set_chunks(span, item.ids)
+            set_chunks(span, item.ids, item.hashes)
 
 
 def finish_chunk_scope(
