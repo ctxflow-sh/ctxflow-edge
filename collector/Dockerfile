@@ -10,6 +10,7 @@ ARG TARGETARCH
 WORKDIR /src
 RUN GOBIN=/usr/local/bin go install go.opentelemetry.io/collector/cmd/builder@v${OCB_VERSION}
 COPY collector/builder-config.yaml .
+COPY collector/processors/usageprocessor processors/usageprocessor
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} builder --config builder-config.yaml
 
 FROM gcr.io/distroless/static-debian12:nonroot

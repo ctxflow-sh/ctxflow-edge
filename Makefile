@@ -1,4 +1,4 @@
-.PHONY: test build publish-test install lint typecheck fmt gen gen-check check validate-spike collector collector-validate collector-run quality quality-ci quality-update
+.PHONY: test build publish-test install lint typecheck fmt gen gen-check check validate-spike collector collector-test collector-validate collector-run quality quality-ci quality-update
 
 install:
 	uv sync --all-packages
@@ -43,6 +43,10 @@ WITH_WORKER ?=
 collector:
 	GOBIN=$(CURDIR)/collector/bin go install go.opentelemetry.io/collector/cmd/builder@v$(OCB_VERSION)
 	cd collector && bin/builder --config builder-config.yaml
+
+# The usage processor (Go) against the shared conformance vectors in packages/semconv.
+collector-test:
+	cd collector/processors/usageprocessor && go vet ./... && go test ./...
 
 collector-validate: collector
 	CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x CTXFLOW_HMAC_KEY=ci-validate-key-ci-validate-key-0123 $(COLLECTOR_BIN) validate $(COLLECTOR_CONFIG)

@@ -30,11 +30,14 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: '1.26.x'
-          cache-dependency-path: collector/builder-config.yaml
+          cache-dependency-path: |
+            collector/builder-config.yaml
+            collector/processors/usageprocessor/go.sum
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
       - run: uv sync --all-packages --locked
+      - run: make collector-test
       - run: make collector-validate
       - run: uv run pytest tests/test_collector_custody.py
 
