@@ -23,6 +23,18 @@ enums:
         value: N2
         brief: Adds a hash computed inside the customer's system (text_hash of a chunk, sha256 of an original).
 attributes:
+  - name: RETRIEVAL_ITEM_IDS
+    key: ctxflow.retrieval.item_ids
+    type: string[]
+    brief: "Read-side item identity (ADR-013): the chunk id of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet. An empty string where the item had no id."
+  - name: RETRIEVAL_ITEM_HASHES
+    key: ctxflow.retrieval.item_hashes
+    type: string[]
+    brief: "sha256 hex of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes. An empty string where the item had no text."
+  - name: RETRIEVAL_ITEM_VERIFIABLE
+    key: ctxflow.retrieval.item_verifiable
+    type: bool[]
+    brief: "Same order as the ids. False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale."
   - name: OBSERVE_INDEX
     key: ctxflow.observe.index
     type: string

@@ -92,6 +92,9 @@ __all__ = [
     "RETRIEVAL_DOC_ID_FMT",
     "RETRIEVAL_DOC_METADATA_FMT",
     "RETRIEVAL_DOC_SCORE_FMT",
+    "RETRIEVAL_ITEM_HASHES",
+    "RETRIEVAL_ITEM_IDS",
+    "RETRIEVAL_ITEM_VERIFIABLE",
     "RETRIEVAL_SPAN",
     "SESSION_ID",
     "SKIP_REASON_UNCHANGED_HASH",
@@ -234,6 +237,17 @@ class ActionStatus(StrEnum):
 
 # --- C4: Index observer events ---
 
+# Read-side item identity (ADR-013): the chunk id of each item the vector store returned, in
+# order, measured at the retrieval call before any reranker, compressor or snippet. An empty
+# string where the item had no id.
+RETRIEVAL_ITEM_IDS: Final[str] = "ctxflow.retrieval.item_ids"
+# sha256 hex of the normalized text of each returned item (Unicode NFC, whitespace runs as one
+# space, trimmed), same order as the ids; the same hash the write side computes. An empty string
+# where the item had no text.
+RETRIEVAL_ITEM_HASHES: Final[str] = "ctxflow.retrieval.item_hashes"
+# Same order as the ids. False for an item with neither an id nor a text (for example a
+# summary): it cannot be checked against the index and counts as neither up to date nor stale.
+RETRIEVAL_ITEM_VERIFIABLE: Final[str] = "ctxflow.retrieval.item_verifiable"
 # Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of
 # the event id is `index`.
 OBSERVE_INDEX: Final[str] = "ctxflow.observe.index"
@@ -1003,6 +1017,9 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.observe.version",
     "ctxflow.parse.chars",
     "ctxflow.reingest",
+    "ctxflow.retrieval.item_hashes",
+    "ctxflow.retrieval.item_ids",
+    "ctxflow.retrieval.item_verifiable",
     "ctxflow.source_hash",
     "ctxflow.source_id",
     "ctxflow.source_version",

@@ -137,6 +137,27 @@
       "description": "n8n execution id; join key of the n8n connector.",
       "type": "string"
     },
+    "ctxflow.retrieval.item_ids": {
+      "description": "Read-side item identity (ADR-013): the chunk id of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet. An empty string where the item had no id.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "ctxflow.retrieval.item_hashes": {
+      "description": "sha256 hex of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes. An empty string where the item had no text.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "ctxflow.retrieval.item_verifiable": {
+      "description": "Same order as the ids. False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale.",
+      "type": "array",
+      "items": {
+        "type": "boolean"
+      }
+    },
     "ctxflow.observe.index": {
       "description": "Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`.",
       "type": "string"
@@ -428,6 +449,9 @@
           "ctxflow.observe.version",
           "ctxflow.parse.chars",
           "ctxflow.reingest",
+          "ctxflow.retrieval.item_hashes",
+          "ctxflow.retrieval.item_ids",
+          "ctxflow.retrieval.item_verifiable",
           "ctxflow.source_hash",
           "ctxflow.source_id",
           "ctxflow.source_version",

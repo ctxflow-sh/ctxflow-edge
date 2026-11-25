@@ -63,6 +63,7 @@ JSON_TYPES: dict[str, dict[str, object]] = {
     "bool": {"type": "boolean"},
     "string[]": {"type": "array", "items": {"type": "string"}},
     "double[]": {"type": "array", "items": {"type": "number"}},
+    "bool[]": {"type": "array", "items": {"type": "boolean"}},
 }
 
 
