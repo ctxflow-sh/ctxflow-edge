@@ -36,6 +36,7 @@ from ctxflow_otel.export import (
     SpanParts,
     mark_hashes,
     rebuild_span,
+    rekey_content_hashes,
     with_item_identity,
 )
 from ctxflow_otel.text import Hashing, as_id, id_hash
@@ -183,7 +184,9 @@ def redact_span(
     resource is `resource` if given; every other field is kept (see `rebuild_span`).
     """
     attributes = redact_attributes(span.attributes or {}, hmac_key)
-    with_item_identity(attributes, span.attributes or {}, Hashing(hmac_key, custody=True))
+    keyed = Hashing(hmac_key, custody=True)
+    with_item_identity(attributes, span.attributes or {}, keyed)
+    rekey_content_hashes(attributes, span.attributes or {}, keyed, True)
     events = _redact_events(span.events, hmac_key)
     links = _redact_links(span.links, hmac_key)
     if hmac_key and _keeps_ids(attributes, events, links):

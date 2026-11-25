@@ -57,6 +57,7 @@ __all__ = [
     "hashing",
     "chunk_text_hashes",
     "set_chunks",
+    "content_hash",
     "source_hash",
     "source_hash_file",
     "source_read_attributes",
@@ -97,6 +98,11 @@ def sha256_hex(data: bytes | str | memoryview) -> str:
 def source_hash(data: bytes | str) -> str | None:
     """`ctxflow.source_hash` of a document's bytes, a str as UTF-8 (rule: `Hashing.data`)."""
     return hashing().data(data)
+
+
+def content_hash(text: str) -> str | None:
+    """Hash of a text for the data and action hashes (rule: `Hashing.text`)."""
+    return hashing().text(text) or None
 
 
 def source_hash_file(path: str | Path) -> str | None:

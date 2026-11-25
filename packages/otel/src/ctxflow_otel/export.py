@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from ctxflow_semconv import (
+    CONTENT_HASH_SOURCES,
     CTXFLOW_ID_KEYS,
     CUSTODY_HASHES,
     CUSTODY_IDS,
@@ -45,6 +46,32 @@ KEYED: Final = "hmac"  # value of the markers `ctxflow.custody.ids` and `ctxflow
 # Our chunk id keys that this SDK writes, always through `Hashing` (keyed with custody). The
 # index observer's `ctxflow.observe.chunk_id` is raw: never counted as keyed.
 SDK_ID_KEYS: Final[frozenset[str]] = frozenset(CTXFLOW_ID_KEYS) - {OBSERVE_CHUNK_ID}
+
+
+def rekey_content_hashes(
+    attributes: dict[str, AnyValue], raw: Mapping[str, AnyValue], hashing: Hashing, drop: bool
+) -> None:
+    """Recompute the content hashes with a source on the span (`CONTENT_HASH_SOURCES`: data and
+    action hashes) from that text under `hashing`, so a value the app set is never left unkeyed.
+
+    When no hash may leave (custody without a key) they are removed if `drop`, else left for the
+    collector's custody chain. A hash without its source text on the span is left as set.
+    """
+    for key, sources in CONTENT_HASH_SOURCES.items():
+        if key not in attributes:
+            continue
+        if not hashing.exports:
+            if drop:
+                del attributes[key]
+            continue
+        text = next((v for k in sources if isinstance(v := raw.get(k), str)), None)
+        if text is None:
+            continue
+        digest = hashing.text(text)
+        if digest:
+            attributes[key] = digest
+        else:
+            del attributes[key]
 
 
 def mark_hashes(attributes: dict[str, AnyValue], hmac_key: bytes | None) -> None:
@@ -205,9 +232,11 @@ class TextSpanExporter(RebuildingSpanExporter):
             ours = any(k in SDK_ID_KEYS for k in raw) and not any(is_id_key(k) for k in raw)
             if self._hashing.key and ours:
                 attributes[CUSTODY_IDS] = KEYED  # keyed by `hashing()` in collector mode
+            rekey_content_hashes(attributes, raw, Hashing(self._hashing.key, True), False)
         else:
             attributes = {k: v for k, v in raw.items() if k != CUSTODY_IDS}
             with_item_identity(attributes, raw, self._hashing)
+            rekey_content_hashes(attributes, raw, self._hashing, False)
         mark_hashes(attributes, self._hashing.key)
         parts = SpanParts(attributes, span.events, span.links, span.status)
         return rebuild_span(span, parts, resource)

@@ -24,7 +24,7 @@ from ctxflow_otel.distro import (
 )
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
-from ctxflow_otel.ingest.common import source_hash
+from ctxflow_otel.ingest.common import content_hash, source_hash
 from ctxflow_otel.mcp import instrument_mcp
 
 __all__ = [
@@ -32,6 +32,7 @@ __all__ = [
     "CustodySpanExporter",
     "IdentityProcessor",
     "attach",
+    "content_hash",
     "conversation",
     "init",
     "source_hash",
