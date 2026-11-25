@@ -98,7 +98,7 @@ func (p *usageProcessor) Capabilities() consumer.Capabilities {
 // Start launches the sweeper that scores the traces that settled.
 func (p *usageProcessor) Start(context.Context, component.Host) error {
 	p.started = true
-	if len(p.cfg.HMACKey) == 0 && p.cfg.Enabled {
+	if p.cfg.IDs == IDsHMAC && len(p.cfg.HMACKey) == 0 && p.cfg.Enabled {
 		p.logger.Warn("usage: no hmac_key (CTXFLOW_HMAC_KEY): chunk ids cannot be pseudonymized, so no usage span is emitted")
 	}
 	go p.run()
@@ -287,11 +287,24 @@ func (p *usageProcessor) emit(ctx context.Context, batches []ptrace.Traces) {
 	}
 }
 
+// exportID returns how a chunk id leaves in the usage span: as stored (IDsPlain) or as its keyed
+// pseudonym (IDsHMAC). It is nil when no id may leave (IDsHMAC without a key).
+func (p *usageProcessor) exportID() func(string) string {
+	if p.cfg.IDs == IDsPlain {
+		return func(id string) string { return id }
+	}
+	key := []byte(p.cfg.HMACKey)
+	if len(key) == 0 {
+		return nil
+	}
+	return func(id string) string { return Pseudonym(id, key) }
+}
+
 // build evaluates a trace and returns its usage span, if it has one.
 func (p *usageProcessor) build(r readyTrace) (ptrace.Traces, bool) {
 	st := r.state
 	usage := Evaluate(st.id, st.records, r.root, p.cfg.Threshold, st.truncated)
-	key := []byte(p.cfg.HMACKey)
+	exportID := p.exportID()
 	if no := NotEvaluatedNoText(st.id, st.records, r.root, usage); no != nil {
 		p.mNotEvaluated.Add(p.ctx, 1)
 		return newSpan(st.id, no.Anchor, st.resource, no.Identity, func(a pcommon.Map) {
@@ -299,8 +312,8 @@ func (p *usageProcessor) build(r readyTrace) (ptrace.Traces, bool) {
 			a.PutInt(attrSkippedItems, int64(no.SkippedItems))
 		}, ""), true
 	}
-	if usage == nil || len(key) == 0 || (usage.ExpectedRetrievals == 0 && len(usage.Items) == 0) {
-		return ptrace.Traces{}, false // no key: no chunk id may leave; no retrieval: nothing to score (as the SDK)
+	if usage == nil || exportID == nil || (usage.ExpectedRetrievals == 0 && len(usage.Items) == 0) {
+		return ptrace.Traces{}, false // hmac without a key: no chunk id may leave; no retrieval: nothing to score (as the SDK)
 	}
 	status := ""
 	if !usage.Complete {
@@ -312,10 +325,10 @@ func (p *usageProcessor) build(r readyTrace) (ptrace.Traces, bool) {
 		scores := a.PutEmptySlice(attrScores)
 		used := a.PutEmptySlice(attrUsedChunkIDs)
 		for _, it := range usage.Items {
-			ids.AppendEmpty().SetStr(Pseudonym(it.ID, key))
+			ids.AppendEmpty().SetStr(exportID(it.ID))
 			scores.AppendEmpty().SetDouble(it.Score)
 			if it.Used {
-				used.AppendEmpty().SetStr(Pseudonym(it.ID, key))
+				used.AppendEmpty().SetStr(exportID(it.ID))
 			}
 		}
 		a.PutStr(attrMethod, Method)

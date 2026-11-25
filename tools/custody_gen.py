@@ -3,8 +3,11 @@
 Usage: `python tools/custody_gen.py` writes `collector/generated/custody.yaml`; `--check` fails if
 it is stale.
 
-The file defines two `transform` processors. The base config (`config.gateway.yaml`) lists them in
-every pipeline, with `redaction/custody` (keyed HMAC) between them:
+The file is the custody config (ADR-006/013, optional since ADR-014): loaded after the default
+`config.gateway.yaml`, which passes text through, it turns the collector into the custody gateway.
+It sets the usage processor to keyed ids, defines `custody_ids` and `redaction/custody` (keyed
+HMAC, see `CUSTODY_PROCESSORS`) and two generated `transform` processors, and lists the whole chain
+in the traces pipeline:
 
 - `transform/custody_pre`: for each drop key, copies the string value to `<hmac prefix><key>` as
   `s:<value>` (the HMAC input of the SDK custody) and writes its UTF-8 byte length to
@@ -48,6 +51,45 @@ ALL_CONTEXTS = ("resource", "scope", *TRACE_CONTEXTS)
 # or `,[`). It can also match text inside a string value: that over-masks, which is accepted.
 NESTED = r"^.+\{|\[\[|,\["
 STATUS_LEN_KEY = "ctxflow.custody.len.status.description"
+# The hand-written part of the custody config: the keyed processors and the pipeline order.
+CUSTODY_PROCESSORS = """\
+  # In custody the chunk ids of the usage span are pseudonyms under the key (as the SDK with
+  # CTXFLOW_CUSTODY=on); without a key no usage span is emitted.
+  usage:
+    ids: hmac
+    hmac_key: ${env:CTXFLOW_HMAC_KEY}
+  # custody_ids replaces the id of each retrieved document (`retrieval.documents.N.document.id` and
+  # the reranker and input/output variants) by its HMAC-SHA256 under the key, in place (same value
+  # as the SDK `id_hash`), or removes it without a key. A raw chunk id can derive from the text.
+  custody_ids:
+    hmac_key: ${env:CTXFLOW_HMAC_KEY}
+  # redaction/custody only turns the values of `ctxflow.custody.hmac.*` into hex HMAC-SHA256
+  # (keyed). allow_all_keys keeps every key; no blocked_values or sanitizers are set, so no other
+  # value is touched. A value that is already 64 hex chars (an HMAC from the SDK custody) is left as
+  # is.
+  redaction/custody:
+    allow_all_keys: true
+    blocked_key_patterns: ['^ctxflow\\.custody\\.hmac\\.']
+    allowed_values: ['^[0-9a-f]{64}$']
+    hash_function: hmac-sha256
+    hmac_key: ${env:CTXFLOW_HMAC_KEY}
+    summary: silent
+"""
+CUSTODY_SERVICE = """\
+service:
+  pipelines:
+    traces:
+      # Order matters: usage reads the raw ids and text (its span goes through the chain too),
+      # custody_ids pseudonymizes the document ids, pre copies the values, redaction HMACs the
+      # copies, custody deletes content.
+      processors: [memory_limiter, usage, custody_ids, transform/custody_pre, redaction/custody, transform/custody, batch]
+    # Any pipeline added for custody MUST list the custody chain (transform/custody_pre,
+    # redaction/custody, transform/custody) before batch, and `usage` and `custody_ids` before them:
+    # without `custody_ids` every raw chunk id reaches the core. Log bodies and log attributes are
+    # not covered: the generated statements are for traces only. The only allowed exception is
+    # `traces/worker` in config.worker.yaml (the content copy for the local edge worker): it must
+    # never export to otlp_http/core.
+"""
 
 
 def _ottl(value: str) -> str:
@@ -331,12 +373,16 @@ def render() -> str:
     built = build(drop, filt, keys, key_patterns, hmac_prefix, len_prefix)
     out = [
         f"# {HEADER}",
-        "# Loaded after config.gateway.yaml (`--config` twice); the pipelines there list them.",
+        "# Custody config (CTXFLOW_CUSTODY=collector in the app; ADR-006/013, optional since",
+        "# ADR-014). Load it after the default config, which passes text through:",
+        "#   --config config.gateway.yaml --config generated/custody.yaml",
+        "# Env: CTXFLOW_HMAC_KEY (custody HMAC key, at least 32 bytes), required in custody.",
         "processors:",
+        CUSTODY_PROCESSORS.rstrip("\n"),
     ]
     for name, groups in built.items():
         out += [f"  {name}:", "    trace_statements:", *_render_groups(groups)]
-    return "\n".join(out) + "\n"
+    return "\n".join(out) + "\n" + CUSTODY_SERVICE
 
 
 def main() -> int:
