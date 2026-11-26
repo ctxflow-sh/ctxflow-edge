@@ -1,7 +1,7 @@
 name: Release
 
-# Runs when the maintainer pushes a tag `vX.Y.Z`. Nothing here publishes to (Test)PyPI:
-# the wheels and sdists are an artifact, uploaded by hand with `make publish-test` (docs/release-checklist.md).
+# Runs when the maintainer pushes a tag `vX.Y.Z` on main. Nothing here publishes to (Test)PyPI:
+# the wheels and sdists are the run artifact `dist`, uploaded to PyPI by hand (docs/release-checklist.md).
 on:
   push:
     tags: ['v*']
