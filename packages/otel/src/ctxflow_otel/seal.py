@@ -85,15 +85,13 @@ def without_legacy_markers(attributes: Mapping[str, AnyValue]) -> dict[str, AnyV
     for name, value in attributes.items():
         if name in LEGACY_MARKERS:
             continue
-        if _is_metadata(name):
-            parsed = _parsed(value)
-            if parsed is not None and any(m in parsed for m in LEGACY_MARKERS):
-                for marker in LEGACY_MARKERS:
-                    parsed.pop(marker, None)
-                value = json.dumps(
-                    parsed, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-                )
-        out[name] = value
+        parsed = _parsed(value) if _is_metadata(name) else None
+        if parsed is not None and any(m in parsed for m in LEGACY_MARKERS):
+            for marker in LEGACY_MARKERS:
+                parsed.pop(marker, None)
+            out[name] = _dumps(parsed)
+        else:
+            out[name] = value
     return out
 
 
