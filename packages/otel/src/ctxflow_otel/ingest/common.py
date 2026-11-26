@@ -24,7 +24,6 @@ from ctxflow_semconv import (
     CHUNKS_COUNT,
     CHUNKS_IDS,
     CHUNKS_TEXT_HASHES,
-    CUSTODY_HASHES,
     EMBED_MODEL,
     ID_MODE,
     NAMESPACE_NAME,
@@ -41,7 +40,7 @@ from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel.config import custody_mode
 from ctxflow_otel.distro import installed
-from ctxflow_otel.text import Hashing, vouch, vouched
+from ctxflow_otel.text import Hashing, is_keyed
 
 __all__ = [
     "NAMESPACE",
@@ -57,6 +56,7 @@ __all__ = [
     "ingest_span",
     "ingest_tracer",
     "relative_source",
+    "hash_hex",
     "hashing",
     "own_label",
     "own_source_hash",
@@ -77,7 +77,10 @@ __all__ = [
 
 SOURCE_VERSION_ENV: Final = "CTXFLOW_SOURCE_VERSION"
 SOURCE_ROOT_ENV: Final = "CTXFLOW_SOURCE_ROOT"
-_LABEL: Final = re.compile(r"h:[0-9a-f]{12}")
+# A content-derived label: `h:<12 hex>` (plain) or `k:<key id>:<12 hex>` (keyed, ADR-014).
+_LABEL: Final = re.compile(r"h:[0-9a-f]{12}|k:[0-9a-f]{8}:[0-9a-f]{12}")
+# A keyed value `k:<key id>:<hex>`.
+_KEYED: Final = re.compile(r"k:([0-9a-f]{8}):([0-9a-f]+)")
 NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_DNS, NAMESPACE_NAME)  # ADR-012: seed "ctxflow"
 
 _log = logging.getLogger(__name__)
@@ -119,28 +122,29 @@ def source_hash_file(path: str | Path) -> str | None:
     with open(path, "rb") as handle:
         while block := handle.read(1 << 20):
             digest.update(block)
-    return vouch(digest.hexdigest()) if hashing().key else digest.hexdigest()
+    return hashing().finish(digest)
 
 
 def own_source_hash(given: object) -> str | None:
     """A `source_hash` read from metadata, only when this SDK may use it as its own.
 
-    With the key only a value this process computed (`vouched`): one inherited from an earlier
-    run without the key may be a plain sha256, so the caller recomputes it. With custody and no
-    key none (no hash leaves). With `off` and no key the value as it is.
+    With the key only a value keyed with it (`k:<key id>:...`, from any process): one inherited
+    from an earlier run without the key may be a plain sha256, so the caller recomputes it. With
+    custody and no key none (no hash leaves). With `off` and no key the value as it is.
     """
     if not isinstance(given, str) or not given:
         return None
     rule = hashing()
     if rule.key:
-        return given if vouched(given) else None
+        return given if is_keyed(given, rule.key) else None
     return None if rule.custody else given
 
 
 def own_label(label: object) -> str | None:
     """A version or source label read from metadata, by the `own_source_hash` rule.
 
-    Only a content-derived label (`h:<12 hex>`) is checked; any other label is the user's own.
+    Only a content-derived label (`h:<12 hex>`, `k:<key id>:<12 hex>`) is checked; any other label
+    is the user's own. With the key only a label keyed with it is kept.
     """
     if not isinstance(label, str) or not label:
         return None
@@ -148,7 +152,7 @@ def own_label(label: object) -> str | None:
         return label
     rule = hashing()
     if rule.key:
-        return label if vouched(label) else None
+        return label if is_keyed(label, rule.key, 12) else None
     return None if rule.custody else label
 
 
@@ -209,21 +213,34 @@ def chunk_id(source_id: str, source_version: str, chunker_version: str, ordinal:
     return str(uuid.uuid5(NAMESPACE, f"{source_id}|{source_version}|{chunker_version}|{ordinal}"))
 
 
+def hash_hex(digest: str) -> str:
+    """The hex digest of a hash value: without the `k:<key id>:` prefix of a keyed one."""
+    found = _KEYED.fullmatch(digest)
+    return found[2] if found else digest
+
+
 def fallback_source_version(content_hash: str) -> str:
-    """Version label `h:<12 hex>` derived from a content hash (used when no version is known)."""
-    label = f"h:{content_hash[:12]}"
-    return vouch(label) if vouched(content_hash) else label
+    """Version label derived from a content hash (used when no version is known): `h:<12 hex>`,
+    or `k:<key id>:<12 hex>` for a keyed hash."""
+    found = _KEYED.fullmatch(content_hash)
+    if found:  # a keyed hash gives a keyed label
+        return f"k:{found[1]}:{found[2][:12]}"
+    return f"h:{content_hash[:12]}"
 
 
 UNVERSIONED: Final = "unversioned"
 
 
 def unversioned_label(page_hashes: Sequence[str]) -> str:
-    """`h:<12 hex>` of the page hashes, or `unversioned` without them (custody, no key)."""
+    """`h:<12 hex>` of the page hashes (`k:<key id>:<12 hex>` when they are keyed with one key), or
+    `unversioned` without them (custody, no key)."""
     if not page_hashes or not all(page_hashes):
         return UNVERSIONED
-    label = fallback_source_version(sha256_hex("|".join(page_hashes)))
-    return vouch(label) if all(vouched(h) for h in page_hashes) else label
+    digest = sha256_hex("|".join(page_hashes))
+    ids = {found[1] if (found := _KEYED.fullmatch(h)) else "" for h in page_hashes}
+    if len(ids) == 1 and "" not in ids:  # derived from values keyed with one key: keyed label
+        return f"k:{ids.pop()}:{digest[:12]}"
+    return fallback_source_version(digest)
 
 
 def warn_once(key: str, message: str, *args: object) -> None:
@@ -248,7 +265,7 @@ def warn_unversioned(source_id: str) -> None:
 
 # Keys `chunk_metadata` owns: a stamp clears them when it does not set them (an inherited hash or
 # marker must not stay on the chunk).
-CHUNK_OWNED_KEYS: Final = (SOURCE_HASH, CUSTODY_HASHES)
+CHUNK_OWNED_KEYS: Final = (SOURCE_HASH,)
 
 
 def chunk_metadata(
@@ -258,10 +275,7 @@ def chunk_metadata(
     id_mode: IdMode = IdMode.DEFAULT,
     embed_model: str | None = None,
 ) -> dict[str, str]:
-    """C1 (and C2 `id_mode`) metadata for a chunk, with the registry keys.
-
-    With the key it also holds `ctxflow.custody.hashes=hmac`: its `source_hash` is keyed.
-    """
+    """C1 (and C2 `id_mode`) metadata for a chunk, with the registry keys."""
     meta = {
         SOURCE_ID: source.source_id,
         SOURCE_VERSION: source.source_version,
@@ -270,8 +284,6 @@ def chunk_metadata(
     }
     if source.source_hash:
         meta[SOURCE_HASH] = source.source_hash
-        if hashing().key and vouched(source.source_hash):  # keyed here: kept when read back
-            meta[CUSTODY_HASHES] = "hmac"
     if embed_model is not None:
         meta[EMBED_MODEL] = embed_model
     return meta

@@ -12,7 +12,6 @@ from collections.abc import Mapping, Sequence
 from typing import Final
 
 from ctxflow_semconv import (
-    CUSTODY_HASHES,
     CUSTODY_HMAC_PREFIX,
     CUSTODY_IDS,
     CUSTODY_LEN_PREFIX,
@@ -30,21 +29,17 @@ from opentelemetry.trace import Link, Status
 from opentelemetry.util.types import AnyValue
 
 from ctxflow_otel.export import (
-    KEYED,
-    SDK_ID_KEYS,
     RebuildingSpanExporter,
     SpanParts,
-    mark_hashes,
     rebuild_span,
     rekey_content_hashes,
     with_item_identity,
 )
-from ctxflow_otel.seal import seal_ids, seal_span
+from ctxflow_otel.seal import seal_span
 from ctxflow_otel.text import Hashing, as_id, id_hash
 
 __all__ = ["CustodySpanExporter", "redact_attributes", "redact_span"]
 
-CUSTODY_IDS_HMAC: Final = KEYED  # value of `ctxflow.custody.ids`
 _ALLOWED_KEYS: Final[frozenset[str]] = frozenset(FILTER_ALLOWED_KEYS)
 _ALLOWED_PATTERNS: Final[tuple[re.Pattern[str], ...]] = tuple(
     re.compile(p) for p in FILTER_ALLOWED_KEY_PATTERNS
@@ -123,15 +118,16 @@ def redact_attributes(attrs: Mapping[str, AnyValue], hmac_key: bytes | None) -> 
     - `filter` keys hold a JSON object: only the keys allowed by `FILTER_ALLOWED_KEYS` and
       `FILTER_ALLOWED_KEY_PATTERNS` stay, and only if their value is a scalar or a list of scalars.
       A value that is not a JSON object is treated as `drop`.
-    - Id keys (`is_id_key`) become their HMAC under `hmac_key` (`id_hash`), or go without a key.
-      An incoming `ctxflow.custody.ids` goes too: only `redact_span` sets it.
+    - Id keys (`is_id_key`) become their pseudonym under `hmac_key` (`id_hash`, `k:<key id>:...`;
+      an id already keyed with it stays), or go without a key.
+      An incoming `ctxflow.custody.ids` (deprecated marker) goes too.
     - Any other key is kept as is.
     """
     key_bytes = hmac_key or None
     out: dict[str, AnyValue] = {}
     for key, value in attrs.items():
-        if key in (CUSTODY_IDS, CUSTODY_HASHES):
-            continue  # only this SDK sets the markers, never an incoming value
+        if key == CUSTODY_IDS:
+            continue  # the deprecated marker is never exported
         if is_id_key(key):
             hashed = id_hash(as_id(value), key_bytes)
             if hashed is not None:
@@ -163,18 +159,6 @@ def _redact_links(links: Sequence[Link], hmac_key: bytes | None) -> list[Link]:
     return [Link(lk.context, redact_attributes(lk.attributes or {}, hmac_key)) for lk in links]
 
 
-def _keeps_ids(
-    attributes: Mapping[str, AnyValue], events: Sequence[Event], links: Sequence[Link]
-) -> bool:
-    """True if a redacted attribute set, event or link still holds a keyed document or chunk id."""
-    groups = [
-        attributes,
-        *(e.attributes or {} for e in events),
-        *(k.attributes or {} for k in links),
-    ]
-    return any(is_id_key(k) or k in SDK_ID_KEYS for g in groups for k in g)
-
-
 def redact_span(
     span: ReadableSpan, hmac_key: bytes | None, resource: Resource | None = None
 ) -> ReadableSpan:
@@ -188,18 +172,12 @@ def redact_span(
     keyed = Hashing(hmac_key, custody=True)
     with_item_identity(attributes, span.attributes or {}, keyed)
     rekey_content_hashes(attributes, span.attributes or {}, keyed, False)
-    seal_ids(attributes, hmac_key)
     events, links = seal_span(
-        span,
         attributes,
         _redact_events(span.events, hmac_key),
         _redact_links(span.links, hmac_key),
         hmac_key,
     )
-    if hmac_key and _keeps_ids(attributes, events, links):
-        # Set only here, when this SDK replaced the ids: a later custody step must not hash again.
-        attributes[CUSTODY_IDS] = CUSTODY_IDS_HMAC
-    mark_hashes(attributes, hmac_key)
     status = span.status
     if status.description:
         attributes[CUSTODY_STATUS_DESCRIPTION_LEN] = len(

@@ -121,6 +121,7 @@ from ctxflow_otel.ingest.common import (
     chunk_metadata,
     chunk_text_hashes,
     current_source_version,
+    hash_hex,
     ingest_span,
     ingest_tracer,
     is_random_id,
@@ -463,7 +464,7 @@ def stamp_chunks(
                     f"{ref}:{i}"
                     if stable
                     else (
-                        f"h:{page_hash[ref][:16]}:{occurrence[ref]}:{i}"
+                        f"h:{hash_hex(page_hash[ref])[:16]}:{occurrence[ref]}:{i}"
                         if page_hash[ref]
                         else f"o:{occurrence[ref]}:{i}"
                     )

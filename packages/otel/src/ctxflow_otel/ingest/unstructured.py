@@ -82,6 +82,8 @@ from ctxflow_otel.ingest.common import (
     chunk_metadata,
     chunk_text_hashes,
     current_source_version,
+    fallback_source_version,
+    hash_hex,
     ingest_span,
     is_random_id,
     own_label,
@@ -377,7 +379,7 @@ def _version_for(inputs: Sequence[Element], source_id: str, source_hash: str) ->
 def _keyed_token(data: str, length: int) -> str | None:
     """First `length` hex characters of the `source_hash` of `data` (None if there is none)."""
     digest = source_hash(data)
-    return digest[:length] if digest else None
+    return hash_hex(digest)[:length] if digest else None
 
 
 def _ordinal_base(inputs: Sequence[Element]) -> str:
@@ -402,8 +404,8 @@ def stamp_chunks(
     parsing = _parsing.get()
     fallback_hash = source_hash("\n".join(e.text for e in inputs)) or ""
     if source_id is None:
-        token = _keyed_token("\n".join(e.text for e in inputs), 12)
-        source_id = f"h:{token}" if token else f"u:{uuid.uuid4().hex[:12]}"
+        digest = source_hash("\n".join(e.text for e in inputs))
+        source_id = fallback_source_version(digest) if digest else f"u:{uuid.uuid4().hex[:12]}"
         warn_once(
             "unstructured-no-source",
             "Chunks without a filename: source id is %s (a random one per document with custody "

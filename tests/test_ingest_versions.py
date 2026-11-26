@@ -153,7 +153,7 @@ def test_docling_label_is_the_llamaindex_chunk_label(spans: InMemorySpanExporter
 def test_source_hash_is_keyed_and_the_unversioned_label_reveals_nothing(
     spans: InMemorySpanExporter, tmp_path: Path
 ) -> None:
-    """With a key `source_hash` is the file HMAC and the label `h:<hex>`; without a key, neither."""
+    """With a key `source_hash` is the file HMAC and the label is keyed; without a key, neither."""
     (tmp_path / "a.md").write_text(TEXT)
     _read_and_chunk_llamaindex(tmp_path)
     finished = [s for s in spans.get_finished_spans() if s.name.startswith("ingest.")]
@@ -161,7 +161,7 @@ def test_source_hash_is_keyed_and_the_unversioned_label_reveals_nothing(
     versions = {(s.attributes or {}).get(SOURCE_VERSION) for s in finished} - {None}
     if os.environ.get("CTXFLOW_HMAC_KEY"):
         assert hashes == {source_hash((tmp_path / "a.md").read_bytes())}
-        assert all(str(v).startswith("h:") for v in versions)
+        assert all(str(v).startswith("k:") for v in versions)  # keyed label (ADR-014)
         assert hashes != {hashlib.sha256((tmp_path / "a.md").read_bytes()).hexdigest()}
     else:
         assert hashes == set()
@@ -205,7 +205,7 @@ def test_unstructured_ids_without_a_filename(spans: InMemorySpanExporter) -> Non
     # The span carries the pseudonyms of the ids the chunks have; none without a key.
     assert logged == ([id_hash(i, key.encode()) for i in ids] if key else [])
     if key:
-        assert source.startswith("h:") and (source, ids) == (source2, ids2)
+        assert source.startswith("k:") and (source, ids) == (source2, ids2)  # keyed label
     else:
         assert source.startswith("u:") and source != source2 and ids != ids2
 

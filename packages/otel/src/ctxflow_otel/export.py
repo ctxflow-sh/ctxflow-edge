@@ -9,18 +9,13 @@ attribute `ctxflow.custody.mode` (ADR-014), so the core can show it.
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final
 
 from ctxflow_semconv import (
     CONTENT_HASH_SOURCES,
-    CTXFLOW_ID_KEYS,
     CUSTODY_APPLIED,
-    CUSTODY_HASHES,
     CUSTODY_IDS,
     CUSTODY_MODE,
-    OBSERVE_CHUNK_ID,
     CustodyMode,
-    is_id_key,
 )
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan
@@ -29,12 +24,9 @@ from opentelemetry.trace import Link, Status
 from opentelemetry.util.types import AnyValue
 
 from ctxflow_otel.retrieval import item_identity
-from ctxflow_otel.seal import seal_ids, seal_span
-from ctxflow_otel.text import Hashing
+from ctxflow_otel.text import Hashing, is_keyed
 
 __all__ = [
-    "KEYED",
-    "SDK_ID_KEYS",
     "RebuildingSpanExporter",
     "SpanParts",
     "TextSpanExporter",
@@ -44,10 +36,6 @@ __all__ = [
 
 _log = logging.getLogger(__name__)
 _identity_warned: list[bool] = []
-KEYED: Final = "hmac"  # value of the markers `ctxflow.custody.ids` and `ctxflow.custody.hashes`
-# Our chunk id keys that this SDK writes, always through `Hashing` (keyed with custody). The
-# index observer's `ctxflow.observe.chunk_id` is raw: never counted as keyed.
-SDK_ID_KEYS: Final[frozenset[str]] = frozenset(CTXFLOW_ID_KEYS) - {OBSERVE_CHUNK_ID}
 
 
 def rekey_content_hashes(
@@ -56,9 +44,9 @@ def rekey_content_hashes(
     """Recompute the content hashes with a source on the span (`CONTENT_HASH_SOURCES`: data and
     action hashes) from that text under `hashing`: a value the app set never leaves unkeyed.
 
-    With the key (the span is then marked keyed) a hash without its source text is removed: it
-    cannot be checked. With custody and no key they are removed, or left for the collector's
-    custody chain if `leave`. With `off` and no key a hash without its source is left as set.
+    With the key a hash without its source text stays only if it is keyed with it (`is_keyed`).
+    With custody and no key they are removed, or left for the collector's custody chain if
+    `leave`. With `off` and no key a hash without its source is left as set.
     """
     for key, sources in CONTENT_HASH_SOURCES.items():
         if key not in attributes:
@@ -69,7 +57,7 @@ def rekey_content_hashes(
                 del attributes[key]
             continue
         if text is None:
-            if hashing.key:
+            if hashing.key and not is_keyed(attributes[key], hashing.key):
                 del attributes[key]
             continue
         digest = hashing.text(text)
@@ -77,15 +65,6 @@ def rekey_content_hashes(
             attributes[key] = digest
         else:
             del attributes[key]
-
-
-def mark_hashes(attributes: dict[str, AnyValue], hmac_key: bytes | None) -> None:
-    """Set `ctxflow.custody.hashes=hmac` when this SDK has the key (its content hashes and `h:`
-    labels are then keyed), else remove any incoming one: only this SDK sets the marker.
-    """
-    attributes.pop(CUSTODY_HASHES, None)
-    if hmac_key:
-        attributes[CUSTODY_HASHES] = KEYED
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,11 +195,9 @@ class TextSpanExporter(RebuildingSpanExporter):
     """The exporter of `CTXFLOW_CUSTODY=off` (ADR-014) and `collector`: content leaves as it is.
 
     With `off` a retrieval span gets its read-side item identity (ids as stored, plain or keyed
-    text hashes, see `Hashing`) and an incoming `ctxflow.custody.ids` marker is dropped: no id was
-    pseudonymized. With `collector` the content is left to the collector's custody chain; with the
-    key, a span that holds our (keyed) chunk ids and no store document id is marked
-    `ctxflow.custody.ids=hmac`, so the collector does not hash them again. In both modes
-    `ctxflow.custody.hashes=hmac` says the hashes are keyed (see `mark_hashes`).
+    text hashes, see `Hashing`). With `collector` the content is left to the collector's custody
+    chain, which recognizes our keyed values by their key id (`k:<key id>:...`). In both modes the
+    data and action hashes are recomputed from their source text (`rekey_content_hashes`).
     """
 
     def __init__(
@@ -233,23 +210,13 @@ class TextSpanExporter(RebuildingSpanExporter):
         self._hashing = Hashing(hmac_key or None, custody=False)
 
     def rebuild(self, span: ReadableSpan, resource: Resource) -> ReadableSpan:
-        """With `off`, add the item identity; set the markers (see the class)."""
+        """With `off`, add the item identity; recompute the data and action hashes."""
         raw = span.attributes or {}
-        key = self._hashing.key
-        attributes = {k: v for k, v in raw.items() if k not in (CUSTODY_IDS, CUSTODY_HASHES)}
+        attributes = {k: v for k, v in raw.items() if k != CUSTODY_IDS}
         if self.mode is CustodyMode.COLLECTOR:
-            rekey_content_hashes(attributes, raw, Hashing(key, True), True)
+            rekey_content_hashes(attributes, raw, Hashing(self._hashing.key, True), True)
         else:
             with_item_identity(attributes, raw, self._hashing)
             rekey_content_hashes(attributes, raw, self._hashing, False)
-        events: Sequence[Event] = span.events
-        links: Sequence[Link] = span.links
-        if key:  # the span is marked keyed: everything on it must be (see `seal`)
-            events, links = seal_span(span, attributes, events, links, key)
-            ours = any(k in SDK_ID_KEYS for k in raw) and not any(is_id_key(k) for k in raw)
-            if self.mode is CustodyMode.COLLECTOR and ours:
-                seal_ids(attributes, key)  # now all keyed: the collector must not hash them again
-                attributes[CUSTODY_IDS] = KEYED
-        mark_hashes(attributes, key)
-        parts = SpanParts(attributes, events, links, span.status)
+        parts = SpanParts(attributes, span.events, span.links, span.status)
         return rebuild_span(span, parts, resource)

@@ -12,9 +12,7 @@ the vectors in `ctxflow-semconv` (`text-hash.json`, `source-hash.json`).
 import hashlib
 import hmac
 import re
-import threading
 import unicodedata
-from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Final, Protocol
 
@@ -26,8 +24,10 @@ __all__ = [
     "normalize_text",
     "plain_text_hash",
     "text_hash",
-    "vouch",
-    "vouched",
+    "KEY_ID_INPUT",
+    "is_keyed",
+    "key_id",
+    "keyed",
 ]
 
 # Unicode `White_Space` as an explicit class: `\s` differs between regex engines (Go's is ASCII).
@@ -61,40 +61,47 @@ def text_hash(text: str, key: bytes | None) -> str | None:
     if not key or not normalized:
         return None
     data = normalized.encode("utf-8", "surrogatepass")
-    return hmac.new(key, data, hashlib.sha256).hexdigest()
+    return keyed(key, hmac.new(key, data, hashlib.sha256).hexdigest())
 
 
 def id_hash(item_id: str, key: bytes | None) -> str | None:
-    """HMAC-SHA256 (hex) of a chunk id as the store holds it: its pseudonym; None without a key."""
+    """The pseudonym of a chunk id as the store holds it: `keyed` HMAC-SHA256 of its UTF-8 bytes.
+
+    None without a key or id. An id that already is a pseudonym under `key` is returned as it is,
+    so pseudonymizing twice gives the same value.
+    """
     if not key or not item_id:
         return None
-    return hmac.new(key, item_id.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
+    if is_keyed(item_id, key):
+        return item_id
+    return keyed(
+        key, hmac.new(key, item_id.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
+    )
 
 
-# Keyed values this process computed (ids, hashes, labels): the only ones the SDK vouches for when
-# it marks a span keyed (see `ctxflow_otel.seal`). Bounded: the oldest go first.
-_VOUCHED: OrderedDict[str, None] = OrderedDict()
-_VOUCHED_MAX: Final = 262_144
-_VOUCHED_LOCK = threading.Lock()
+# Input of the key id: an HMAC of this constant under the key names the key without revealing it.
+KEY_ID_INPUT: Final = b"ctxflow.key-id.v1"
+_KEY_ID_LEN: Final = 8
+_HEX: Final = re.compile(r"[0-9a-f]+")
 
 
-def vouch(value: str) -> str:
-    """Remember `value` as a keyed value computed in this process; returns it."""
-    if value:
-        with _VOUCHED_LOCK:
-            _VOUCHED[value] = None
-            _VOUCHED.move_to_end(value)
-            while len(_VOUCHED) > _VOUCHED_MAX:
-                _VOUCHED.popitem(last=False)
-    return value
+def key_id(key: bytes) -> str:
+    """The id of a customer key: the first 8 hex of HMAC-SHA256(key, `KEY_ID_INPUT`)."""
+    return hmac.new(key, KEY_ID_INPUT, hashlib.sha256).hexdigest()[:_KEY_ID_LEN]
 
 
-def vouched(value: object) -> bool:
-    """True if `value` is a keyed value this process computed (see `vouch`)."""
-    if not isinstance(value, str) or not value:
+def keyed(key: bytes, digest_hex: str) -> str:
+    """A value derived with the key, in its recognizable form `k:<key id>:<hex>` (ADR-014)."""
+    return f"k:{key_id(key)}:{digest_hex}"
+
+
+def is_keyed(value: object, key: bytes | None, length: int = 64) -> bool:
+    """True if `value` is `k:<id of key>:<length lowercase hex>` (a value keyed with `key`)."""
+    if not key or not isinstance(value, str):
         return False
-    with _VOUCHED_LOCK:
-        return value in _VOUCHED
+    prefix = f"k:{key_id(key)}:"
+    rest = value[len(prefix) :]
+    return value.startswith(prefix) and len(rest) == length and bool(_HEX.fullmatch(rest))
 
 
 def plain_text_hash(text: str) -> str | None:
@@ -123,6 +130,7 @@ class Hashing:
     HMAC pseudonym (`id_hash`), a hash is an HMAC under `key`, and without a key neither leaves.
     Without custody (`off`) an id leaves as the store holds it (`as_id`), and a hash is the HMAC
     under `key` when one is set (so hashes are the same in every mode), else a plain sha256.
+    Every keyed value has the form `k:<key id>:<hex>` (`keyed`), so any process recognizes it.
     """
 
     key: bytes | None = None
@@ -138,14 +146,14 @@ class Hashing:
         item_id = as_id(value)
         if not self.custody:
             return item_id
-        return vouch(id_hash(item_id, self.key) or "")
+        return id_hash(item_id, self.key) or ""
 
     def text(self, text: str | None) -> str:
         """The exported hash of a chunk text (normalized); `""` if there is none."""
         if not text:
             return ""
         if self.key or self.custody:
-            return vouch(text_hash(text, self.key) or "")
+            return text_hash(text, self.key) or ""
         return plain_text_hash(text) or ""
 
     def digest(self) -> Digest | None:
@@ -160,7 +168,11 @@ class Hashing:
         if digest is None:
             return None
         digest.update(data.encode("utf-8", "surrogatepass") if isinstance(data, str) else data)
-        return vouch(digest.hexdigest()) if self.key else digest.hexdigest()
+        return self.finish(digest)
+
+    def finish(self, digest: Digest) -> str:
+        """The exported form of a finished `digest`: `keyed` with the key, plain hex without."""
+        return keyed(self.key, digest.hexdigest()) if self.key else digest.hexdigest()
 
 
 def as_id(value: object) -> str:
