@@ -18,25 +18,21 @@ import (
 )
 
 const (
-	sweepEvery        = 500 * time.Millisecond
-	scopeName         = "ctxflow_collector.usage"
-	attrChunkIDs      = "ctxflow.usage.chunk_ids"
-	attrScores        = "ctxflow.usage.scores"
-	attrUsedChunkIDs  = "ctxflow.usage.used_chunk_ids"
-	attrMethod        = "ctxflow.usage.method"
-	attrThreshold     = "ctxflow.usage.threshold"
-	attrComplete      = "ctxflow.usage.complete"
-	attrExpectedRetr  = "ctxflow.usage.expected_retrievals"
-	attrFoundRetr     = "ctxflow.usage.found_retrievals"
-	attrNotEvaluated  = "ctxflow.usage.not_evaluated"
-	attrSkippedItems  = "ctxflow.usage.skipped_items"
-	notEvaluatedNoTxt = "no_text"
-	strippedWarnEvery = 5 * time.Minute
+	sweepEvery       = 500 * time.Millisecond
+	scopeName        = "ctxflow_collector.usage"
+	attrChunkIDs     = "ctxflow.usage.chunk_ids"
+	attrScores       = "ctxflow.usage.scores"
+	attrUsedChunkIDs = "ctxflow.usage.used_chunk_ids"
+	attrMethod       = "ctxflow.usage.method"
+	attrThreshold    = "ctxflow.usage.threshold"
+	attrComplete     = "ctxflow.usage.complete"
+	attrExpectedRetr = "ctxflow.usage.expected_retrievals"
+	attrFoundRetr    = "ctxflow.usage.found_retrievals"
 )
 
 // usageProcessor buffers compact records of the spans it sees (never the spans), forwards the
 // batch untouched at once, and emits one `ctxflow.usage` span per scored trace into the same
-// pipeline (so the custody chain after it handles it like any other span).
+// pipeline.
 type usageProcessor struct {
 	cfg    *Config
 	next   consumer.Traces
@@ -56,13 +52,11 @@ type usageProcessor struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 
-	reported         bufferStats
-	lastStrippedWarn time.Time
-	mEvaluated       metric.Int64Counter
-	mNotEvaluated    metric.Int64Counter
-	mEvicted         metric.Int64Counter
-	mDroppedTTL      metric.Int64Counter
-	mLate            metric.Int64Counter
+	reported    bufferStats
+	mEvaluated  metric.Int64Counter
+	mEvicted    metric.Int64Counter
+	mDroppedTTL metric.Int64Counter
+	mLate       metric.Int64Counter
 }
 
 func newUsageProcessor(set processor.Settings, cfg *Config, next consumer.Traces) *usageProcessor {
@@ -82,11 +76,10 @@ func newUsageProcessor(set processor.Settings, cfg *Config, next consumer.Traces
 		cfg: cfg, next: next, logger: set.Logger, now: time.Now,
 		buf: newTraceBuffer(cfg), scored: newMemory(),
 		stop: make(chan struct{}), done: make(chan struct{}), ctx: ctx, cancel: cancel,
-		mEvaluated:    counter("ctxflow_usage_evaluated", "Traces scored (a usage span was emitted)"),
-		mNotEvaluated: counter("ctxflow_usage_not_evaluated", "Traces reported as not evaluated (no text)"),
-		mEvicted:      counter("ctxflow_usage_evicted", "Traces evicted for size and never scored"),
-		mDroppedTTL:   counter("ctxflow_usage_dropped_ttl", "Traces without a root dropped after the ttl"),
-		mLate:         counter("ctxflow_usage_late_spans", "Spans that arrived after their trace was scored or dropped"),
+		mEvaluated:  counter("ctxflow_usage_evaluated", "Traces scored (a usage span was emitted)"),
+		mEvicted:    counter("ctxflow_usage_evicted", "Traces evicted for size and never scored"),
+		mDroppedTTL: counter("ctxflow_usage_dropped_ttl", "Traces without a root dropped after the ttl"),
+		mLate:       counter("ctxflow_usage_late_spans", "Spans that arrived after their trace was scored or dropped"),
 	}
 }
 
@@ -98,9 +91,6 @@ func (p *usageProcessor) Capabilities() consumer.Capabilities {
 // Start launches the sweeper that scores the traces that settled.
 func (p *usageProcessor) Start(context.Context, component.Host) error {
 	p.started = true
-	if p.cfg.IDs == IDsHMAC && len(p.cfg.HMACKey) == 0 && p.cfg.Enabled {
-		p.logger.Warn("usage: no hmac_key (CTXFLOW_HMAC_KEY): chunk ids cannot be pseudonymized, so no usage span is emitted")
-	}
 	go p.run()
 	return nil
 }
@@ -195,7 +185,6 @@ func (p *usageProcessor) record(td ptrace.Traces) {
 					EndNS:        uint64(s.EndTimestamp()),
 					Name:         s.Name(),
 					RemoteParent: s.Flags()&parentIsRemoteMask != 0,
-					Scope:        ss.Scope().Name(),
 					Attrs:        attrsFromMap(s.Attributes()),
 				})
 				if res == nil {
@@ -209,7 +198,6 @@ func (p *usageProcessor) record(td ptrace.Traces) {
 		}
 	}
 	now := p.now()
-	stripped := 0
 	p.mu.Lock()
 	for i := range items {
 		it := &items[i]
@@ -219,26 +207,16 @@ func (p *usageProcessor) record(td ptrace.Traces) {
 			p.buf.forget(it.traceID)
 		case p.scored.has(it.traceID):
 		default:
-			if it.rec.ContentStripped && !it.rec.SDK {
-				stripped++
-			}
 			p.buf.add(it.traceID, &it.rec, it.res, it.resBytes, now)
 		}
 	}
 	warnFull := p.buf.stats.droppedCapacity > 0
-	warnStripped := stripped > 0 && (p.lastStrippedWarn.IsZero() || now.Sub(p.lastStrippedWarn) >= strippedWarnEvery)
-	if warnStripped {
-		p.lastStrippedWarn = now
-	}
 	p.flushStats()
 	p.mu.Unlock()
 	if warnFull {
 		p.warn.Do(func() {
 			p.logger.Warn("usage buffer is full: the oldest traces are dropped and never scored; raise max_traces/max_bytes (logged once)")
 		})
-	}
-	if warnStripped {
-		p.logger.Warn("spans arrive without text (stripped before the collector): usage is not evaluated for them; send the text to the collector (CTXFLOW_CUSTODY=collector in apps with the ctxflow SDK)")
 	}
 }
 
@@ -287,33 +265,12 @@ func (p *usageProcessor) emit(ctx context.Context, batches []ptrace.Traces) {
 	}
 }
 
-// exportID returns how a chunk id leaves in the usage span: as stored (IDsPlain) or as its keyed
-// pseudonym (IDsHMAC). It is nil when no id may leave (IDsHMAC without a key).
-func (p *usageProcessor) exportID() func(string) string {
-	if p.cfg.IDs == IDsPlain {
-		return func(id string) string { return id }
-	}
-	key := []byte(p.cfg.HMACKey)
-	if len(key) == 0 {
-		return nil
-	}
-	return func(id string) string { return Pseudonym(id, key) }
-}
-
 // build evaluates a trace and returns its usage span, if it has one.
 func (p *usageProcessor) build(r readyTrace) (ptrace.Traces, bool) {
 	st := r.state
 	usage := Evaluate(st.id, st.records, r.root, p.cfg.Threshold, st.truncated)
-	exportID := p.exportID()
-	if no := NotEvaluatedNoText(st.id, st.records, r.root, usage); no != nil {
-		p.mNotEvaluated.Add(p.ctx, 1)
-		return newSpan(st.id, no.Anchor, st.resource, no.Identity, func(a pcommon.Map) {
-			a.PutStr(attrNotEvaluated, notEvaluatedNoTxt)
-			a.PutInt(attrSkippedItems, int64(no.SkippedItems))
-		}, ""), true
-	}
-	if usage == nil || exportID == nil || (usage.ExpectedRetrievals == 0 && len(usage.Items) == 0) {
-		return ptrace.Traces{}, false // hmac without a key: no chunk id may leave; no retrieval: nothing to score (as the SDK)
+	if usage == nil || (usage.ExpectedRetrievals == 0 && len(usage.Items) == 0) {
+		return ptrace.Traces{}, false // no retrieval: nothing to score (as the SDK)
 	}
 	status := ""
 	if !usage.Complete {
@@ -325,10 +282,10 @@ func (p *usageProcessor) build(r readyTrace) (ptrace.Traces, bool) {
 		scores := a.PutEmptySlice(attrScores)
 		used := a.PutEmptySlice(attrUsedChunkIDs)
 		for _, it := range usage.Items {
-			ids.AppendEmpty().SetStr(exportID(it.ID))
+			ids.AppendEmpty().SetStr(it.ID)
 			scores.AppendEmpty().SetDouble(it.Score)
 			if it.Used {
-				used.AppendEmpty().SetStr(exportID(it.ID))
+				used.AppendEmpty().SetStr(it.ID)
 			}
 		}
 		a.PutStr(attrMethod, Method)

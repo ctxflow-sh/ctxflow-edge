@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
 	"testing"
 	"time"
 
@@ -326,7 +325,6 @@ func TestUsageTurnVectorsProcessor(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			cfg := createDefaultConfig().(*Config)
 			cfg.Threshold = c.threshold(f.DefaultThreshold)
-			cfg.HMACKey = testKey
 			next := &sink{}
 			p := newUsageProcessor(processor.Settings{TelemetrySettings: component.TelemetrySettings{Logger: zap.NewNop()}}, cfg, next)
 			now := time.Now()
@@ -391,128 +389,10 @@ func TestUsageTurnVectorsProcessor(t *testing.T) {
 				t.Errorf("status %v with complete=%v", s.Status().Code(), got.Complete)
 			}
 			want := *c.Expected
-			want.ChunkIDs = pseudonyms(want.ChunkIDs)
-			want.UsedChunkIDs = pseudonyms(want.UsedChunkIDs)
 			if want.Scores == nil {
 				want.Scores = []float64{}
 			}
 			want.check(t, got)
 		})
-	}
-}
-
-// pseudonyms maps ids to their keyed pseudonyms (the usage span never carries a raw id).
-func pseudonyms(ids []string) []string {
-	out := []string{}
-	for _, id := range ids {
-		out = append(out, Pseudonym(id, []byte(testKey)))
-	}
-	return out
-}
-
-type pseudonymFile struct {
-	Pseudonym struct {
-		Key       string  `json:"key"`
-		KeyID     string  `json:"key_id"`
-		NoKeyHash *string `json:"no_key_hash"`
-		Cases     []struct {
-			ID   string `json:"id"`
-			Hash string `json:"hash"`
-		} `json:"cases"`
-		Recognition []struct {
-			ID        string `json:"id"`
-			Pseudonym string `json:"pseudonym"`
-		} `json:"recognition"`
-	} `json:"pseudonym"`
-}
-
-// TestChunkIDPseudonymVectors: the pseudonym of an id is the same HMAC the SDK computes.
-func TestChunkIDPseudonymVectors(t *testing.T) {
-	var f pseudonymFile
-	load(t, "chunk-id.json", &f)
-	if f.Pseudonym.Key != testKey || len(f.Pseudonym.Cases) == 0 {
-		t.Fatalf("unexpected vector header: %+v", f.Pseudonym)
-	}
-	for _, c := range f.Pseudonym.Cases {
-		if got := Pseudonym(c.ID, []byte(f.Pseudonym.Key)); got != c.Hash {
-			t.Errorf("%q: got %s, want %s", c.ID, got, c.Hash)
-		}
-	}
-	if f.Pseudonym.NoKeyHash != nil || Pseudonym("any-id", nil) != "" {
-		t.Error("without a key there is no pseudonym")
-	}
-	if got := KeyID([]byte(f.Pseudonym.Key)); got != f.Pseudonym.KeyID {
-		t.Errorf("key id: got %s, want %s", got, f.Pseudonym.KeyID)
-	}
-	if len(f.Pseudonym.Recognition) == 0 {
-		t.Fatal("no recognition cases")
-	}
-	for _, c := range f.Pseudonym.Recognition {
-		if got := Pseudonym(c.ID, []byte(f.Pseudonym.Key)); got != c.Pseudonym {
-			t.Errorf("recognition %q: got %s, want %s", c.ID, got, c.Pseudonym)
-		}
-	}
-}
-
-// TestDocumentIDPatternsMatchTheRegistry: the id key regexes are the generated ones (`idKeys`),
-// and so are our chunk id and content hash keys (`ctxflowIdKeys`, `contentHashKeys`).
-func TestDocumentIDPatternsMatchTheRegistry(t *testing.T) {
-	var f struct {
-		IDKeys []struct {
-			Regex string `json:"regex"`
-		} `json:"idKeys"`
-		CtxflowIDKeys      []string            `json:"ctxflowIdKeys"`
-		ContentHashKeys    []string            `json:"contentHashKeys"`
-		ContentHashSources map[string][]string `json:"contentHashSources"`
-	}
-	raw, err := os.ReadFile(filepath.Join(conformanceDir, "..", "schema", "content-keys.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(raw, &f); err != nil {
-		t.Fatal(err)
-	}
-	var generated []string
-	for _, k := range f.IDKeys {
-		generated = append(generated, k.Regex)
-	}
-	sort.Strings(generated)
-	got := append([]string(nil), DocumentIDPatterns...)
-	sort.Strings(got)
-	if !reflect.DeepEqual(got, generated) {
-		t.Fatalf("id key patterns differ from the registry:\n got  %v\n want %v", got, generated)
-	}
-	if !reflect.DeepEqual(CtxflowIDKeys, f.CtxflowIDKeys) {
-		t.Errorf("CtxflowIDKeys differ from the registry: %v, want %v", CtxflowIDKeys, f.CtxflowIDKeys)
-	}
-	if !reflect.DeepEqual(ContentHashKeys, f.ContentHashKeys) {
-		t.Errorf("ContentHashKeys differ from the registry: %v, want %v", ContentHashKeys, f.ContentHashKeys)
-	}
-	if !reflect.DeepEqual(ContentHashSources, f.ContentHashSources) {
-		t.Errorf("ContentHashSources differ from the registry: %v, want %v", ContentHashSources, f.ContentHashSources)
-	}
-}
-
-// TestTextHashVectors: the keyed text hash (the custody collector recomputes item hashes with it)
-// matches the shared vectors, normalization included.
-func TestTextHashVectors(t *testing.T) {
-	var f struct {
-		Key   string `json:"key"`
-		Cases []struct {
-			Text       string  `json:"text"`
-			Normalized string  `json:"normalized"`
-			Hash       *string `json:"hash"`
-		} `json:"cases"`
-	}
-	load(t, "text-hash.json", &f)
-	for _, c := range f.Cases {
-		want := ""
-		if c.Hash != nil {
-			want = *c.Hash
-		}
-		if NormalizeText(c.Text) != c.Normalized || TextHash(c.Text, []byte(f.Key)) != want {
-			t.Errorf("%q: normalized %q, hash %s; want %q, %s",
-				c.Text, NormalizeText(c.Text), TextHash(c.Text, []byte(f.Key)), c.Normalized, want)
-		}
 	}
 }

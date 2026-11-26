@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"go.opentelemetry.io/collector/config/configopaque"
 )
 
 // Config of the usage processor. Zero values are not defaults: use createDefaultConfig.
@@ -20,31 +18,15 @@ type Config struct {
 	IdleTimeout time.Duration `mapstructure:"idle_timeout"`
 	// TTL is the longest a trace without a root is held; it is then dropped, never scored.
 	TTL time.Duration `mapstructure:"ttl"`
-	// IDs is how the chunk ids of the usage span leave: IDsHMAC (the default, custody config) as
-	// keyed pseudonyms under HMACKey, or IDsPlain (default gateway config, ADR-014) as the store
-	// holds them, without a key (as the SDK with CTXFLOW_CUSTODY=off).
-	IDs string `mapstructure:"ids"`
-	// HMACKey is the customer key (CTXFLOW_HMAC_KEY), used with IDsHMAC. The chunk ids of the usage
-	// span are keyed pseudonyms under it; without a key no usage span is emitted (as in the SDK).
-	HMACKey configopaque.String `mapstructure:"hmac_key"`
 	// MaxTraces, MaxBytes and MaxTraceBytes bound the buffer (traces, total and per trace).
 	MaxTraces     int `mapstructure:"max_traces"`
 	MaxBytes      int `mapstructure:"max_bytes"`
 	MaxTraceBytes int `mapstructure:"max_trace_bytes"`
 }
 
-// Values of Config.IDs.
-const (
-	IDsHMAC  = "hmac"
-	IDsPlain = "plain"
-)
-
-// Validate checks the id mode and the limits.
+// Validate checks the limits.
 func (c *Config) Validate() error {
 	var errs []error
-	if c.IDs != IDsHMAC && c.IDs != IDsPlain {
-		errs = append(errs, fmt.Errorf("ids must be %q or %q, got %q", IDsHMAC, IDsPlain, c.IDs))
-	}
 	if c.Threshold <= 0 || c.Threshold > 1 {
 		errs = append(errs, fmt.Errorf("threshold must be above 0 and at most 1, got %v", c.Threshold))
 	}
