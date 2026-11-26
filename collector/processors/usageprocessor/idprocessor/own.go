@@ -113,7 +113,8 @@ func rewriteHashes(m pcommon.Map, key []byte, isSpan bool) {
 	}
 }
 
-// keepKeyed keeps hash `k` only where it is keyed with key ("" keeps a list position).
+// keepKeyed keeps hash `k` only where it is keyed with key ("" keeps a list position; a list with
+// no keyed value goes).
 func keepKeyed(m pcommon.Map, k string, key []byte) {
 	v, ok := m.Get(k)
 	if !ok {
@@ -130,12 +131,19 @@ func keepKeyed(m pcommon.Map, k string, key []byte) {
 		return
 	}
 	raw := v.Slice().AsRaw()
-	out := m.PutEmptySlice(k)
-	for _, item := range raw {
-		s, _ := item.(string)
-		if !usage.IsKeyed(s, key, 64) {
-			s = ""
+	kept := make([]string, len(raw))
+	found := false
+	for i, item := range raw {
+		if s, _ := item.(string); usage.IsKeyed(s, key, 64) {
+			kept[i], found = s, true
 		}
+	}
+	if !found { // nothing keyed: the attribute goes
+		m.Remove(k)
+		return
+	}
+	out := m.PutEmptySlice(k)
+	for _, s := range kept {
 		out.AppendEmpty().SetStr(s)
 	}
 }
