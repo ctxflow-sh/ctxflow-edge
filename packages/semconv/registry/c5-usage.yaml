@@ -5,7 +5,7 @@ attributes:
     key: ctxflow.usage.chunk_ids
     type: string[]
     ids: true
-    brief: Pseudonyms (keyed HMAC-SHA256 `k:<key id>:<64 hex>` under the customer key, as in ctxflow.retrieval.item_ids) of the retrieved chunks that the usage evaluator scored. No usage span without a key.
+    brief: "Ids of the retrieved chunks that the usage evaluator scored, as in ctxflow.retrieval.item_ids: with custody (CTXFLOW_CUSTODY=on or collector) keyed pseudonyms (HMAC-SHA256 `k:<key id>:<64 hex>` under the customer key), and no usage span with custody and no key; with CTXFLOW_CUSTODY=off (ADR-014) the ids as stored, with or without a key."
   - name: USAGE_SCORES
     key: ctxflow.usage.scores
     type: double[]
@@ -14,7 +14,7 @@ attributes:
     key: ctxflow.usage.used_chunk_ids
     type: string[]
     ids: true
-    brief: Pseudonyms of the chunks with a score at or above the threshold.
+    brief: Ids of the chunks with a score at or above the threshold, in the same form as ctxflow.usage.chunk_ids.
   - name: USAGE_METHOD
     key: ctxflow.usage.method
     type: string

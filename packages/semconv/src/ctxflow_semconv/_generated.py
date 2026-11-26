@@ -169,9 +169,11 @@ REINGEST: Final[str] = "ctxflow.reingest"
 PARSE_CHARS: Final[str] = "ctxflow.parse.chars"
 # Number of chunks a step produced or wrote.
 CHUNKS_COUNT: Final[str] = "ctxflow.chunks.count"
-# Pseudonyms of the chunks a step produced or wrote: the keyed HMAC-SHA256 (`k:<key id>:<64
-# hex>`) of each chunk id under the customer key CTXFLOW_HMAC_KEY (the id as the vector store
-# holds it, exact bytes). The same pseudonym the read side emits. Not emitted without a key.
+# Ids of the chunks a step produced or wrote, the same ones the read side emits. With custody
+# (CTXFLOW_CUSTODY=on or collector): the pseudonyms, keyed HMAC-SHA256 (`k:<key id>:<64 hex>`)
+# of each chunk id under the customer key CTXFLOW_HMAC_KEY (the id as the vector store holds it,
+# exact bytes); not emitted with custody and no key. With CTXFLOW_CUSTODY=off (ADR-014): the ids
+# as stored, with or without a key.
 CHUNKS_IDS: Final[str] = "ctxflow.chunks.ids"
 # Write-side chunk identity (ADR-013): keyed HMAC-SHA256 (`k:<key id>:<64 hex>`, see
 # KEYED_PREFIX), with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each chunk as
@@ -240,10 +242,11 @@ AGENT_EVENTS_INVALID: Final[str] = "ctxflow.agent.events_invalid"
 GEN_AI_OPERATION: Final[str] = "gen_ai.operation.name"
 # n8n execution id; join key of the n8n connector.
 N8N_EXECUTION_ID: Final[str] = "n8n.execution.id"
-# Id of the i-th retrieved document. The SDK replaces it in place by its keyed HMAC-SHA256
-# (`k:<key id>:<64 hex>`) under the customer key CTXFLOW_HMAC_KEY (the same pseudonym as
-# ctxflow.retrieval.item_ids) and removes it without a key: a library id can derive from the
-# text, so the raw id never leaves the process.
+# Id of the i-th retrieved document. With custody the SDK replaces it in place by its keyed
+# HMAC-SHA256 (`k:<key id>:<64 hex>`) under the customer key CTXFLOW_HMAC_KEY (the same
+# pseudonym as ctxflow.retrieval.item_ids) and removes it without a key, with custody
+# (CTXFLOW_CUSTODY=on or collector): a library id can derive from the text, so the raw id never
+# leaves the process. With CTXFLOW_CUSTODY=off (ADR-014) it leaves as stored.
 RETRIEVAL_DOC_ID_FMT: Final[str] = "retrieval.documents.{i}.document.id"
 # Retrieval score of the i-th retrieved document.
 RETRIEVAL_DOC_SCORE_FMT: Final[str] = "retrieval.documents.{i}.document.score"
@@ -268,12 +271,13 @@ class ActionStatus(StrEnum):
 
 # --- C4: Index observer events ---
 
-# Read-side item identity (ADR-013): the pseudonym (keyed HMAC-SHA256 `k:<key id>:<64 hex>`
-# under the customer key CTXFLOW_HMAC_KEY, of the id exactly as the vector store holds it) of
-# each item the vector store returned, in order, measured at the retrieval call before any
-# reranker, compressor or snippet; the same pseudonym as ctxflow.chunks.ids. An empty string
-# where the item had no id; without a key it is a list of empty strings, one per document, and
-# every item is not verifiable.
+# Read-side item identity (ADR-013): the id of each item the vector store returned, in order,
+# measured at the retrieval call before any reranker, compressor or snippet; the same id as
+# ctxflow.chunks.ids. With custody (CTXFLOW_CUSTODY=on or collector) it is the pseudonym (keyed
+# HMAC-SHA256 `k:<key id>:<64 hex>` under the customer key CTXFLOW_HMAC_KEY, of the id exactly
+# as the vector store holds it); with custody and no key it is a list of empty strings, one per
+# document, and every item is not verifiable. With CTXFLOW_CUSTODY=off (ADR-014) the id as
+# stored, with or without a key. An empty string where the item had no id.
 RETRIEVAL_ITEM_IDS: Final[str] = "ctxflow.retrieval.item_ids"
 # keyed HMAC-SHA256 (`k:<key id>:<64 hex>`, see KEYED_PREFIX), with the customer key
 # CTXFLOW_HMAC_KEY, of the normalized text of each returned item (Unicode NFC, whitespace runs
@@ -369,13 +373,15 @@ class ObserveLevel(StrEnum):
 
 # --- C5: Context usage and omissions ---
 
-# Pseudonyms (keyed HMAC-SHA256 `k:<key id>:<64 hex>` under the customer key, as in
-# ctxflow.retrieval.item_ids) of the retrieved chunks that the usage evaluator scored. No usage
-# span without a key.
+# Ids of the retrieved chunks that the usage evaluator scored, as in ctxflow.retrieval.item_ids:
+# with custody (CTXFLOW_CUSTODY=on or collector) keyed pseudonyms (HMAC-SHA256 `k:<key id>:<64
+# hex>` under the customer key), and no usage span with custody and no key; with
+# CTXFLOW_CUSTODY=off (ADR-014) the ids as stored, with or without a key.
 USAGE_CHUNK_IDS: Final[str] = "ctxflow.usage.chunk_ids"
 # Usage score of each id, same order as the ids.
 USAGE_SCORES: Final[str] = "ctxflow.usage.scores"
-# Pseudonyms of the chunks with a score at or above the threshold.
+# Ids of the chunks with a score at or above the threshold, in the same form as
+# ctxflow.usage.chunk_ids.
 USAGE_USED_CHUNK_IDS: Final[str] = "ctxflow.usage.used_chunk_ids"
 # Usage scoring method and version.
 USAGE_METHOD: Final[str] = "ctxflow.usage.method"

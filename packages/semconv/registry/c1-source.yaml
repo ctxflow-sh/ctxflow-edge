@@ -46,7 +46,7 @@ attributes:
     key: ctxflow.chunks.ids
     type: string[]
     ids: true
-    brief: "Pseudonyms of the chunks a step produced or wrote: the keyed HMAC-SHA256 (`k:<key id>:<64 hex>`) of each chunk id under the customer key CTXFLOW_HMAC_KEY (the id as the vector store holds it, exact bytes). The same pseudonym the read side emits. Not emitted without a key."
+    brief: "Ids of the chunks a step produced or wrote, the same ones the read side emits. With custody (CTXFLOW_CUSTODY=on or collector): the pseudonyms, keyed HMAC-SHA256 (`k:<key id>:<64 hex>`) of each chunk id under the customer key CTXFLOW_HMAC_KEY (the id as the vector store holds it, exact bytes); not emitted with custody and no key. With CTXFLOW_CUSTODY=off (ADR-014): the ids as stored, with or without a key."
   - name: CHUNKS_TEXT_HASHES
     key: ctxflow.chunks.text_hashes
     type: string[]
