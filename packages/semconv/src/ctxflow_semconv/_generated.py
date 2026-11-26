@@ -183,7 +183,7 @@ class IdMode(StrEnum):
 SESSION_ID: Final[str] = "session.id"
 # Conversation id, OTel GenAI name.
 GEN_AI_CONVERSATION_ID: Final[str] = "gen_ai.conversation.id"
-# End user of the agent (pseudonymized).
+# End user of the agent, as sent by the app.
 USER_ID: Final[str] = "user.id"
 # Index of the turn in the conversation.
 TURN: Final[str] = "ctxflow.turn"

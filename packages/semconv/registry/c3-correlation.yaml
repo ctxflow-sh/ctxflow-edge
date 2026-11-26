@@ -15,7 +15,7 @@ attributes:
     key: user.id
     type: string
     external: openinference
-    brief: End user of the agent (pseudonymized).
+    brief: End user of the agent, as sent by the app.
   - name: TURN
     key: ctxflow.turn
     type: int

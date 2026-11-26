@@ -77,7 +77,7 @@
       "type": "string"
     },
     "user.id": {
-      "description": "End user of the agent (pseudonymized).",
+      "description": "End user of the agent, as sent by the app.",
       "type": "string"
     },
     "ctxflow.turn": {

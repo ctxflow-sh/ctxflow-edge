@@ -70,7 +70,7 @@ export const SESSION_ID = "session.id";
 /** Conversation id, OTel GenAI name. */
 export const GEN_AI_CONVERSATION_ID = "gen_ai.conversation.id";
 
-/** End user of the agent (pseudonymized). */
+/** End user of the agent, as sent by the app. */
 export const USER_ID = "user.id";
 
 /** Index of the turn in the conversation. */

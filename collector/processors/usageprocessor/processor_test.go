@@ -61,8 +61,7 @@ func (h *harness) settle() []ptrace.Span {
 	return out
 }
 
-// turn builds a trace: a root turn with an answer, a retrieval span with one document and, when
-// stripped, custody markers instead of text.
+// turn builds a trace: a root turn with an answer and a retrieval span with one document.
 func turn(n byte, scope string, mutate func(root, retrieval ptrace.Span)) ptrace.Traces {
 	td := ptrace.NewTraces()
 	rs := td.ResourceSpans().AppendEmpty()
