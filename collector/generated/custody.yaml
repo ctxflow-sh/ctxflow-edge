@@ -8230,6 +8230,4 @@ service:
     # Any pipeline added for custody MUST list the custody chain (transform/custody_pre,
     # redaction/custody, transform/custody) before batch, and `usage` and `custody_ids` before them:
     # without `custody_ids` every raw chunk id reaches the core. Log bodies and log attributes are
-    # not covered: the generated statements are for traces only. The only allowed exception is
-    # `traces/worker` in config.worker.yaml (the content copy for the local edge worker): it must
-    # never export to otlp_http/core.
+    # not covered: the generated statements are for traces only.

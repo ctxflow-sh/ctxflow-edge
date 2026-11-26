@@ -82,5 +82,4 @@ service:
       processors: [memory_limiter, custody_guard, transform/legacy_markers, usage, batch]
       exporters: [otlp_http/core]
     # There is no logs or metrics pipeline. With the custody config, any pipeline added here MUST
-    # list the custody chain (see generated/custody.yaml). The worker route (`traces/worker` in
-    # config.worker.yaml) must never export to otlp_http/core.
+    # list the custody chain (see generated/custody.yaml).

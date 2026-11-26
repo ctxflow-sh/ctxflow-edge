@@ -3,19 +3,15 @@
 import hashlib
 import hmac
 import re
-import time
 from collections.abc import Mapping
-from pathlib import Path
 
 import pytest
 from _support import HMAC_KEY, MARKER, Collector, attr, attrs_of, kvlist_attr
 from ctxflow_otel.custody import CustodySpanExporter
-from ctxflow_otel.text import id_hash
 from ctxflow_semconv import (
     CUSTODY_HMAC_PREFIX,
     CUSTODY_LEN_PREFIX,
     CUSTODY_STATUS_DESCRIPTION_LEN,
-    USAGE_SPAN_NAME,
     content_kind,
 )
 from opentelemetry.proto.trace.v1.trace_pb2 import Status
@@ -205,59 +201,3 @@ def test_hmac_and_length_match_the_sdk(collector: Collector, name: str) -> None:
             assert isinstance(sdk_value, str)
             assert HEX64.fullmatch(sdk_value)
     assert len(from_collector) == len(from_sdk)
-
-
-def test_content_copy_reaches_the_worker_and_not_the_core(
-    worker_route: tuple[Collector, Path],
-) -> None:
-    """The worker route (ADR-006): text only to the worker, custody on the core path, no loop."""
-    collector, worker_raw = worker_route
-    answer = f"answer text {MARKER}"
-    document = f"retrieved document {MARKER}"
-    rag = json_span(
-        "retrieve",
-        "00f067aa0ba902c1",
-        [
-            attr("output.value", answer),
-            attr("retrieval.documents.0.document.id", "doc-1"),
-            attr("retrieval.documents.0.document.content", document),
-        ],
-    )
-    usage_attrs = [attr("ctxflow.usage.chunk_ids", "doc-1"), attr("ctxflow.usage.scores", "0.9")]
-    usage = json_span(USAGE_SPAN_NAME, "00f067aa0ba902c2", usage_attrs)
-    received = collector.send([rag, usage])
-
-    # Core path: custody applied, no text; the usage span arrives with its (unmarked) id keyed.
-    assert MARKER.encode() not in received.raw
-    by_name = {s.name: s for s in received.spans}
-    assert set(by_name) == {"retrieve", USAGE_SPAN_NAME}
-    core_rag = attrs_of(by_name["retrieve"].attributes)
-    assert_redacted(core_rag, "output.value", answer)
-    assert_redacted(core_rag, "retrieval.documents.0.document.content", document)
-    core_usage = attrs_of(by_name[USAGE_SPAN_NAME].attributes)
-    assert core_usage == {
-        "ctxflow.usage.chunk_ids": id_hash("doc-1", HMAC_KEY.encode()),
-        "ctxflow.usage.scores": "0.9",
-    }
-
-    # Worker side: the copy with the text arrives; the usage span does not (loop guard). Wait until
-    # both dumps are stable for longer than the worker batch timeout (2 s), so a late copy of the
-    # content on the core path would also be seen.
-    def snapshot() -> tuple[bytes, bytes]:
-        return collector.all_raw(), worker_raw.read_bytes() if worker_raw.exists() else b""
-
-    end = time.monotonic() + 30
-    last, stable_since = snapshot(), time.monotonic()
-    while time.monotonic() < end:
-        time.sleep(0.2)
-        now = snapshot()
-        if now != last:
-            last, stable_since = now, time.monotonic()
-        elif last[1] and time.monotonic() - stable_since > 3:
-            break
-    core_bytes, worker_bytes = last
-    assert answer.encode() in worker_bytes
-    assert document.encode() in worker_bytes
-    assert USAGE_SPAN_NAME.encode() not in worker_bytes
-    assert b"ctxflow.usage.chunk_ids" not in worker_bytes
-    assert MARKER.encode() not in core_bytes

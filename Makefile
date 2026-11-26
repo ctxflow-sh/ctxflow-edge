@@ -38,9 +38,6 @@ COLLECTOR_BIN := collector/build/ctxflow-collector
 COLLECTOR_CONFIG := --config collector/config.gateway.yaml
 # Custody config: the default plus the generated custody chain (confmap merges the two); needs CTXFLOW_HMAC_KEY.
 COLLECTOR_CUSTODY_CONFIG := $(COLLECTOR_CONFIG) --config collector/generated/custody.yaml
-# Add the optional content route to the local edge worker (see collector/config.worker.yaml).
-COLLECTOR_WORKER_CONFIG := --config collector/config.worker.yaml
-WITH_WORKER ?=
 # `make collector-run CUSTODY=1` runs the custody config.
 CUSTODY ?=
 
@@ -55,16 +52,13 @@ collector-test:
 # The default config is validated without CTXFLOW_HMAC_KEY: it must not need one.
 collector-validate: collector
 	env -u CTXFLOW_HMAC_KEY CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x $(COLLECTOR_BIN) validate $(COLLECTOR_CONFIG)
-	env -u CTXFLOW_HMAC_KEY CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x $(COLLECTOR_BIN) validate $(COLLECTOR_CONFIG) $(COLLECTOR_WORKER_CONFIG)
 	CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x CTXFLOW_HMAC_KEY=ci-validate-key-ci-validate-key-0123 $(COLLECTOR_BIN) validate $(COLLECTOR_CUSTODY_CONFIG)
-	CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x CTXFLOW_HMAC_KEY=ci-validate-key-ci-validate-key-0123 $(COLLECTOR_BIN) validate $(COLLECTOR_CUSTODY_CONFIG) $(COLLECTOR_WORKER_CONFIG)
 
 collector-run: collector
 	@test -n "$$CTXFLOW_CORE_ENDPOINT" || { echo "CTXFLOW_CORE_ENDPOINT is empty"; exit 1; }
 	@test -n "$$CTXFLOW_API_KEY" || { echo "CTXFLOW_API_KEY is empty"; exit 1; }
 	$(if $(CUSTODY),@test -n "$$CTXFLOW_HMAC_KEY" || { echo "CTXFLOW_HMAC_KEY is empty (custody needs it)"; exit 1; })
-	$(if $(WITH_WORKER),@python3 tools/check_worker_endpoint.py)
-	$(COLLECTOR_BIN) $(if $(CUSTODY),$(COLLECTOR_CUSTODY_CONFIG),$(COLLECTOR_CONFIG)) $(if $(WITH_WORKER),$(COLLECTOR_WORKER_CONFIG))
+	$(COLLECTOR_BIN) $(if $(CUSTODY),$(COLLECTOR_CUSTODY_CONFIG),$(COLLECTOR_CONFIG))
 
 validate-spike:
 	uv run python tools/validate_spike.py --known-defects
