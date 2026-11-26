@@ -27,13 +27,13 @@ Only custody needs a key (ADR-014). Create it with `openssl rand -hex 32`; inges
 
 ## 2. Install the SDK
 
-Release 0.2.0 goes to TestPyPI first, and to PyPI after the first partner feedback. From TestPyPI, dependencies come from PyPI, so keep it as an extra index:
+From PyPI:
 
 ```sh
-pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple ctxflow-otel==0.2.0
+pip install ctxflow-otel==0.2.0
 ```
 
-`ctxflow-otel` 0.2.0 pulls `ctxflow-semconv` 0.2.x. Once on PyPI: `pip install ctxflow-otel`.
+`ctxflow-otel` 0.2.0 pulls `ctxflow-semconv` 0.2.x.
 
 From local wheels (`ctxflow_semconv` and `ctxflow_otel`, both in the folder `dist`):
 
@@ -411,6 +411,6 @@ Troubleshooting:
 
 ## Distribution
 
-- **SDK**: `ctxflow-otel` 0.2.0 and `ctxflow-semconv` 0.2.0, TestPyPI first (install line in section 2), PyPI after the first partner feedback. Local wheels: `make build`.
+- **SDK**: `ctxflow-otel` 0.2.0 and `ctxflow-semconv` 0.2.0 on PyPI (install line in section 2). Local wheels: `make build`.
 - **Image**: `ghcr.io/oscarrollo/ctxflow-collector`, tags `0.2.0` and `0.2`, `linux/amd64` and `linux/arm64`. CI builds it on every change (no push). There is no edge worker image (retired, see [Upgrading from pre-release builds](#upgrade-pre-release)).
 - **Collector binaries** (Linux and macOS, amd64 and arm64): pending.
