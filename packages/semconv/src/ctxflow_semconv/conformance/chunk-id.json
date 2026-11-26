@@ -31,6 +31,56 @@
         "id": "  spaces kept  ",
         "hash": "k:0317b1b4:927508356978dd11307df9c4d0256a2c7876555a48244d6451e28b37d9ec7b4b"
       }
+    ],
+    "recognition": [
+      {
+        "id": "k:0317b1b4:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7",
+        "pseudonym": "k:0317b1b4:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7"
+      },
+      {
+        "id": "k:deadbeef:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7",
+        "pseudonym": "k:0317b1b4:ab5d7d6c4aa2b1a24695b0dcc0a082f77b3a1d3ef94f718661faa3d8f2ed22e9"
+      },
+      {
+        "id": "k:0317b1b4:7C12BD84ACFCEACC8A756BE13D08AF2B1EC193C5411C64B85380EEEC0B1B41F7",
+        "pseudonym": "k:0317b1b4:170833d8cc2c1dfecec97129ea61bba697f5dc5f177bc3b0dee13ad35cf95d18"
+      },
+      {
+        "id": "k::7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7",
+        "pseudonym": "k:0317b1b4:9a4ede7d29cb2aa5fe327072dee911b0bdc6bdac178b5219776bb44799dbfc4a"
+      },
+      {
+        "id": "k:0317b1b4:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7:x",
+        "pseudonym": "k:0317b1b4:cdc67e9eeef20488c6f8c52a844abff3cf65af296a7365ce7216e138a53f3327"
+      },
+      {
+        "id": "k:0317b1b4::7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7",
+        "pseudonym": "k:0317b1b4:f10dd622965b270cab66d1c4fc12628a1a3e7b2f906d661b53eba277270aef77"
+      },
+      {
+        "id": "k:0317b1b4:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f",
+        "pseudonym": "k:0317b1b4:41c3adc02633836a551bd991165cd2b402ccd2b16b2157adc6c1fe7d29ba8f14"
+      },
+      {
+        "id": "k:0317b1b4:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f70",
+        "pseudonym": "k:0317b1b4:1e3361645b9fc6dbddca810ecec8f6491a2fc54f890c9a30c8a0fc4a521ffb0b"
+      },
+      {
+        "id": "k:0317b1b:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7",
+        "pseudonym": "k:0317b1b4:7b35c30c238e01f21fd69b667f887f4f2a95f6473b77849e4329bd0972afb242"
+      },
+      {
+        "id": "K:0317b1b4:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7",
+        "pseudonym": "k:0317b1b4:6f4d00077724e5333c24405e34f178000a58abd1a9670b22a66050e1b186c251"
+      },
+      {
+        "id": "k:0317b1b4:7c12bd84acfc",
+        "pseudonym": "k:0317b1b4:2bcab810481f07a1055a427425e0bd1dd158d433e5d4ff67ff8095a73070b320"
+      },
+      {
+        "id": " k:0317b1b4:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7",
+        "pseudonym": "k:0317b1b4:2ff00d0933c8229e9b964a48eba1e31fcdfcd84284f464a88af64a925583cc2d"
+      }
     ]
   },
   "cases": [

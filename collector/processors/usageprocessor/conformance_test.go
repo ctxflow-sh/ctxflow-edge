@@ -413,11 +413,16 @@ func pseudonyms(ids []string) []string {
 type pseudonymFile struct {
 	Pseudonym struct {
 		Key       string  `json:"key"`
+		KeyID     string  `json:"key_id"`
 		NoKeyHash *string `json:"no_key_hash"`
 		Cases     []struct {
 			ID   string `json:"id"`
 			Hash string `json:"hash"`
 		} `json:"cases"`
+		Recognition []struct {
+			ID        string `json:"id"`
+			Pseudonym string `json:"pseudonym"`
+		} `json:"recognition"`
 	} `json:"pseudonym"`
 }
 
@@ -435,6 +440,17 @@ func TestChunkIDPseudonymVectors(t *testing.T) {
 	}
 	if f.Pseudonym.NoKeyHash != nil || Pseudonym("any-id", nil) != "" {
 		t.Error("without a key there is no pseudonym")
+	}
+	if got := KeyID([]byte(f.Pseudonym.Key)); got != f.Pseudonym.KeyID {
+		t.Errorf("key id: got %s, want %s", got, f.Pseudonym.KeyID)
+	}
+	if len(f.Pseudonym.Recognition) == 0 {
+		t.Fatal("no recognition cases")
+	}
+	for _, c := range f.Pseudonym.Recognition {
+		if got := Pseudonym(c.ID, []byte(f.Pseudonym.Key)); got != c.Pseudonym {
+			t.Errorf("recognition %q: got %s, want %s", c.ID, got, c.Pseudonym)
+		}
 	}
 }
 

@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from ctxflow_otel import source_hash
 from ctxflow_otel.ingest.common import chunk_id
-from ctxflow_otel.text import Hashing, id_hash, normalize_text, text_hash
+from ctxflow_otel.text import Hashing, id_hash, key_id, normalize_text, text_hash
 from ctxflow_otel.usage.evaluate import evaluate_records, find_root
 from ctxflow_otel.usage.extract import RawSpan, extract
 from ctxflow_otel.usage.processor import UsageProcessor
@@ -247,3 +247,8 @@ def test_id_pseudonym_vectors() -> None:
         assert Hashing(key, custody=True).item_id(case["id"]) == case["hash"]
         assert Hashing(key, custody=False).item_id(case["id"]) == case["id"]
         assert Hashing(None, custody=False).item_id(case["id"]) == case["id"]
+    assert key_id(key) == pseudonyms["key_id"]
+    assert pseudonyms["recognition"]
+    for case in pseudonyms["recognition"]:
+        assert id_hash(case["id"], key) == case["pseudonym"]
+        assert Hashing(key, custody=True).item_id(case["id"]) == case["pseudonym"]

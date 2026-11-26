@@ -25,6 +25,7 @@ import argparse
 import hashlib
 import hmac
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -852,6 +853,32 @@ def _hmac_hex(key: str, data: bytes) -> str:
     return hmac.new(key.encode(), data, hashlib.sha256).hexdigest()
 
 
+def recognition_cases() -> list[Json]:
+    """Ids that look keyed: only `k:<id of the key>:<64 lowercase hex>` is its own pseudonym; any
+    other form (another key id, upper case, missing or extra parts, wrong lengths, `K:`) is an id
+    like any other and is pseudonymized. The expected value is computed here, not by the SDK."""
+    kid = _key_id(TEXT_KEY)
+    hex64 = hashlib.sha256(b"recognition").hexdigest()
+    ids = [
+        f"k:{kid}:{hex64}",  # keyed with this key: itself (idempotent)
+        f"k:deadbeef:{hex64}",  # another key id
+        f"k:{kid}:{hex64.upper()}",  # upper-case hex
+        f"k::{hex64}",  # no key id
+        f"k:{kid}:{hex64}:x",  # extra part
+        f"k:{kid}::{hex64}",  # extra colon
+        f"k:{kid}:{hex64[:63]}",  # 63 hex
+        f"k:{kid}:{hex64}0",  # 65 hex
+        f"k:{kid[:7]}:{hex64}",  # 7-hex key id
+        f"K:{kid}:{hex64}",  # upper-case prefix
+        f"k:{kid}:{hex64[:12]}",  # label shape, not an id pseudonym
+        f" k:{kid}:{hex64}",  # leading space (ids are never trimmed)
+    ]
+    own = re.compile(f"k:{kid}:[0-9a-f]{{64}}")
+    return [
+        {"id": i, "pseudonym": i if own.fullmatch(i) else _keyed(TEXT_KEY, i.encode())} for i in ids
+    ]
+
+
 def chunk_id_vectors() -> Json:
     """Chunk id (C2) of the coordinates of a chunk."""
     return {
@@ -887,6 +914,7 @@ def chunk_id_vectors() -> Json:
                 }
                 for i in PSEUDONYM_IDS
             ],
+            "recognition": recognition_cases(),
         },
         "cases": [
             {
