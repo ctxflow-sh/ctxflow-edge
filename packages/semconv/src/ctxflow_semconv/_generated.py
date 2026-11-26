@@ -544,7 +544,9 @@ CUSTODY_STATUS_DESCRIPTION_LEN: Final[str] = "ctxflow.custody.len.status.descrip
 # the key id being the first 8 hex of HMAC-SHA256(key, `KEY_ID_INPUT`). Pseudonymized chunk ids,
 # text hashes, `source_hash` and data and action hashes have 64 hex; content-derived labels
 # (`source_version`, `source_id`) 12 hex. A value with the key id of your key is keyed with it,
-# in any process; one without it is not.
+# in any process; one without it is not. Trust boundary: the key id has 32 bits, so a value
+# keyed with another key whose id collides (about 2^-32 per pair of keys) is taken as keyed too;
+# a forged prefix passes on purpose.
 KEYED_PREFIX: Final[str] = "k:"
 # The constant whose HMAC-SHA256 under the customer key gives the key id (first 8 hex); it names
 # the key without revealing it.
