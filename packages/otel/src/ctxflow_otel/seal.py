@@ -1,4 +1,5 @@
-"""Custody `on`: every id, hash and label that leaves is keyed with the customer key (ADR-013).
+"""With custody `on` (and, for hashes and labels, whenever the SDK has the key) every id, hash and
+label that leaves is keyed with the customer key (ADR-013, ADR-014).
 
 Keyed values are recognizable without state (ADR-014): `k:<key id>:<hex>` (`ctxflow_otel.text`).
 A value without our key id on the span, its events or links (set by the app, or read from a store
@@ -47,11 +48,13 @@ def relabel(value: str, key: bytes | None) -> str | None:
 
 
 def _keyed_only(value: AnyValue, key: bytes | None) -> AnyValue | None:
-    """A hash value kept only where it is keyed with `key` (`""` keeps a list position)."""
+    """A hash value kept only where it is keyed with `key` (`""` keeps a list position; a list
+    with no keyed value goes)."""
     if isinstance(value, str):
         return value if is_keyed(value, key) else None
     if isinstance(value, Sequence):
-        return [v if is_keyed(v, key) else "" for v in value]
+        kept = [v if is_keyed(v, key) else "" for v in value]
+        return kept if any(kept) else None
     return None
 
 
@@ -133,20 +136,26 @@ def seal_span(
     events: Sequence[Event],
     links: Sequence[Link],
     key: bytes | None,
+    ids: bool = True,
 ) -> tuple[list[Event], list[Link]]:
-    """Seal `attributes` (in place), `events` and `links` of a span (see the module)."""
-    seal_ids(attributes, key)
-    seal_attributes(attributes, key)
+    """Seal `attributes` (in place), `events` and `links` of a span (see the module). Without
+    `ids` (custody `off` with a key: ids leave as stored) only hashes and labels are sealed.
+    """
+
+    def seal(attrs: dict[str, AnyValue]) -> None:
+        if ids:
+            seal_ids(attrs, key)
+        seal_attributes(attrs, key)
+
+    seal(attributes)
     sealed_events: list[Event] = []
     for event in events:
         attrs = dict(event.attributes or {})
-        seal_ids(attrs, key)
-        seal_attributes(attrs, key)
+        seal(attrs)
         sealed_events.append(Event(event.name, attrs, event.timestamp))
     sealed_links: list[Link] = []
     for link in links:
         attrs = dict(link.attributes or {})
-        seal_ids(attrs, key)
-        seal_attributes(attrs, key)
+        seal(attrs)
         sealed_links.append(Link(link.context, attrs))
     return sealed_events, sealed_links

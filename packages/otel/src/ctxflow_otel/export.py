@@ -24,6 +24,7 @@ from opentelemetry.trace import Link, Status
 from opentelemetry.util.types import AnyValue
 
 from ctxflow_otel.retrieval import item_identity
+from ctxflow_otel.seal import seal_span
 from ctxflow_otel.text import Hashing, is_keyed
 
 __all__ = [
@@ -197,7 +198,8 @@ class TextSpanExporter(RebuildingSpanExporter):
     With `off` a retrieval span gets its read-side item identity (ids as stored, plain or keyed
     text hashes, see `Hashing`). With `collector` the content is left to the collector's custody
     chain, which recognizes our keyed values by their key id (`k:<key id>:...`). In both modes the
-    data and action hashes are recomputed from their source text (`rekey_content_hashes`).
+    data and action hashes are recomputed from their source text (`rekey_content_hashes`), and with
+    the key no unkeyed hash or `h:` label leaves (`seal_span` without ids).
     """
 
     def __init__(
@@ -213,10 +215,15 @@ class TextSpanExporter(RebuildingSpanExporter):
         """With `off`, add the item identity; recompute the data and action hashes."""
         raw = span.attributes or {}
         attributes = {k: v for k, v in raw.items() if k != CUSTODY_IDS}
+        key = self._hashing.key
         if self.mode is CustodyMode.COLLECTOR:
-            rekey_content_hashes(attributes, raw, Hashing(self._hashing.key, True), True)
+            rekey_content_hashes(attributes, raw, Hashing(key, True), True)
         else:
             with_item_identity(attributes, raw, self._hashing)
             rekey_content_hashes(attributes, raw, self._hashing, False)
-        parts = SpanParts(attributes, span.events, span.links, span.status)
+        events: Sequence[Event] = span.events
+        links: Sequence[Link] = span.links
+        if key:  # with the key no unkeyed hash or label leaves (ids follow the mode)
+            events, links = seal_span(attributes, events, links, key, ids=False)
+        parts = SpanParts(attributes, events, links, span.status)
         return rebuild_span(span, parts, resource)
