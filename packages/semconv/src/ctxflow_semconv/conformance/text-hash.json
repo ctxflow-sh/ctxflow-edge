@@ -1,93 +1,113 @@
 {
-  "algorithm": "HMAC-SHA256 under the key, over the UTF-8 bytes of the normalized text, as lowercase hex (no tag prefix)",
+  "algorithm": "`k:<key id>:` + HMAC-SHA256 under the key, over the UTF-8 bytes of the normalized text, as lowercase hex",
   "key": "ctxflow-test-hmac-key",
+  "key_id_input": "ctxflow.key-id.v1",
+  "key_id": "0317b1b4",
   "notes": [
+    "Every keyed value is `k:<key id>:<lowercase hex>` (ADR-014): `key_id` is the first 8 hex of HMAC-SHA256(key, UTF-8 `key_id_input`), so any process recognizes a value keyed with its key.",
     "Normalization: Unicode NFC, then every run of Unicode White_Space characters (U+0009-U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029, U+202F, U+205F, U+3000) becomes one space, then trim. Case and other characters (zero-width space, ASCII separators U+001C-U+001F) are kept.",
     "The key is the customer's `CTXFLOW_HMAC_KEY` (UTF-8 bytes); `key` here is a test key.",
     "A text with nothing left after normalization has no hash (`null`).",
-    "Without a key there is no hash at all (`null` for every text): never an unkeyed sha256. `no_key_hash` is the expected value of every case in that mode."
+    "With custody (`CTXFLOW_CUSTODY=on` or `collector`) and without a key there is no hash at all (`null` for every text): never an unkeyed sha256. `no_key_hash` is the expected value of every case in that mode.",
+    "Without custody (`CTXFLOW_CUSTODY=off`, the default, ADR-014) and without a key the hash is the plain sha256 of the same normalized bytes: `unkeyed_hash`. With a key it is `hash` in every mode."
   ],
   "no_key_hash": null,
   "cases": [
     {
       "text": "hello world",
       "normalized": "hello world",
-      "hash": "100705ebf6d89685e9d0980aa9b0e82e5b3a4b30d9d0a743a81a108ba1640f01"
+      "hash": "k:0317b1b4:100705ebf6d89685e9d0980aa9b0e82e5b3a4b30d9d0a743a81a108ba1640f01",
+      "unkeyed_hash": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
     },
     {
       "text": "  hello   world \n",
       "normalized": "hello world",
-      "hash": "100705ebf6d89685e9d0980aa9b0e82e5b3a4b30d9d0a743a81a108ba1640f01"
+      "hash": "k:0317b1b4:100705ebf6d89685e9d0980aa9b0e82e5b3a4b30d9d0a743a81a108ba1640f01",
+      "unkeyed_hash": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
     },
     {
       "text": "hello\tworld\r\nagain",
       "normalized": "hello world again",
-      "hash": "c8a48e8b5b256307a7a6b1af9a3a2f4437e7367cbe99f3d94fc1a1e36d0a5eb3"
+      "hash": "k:0317b1b4:c8a48e8b5b256307a7a6b1af9a3a2f4437e7367cbe99f3d94fc1a1e36d0a5eb3",
+      "unkeyed_hash": "cbb2d50bd9c870e0f098b9230d66d2f74d55544f2e57f1aabe3830443a040eb6"
     },
     {
       "text": "Hello World",
       "normalized": "Hello World",
-      "hash": "24c30c75e2c0bef9e37663b9c0a0e611f3f9d6c9c9ba9c4366644a4c71c1505a"
+      "hash": "k:0317b1b4:24c30c75e2c0bef9e37663b9c0a0e611f3f9d6c9c9ba9c4366644a4c71c1505a",
+      "unkeyed_hash": "a591a6d40bf420404a011733cfb7b190d62c65bf0bcda32b57b277d9ad9f146e"
     },
     {
       "text": "café",
       "normalized": "café",
-      "hash": "363e39e8e1d48dd2b511e54f31fa20a662c58c2e9611f533a88d9cffb2ce4a78"
+      "hash": "k:0317b1b4:363e39e8e1d48dd2b511e54f31fa20a662c58c2e9611f533a88d9cffb2ce4a78",
+      "unkeyed_hash": "850f7dc43910ff890f8879c0ed26fe697c93a067ad93a7d50f466a7028a9bf4e"
     },
     {
       "text": "café",
       "normalized": "café",
-      "hash": "363e39e8e1d48dd2b511e54f31fa20a662c58c2e9611f533a88d9cffb2ce4a78"
+      "hash": "k:0317b1b4:363e39e8e1d48dd2b511e54f31fa20a662c58c2e9611f533a88d9cffb2ce4a78",
+      "unkeyed_hash": "850f7dc43910ff890f8879c0ed26fe697c93a067ad93a7d50f466a7028a9bf4e"
     },
     {
       "text": "Å ngström",
       "normalized": "Å ngström",
-      "hash": "b27528564eb36f4f232d8ff9367ec1de04670790b5b627b202fcfc64fe6e7a24"
+      "hash": "k:0317b1b4:b27528564eb36f4f232d8ff9367ec1de04670790b5b627b202fcfc64fe6e7a24",
+      "unkeyed_hash": "815627972e7933ae7230f5caaf02dafb67e7db2316307cb144b28393ad3e79e1"
     },
     {
       "text": "Å ngström",
       "normalized": "Å ngström",
-      "hash": "b27528564eb36f4f232d8ff9367ec1de04670790b5b627b202fcfc64fe6e7a24"
+      "hash": "k:0317b1b4:b27528564eb36f4f232d8ff9367ec1de04670790b5b627b202fcfc64fe6e7a24",
+      "unkeyed_hash": "815627972e7933ae7230f5caaf02dafb67e7db2316307cb144b28393ad3e79e1"
     },
     {
       "text": "non breaking and　ideographic spaces",
       "normalized": "non breaking and ideographic spaces",
-      "hash": "11a555aa284f4e92fadd234a611440c76049bfad25b5a026bad1b48a9bd7ee4a"
+      "hash": "k:0317b1b4:11a555aa284f4e92fadd234a611440c76049bfad25b5a026bad1b48a9bd7ee4a",
+      "unkeyed_hash": "1a1b901fd160357b198202200113ef45bc9d8185feabd0a24244ce4933098b3a"
     },
     {
       "text": "zero​width stays",
       "normalized": "zero​width stays",
-      "hash": "3b75c9ec3d1241f4521697edbd1d261614f46e40666afab3291dbf51a56ac3cb"
+      "hash": "k:0317b1b4:3b75c9ec3d1241f4521697edbd1d261614f46e40666afab3291dbf51a56ac3cb",
+      "unkeyed_hash": "c503ac6258d0f62cb6aa9de856be5b855d6e480e42b520ce245eb1bf38e8c747"
     },
     {
       "text": "line separator paragraphnext",
       "normalized": "line separator paragraph next",
-      "hash": "3d7587abc641fcb2cf1512b2669c2424bb5d92bb4e7b44f66389859a5014bf96"
+      "hash": "k:0317b1b4:3d7587abc641fcb2cf1512b2669c2424bb5d92bb4e7b44f66389859a5014bf96",
+      "unkeyed_hash": "8114ef7fbe46645a1d9705ea33bae0dcfe1afbc27f029bd890adf00ee3ec540f"
     },
     {
       "text": "\u001ccontrol\u001d separators are not whitespace",
       "normalized": "\u001ccontrol\u001d separators are not whitespace",
-      "hash": "0232c0a3733b062d838e999dcf1a733f34fba50d865c194d980890e1a1571f5a"
+      "hash": "k:0317b1b4:0232c0a3733b062d838e999dcf1a733f34fba50d865c194d980890e1a1571f5a",
+      "unkeyed_hash": "fbfc9557b92d91319168614f8f2c6eac92090ee2c010a75e5853569f31a26fbf"
     },
     {
       "text": "한국어 텍스트",
       "normalized": "한국어 텍스트",
-      "hash": "9e63dee52d37ac3aa3349b24e15a5d8ec783c832295612491243790b0647e9f8"
+      "hash": "k:0317b1b4:9e63dee52d37ac3aa3349b24e15a5d8ec783c832295612491243790b0647e9f8",
+      "unkeyed_hash": "df3e7d371f512c92b07486de790c4cbc04b24148f107c588df2435ac3c255bf3"
     },
     {
       "text": "emoji 😀 text",
       "normalized": "emoji 😀 text",
-      "hash": "84b39aeb84b3d8f33783d3de48b8e2954426dda87e82cec2e880267a94f6e013"
+      "hash": "k:0317b1b4:84b39aeb84b3d8f33783d3de48b8e2954426dda87e82cec2e880267a94f6e013",
+      "unkeyed_hash": "2445bca3cc8ebb2371f0a8b29e57000b0401d4de7f8298b6157dbbdc7d3c54f3"
     },
     {
       "text": "",
       "normalized": "",
-      "hash": null
+      "hash": null,
+      "unkeyed_hash": null
     },
     {
       "text": "   \n\t ",
       "normalized": "",
-      "hash": null
+      "hash": null,
+      "unkeyed_hash": null
     }
   ]
 }

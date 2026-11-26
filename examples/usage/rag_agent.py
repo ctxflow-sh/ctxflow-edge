@@ -4,9 +4,10 @@
 `python rag_agent.py mcp` retrieves through an MCP server (`rag_server.py`, stdio): the agent sees
 the chunks only as the tool result, and still scores them.
 
-Telemetry goes where `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` say (default
-custody: the text never leaves the process; set `CTXFLOW_HMAC_KEY` too: chunk ids and the
-usage span exist only keyed). The answer is composed from two of the three chunks,
+Telemetry goes where `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` say. With the
+default `CTXFLOW_CUSTODY=off` the text leaves and chunk ids leave as stored; with
+`CTXFLOW_CUSTODY=on` the text never leaves the process, and set `CTXFLOW_HMAC_KEY` too: chunk ids
+and the usage span then exist only keyed. The answer is composed from two of the three chunks,
 so the third one is "retrieved but ignored".
 """
 

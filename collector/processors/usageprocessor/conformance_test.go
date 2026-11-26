@@ -413,11 +413,16 @@ func pseudonyms(ids []string) []string {
 type pseudonymFile struct {
 	Pseudonym struct {
 		Key       string  `json:"key"`
+		KeyID     string  `json:"key_id"`
 		NoKeyHash *string `json:"no_key_hash"`
 		Cases     []struct {
 			ID   string `json:"id"`
 			Hash string `json:"hash"`
 		} `json:"cases"`
+		Recognition []struct {
+			ID        string `json:"id"`
+			Pseudonym string `json:"pseudonym"`
+		} `json:"recognition"`
 	} `json:"pseudonym"`
 }
 
@@ -436,14 +441,29 @@ func TestChunkIDPseudonymVectors(t *testing.T) {
 	if f.Pseudonym.NoKeyHash != nil || Pseudonym("any-id", nil) != "" {
 		t.Error("without a key there is no pseudonym")
 	}
+	if got := KeyID([]byte(f.Pseudonym.Key)); got != f.Pseudonym.KeyID {
+		t.Errorf("key id: got %s, want %s", got, f.Pseudonym.KeyID)
+	}
+	if len(f.Pseudonym.Recognition) == 0 {
+		t.Fatal("no recognition cases")
+	}
+	for _, c := range f.Pseudonym.Recognition {
+		if got := Pseudonym(c.ID, []byte(f.Pseudonym.Key)); got != c.Pseudonym {
+			t.Errorf("recognition %q: got %s, want %s", c.ID, got, c.Pseudonym)
+		}
+	}
 }
 
-// TestDocumentIDPatternsMatchTheRegistry: the id key regexes are the generated ones (`idKeys`).
+// TestDocumentIDPatternsMatchTheRegistry: the id key regexes are the generated ones (`idKeys`),
+// and so are our chunk id and content hash keys (`ctxflowIdKeys`, `contentHashKeys`).
 func TestDocumentIDPatternsMatchTheRegistry(t *testing.T) {
 	var f struct {
 		IDKeys []struct {
 			Regex string `json:"regex"`
 		} `json:"idKeys"`
+		CtxflowIDKeys      []string            `json:"ctxflowIdKeys"`
+		ContentHashKeys    []string            `json:"contentHashKeys"`
+		ContentHashSources map[string][]string `json:"contentHashSources"`
 	}
 	raw, err := os.ReadFile(filepath.Join(conformanceDir, "..", "schema", "content-keys.json"))
 	if err != nil {
@@ -461,5 +481,38 @@ func TestDocumentIDPatternsMatchTheRegistry(t *testing.T) {
 	sort.Strings(got)
 	if !reflect.DeepEqual(got, generated) {
 		t.Fatalf("id key patterns differ from the registry:\n got  %v\n want %v", got, generated)
+	}
+	if !reflect.DeepEqual(CtxflowIDKeys, f.CtxflowIDKeys) {
+		t.Errorf("CtxflowIDKeys differ from the registry: %v, want %v", CtxflowIDKeys, f.CtxflowIDKeys)
+	}
+	if !reflect.DeepEqual(ContentHashKeys, f.ContentHashKeys) {
+		t.Errorf("ContentHashKeys differ from the registry: %v, want %v", ContentHashKeys, f.ContentHashKeys)
+	}
+	if !reflect.DeepEqual(ContentHashSources, f.ContentHashSources) {
+		t.Errorf("ContentHashSources differ from the registry: %v, want %v", ContentHashSources, f.ContentHashSources)
+	}
+}
+
+// TestTextHashVectors: the keyed text hash (the custody collector recomputes item hashes with it)
+// matches the shared vectors, normalization included.
+func TestTextHashVectors(t *testing.T) {
+	var f struct {
+		Key   string `json:"key"`
+		Cases []struct {
+			Text       string  `json:"text"`
+			Normalized string  `json:"normalized"`
+			Hash       *string `json:"hash"`
+		} `json:"cases"`
+	}
+	load(t, "text-hash.json", &f)
+	for _, c := range f.Cases {
+		want := ""
+		if c.Hash != nil {
+			want = *c.Hash
+		}
+		if NormalizeText(c.Text) != c.Normalized || TextHash(c.Text, []byte(f.Key)) != want {
+			t.Errorf("%q: normalized %q, hash %s; want %q, %s",
+				c.Text, NormalizeText(c.Text), TextHash(c.Text, []byte(f.Key)), c.Normalized, want)
+		}
 	}
 }

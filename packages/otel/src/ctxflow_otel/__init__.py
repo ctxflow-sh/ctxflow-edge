@@ -24,7 +24,7 @@ from ctxflow_otel.distro import (
 )
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
-from ctxflow_otel.ingest.common import source_hash
+from ctxflow_otel.ingest.common import content_hash, source_hash
 from ctxflow_otel.mcp import instrument_mcp
 
 __all__ = [
@@ -32,6 +32,7 @@ __all__ = [
     "CustodySpanExporter",
     "IdentityProcessor",
     "attach",
+    "content_hash",
     "conversation",
     "init",
     "source_hash",
@@ -47,10 +48,11 @@ _attached: weakref.WeakSet[TracerProvider] = weakref.WeakSet()
 def attach(provider: TracerProvider, config: Config | None = None) -> None:
     """Add ctxflow to an existing `TracerProvider` ("processors only"). Idempotent per provider.
 
-    Adds `IdentityProcessor`, `UsageProcessor` (unless `CTXFLOW_USAGE=off` or custody is not on:
-    it scores each turn from the text the spans hold) and a `BatchSpanProcessor` over the
-    custody exporter (an `OTLPSpanExporter` that reads `OTEL_EXPORTER_OTLP_*`).
-    Everything that reaches ctxflow passed the custody.
+    Adds `IdentityProcessor`, `UsageProcessor` (unless `CTXFLOW_USAGE=off` or
+    `CTXFLOW_CUSTODY=collector`: it scores each turn from the text the spans hold) and a
+    `BatchSpanProcessor` over the exporter of the custody mode (wrapping an `OTLPSpanExporter`
+    that reads `OTEL_EXPORTER_OTLP_*`): with `on` content is removed, with `off` (the default) it
+    leaves as it is. Each span it exports declares the mode (`ctxflow.custody.mode`).
     The other exporters of the same provider are not altered and still see the raw spans.
     """
     cfg = config or Config.from_env()

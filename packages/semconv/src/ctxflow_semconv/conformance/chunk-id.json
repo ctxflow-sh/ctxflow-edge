@@ -1,33 +1,85 @@
 {
   "algorithm": "uuid5(NAMESPACE, 'source_id|source_version|chunker_version|ordinal'), NAMESPACE = uuid5(NAMESPACE_DNS, 'ctxflow')",
   "notes": [
-    "The ordinal of a document without a stable id is content-free by itself: `h:<first 16 hex of the keyed source_hash of the text>` with `CTXFLOW_HMAC_KEY` (same rule as `source-hash.json`), `o:<occurrence>:<index>` (LlamaIndex) or `o:<elements>:<page>:<index>` (Unstructured) without a key, and a random `u:<12 hex>` source id when there is no filename. Never a plain digest.",
-    "`pseudonym`: every exported chunk id (`ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, `ctxflow.usage.*chunk_ids`, `retrieval.documents.N.document.id`) is the HMAC of the id under `CTXFLOW_HMAC_KEY`; without a key there is none."
+    "The ordinal of a document without a stable id is content-free by itself: `h:<first 16 hex of the keyed source_hash of the text>` with `CTXFLOW_HMAC_KEY` (same rule as `source-hash.json`), `o:<occurrence>:<index>` (LlamaIndex) or `o:<elements>:<page>:<index>` (Unstructured) without a key, and a random `u:<12 hex>` source id when there is no filename. With custody never a plain digest; with `CTXFLOW_CUSTODY=off` (ADR-014) and no key the `h:` forms use the unkeyed `source_hash` (plain sha256) instead.",
+    "`pseudonym`: with custody (`CTXFLOW_CUSTODY=on` or `collector`) every exported chunk id (`ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, `ctxflow.usage.*chunk_ids`, `retrieval.documents.N.document.id`) is the HMAC of the id under `CTXFLOW_HMAC_KEY`; without a key there is none. With `CTXFLOW_CUSTODY=off` the ids leave as the store holds them (`as_id`), with or without a key."
   ],
   "pseudonym": {
-    "algorithm": "HMAC-SHA256 under the key over the UTF-8 bytes of the id exactly as the store holds it (no normalization), as lowercase hex",
+    "algorithm": "`k:<key id>:` + HMAC-SHA256 under the key over the UTF-8 bytes of the id exactly as the store holds it (no normalization), as lowercase hex. An id that already is `k:<key id>:<64 hex>` of this key is its own pseudonym (never hashed twice).",
     "key": "ctxflow-test-hmac-key",
+    "key_id_input": "ctxflow.key-id.v1",
+    "key_id": "0317b1b4",
     "no_key_hash": null,
     "cases": [
       {
         "id": "refund-policy#0",
-        "hash": "4ef129fa95a78c6770a3d5da71310a726756b22362733893b293ca2f3f43ea84"
+        "hash": "k:0317b1b4:4ef129fa95a78c6770a3d5da71310a726756b22362733893b293ca2f3f43ea84"
       },
       {
         "id": "3f1c2b6e-0f4a-5c1d-9a52-7b9a2d7e4c10",
-        "hash": "f37c8a655454bf73f665b3fc3e255be70a78651a5a5fe5810d18d3a7dc88cf35"
+        "hash": "k:0317b1b4:f37c8a655454bf73f665b3fc3e255be70a78651a5a5fe5810d18d3a7dc88cf35"
       },
       {
         "id": "9f86d081884c7d659a2feaa0c55ad015",
-        "hash": "af6375344c0e2ba08f198b501d46870503bbc0218d7750a6544ef9a569264df7"
+        "hash": "k:0317b1b4:af6375344c0e2ba08f198b501d46870503bbc0218d7750a6544ef9a569264df7"
       },
       {
         "id": "kb/Café.md:3",
-        "hash": "04a44930c3ef1cc67834f99ab28f03fbe191d2c09c1feda21e329da5aee5e997"
+        "hash": "k:0317b1b4:04a44930c3ef1cc67834f99ab28f03fbe191d2c09c1feda21e329da5aee5e997"
       },
       {
         "id": "  spaces kept  ",
-        "hash": "927508356978dd11307df9c4d0256a2c7876555a48244d6451e28b37d9ec7b4b"
+        "hash": "k:0317b1b4:927508356978dd11307df9c4d0256a2c7876555a48244d6451e28b37d9ec7b4b"
+      }
+    ],
+    "recognition": [
+      {
+        "id": "k:0317b1b4:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7",
+        "pseudonym": "k:0317b1b4:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7"
+      },
+      {
+        "id": "k:deadbeef:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7",
+        "pseudonym": "k:0317b1b4:ab5d7d6c4aa2b1a24695b0dcc0a082f77b3a1d3ef94f718661faa3d8f2ed22e9"
+      },
+      {
+        "id": "k:0317b1b4:7C12BD84ACFCEACC8A756BE13D08AF2B1EC193C5411C64B85380EEEC0B1B41F7",
+        "pseudonym": "k:0317b1b4:170833d8cc2c1dfecec97129ea61bba697f5dc5f177bc3b0dee13ad35cf95d18"
+      },
+      {
+        "id": "k::7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7",
+        "pseudonym": "k:0317b1b4:9a4ede7d29cb2aa5fe327072dee911b0bdc6bdac178b5219776bb44799dbfc4a"
+      },
+      {
+        "id": "k:0317b1b4:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7:x",
+        "pseudonym": "k:0317b1b4:cdc67e9eeef20488c6f8c52a844abff3cf65af296a7365ce7216e138a53f3327"
+      },
+      {
+        "id": "k:0317b1b4::7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7",
+        "pseudonym": "k:0317b1b4:f10dd622965b270cab66d1c4fc12628a1a3e7b2f906d661b53eba277270aef77"
+      },
+      {
+        "id": "k:0317b1b4:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f",
+        "pseudonym": "k:0317b1b4:41c3adc02633836a551bd991165cd2b402ccd2b16b2157adc6c1fe7d29ba8f14"
+      },
+      {
+        "id": "k:0317b1b4:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f70",
+        "pseudonym": "k:0317b1b4:1e3361645b9fc6dbddca810ecec8f6491a2fc54f890c9a30c8a0fc4a521ffb0b"
+      },
+      {
+        "id": "k:0317b1b:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7",
+        "pseudonym": "k:0317b1b4:7b35c30c238e01f21fd69b667f887f4f2a95f6473b77849e4329bd0972afb242"
+      },
+      {
+        "id": "K:0317b1b4:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7",
+        "pseudonym": "k:0317b1b4:6f4d00077724e5333c24405e34f178000a58abd1a9670b22a66050e1b186c251"
+      },
+      {
+        "id": "k:0317b1b4:7c12bd84acfc",
+        "pseudonym": "k:0317b1b4:2bcab810481f07a1055a427425e0bd1dd158d433e5d4ff67ff8095a73070b320"
+      },
+      {
+        "id": " k:0317b1b4:7c12bd84acfceacc8a756be13d08af2b1ec193c5411c64b85380eeec0b1b41f7",
+        "pseudonym": "k:0317b1b4:2ff00d0933c8229e9b964a48eba1e31fcdfcd84284f464a88af64a925583cc2d"
       }
     ]
   },

@@ -12,6 +12,7 @@ from collections.abc import Callable
 from importlib.metadata import version
 from typing import Final
 
+from ctxflow_semconv import CustodyMode
 from opentelemetry import trace
 from opentelemetry.instrumentation.distro import BaseDistro
 from opentelemetry.sdk._configuration import _OTelSDKConfigurator
@@ -20,6 +21,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.custody import CustodySpanExporter
+from ctxflow_otel.export import TextSpanExporter
 from ctxflow_otel.guard import keep_custody
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.usage.processor import UsageProcessor
@@ -31,6 +33,7 @@ __all__ = [
     "apply_env_defaults",
     "configure_sdk",
     "custody_processor_factory",
+    "export_mode",
     "installed",
     "usage_processors",
 ]
@@ -76,31 +79,44 @@ def configure_sdk(config: Config) -> None:
 
 
 def usage_processors(config: Config, provider: TracerProvider | None = None) -> list[SpanProcessor]:
-    """The usage processor, or none if usage is off or custody is not on."""
-    if not (config.usage and config.custody):
+    """The usage processor, or none if usage is off or custody is `collector` (it scores there)."""
+    if not config.usage or config.custody is CustodyMode.COLLECTOR:
         return []
+    hashing = config.hashing()
     return [
         UsageProcessor(
             config.usage_threshold,
             provider,
             config.usage_retrieval_tools,
-            config.hmac_key.encode("utf-8") if config.hmac_key else None,
+            hashing.key,
+            custody=hashing.custody,
         )
     ]
 
 
-def custody_processor_factory(config: Config) -> Callable[[SpanExporter], SpanProcessor]:
-    """Build the `export_span_processor` factory: a batch processor over the custody exporter.
+def export_mode(config: Config, exporter: SpanExporter) -> CustodyMode:
+    """The custody mode applied to `exporter`: the configured one, but `on` when `collector` is
+    configured and the exporter sends to ctxflow itself (see `guard.keep_custody`).
+    """
+    if config.custody is CustodyMode.COLLECTOR and keep_custody(exporter):
+        return CustodyMode.ON
+    return config.custody
 
-    With `CTXFLOW_CUSTODY=collector` (`config.custody` false) it is a plain `BatchSpanProcessor`,
-    unless the exporter sends to ctxflow itself (see `guard.keep_custody`): then custody stays on.
+
+def custody_processor_factory(config: Config) -> Callable[[SpanExporter], SpanProcessor]:
+    """Build the `export_span_processor` factory: a batch processor over the mode's exporter.
+
+    `on`: `CustodySpanExporter` (content removed, ADR-006). `off` and `collector`:
+    `TextSpanExporter` (content leaves; with `off` the retrieval spans get their item identity).
+    Every exporter declares the mode it applied on the resource (`ctxflow.custody.mode`).
     """
 
     def factory(exporter: SpanExporter) -> SpanProcessor:
-        if config.custody or keep_custody(exporter):
-            key = config.hmac_key.encode("utf-8") if config.hmac_key else None
-            exporter = CustodySpanExporter(exporter, key)
-        return BatchSpanProcessor(exporter)
+        mode = export_mode(config, exporter)
+        key = config.hashing().key
+        if mode is CustodyMode.ON:
+            return BatchSpanProcessor(CustodySpanExporter(exporter, key))
+        return BatchSpanProcessor(TextSpanExporter(exporter, mode, key))
 
     return factory
 
@@ -135,7 +151,8 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
             name = f"OTEL_{signal}_EXPORTER"
             if os.environ.get(name, "none").strip().lower() != "none":
                 _log.warning(
-                    "%s=%s: ctxflow custody covers traces only; this signal is not redacted",
+                    "%s=%s: ctxflow custody (CTXFLOW_CUSTODY=on) covers traces only; "
+                    "this signal is never redacted",
                     name,
                     os.environ[name],
                 )

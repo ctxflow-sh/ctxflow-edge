@@ -10,10 +10,20 @@ You need two values from ctxflow-core (see the core onboarding guide): the **cor
 |---|---|---|
 | Where the SDK sends | `http://<collector-host>:4318` (no key in the app) | `CORE_URL` (the key is in the app) |
 | API key lives in | the collector only | every app that exports |
-| Content custody | SDK **and** collector (two layers) | the SDK only |
+| Optional content custody | in the SDK (`CTXFLOW_CUSTODY=on`) or in the collector (custody config) | the SDK only (`CTXFLOW_CUSTODY=on`) |
 | Extra process | one collector per network | none |
 
-Both use the same SDK and the same agent code. Only the environment variables change. Without a valid key the core answers `401 Unauthorized`: this is expected, and the exporter only logs it.
+Both use the same SDK and the same agent code. Only the environment variables change.
+
+**Text and custody.** By default the text leaves (ADR-014): prompts, answers, chunk text, tool results and exceptions reach the core, so it can show where an answer comes from. No HMAC key is needed. Custody is an option, chosen with `CTXFLOW_CUSTODY` in the app:
+
+| `CTXFLOW_CUSTODY` | Text | Chunk ids | Text hashes, `source_hash`, data and action hashes (`ctxflow_otel.content_hash`) | Usage span | `CTXFLOW_HMAC_KEY` |
+|---|---|---|---|---|---|
+| `off` (default) | leaves | as stored | sha256 (keyed `k:<key id>:<hex>` with a key, so they equal the custody values) | yes, without a key | optional |
+| `on` | removed in the SDK | HMAC | HMAC | only with a key | required: without it no chunk ids, hashes or usage span leave (the SDK does not warn about it yet) |
+| `collector` | removed in your collector (custody config, section 4A) | HMAC; ingestion without the key in the SDK emits no `ctxflow.chunks.ids` (set the key in the ingestion process too for lineage) | HMAC with a key, else recomputed by the collector from the text on the span or removed | scored by the collector | required in the collector; a collector with the default config drops these spans and warns |
+
+Create a key with `openssl rand -hex 32`; ingestion and agent must use the same one. The SDK declares its mode to the core (`ctxflow.custody.mode` on the resource). Without a valid key the core answers `401 Unauthorized`: this is expected, and the exporter only logs it.
 
 ## 2. Install the SDK
 
@@ -41,14 +51,14 @@ Save as `agent.py`. It uses a fake LLM, so it needs no model key.
 import ctxflow_otel
 from opentelemetry import trace
 
-provider = ctxflow_otel.init()  # identity + content custody, exporter from OTEL_* variables
+provider = ctxflow_otel.init()  # identity + usage, exporter from OTEL_* variables
 tracer = trace.get_tracer("my-agent")
 
 
 def fake_llm(prompt: str) -> str:
     with tracer.start_as_current_span("chat fake-model") as span:
         span.set_attribute("gen_ai.operation.name", "chat")
-        span.set_attribute("gen_ai.prompt", prompt)  # content: only its length/HMAC is exported
+        span.set_attribute("gen_ai.prompt", prompt)  # with custody: only length/HMAC leave
         return "Hello!"
 
 
@@ -98,7 +108,7 @@ def answer(question: str) -> str:
             for i, (doc_id, version, original, text) in enumerate(KB):
                 digest = ctxflow_otel.source_hash(
                     original
-                )  # HMAC of the whole original; None: no key
+                )  # hash of the whole original (HMAC with a key); None: custody and no key
                 keys = {sc.SOURCE_ID: doc_id, sc.SOURCE_VERSION: version}
                 meta = json.dumps(keys | ({sc.SOURCE_HASH: digest} if digest else {}))
                 span.set_attribute(sc.RETRIEVAL_DOC_ID_FMT.format(i=i), doc_id)
@@ -132,7 +142,7 @@ provider.shutdown()
 What each part does:
 
 - **Root `agent.turn`** (`openinference.span.kind=AGENT`): `output.value` is the plain-text answer. The SDK compares it with the retrieved documents when the turn ends (next section). Without it the turn is skipped.
-- **Retriever span** (`retrieval`, kind `RETRIEVER`): `retrieval.documents.N.document.{id,content,score,metadata}`. `metadata` is a JSON string with `ctxflow.source_id`, `ctxflow.source_version` and `ctxflow.source_hash` (next section). `content` (the text) never leaves your process.
+- **Retriever span** (`retrieval`, kind `RETRIEVER`): `retrieval.documents.N.document.{id,content,score,metadata}`. `metadata` is a JSON string with `ctxflow.source_id`, `ctxflow.source_version` and `ctxflow.source_hash` (next section). `content` (the text) leaves with the default; with custody it never leaves your process.
 - **Tool span** (`execute_tool <name>`, kind `TOOL`, `tool.name`): the failure is the **span status ERROR**. An exception that leaves the `with tracer.start_as_current_span(...)` block sets it for you; otherwise call `span.set_status(StatusCode.ERROR)`. `ctxflow.tool.status` (`OK` or `ERROR`) is **optional**: the core reads it first if present, and falls back to the span status. You do not need it.
 - **Tokens and model**: on the model span set `gen_ai.operation.name` (`chat`, `text_completion` or `generate_content`), `gen_ai.request.model` (or `gen_ai.response.model`) and `gen_ai.usage.input_tokens` / `gen_ai.usage.output_tokens`. The core recognizes a model call by `gen_ai.operation.name`; without it the usage attributes are ignored and the turn shows tokens and model as "n/a".
 
@@ -140,17 +150,17 @@ What each part does:
 
 ### Usage analytics in the SDK (signal S7)
 
-When a turn ends (its local root span: no parent, or a parent in another process), the SDK compares the answer with the text of the items the turn retrieved and emits one `ctxflow.usage` span with **ids and scores only**. The text is read in your process before the custody removes it and never leaves it. There is **no worker**: it works with the default `CTXFLOW_CUSTODY=on`, with `init()`, `attach()` and `ctxflow-instrument`.
+When a turn ends (its local root span: no parent, or a parent in another process), the SDK compares the answer with the text of the items the turn retrieved and emits one `ctxflow.usage` span with **ids and scores only**. The text is read in your process (with custody, before it is removed). There is **no worker**: it works with `CTXFLOW_CUSTODY=off` (default) and `on`, with `init()`, `attach()` and `ctxflow-instrument`.
 
 - **Method**: `lexical-overlap-v1`: the share of the answer's word 3-grams (lowercase, no accents) that also occur in the item. An item counts as used at a score of 0.2 or more. Items without text are not scored and the turn is marked incomplete.
 - **Where the items come from**: retriever spans with OpenInference (`retrieval.documents.N.document.*`) or OTel GenAI (`gen_ai.retrieval.documents`) attributes, from your own code or an instrumentation in the same process. The answer is the plain-text `output.value` of the root span, or the output of the last model span (OpenInference, OTel GenAI or OpenLLMetry). For retrieval in **another process** (an MCP server), the agent scores the **result of the retrieval tool**: mark that tool span with `ctxflow.retrieval.tool=true` (or list the tool name in `CTXFLOW_USAGE_RETRIEVAL_TOOLS`), and make the result JSON with a list of `{id, text}` objects (also under `documents`, `results`, `items` or `chunks`, or inside the text of an MCP `CallToolResult`). Only entries with an id **and** a text count. The result of any other tool is never read: an order list is not retrieved context.
-- **Settings**: `CTXFLOW_USAGE=off` disables it (default `on`). The usage span needs `CTXFLOW_HMAC_KEY`: its chunk ids are keyed pseudonyms, and without a key it is not emitted. `CTXFLOW_USAGE_RETRIEVAL_TOOLS` lists retrieval tool names (comma separated). `CTXFLOW_USAGE_THRESHOLD` sets the score, above 0 and up to 1, from which an item counts as used (default `0.2`). With `CTXFLOW_CUSTODY=collector` the SDK does not score: the text goes to your collector and its `usage` processor scores there (see [Usage analytics for third-party instrumentation](#usage-collector)).
+- **Settings**: `CTXFLOW_USAGE=off` disables it (default `on`). With `off` the usage span needs no key (chunk ids as stored). With `on` it needs `CTXFLOW_HMAC_KEY`: its chunk ids are keyed pseudonyms, and without a key it is not emitted. `CTXFLOW_USAGE_RETRIEVAL_TOOLS` lists retrieval tool names (comma separated). `CTXFLOW_USAGE_THRESHOLD` sets the score, above 0 and up to 1, from which an item counts as used (default `0.2`). With `CTXFLOW_CUSTODY=collector` the SDK does not score: the text goes to your collector and its `usage` processor scores there (see [Usage analytics for third-party instrumentation](#usage-collector)).
 
-Each retrieval span also gets, from the same moment, the identity of what the vector store returned: `ctxflow.retrieval.item_ids` (the keyed pseudonym of each chunk id), `ctxflow.retrieval.item_hashes` (HMAC-SHA256 of the text after Unicode NFC and one space per whitespace run, with your `CTXFLOW_HMAC_KEY`) and `ctxflow.retrieval.item_verifiable` (false for an item with neither id nor text). They are measured on the retriever span, so before any reranker, compressor or snippet step that runs after it. A retriever that wraps a compressor reports what it returns.
+Each retrieval span also gets, from the same moment, the identity of what the vector store returned: `ctxflow.retrieval.item_ids` (each chunk id: as stored with `off`, its keyed pseudonym with `on`), `ctxflow.retrieval.item_hashes` (hash of the text after Unicode NFC and one space per whitespace run: HMAC-SHA256 with your `CTXFLOW_HMAC_KEY`, else plain sha256 with `off`) and `ctxflow.retrieval.item_verifiable` (false for an item with neither id nor text). They are measured on the retriever span, so before any reranker, compressor or snippet step that runs after it. A retriever that wraps a compressor reports what it returns.
 
-The ingestion extras give the write side the same identity: `ctxflow.chunks.ids` with `ctxflow.chunks.text_hashes` (same hash as `item_hashes`, over the chunk text as stored) on the chunk, embed and upsert spans, and `source_id`, `source_version` and `source_hash` on every document read, changed or not. Example: `examples/usage/ingest_and_read.py` (`ingest` and `read` steps, the same `CTXFLOW_HMAC_KEY` in both).
+The ingestion extras give the write side the same identity: `ctxflow.chunks.ids` with `ctxflow.chunks.text_hashes` (same hash as `item_hashes`, over the chunk text as stored) on the chunk, embed and upsert spans, and `source_id`, `source_version` and `source_hash` on every document read, changed or not. Example: `examples/usage/ingest_and_read.py` (`ingest` and `read` steps, the same mode and `CTXFLOW_HMAC_KEY` in both).
 
-> **Chunk ids and hashes need your key (`CTXFLOW_HMAC_KEY`).** Chunk ids can derive from the text (Unstructured's default id is a hash of filename, text, page and position), so no id leaves your process as the vector store holds it. Every exported chunk id is its **HMAC-SHA256 under your key**: `ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, the ids of `ctxflow.usage` and the `retrieval.documents.N.document.id` attributes (replaced in place, also the reranker and input/output document variants). The ingestion pipeline and the agent must use the **same key**, or ids and hashes do not match. `source_id` (the document path or name) stays readable. A span whose ids the SDK replaced carries `ctxflow.custody.ids=hmac`, so a collector in front of the core does not hash them a second time. **Without a key there are no chunk ids at all**: retrieved items are not verifiable by id, the per-chunk lineage (stale context, "never retrieved") and `ctxflow.usage` are not emitted, and the document id attributes are removed (`item_ids` becomes empty strings with `item_verifiable` false). Set the key for any of these signals.
+> **With custody (`CTXFLOW_CUSTODY=on`) chunk ids and hashes need your key (`CTXFLOW_HMAC_KEY`).** With the default `off` none of this applies: ids leave as stored and hashes are sha256 (HMAC with a key). Chunk ids can derive from the text (Unstructured's default id is a hash of filename, text, page and position), so no id leaves your process as the vector store holds it. Every exported chunk id is its **pseudonym under your key** (`k:<key id>:<64 hex>`, HMAC-SHA256): `ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, the ids of `ctxflow.usage` and the `retrieval.documents.N.document.id` attributes (replaced in place, also the reranker and input/output document variants). The ingestion pipeline and the agent must use the **same key**, or ids and hashes do not match. `source_id` (the document path or name) stays readable. Every value made with your key carries its key id (`k:<key id>:...`), so a collector in front of the core recognizes it and never hashes it a second time. **Without a key there are no chunk ids at all**: retrieved items are not verifiable by id, the per-chunk lineage (stale context, "never retrieved") and `ctxflow.usage` are not emitted, and the document id attributes are removed (`item_ids` becomes empty strings with `item_verifiable` false). Set the key for any of these signals.
 
 A complete example with local and MCP retrieval: `examples/usage/rag_agent.py` (`python rag_agent.py local` or `mcp`).
 
@@ -164,9 +174,9 @@ Each retrieved item has to say which document it comes from and which state of i
 |---|---|
 | `ctxflow.source_id` | Stable id of the **original document** in its source system (for example its path relative to the document root, as the source observer reports it) |
 | `ctxflow.source_version` | Version in which the current content of the document first appeared (your own label; it identifies the item in the core catalog) |
-| `ctxflow.source_hash` | **HMAC-SHA256 with your `CTXFLOW_HMAC_KEY`** of the **original document as it was indexed**, 64 lowercase hex characters: `ctxflow_otel.source_hash(original_bytes)` (a string is its UTF-8 bytes). The bytes are hashed as they are, with no normalization. It is the hash of the whole original file, not of the chunk text. Without a key it is **not emitted** (`source_hash` returns `None`): never an unkeyed sha256 |
+| `ctxflow.source_hash` | Hash of the **original document as it was indexed**: `ctxflow_otel.source_hash(original_bytes)` (a string is its UTF-8 bytes). With your `CTXFLOW_HMAC_KEY` it is the keyed HMAC-SHA256 `k:<key id>:<64 hex>` (store it exactly as the function returns it); without a key and with `CTXFLOW_CUSTODY=off`, the plain sha256 (64 hex). The bytes are hashed as they are, with no normalization. It is the hash of the whole original file, not of the chunk text. With custody and without a key it is **not emitted** (`source_hash` returns `None`): never an unkeyed sha256 |
 
-`source_hash` is what lets ctxflow tell whether the agent was working with stale context (contract C6). Hash the **original file bytes** with `ctxflow_otel.source_hash`, in the ingestion pipeline and anywhere you set it by hand, **with the same key** everywhere: if you hash something else (the parsed text, the chunk) or use another key, every item will look `stale · hash_mismatch`. The ingestion extras do it for you (`source_hash` on `ingest.parse`, `ingest.chunk`, `ingest.embed`, `ingest.upsert` and in the chunk metadata, only with a key). **Stable ids.** Chunk ids (with `CTXFLOW_DETERMINISTIC_IDS=on`) and source ids stay the same across runs when the document has a filename or a document id (`CTXFLOW_SOURCE_ROOT`, `ctxflow.source_id`, `id_`) or when `CTXFLOW_HMAC_KEY` is set: ids that would come from the text are derived from the keyed hash, never from a plain digest. Without a key, a document with neither gets a random id per run (re-ingesting it is not idempotent), and ids never follow the content: the same file name and chunk position give the same id even if the text changed, so give each version of a document its own `source_version`. A document without an explicit version gets the label `h:<12 hex>` derived from that keyed hash, or `unversioned` without a key: set `source_version()` or `CTXFLOW_SOURCE_VERSION` to version your documents. Set it **when you index** and keep it in the chunk metadata, so the retriever can return it.
+`source_hash` is what lets ctxflow tell whether the agent was working with stale context (contract C6). With a key, the SDK uses a `source_hash` it finds in metadata only if it carries your key id; any other value (for example a plain sha256 from an earlier run without a key) is recomputed from the document. Hash the **original file bytes** with `ctxflow_otel.source_hash`, in the ingestion pipeline and anywhere you set it by hand, **with the same key (or no key) and the same mode** everywhere: if you hash something else (the parsed text, the chunk) or use another key, every item will look `stale · hash_mismatch`. The ingestion extras do it for you (`source_hash` on `ingest.parse`, `ingest.chunk`, `ingest.embed`, `ingest.upsert` and in the chunk metadata; with custody only with a key). **Stable ids.** Chunk ids (with `CTXFLOW_DETERMINISTIC_IDS=on`) and source ids stay the same across runs when the document has a filename or a document id (`CTXFLOW_SOURCE_ROOT`, `ctxflow.source_id`, `id_`) or when a `source_hash` exists (a key, or `off`): ids that would come from the text are derived from that hash (with custody only from the keyed one, never from a plain digest). With custody and without a key, a document with neither gets a random id per run (re-ingesting it is not idempotent), and ids never follow the content: the same file name and chunk position give the same id even if the text changed, so give each version of a document its own `source_version`. A document without an explicit version gets a label derived from that hash (`k:<key id>:<12 hex>` with a key, `h:<12 hex>` without), or `unversioned` with custody and no key: set `source_version()` or `CTXFLOW_SOURCE_VERSION` to version your documents. Set it **when you index** and keep it in the chunk metadata, so the retriever can return it.
 
 Without `ctxflow.source_hash` every retrieved item shows C6 as `unknown` with reason `no_item_hash` ("needs `ctxflow.source_hash` in the document metadata, or an index observer that declares it"), even if the source observer runs. Two ways to provide it:
 
@@ -179,30 +189,30 @@ Using LangChain or LlamaIndex? With the OpenInference instrumentation (`openinfe
 
 <a id="custody"></a>
 
-> **Usage analytics in the SDK needs nothing here** (see [Usage analytics in the SDK](#usage-sdk)). Only for third-party instrumentation scored by the **collector** (see [Usage analytics for third-party instrumentation](#usage-collector)) or by the worker route, set `CTXFLOW_CUSTODY=collector` **in the app**. Values: `on` (default) or `collector` (`off` still works as an old name of `collector`). Any other value is an error: `init()` raises `ValueError` and stops the app, while with `ctxflow-instrument` the app starts **without telemetry** and the error is only in its log, so look there if no data arrives. With `on` the SDK removes the text before it leaves the process (safe default), so the worker receives only lengths and hashes, evaluates nothing, and `used` and `assessed` stay at 0. With `collector` the SDK leaves the text to **your own** collector, which removes it per dialect before the core: the core never receives it (the SDK logs a warning as a reminder). Set it only when the app exports to your collector, in a private network. **Fail-closed:** if the app's exporter carries a ctxflow API key (`Bearer ctx_...` in `OTEL_EXPORTER_OTLP_HEADERS`) or points at a `*.ctxflow.sh` host, the SDK ignores `collector`, keeps removing the text and logs an error; any other public host only gets a warning (your collector may have a public name). The worker logs a warning (at most one every 5 minutes) when spans arrive without text, `/healthz` shows `content_stripped`, and for each such turn the worker emits a `ctxflow.usage` span with `ctxflow.usage.not_evaluated=no_text` (no text, no scores): the core counts those turns apart on the Usage signal (S7) and shows one line with a link here. They never count as assessed or used.
+> **Custody in topology A.** With the default (`CTXFLOW_CUSTODY=off` in the app, the default collector config) the text passes the collector to the core, and the SDK and the collector score usage (the SDK one first; the collector skips a trace already scored). For custody in your network, run the collector with the custody config (below) and set `CTXFLOW_CUSTODY=collector` **in the app**: the SDK leaves the text to **your own** collector, which removes it per dialect before the core (the SDK logs a warning as a reminder). Set it only when the app exports to your collector, in a private network, and prefer `collector` over `off` with the custody config (with `off` the collector still pseudonymizes every id and keeps no unkeyed hash, but without a key in the app it has to drop the source and chunk text hashes it cannot recompute). For custody in the app itself use `on`. Values: `off` (default), `on`, `collector`. Any other value is an error: `init()` raises `ValueError` and stops the app, while with `ctxflow-instrument` the app starts **without telemetry** and the error is only in its log, so look there if no data arrives. **Fail-closed:** with `collector`, if the app's exporter carries a ctxflow API key (`Bearer ctx_...` in `OTEL_EXPORTER_OTLP_HEADERS`) or points at a `*.ctxflow.sh` host, the SDK ignores `collector`, removes the text itself (mode `on`) and logs an error; any other public host only gets a warning (your collector may have a public name). With the worker route, the worker needs the text: with `on` it receives only lengths and hashes, evaluates nothing, and `used` and `assessed` stay at 0. The worker logs a warning (at most one every 5 minutes) when spans arrive without text, `/healthz` shows `content_stripped`, and for each such turn the worker emits a `ctxflow.usage` span with `ctxflow.usage.not_evaluated=no_text` (no text, no scores): the core counts those turns apart on the Usage signal (S7) and shows one line with a link here. They never count as assessed or used.
 
 <a id="usage-collector"></a>
 
 ### Usage analytics for third-party instrumentation (collector)
 
-If the app is instrumented by someone else's library (OpenInference for LangChain or LlamaIndex, OTel GenAI, OpenLLMetry) and does **not** run the ctxflow SDK, the collector scores usage (signal S7) for you. The `usage` processor of the gateway config groups the spans of each trace, takes the answer and the retrieved items out of the same attributes the SDK reads, computes the same score (`lexical-overlap-v1`, same threshold, same shared conformance vectors) and emits the `ctxflow.usage` span (ids, scores, flags). Then the custody chain removes the text, so the core never receives it. Nothing to install: the processor is in the image and in `make collector`, and the gateway config already lists it before the custody chain.
+If the app is instrumented by someone else's library (OpenInference for LangChain or LlamaIndex, OTel GenAI, OpenLLMetry) and does **not** run the ctxflow SDK, the collector scores usage (signal S7) for you. The `usage` processor of the gateway config groups the spans of each trace, takes the answer and the retrieved items out of the same attributes the SDK reads, computes the same score (`lexical-overlap-v1`, same threshold, same shared conformance vectors) and emits the `ctxflow.usage` span (ids, scores, flags). With the custody config the custody chain then removes the text, so the core never receives it. Nothing to install: the processor is in the image and in `make collector`, and both configs list it (the custody config before the custody chain).
 
-- **Set in the app:** `CTXFLOW_CUSTODY=collector` if the app runs the ctxflow SDK for identity only (see the box above); with no SDK, nothing. Point the app's OTLP exporter at the collector (`http://collector:4318`). The app must send the text: if something strips it before the collector, the turn is reported as not evaluated (`no_text`), never as scored.
+- **Set in the app:** with the custody config, `CTXFLOW_CUSTODY=collector` if the app runs the ctxflow SDK for identity only (see the box above); with no SDK, nothing. Point the app's OTLP exporter at the collector (`http://collector:4318`). The app must send the text: if something strips it before the collector, the turn is reported as not evaluated (`no_text`), never as scored.
 - **Skipped when the SDK already scored it:** a trace that carries a `ctxflow.usage` span is not scored again. Apps with the ctxflow SDK need nothing here.
-- **Chunk ids are pseudonyms:** the collector replaces every document id by its HMAC under `CTXFLOW_HMAC_KEY` (the same value the SDK sends) in the spans and in the usage span; no raw id leaves it, and without a key no usage span is emitted.
-- **Not computed here:** the per-item ID and hash of the read side (`ctxflow.retrieval.item_ids`, `item_hashes`) come from the SDK. The collector never computes the HMAC hash of an item, so third-party spans give usage (S7) but no hash join for the index.
+- **Chunk ids:** with the default config they leave as stored (`usage.ids: plain`). With the custody config the collector replaces every document id by its HMAC under `CTXFLOW_HMAC_KEY` (the same value the SDK sends) in the spans and in the usage span; no raw id leaves it, and without a key no usage span is emitted.
+- **Not created here:** the per-item ID and hash of the read side (`ctxflow.retrieval.item_ids`, `item_hashes`) come from the SDK. The custody config re-keys an `item_hashes` the SDK sent (recomputed from the item text still on the span), but never creates one, so third-party spans give usage (S7) but no hash join for the index.
 - **When the score arrives:** after the root span ended and the trace was quiet for `settle` (8 s), or after `idle_timeout` (30 s) without a root (the turn is then marked incomplete). Memory is bounded (`max_traces`, `max_bytes`, `max_trace_bytes`, `ttl`); a trace evicted for size is never scored, and a turn that hit the per-trace limit is marked incomplete. Set `usage.enabled: false` in `config.gateway.yaml` to turn it off, or `usage.threshold` to change the cut (default 0.2).
 - **Worker route:** `config.worker.yaml` turns `usage` off (the worker scores), so a trace is never scored twice.
 
 ### Run the collector
 
-The collector reads three variables:
+Two configs: the **default** (`/etc/ctxflow/config.yaml`, `config.gateway.yaml`) passes the text to the core; the **custody config** adds `/etc/ctxflow/custody.yaml` (`generated/custody.yaml` in the repository) and removes the text and raw ids in your network. The collector reads these variables:
 
 | Variable | Meaning |
 |---|---|
 | `CTXFLOW_CORE_ENDPOINT` | Core base URL, for example `https://core.example.com` (use https outside local tests, see section 5) |
 | `CTXFLOW_API_KEY` | Project API key. Sent as `Authorization: Bearer <key>` |
-| `CTXFLOW_HMAC_KEY` | Custody key, at least 32 bytes. The collector does not start without it. Create one with `openssl rand -hex 32` |
+| `CTXFLOW_HMAC_KEY` | Custody config only. Custody key, at least 32 bytes; the custody config does not start without it. Create one with `openssl rand -hex 32` |
 
 Ports: `4317` OTLP gRPC, `4318` OTLP HTTP, `13133` health check. The collector has no auth or TLS on these ports: run it in a private network.
 
@@ -215,8 +225,19 @@ docker run -d --name ctxflow-collector --memory 512m \
   -p 4317:4317 -p 4318:4318 -p 13133:13133 \
   -e CTXFLOW_CORE_ENDPOINT=https://core.example.com \
   -e CTXFLOW_API_KEY=API_KEY \
-  -e CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)" \
   ghcr.io/oscarrollo/ctxflow-collector:0.2.0
+```
+
+Custody config: add the key and both config files after the image name:
+
+```sh
+docker run -d --name ctxflow-collector --memory 512m \
+  -p 4317:4317 -p 4318:4318 -p 13133:13133 \
+  -e CTXFLOW_CORE_ENDPOINT=https://core.example.com \
+  -e CTXFLOW_API_KEY=API_KEY \
+  -e CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)" \
+  ghcr.io/oscarrollo/ctxflow-collector:0.2.0 \
+  --config=/etc/ctxflow/config.yaml --config=/etc/ctxflow/custody.yaml
 ```
 
 Alternative, without GHCR: build the images once from a checkout of this repository (the build runs Go inside Docker, you need no Go) and give them the same names, so the commands and the compose file work unchanged:
@@ -226,15 +247,17 @@ docker build -f collector/Dockerfile -t ghcr.io/oscarrollo/ctxflow-collector:0.2
 docker build -f packages/worker/Dockerfile -t ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0 .
 ```
 
-The image already holds both config files (`/etc/ctxflow/config.yaml` and `/etc/ctxflow/custody.yaml`). The image has no shell, so check that no variable is empty before `docker run`. `--memory` is needed: the memory limiter works on a percentage of the container limit.
+The image holds both config files (`/etc/ctxflow/config.yaml`, loaded by default, and `/etc/ctxflow/custody.yaml`). The image has no shell, so check that no variable is empty before `docker run`. `--memory` is needed: the memory limiter works on a percentage of the container limit.
 
-**Release binary.** The release archive holds `ctxflow-collector`, `config.gateway.yaml` and `custody.yaml`. The collector merges two config files, so pass both:
+**Release binary.** The release archive holds `ctxflow-collector`, `config.gateway.yaml` and `custody.yaml`:
 
 ```sh
 export CTXFLOW_CORE_ENDPOINT=https://core.example.com
 export CTXFLOW_API_KEY=API_KEY
-export CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"
-./ctxflow-collector --config config.gateway.yaml --config custody.yaml
+./ctxflow-collector --config config.gateway.yaml
+# custody config: the collector merges two config files, so pass both
+# export CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"
+# ./ctxflow-collector --config config.gateway.yaml --config custody.yaml
 ```
 
 (Source: `collector/config.gateway.yaml` and `collector/generated/custody.yaml` in the repository.) Check it is up (it takes a few seconds):
@@ -247,7 +270,7 @@ curl -s localhost:13133   # {"status":"Server available", ...}
 
 ### Optional: run the edge worker next to the collector
 
-The worker (`ctxflow-edge-worker usage`) scores, inside your network, whether the agent used the context items it retrieved. Its `ctxflow.usage` spans are signal **S7**: without it the core shows no "used" figures and no `context_ignored` omissions. The collector sends it a copy of the traces **with text**; the worker emits only ids and scores (`ctxflow.usage`), and the text never goes to ctxflow. The collector sends the core the usual copy without text. This is optional: without the worker config the collector works as above.
+The worker (`ctxflow-edge-worker usage`) scores, inside your network, whether the agent used the context items it retrieved. Its `ctxflow.usage` spans are signal **S7**: without it the core shows no "used" figures and no `context_ignored` omissions. The collector sends it a copy of the traces **with text**; the worker emits only ids and scores (`ctxflow.usage`). With the custody config the text never goes to ctxflow: the collector sends the core the usual copy without text. This is optional: without the worker config the collector works as above.
 
 Both run on one private network, with the worker **not published** (it receives raw prompts and documents and has no authentication). Save this as `docker-compose.yml` (it is `examples/compose/docker-compose.yml` of the repository, which also documents an optional `build:` for repository checkouts) and set `CTXFLOW_TAG` to use another image tag (default `0.2.0`):
 
@@ -255,11 +278,12 @@ Both run on one private network, with the worker **not published** (it receives 
 services:
   collector:
     image: ghcr.io/oscarrollo/ctxflow-collector:${CTXFLOW_TAG:-0.2.0}
-    command: [--config=/etc/ctxflow/config.yaml, --config=/etc/ctxflow/custody.yaml, --config=/etc/ctxflow/worker.yaml]
+    # Custody config: add --config=/etc/ctxflow/custody.yaml after config.yaml and set CTXFLOW_HMAC_KEY.
+    command: [--config=/etc/ctxflow/config.yaml, --config=/etc/ctxflow/worker.yaml]
     environment:
       CTXFLOW_CORE_ENDPOINT: ${CTXFLOW_CORE_ENDPOINT:?set the core URL}
       CTXFLOW_API_KEY: ${CTXFLOW_API_KEY:?set the project key}
-      CTXFLOW_HMAC_KEY: ${CTXFLOW_HMAC_KEY:?set a key of at least 32 bytes}
+      # CTXFLOW_HMAC_KEY: ${CTXFLOW_HMAC_KEY:?set a key of at least 32 bytes}   # custody config only
       CTXFLOW_WORKER_ENDPOINT: http://worker:4319
     ports: ["127.0.0.1:4317:4317", "127.0.0.1:4318:4318", "127.0.0.1:13133:13133"]
     mem_limit: 512m
@@ -275,11 +299,10 @@ services:
 
 ```sh
 export CTXFLOW_CORE_ENDPOINT=https://core.example.com CTXFLOW_API_KEY=API_KEY
-export CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"
 docker compose up -d
 ```
 
-The collector starts with a third config file (`--config=/etc/ctxflow/worker.yaml`). Apps send to `http://localhost:4318` (same host) or to the host name of the collector. Remember `CTXFLOW_CUSTODY=collector` in the app (box above).
+The collector starts with a third config file (`--config=/etc/ctxflow/worker.yaml`). Apps send to `http://localhost:4318` (same host) or to the host name of the collector. The app must send the text: leave `CTXFLOW_CUSTODY` at `off` (default config) or set `collector` (custody config), never `on` (box above).
 
 | Variable | Where | Meaning |
 |---|---|---|
@@ -287,9 +310,9 @@ The collector starts with a third config file (`--config=/etc/ctxflow/worker.yam
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | worker | Where the `ctxflow.usage` spans go: the collector. **Needed only if the collector is not at the default `http://localhost:4318`** (for example in compose or another host: `http://collector:4318`). The worker on the host network next to the collector needs nothing |
 | `CTXFLOW_WORKER_USAGE_HOST`, `_PORT` | worker | Receiver address, default `127.0.0.1:4319`. Other worker settings: see the README |
 
-Without Docker (binary): `./ctxflow-collector --config config.gateway.yaml --config custody.yaml --config config.worker.yaml` and `ctxflow-edge-worker usage` on the same host.
+Without Docker (binary): `./ctxflow-collector --config config.gateway.yaml --config config.worker.yaml` (custody config: add `--config custody.yaml` after the first file) and `ctxflow-edge-worker usage` on the same host.
 
-**When does data appear?** The worker waits about 8 s of quiet (`CTXFLOW_WORKER_USAGE_SETTLE_S`) after the last span of a turn before it scores it, then the `ctxflow.usage` span goes through the collector and the core normalizer processes it: expect roughly 10 to 30 s after the agent ends before `used` and omissions show up. The turn itself (without usage) shows earlier. `curl` the worker `/healthz` from inside the network (`docker compose exec worker python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:4319/healthz').read().decode())"`): `spans_received` and `evaluated` grow, and `content_stripped` or `not_evaluated` greater than 0 means the SDK removed the text (custody on).
+**When does data appear?** The worker waits about 8 s of quiet (`CTXFLOW_WORKER_USAGE_SETTLE_S`) after the last span of a turn before it scores it, then the `ctxflow.usage` span goes through the collector and the core normalizer processes it: expect roughly 10 to 30 s after the agent ends before `used` and omissions show up. The turn itself (without usage) shows earlier. `curl` the worker `/healthz` from inside the network (`docker compose exec worker python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:4319/healthz').read().decode())"`): `spans_received` and `evaluated` grow, and `content_stripped` or `not_evaluated` greater than 0 means the SDK removed the text (`CTXFLOW_CUSTODY=on`).
 
 If the worker is down or slow, the collector drops the text copies after a short retry (10 s) and logs it; spans to the core keep flowing unchanged.
 
@@ -301,7 +324,7 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318   # the collector; the 
 python agent.py   # or rag_agent.py
 ```
 
-With the worker route, add `export CTXFLOW_CUSTODY=collector` to the app (box above). No API key in the app: the collector adds it. Optional: `CTXFLOW_HMAC_KEY` in the app (use the same value as the collector) gives equal HMACs from both layers.
+With the custody config, add `export CTXFLOW_CUSTODY=collector` to the app (box above). No API key in the app: the collector adds it. Optional: `CTXFLOW_HMAC_KEY` in the app (use the same value as the collector) gives equal hashes from both layers.
 
 ## 4B. Topology B: SDK → core directly
 
@@ -311,11 +334,10 @@ No collector. The key is in the app environment, as an OTLP header (spaces are U
 export OTEL_SERVICE_NAME=my-agent
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://core.example.com
 export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20API_KEY"
-export CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"   # keyed hash of each content value and of every chunk id; needed for usage and lineage
 python agent.py
 ```
 
-Leave `CTXFLOW_CUSTODY` at its default (`on`): the SDK is the only place where content is removed. In topology A with the worker you set `CTXFLOW_CUSTODY=collector` on purpose (see the box in section 4A); without the worker, leave it on.
+The text goes to the core (default `CTXFLOW_CUSTODY=off`). For custody, the SDK is the only place where content can be removed: `export CTXFLOW_CUSTODY=on CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"` (the key is needed for chunk ids, usage and lineage). Never set `collector` here: there is no collector to remove the text (the SDK detects a ctxflow endpoint and applies `on`).
 
 <a id="observers"></a>
 
@@ -524,10 +546,10 @@ YAML
 
 ```sh
 CTXFLOW_CORE_ENDPOINT=https://localhost:3443 \
-  ./ctxflow-collector --config config.gateway.yaml --config custody.yaml --config config.local.yaml
+  ./ctxflow-collector --config config.gateway.yaml --config config.local.yaml
 ```
 
-With Docker, mount the file and pass the three config paths (a core on your host is `host.docker.internal`; on Linux add `--add-host=host.docker.internal:host-gateway`):
+With the custody config, put `--config custody.yaml` before the local file. With Docker, mount the file and pass the config paths (a core on your host is `host.docker.internal`; on Linux add `--add-host=host.docker.internal:host-gateway`):
 
 ```sh
 docker run -d --name ctxflow-collector --memory 512m \
@@ -536,9 +558,8 @@ docker run -d --name ctxflow-collector --memory 512m \
   -v "$PWD/config.local.yaml:/etc/ctxflow/config.local.yaml:ro" \
   -e CTXFLOW_CORE_ENDPOINT=https://host.docker.internal:3443 \
   -e CTXFLOW_API_KEY=API_KEY \
-  -e CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)" \
   ghcr.io/oscarrollo/ctxflow-collector:0.2.0 \
-  --config=/etc/ctxflow/config.yaml --config=/etc/ctxflow/custody.yaml --config=/etc/ctxflow/config.local.yaml
+  --config=/etc/ctxflow/config.yaml --config=/etc/ctxflow/config.local.yaml
 ```
 
 ### Networking: reach the core from the container
@@ -576,11 +597,11 @@ Troubleshooting:
 | Symptom | Cause |
 |---|---|
 | Agent log: `401 Unauthorized` | Missing or wrong API key (topology B: the header; topology A: `CTXFLOW_API_KEY` in the collector) |
-| Collector exits at start with an error about `hmac_key` | `CTXFLOW_HMAC_KEY` empty or shorter than 32 bytes |
+| Collector exits at start with an error about `hmac_key` | Custody config with `CTXFLOW_HMAC_KEY` empty or shorter than 32 bytes (the default config needs no key) |
 | Collector log: `x509: certificate signed by unknown authority` | Self-signed core certificate; local only: use the override (section 5) |
 | Collector log: `context deadline exceeded` when exporting | The collector cannot reach the core: wrong address or network (see "Networking"). The `13133` health check stays green; `ctxflow-edge-worker check` and the compose healthcheck fail |
 | Collector log: `Permanent error` / `401` when exporting, or `ctxflow-edge-worker check` prints `rejected the API key (401)` | Revoked or wrong key in `CTXFLOW_API_KEY`. The core key list shows "Rejected ... revoked" or "wrong secret"; a key the core does not know leaves no trace there |
-| Worker `/healthz`: `not_evaluated` grows, `evaluated` stays 0, `content_stripped` > 0; the core shows "N turns not evaluated: no text" on the usage page; worker log warns "spans arrive without text" | The SDK removed the text: set `CTXFLOW_CUSTODY=collector` in the app (box in section 4A) |
+| Worker `/healthz`: `not_evaluated` grows, `evaluated` stays 0, `content_stripped` > 0; the core shows "N turns not evaluated: no text" on the usage page; worker log warns "spans arrive without text" | The SDK removed the text (`CTXFLOW_CUSTODY=on`): leave the default `off`, or set `collector` with the custody config (box in section 4A) |
 | Turn visible, but no `used` and no omissions after a minute | Same as above, or the worker is not receiving: check `spans_received` in `/healthz` and `CTXFLOW_WORKER_ENDPOINT` in the collector |
 | No spans after the script ends | Call `provider.shutdown()` (or `force_flush()`) before exit |
 

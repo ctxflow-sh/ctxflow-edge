@@ -59,7 +59,7 @@ def retrieval_span(query: str) -> list[Chunk]:
         found = retrieve(query)
         for i, chunk in enumerate(found):
             meta_keys = {sc.SOURCE_ID: chunk.source_id, sc.SOURCE_VERSION: chunk.source_version}
-            digest = ctxflow_otel.source_hash(chunk.text)  # keyed; none without CTXFLOW_HMAC_KEY
+            digest = ctxflow_otel.source_hash(chunk.text)  # HMAC with a key; None: custody, no key
             if digest is not None:
                 meta_keys[sc.SOURCE_HASH] = digest
             meta = json.dumps(meta_keys)

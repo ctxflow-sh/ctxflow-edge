@@ -3,9 +3,10 @@
 `ingest` ingests the sample corpus with the LlamaIndex extra (`init()` only) and saves the chunks
 as stored (id and text) in `--index`; `read` loads them and runs a retrieval over the first three.
 The `ingest.*` spans carry `ctxflow.chunks.ids` and `ctxflow.chunks.text_hashes`; the retrieval
-span gets `ctxflow.retrieval.item_ids` and `item_hashes` from the SDK. The hashes are HMACs under
-`CTXFLOW_HMAC_KEY`: set the SAME key in both processes and the two hashes of a chunk are equal
-(without a key there are none). Run from the repo root:
+span gets `ctxflow.retrieval.item_ids` and `item_hashes` from the SDK. With `CTXFLOW_HMAC_KEY`
+the hashes are HMACs: set the SAME key (and the same `CTXFLOW_CUSTODY`) in both processes and the
+two hashes of a chunk are equal. Without a key they are plain sha256 with the default
+`CTXFLOW_CUSTODY=off`, and there are none with custody. Run from the repo root:
 `uv run python examples/usage/ingest_and_read.py ingest --index /tmp/idx`, then `... read ...`.
 """
 
@@ -59,8 +60,9 @@ def main() -> None:
     parser.add_argument("step", choices=["ingest", "read"])
     parser.add_argument("--index", type=Path, required=True)
     args = parser.parse_args()
-    if not os.environ.get("CTXFLOW_HMAC_KEY"):
-        print("CTXFLOW_HMAC_KEY is not set: no chunk text hashes will be emitted", file=sys.stderr)
+    custody = os.environ.get("CTXFLOW_CUSTODY", "off").strip().lower() not in ("", "off")
+    if custody and not os.environ.get("CTXFLOW_HMAC_KEY"):
+        print("custody without CTXFLOW_HMAC_KEY: no chunk ids or text hashes", file=sys.stderr)
     os.environ.setdefault("CTXFLOW_DETERMINISTIC_IDS", "on")
     provider = ctxflow_otel.init()
     if args.step == "ingest":

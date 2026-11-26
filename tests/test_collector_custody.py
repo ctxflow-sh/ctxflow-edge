@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from _support import HMAC_KEY, MARKER, Collector, attr, attrs_of, kvlist_attr
 from ctxflow_otel.custody import CustodySpanExporter
+from ctxflow_otel.text import id_hash
 from ctxflow_semconv import (
     CUSTODY_HMAC_PREFIX,
     CUSTODY_LEN_PREFIX,
@@ -226,7 +227,7 @@ def test_content_copy_reaches_the_worker_and_not_the_core(
     usage = json_span(USAGE_SPAN_NAME, "00f067aa0ba902c2", usage_attrs)
     received = collector.send([rag, usage])
 
-    # Core path: custody applied, no text; the usage span (ids and scores) arrives unchanged.
+    # Core path: custody applied, no text; the usage span arrives with its (unmarked) id keyed.
     assert MARKER.encode() not in received.raw
     by_name = {s.name: s for s in received.spans}
     assert set(by_name) == {"retrieve", USAGE_SPAN_NAME}
@@ -234,7 +235,10 @@ def test_content_copy_reaches_the_worker_and_not_the_core(
     assert_redacted(core_rag, "output.value", answer)
     assert_redacted(core_rag, "retrieval.documents.0.document.content", document)
     core_usage = attrs_of(by_name[USAGE_SPAN_NAME].attributes)
-    assert core_usage == {"ctxflow.usage.chunk_ids": "doc-1", "ctxflow.usage.scores": "0.9"}
+    assert core_usage == {
+        "ctxflow.usage.chunk_ids": id_hash("doc-1", HMAC_KEY.encode()),
+        "ctxflow.usage.scores": "0.9",
+    }
 
     # Worker side: the copy with the text arrives; the usage span does not (loop guard). Wait until
     # both dumps are stable for longer than the worker batch timeout (2 s), so a late copy of the

@@ -15,7 +15,7 @@ Step-by-step with Docker compose (collector, observers, volumes): the quickstart
 
 ## Settings (environment only)
 
-Spans leave through the OpenTelemetry exporter: set `OTEL_EXPORTER_OTLP_ENDPOINT` (your collector, for example `http://collector:4318`). `CTXFLOW_HMAC_KEY` is optional, as in any ctxflow process.
+Spans leave through the OpenTelemetry exporter: set `OTEL_EXPORTER_OTLP_ENDPOINT` (your collector, for example `http://collector:4318`). The worker always exports with custody on, whatever `CTXFLOW_CUSTODY` says: set `CTXFLOW_HMAC_KEY` (the same key as the collector) or its `ctxflow.usage` spans, which carry keyed chunk ids, are not emitted.
 
 | Variable | Default | Meaning |
 |---|---|---|

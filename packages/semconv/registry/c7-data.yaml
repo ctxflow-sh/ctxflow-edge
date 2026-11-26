@@ -25,11 +25,15 @@ attributes:
   - name: DATA_RESULT_HASH
     key: ctxflow.data.result_hash
     type: string
-    brief: sha256 of the canonical result.
+    content_hash: true
+    hash_source: [output.value]
+    brief: "Hash of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim): keyed HMAC-SHA256 (`k:<key id>:<64 hex>`) under CTXFLOW_HMAC_KEY with a key, plain sha256 with CTXFLOW_CUSTODY=off and no key, not emitted with custody and no key. Compute it with `ctxflow_otel.content_hash`."
   - name: DATA_QUERY_HASH
     key: ctxflow.data.query_hash
     type: string
-    brief: sha256 of the SQL text or the request line.
+    content_hash: true
+    hash_source: [db.query.text, db.statement]
+    brief: "Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same rule as ctxflow.data.result_hash."
   - name: DATA_ROW_COUNT
     key: ctxflow.data.row_count
     type: int

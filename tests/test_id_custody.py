@@ -4,7 +4,7 @@ import json
 
 from ctxflow_otel.custody import redact_span
 from ctxflow_otel.retrieval import item_identity
-from ctxflow_otel.text import as_id, id_hash
+from ctxflow_otel.text import Hashing, as_id, id_hash
 from ctxflow_semconv import (
     CHUNKS_IDS,
     CUSTODY_IDS,
@@ -31,7 +31,7 @@ def _span(attributes: dict[str, AnyValue], events: list[Event] | None = None) ->
     )
 
 
-def test_openllmetry_event_ids_are_pseudonymized_and_the_span_is_marked() -> None:
+def test_openllmetry_event_ids_are_pseudonymized() -> None:
     """`db.query.result.id` on an event: the pseudonym with a key, nothing without one."""
     event = Event(
         "db.query.result", {"db.query.result.id": "doc-1", "db.query.result.distance": 0.1}
@@ -41,7 +41,7 @@ def test_openllmetry_event_ids_are_pseudonymized_and_the_span_is_marked() -> Non
         "db.query.result.id": id_hash("doc-1", KEY),
         "db.query.result.distance": 0.1,
     }
-    assert (with_key.attributes or {})[CUSTODY_IDS] == "hmac"
+    assert CUSTODY_IDS not in (with_key.attributes or {})  # keyed values carry the key id
     without = redact_span(_span({}, [event]), None)
     assert without.events[0].attributes == {"db.query.result.distance": 0.1}
     assert CUSTODY_IDS not in (without.attributes or {})
@@ -58,19 +58,19 @@ def test_one_id_rule_on_every_path() -> None:
     assert exported["retrieval.documents.0.document.id"] == id_hash("42", KEY)
     assert exported["retrieval.documents.1.document.id"] == id_hash(" padded ", KEY)
     assert "retrieval.documents.2.document.id" not in exported
-    identity = item_identity(attrs, KEY)
+    identity = item_identity(attrs, Hashing(KEY, custody=True))
     assert identity[RETRIEVAL_ITEM_IDS] == [id_hash("42", KEY), id_hash(" padded ", KEY), ""]
     assert as_id(True) == "" and as_id(1.5) == "" and as_id(" x ") == " x "
 
 
 def test_without_a_key_the_items_are_listed_but_not_verifiable() -> None:
-    """One entry per document, every id empty, no text hashes."""
+    """With custody: one entry per document, every id empty, no text hashes."""
     attrs: dict[str, AnyValue] = {
         "retrieval.documents.0.document.id": "a",
         "retrieval.documents.0.document.content": "text",
         "retrieval.documents.1.document.score": 0.5,
     }
-    identity = item_identity(attrs, None)
+    identity = item_identity(attrs, Hashing(None, custody=True))
     assert identity[RETRIEVAL_ITEM_IDS] == ["", ""]
     assert identity[RETRIEVAL_ITEM_VERIFIABLE] == [False, False]
     assert RETRIEVAL_ITEM_HASHES not in identity
@@ -86,8 +86,8 @@ def test_metadata_json_never_keeps_chunk_id_keys() -> None:
     assert kept == {"ctxflow.source_id": "kb/a.md"}
 
 
-def test_an_incoming_marker_is_removed_and_only_a_real_replacement_sets_it() -> None:
-    """A span that claims `ctxflow.custody.ids` without keyed ids does not keep the claim."""
+def test_an_incoming_marker_is_removed() -> None:
+    """The deprecated `ctxflow.custody.ids` marker never leaves, on the span or in metadata."""
     forged = _span({CUSTODY_IDS: "hmac", "retrieval.documents.0.document.id": "raw"})
     unkeyed = redact_span(forged, None).attributes or {}
     assert CUSTODY_IDS not in unkeyed and "retrieval.documents.0.document.id" not in unkeyed

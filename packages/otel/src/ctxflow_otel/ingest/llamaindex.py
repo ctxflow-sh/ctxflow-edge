@@ -45,7 +45,8 @@ metadata) is consulted when the chunk has no metadata of its own (`include_metad
 `source_version()` (context manager), else `CTXFLOW_SOURCE_VERSION`, else `h:<12 hex>` of the
 content hash (one-time warning; content-derived, not a corpus version, and it can differ between
 levels). `source_hash`: metadata, else the HMAC of the document text (level 0) or of the chunk
-texts (level 1). The hashes are HMACs with `CTXFLOW_HMAC_KEY`, and absent without a key.
+texts (level 1). The hashes follow `source_hash`: HMACs with `CTXFLOW_HMAC_KEY`; without a key
+plain sha256 with `CTXFLOW_CUSTODY=off` (ADR-014) and absent with custody.
 C1 keys are hidden from embedding models and LLMs through the chunk's own
 `excluded_embed_metadata_keys` / `excluded_llm_metadata_keys` (copies; the user's Document is
 never mutated).
@@ -113,15 +114,19 @@ from pydantic import BaseModel, PrivateAttr
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.ingest.common import (
+    CHUNK_OWNED_KEYS,
     SOURCE_ROOT_ENV,
     ChunkSource,
     chunk_id,
     chunk_metadata,
     chunk_text_hashes,
     current_source_version,
+    hash_hex,
     ingest_span,
     ingest_tracer,
     is_random_id,
+    own_label,
+    own_source_hash,
     relative_source,
     set_chunks,
     set_parse_chars,
@@ -304,8 +309,8 @@ def _doc_meta(node: BaseNode, parent: BaseNode | None) -> Mapping[str, Any]:
 def _source_id(node: BaseNode, doc_meta: Mapping[str, Any], ref: str) -> str:
     """The C1 `source_id` of a chunk (see the module docstring for the precedence)."""
     for meta in (node.metadata, doc_meta):
-        if value := meta.get(SOURCE_ID):
-            return str(value)
+        if value := own_label(meta.get(SOURCE_ID)):
+            return value
     for meta in (node.metadata, doc_meta):
         if relative := relative_source(meta.get("file_path")):
             return relative
@@ -380,7 +385,8 @@ def stamp_chunks(
     occurrence: dict[str, int] = {}
     seen_pages: dict[tuple[str, str], int] = defaultdict(int)  # per source, not per batch
     for ref, group in all_by_ref.items():
-        # Keyed (nothing about the text leaks); without a key no content digest: order decides.
+        # `source_hash` rule: keyed, or plain sha256 with custody off; with custody and no key
+        # there is no content digest and the order decides.
         page_hash[ref] = digest = source_hash("\n".join(n.get_content() for n in group)) or ""
         page_sid = _source_id(group[0], _doc_meta(group[0], parents.get(ref)), ref)
         occurrence[ref] = seen_pages[(page_sid, digest)]
@@ -394,7 +400,7 @@ def stamp_chunks(
             todo.append(node)
             continue
         ref = node.ref_doc_id or node.node_id
-        expected = _doc_meta(node, parents.get(ref)).get(SOURCE_VERSION) or version
+        expected = own_label(_doc_meta(node, parents.get(ref)).get(SOURCE_VERSION)) or version
         upgrade = deterministic and node.metadata.get(ID_MODE) != mode.value
         if upgrade or (expected and node.metadata.get(SOURCE_VERSION) != expected):
             todo.append(node)
@@ -420,11 +426,12 @@ def stamp_chunks(
                 "Set `ctxflow.source_id` in the metadata, `CTXFLOW_SOURCE_ROOT` or `id_=`",
                 ref,
             )
-        # the chunk's own value is the one stamped before (restamp): kept, so it stays the same
+        # the chunk's own value is the one stamped before (restamp): kept, so it stays the same;
+        # with the key only if this process computed it (`own_source_hash`), else recomputed
         given = (
-            group[0].metadata.get(SOURCE_HASH)
-            or prior.get(ref, {}).get(SOURCE_HASH)
-            or dmeta.get(SOURCE_HASH)
+            own_source_hash(group[0].metadata.get(SOURCE_HASH))
+            or own_source_hash(prior.get(ref, {}).get(SOURCE_HASH))
+            or own_source_hash(dmeta.get(SOURCE_HASH))
         )
         text = parent.get_content() if parent else "\n".join(n.get_content() for n in group)
         source_ids[ref], hashes[ref] = sid, str(given or source_hash(text) or "")
@@ -443,8 +450,8 @@ def stamp_chunks(
                 fresh and node.metadata.get(ID_MODE) == IdMode.DETERMINISTIC.value
             )
             node_mode = IdMode.DETERMINISTIC if det else IdMode.DEFAULT
-            carried = None if fresh else known.get(SOURCE_VERSION)
-            explicit = carried or metas[ref].get(SOURCE_VERSION) or version
+            carried = None if fresh else own_label(known.get(SOURCE_VERSION))
+            explicit = carried or own_label(metas[ref].get(SOURCE_VERSION)) or version
             if not explicit:
                 warn_unversioned(sid)
             ver = str(explicit or fallback[sid])
@@ -457,7 +464,7 @@ def stamp_chunks(
                     f"{ref}:{i}"
                     if stable
                     else (
-                        f"h:{page_hash[ref][:16]}:{occurrence[ref]}:{i}"
+                        f"h:{hash_hex(page_hash[ref])[:16]}:{occurrence[ref]}:{i}"
                         if page_hash[ref]
                         else f"o:{occurrence[ref]}:{i}"
                     )
@@ -471,7 +478,8 @@ def stamp_chunks(
 
     _rewrite_links(todo, renamed)
     for node, meta, new in plans:
-        node.metadata = {**node.metadata, **meta}
+        kept = {k: v for k, v in node.metadata.items() if k not in CHUNK_OWNED_KEYS}
+        node.metadata = {**kept, **meta}
         _hide(node, meta)
         if new is not None:
             node.id_ = new
@@ -819,7 +827,7 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
     """Read the files under `root` with `SimpleDirectoryReader`, ready for an ingestion pipeline.
 
     Each document gets `ctxflow.source_id` (path relative to `root`, POSIX separators, extension
-    kept) and `ctxflow.source_hash` (HMAC of the file bytes, with a key) in its metadata.
+    kept) and `ctxflow.source_hash` (`source_hash` of the file bytes) in its metadata.
     The source version
     is not put on the document (it would change `Document.hash` and re-embed on upserts):
     set it with `source_version()` or `CTXFLOW_SOURCE_VERSION`. The document id is the relative

@@ -2,9 +2,13 @@
 
 Each scenario is one turn, with its own stub (and collector), output files and conversation id:
 
-  path:      `collector`        app -> real ctxflow collector (gateway + custody) -> stub
-             `direct`           app -> stub (SDK custody alone, SMART 3: the default config)
-             `collector-only`   app with CTXFLOW_CUSTODY=off -> collector -> stub (collector alone)
+  path:      `collector`        app (CTXFLOW_CUSTODY=on) -> real ctxflow collector (gateway +
+                                custody config) -> stub
+             `direct`           app (CTXFLOW_CUSTODY=on) -> stub (SDK custody alone, SMART 3)
+             `collector-only`   app with CTXFLOW_CUSTODY=collector -> collector -> stub (collector
+                                alone)
+
+The default SDK mode (`off`, ADR-014) sends text on purpose, so every scenario sets the mode.
   transport: stdio | HTTP streamable (server `--http` on a free port)
   level:     0 lines (`ctxflow-instrument python client.py`) | `--init` (init() + conversation())
 
@@ -298,8 +302,7 @@ def run_scenario(
             "OTEL_BSP_SCHEDULE_DELAY": "200",
             "CTXFLOW_HMAC_KEY": key,
         }
-        if path == "collector-only":
-            env["CTXFLOW_CUSTODY"] = "off"
+        env["CTXFLOW_CUSTODY"] = "collector" if path == "collector-only" else "on"
         client = (
             [py, "client.py", "--init"]
             if init

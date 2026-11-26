@@ -7,7 +7,7 @@ import time
 
 from _support import HMAC_KEY, Collector, attr, attrs_of
 from ctxflow_otel.custody import CustodySpanExporter
-from ctxflow_otel.text import id_hash
+from ctxflow_otel.text import id_hash, keyed
 from ctxflow_otel.usage.processor import UsageProcessor
 from ctxflow_semconv import (
     CUSTODY_IDS,
@@ -30,7 +30,10 @@ RAW_IDS = ("kb/refund-policy#0", "kb/shipping#7", "kb/oi-only-reranked", "kb/gen
 
 
 def pseudonym(chunk_id: str) -> str:
-    return hmac.new(HMAC_KEY.encode(), chunk_id.encode(), hashlib.sha256).hexdigest()
+    """Independent pseudonym: `k:<key id>:` + HMAC-SHA256 of the id (ADR-014)."""
+    key = HMAC_KEY.encode()
+    kid = hmac.new(key, b"ctxflow.key-id.v1", hashlib.sha256).hexdigest()[:8]
+    return f"k:{kid}:" + hmac.new(key, chunk_id.encode(), hashlib.sha256).hexdigest()
 
 
 def span(
@@ -172,7 +175,7 @@ def test_sdk_custody_on_trace_is_hashed_exactly_once(usage_collector: Collector)
         time.sleep(0.3)
     retrieval = next(s for s in received if s.name == "retrieval" and s.trace_id.hex() == trace_id)
     attrs = attrs_of(retrieval.attributes)
-    assert attrs[CUSTODY_IDS] == "hmac"
+    assert CUSTODY_IDS not in attrs  # keyed values carry the key id; no marker (ADR-014)
     assert attrs["retrieval.documents.0.document.id"] == expected[0]
     assert attrs["retrieval.documents.1.document.id"] == expected[1]
     assert array_attrs(retrieval)[RETRIEVAL_ITEM_IDS] == expected
@@ -180,5 +183,6 @@ def test_sdk_custody_on_trace_is_hashed_exactly_once(usage_collector: Collector)
     assert array_attrs(usage)[USAGE_CHUNK_IDS] == expected
     raw = usage_collector.all_raw()
     for pseudonym_ in expected:
-        double = id_hash(str(pseudonym_), key)  # a second hashing would show up in the bytes
-        assert double is not None and double.encode() not in raw
+        # A second hashing would show up in the bytes (`id_hash` itself never hashes twice).
+        double = keyed(key, hmac.new(key, str(pseudonym_).encode(), hashlib.sha256).hexdigest())
+        assert double.encode() not in raw

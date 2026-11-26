@@ -1,12 +1,12 @@
 // Package idprocessor replaces the id of every retrieved document in the span attributes by its
 // keyed pseudonym (HMAC-SHA256 under CTXFLOW_HMAC_KEY, as the SDK does), in place, and removes it
 // when there is no key: a raw chunk id can derive from the text and never leaves the collector.
-// It is part of the custody chain of the gateway pipeline.
+// It applies the same rule to our own chunk id attributes and keeps only keyed content hashes
+// (see own.go). It is part of the custody config.
 package idprocessor
 
 import (
 	"context"
-	"regexp"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configopaque"
@@ -17,13 +17,6 @@ import (
 	"go.opentelemetry.io/collector/processor/processorhelper"
 
 	usage "github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor"
-)
-
-// IDsMarker is the span attribute (registry `CUSTODY_IDS`) the ctxflow SDK sets to the string
-// IDsMarkerHMAC when it has already replaced the ids of the span by their pseudonyms.
-const (
-	IDsMarker     = "ctxflow.custody.ids"
-	IDsMarkerHMAC = "hmac"
 )
 
 // Type is the component type: `custody_ids`.
@@ -49,44 +42,47 @@ func createTraces(ctx context.Context, set processor.Settings, cfg component.Con
 	}, processorhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}))
 }
 
-// Pseudonymize rewrites the document id attributes of spans, span events and links.
+// legacyMarkers are the span and metadata markers of earlier builds (keyed values now carry the
+// key id): never exported.
+var legacyMarkers = []string{"ctxflow.custody.ids", "ctxflow.custody.hashes"}
+
+// Pseudonymize rewrites the document and chunk id attributes and the content hashes of spans,
+// span events and links.
 func Pseudonymize(td ptrace.Traces, key []byte) {
 	rss := td.ResourceSpans()
 	for i := 0; i < rss.Len(); i++ {
-		rewrite(rss.At(i).Resource().Attributes(), key, false) // edge case: a document id in a resource attribute
+		rewrite(rss.At(i).Resource().Attributes(), key) // edge case: a document id in a resource attribute
 		sss := rss.At(i).ScopeSpans()
 		for j := 0; j < sss.Len(); j++ {
 			spans := sss.At(j).Spans()
 			for k := 0; k < spans.Len(); k++ {
 				s := spans.At(k)
-				// A span the SDK marked already carries pseudonyms: hashing again would break the
-				// joins. Its id values must still be exactly 64 lowercase hex characters, else they
-				// are dropped, so a forged marker cannot export a raw id.
-				done := marked(s.Attributes())
-				rewrite(s.Attributes(), key, done)
+				// Keyed values carry the key id (`k:<key id>:...`): they are kept as they are, so a
+				// value the SDK already keyed is never hashed again (ADR-014).
+				maps := []pcommon.Map{s.Attributes()}
 				for e := 0; e < s.Events().Len(); e++ {
-					rewrite(s.Events().At(e).Attributes(), key, done)
+					maps = append(maps, s.Events().At(e).Attributes())
 				}
 				for l := 0; l < s.Links().Len(); l++ {
-					rewrite(s.Links().At(l).Attributes(), key, done)
+					maps = append(maps, s.Links().At(l).Attributes())
+				}
+				for _, m := range maps {
+					for _, marker := range legacyMarkers { // markers of earlier builds: never exported
+						m.Remove(marker)
+					}
+				}
+				for n, m := range maps {
+					rewriteHashes(m, key, n == 0) // first: hashes use the raw texts
+					rewrite(m, key)
+					rewriteOwnIDs(m, key)
 				}
 			}
 		}
 	}
 }
 
-// marked: the span carries the SDK marker that says its ids are already pseudonyms. Only the
-// marker counts, never the shape of a value (a raw sha256 id is also 64 hex characters).
-func marked(a pcommon.Map) bool {
-	v, ok := a.Get(IDsMarker)
-	return ok && v.Type() == pcommon.ValueTypeStr && v.Str() == IDsMarkerHMAC
-}
-
-var pseudonymShape = regexp.MustCompile(`^[0-9a-f]{64}$`)
-
-// rewrite replaces the document ids of m by their pseudonyms. With done (the span is marked) the
-// values are kept only if they have the shape of a pseudonym, and are never hashed again.
-func rewrite(m pcommon.Map, key []byte, done bool) {
+// rewrite replaces the document ids of m by their pseudonyms (an id already keyed stays).
+func rewrite(m pcommon.Map, key []byte) {
 	var ids []string
 	m.Range(func(k string, _ pcommon.Value) bool {
 		if usage.IsDocumentIDKey(k) {
@@ -96,12 +92,6 @@ func rewrite(m pcommon.Map, key []byte, done bool) {
 	})
 	for _, k := range ids {
 		v, _ := m.Get(k)
-		if done {
-			if v.Type() != pcommon.ValueTypeStr || !pseudonymShape.MatchString(v.Str()) {
-				m.Remove(k)
-			}
-			continue
-		}
 		if p := usage.Pseudonym(usage.AsID(v.AsRaw()), key); p != "" {
 			m.PutStr(k, p)
 		} else {

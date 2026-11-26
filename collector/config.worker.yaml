@@ -1,9 +1,10 @@
 # Optional second traces pipeline: a CONTENT copy of the traces for the local ctxflow edge worker
-# (`ctxflow-edge-worker usage`). Load it as an extra `--config` after config.gateway.yaml and
-# custody.yaml (confmap merges the files); without it the collector has no worker route.
+# (`ctxflow-edge-worker usage`). Load it as an extra `--config` after config.gateway.yaml (and
+# generated/custody.yaml, if you use custody; confmap merges the files); without it the collector
+# has no worker route.
 #
-# ADR-006: the custody boundary is the customer network. This copy keeps the text, so it must only
-# reach the worker, on localhost or a private network, never ctxflow-core. There are NO custody
+# ADR-006 (custody mode): the custody boundary is the customer network. This copy keeps the text,
+# so it must only reach the worker, on localhost or a private network, never ctxflow-core. There are NO custody
 # processors in this pipeline on purpose, and no API key or auth header is sent to the worker.
 #
 # Env: CTXFLOW_WORKER_ENDPOINT (default http://127.0.0.1:4319). Plain http is allowed only because

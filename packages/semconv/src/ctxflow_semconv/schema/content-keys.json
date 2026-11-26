@@ -487,6 +487,16 @@
           "pattern": "exception.stacktrace",
           "regex": "^exception\\.stacktrace(?:\\..+)?$",
           "kind": "drop"
+        },
+        {
+          "pattern": "db.query.text",
+          "regex": "^db\\.query\\.text(?:\\..+)?$",
+          "kind": "drop"
+        },
+        {
+          "pattern": "db.statement",
+          "regex": "^db\\.statement(?:\\..+)?$",
+          "kind": "drop"
         }
       ]
     },
@@ -612,6 +622,7 @@
     "ctxflow.chunks.count",
     "ctxflow.chunks.text_hashes",
     "ctxflow.custody.len.status.description",
+    "ctxflow.custody.mode",
     "ctxflow.data.kind",
     "ctxflow.data.query_hash",
     "ctxflow.data.record_ids",
@@ -664,5 +675,34 @@
     "ctxflow.usage.unknown_records",
     "ctxflow.usage.used_record_ids"
   ],
-  "filterAllowedKeyPatterns": []
+  "filterAllowedKeyPatterns": [],
+  "ctxflowIdKeys": [
+    "ctxflow.chunks.ids",
+    "ctxflow.observe.chunk_id",
+    "ctxflow.retrieval.item_ids",
+    "ctxflow.usage.chunk_ids",
+    "ctxflow.usage.used_chunk_ids"
+  ],
+  "contentHashKeys": [
+    "ctxflow.action.params_hash",
+    "ctxflow.chunks.text_hashes",
+    "ctxflow.data.query_hash",
+    "ctxflow.data.result_hash",
+    "ctxflow.observe.text_hash",
+    "ctxflow.retrieval.item_hashes",
+    "ctxflow.source_hash"
+  ],
+  "contentHashSources": {
+    "ctxflow.action.params_hash": [
+      "gen_ai.tool.call.arguments",
+      "input.value"
+    ],
+    "ctxflow.data.query_hash": [
+      "db.query.text",
+      "db.statement"
+    ],
+    "ctxflow.data.result_hash": [
+      "output.value"
+    ]
+  }
 }

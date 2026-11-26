@@ -1,7 +1,8 @@
 // Package usageprocessor scores, per trace, how much of the retrieved context the answer used
 // (`lexical-overlap-v1`, signal S7) and emits the `ctxflow.usage` span. It is the collector side of
-// ADR-013 for third-party instrumentation (OpenInference, OTel GenAI): put it BEFORE the custody
-// chain, which then removes the text. It never forwards text of its own and computes no HMAC hashes.
+// ADR-013 for third-party instrumentation (OpenInference, OTel GenAI). In the custody config put it
+// BEFORE the custody chain, which then removes the text. It never forwards text of its own and
+// computes no text hashes; chunk ids leave as stored (`ids: plain`) or keyed (`ids: hmac`).
 package usageprocessor
 
 import (
@@ -25,6 +26,7 @@ func NewFactory() processor.Factory {
 func createDefaultConfig() component.Config {
 	return &Config{
 		Enabled:       true,
+		IDs:           IDsHMAC,
 		Threshold:     DefaultThreshold,
 		Settle:        8 * time.Second,
 		IdleTimeout:   30 * time.Second,
