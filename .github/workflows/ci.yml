@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       UV_PYTHON: ${{ matrix.python-version }}
+      # nltk (via llama-index) refuses hard-linked data files; uv hard-links from its cache.
+      UV_LINK_MODE: copy
     strategy:
       fail-fast: false
       matrix:
