@@ -17,18 +17,18 @@ from dataclasses import dataclass
 from typing import Final, Protocol
 
 __all__ = [
+    "KEY_ID_INPUT",
+    "LEGACY_MARKERS",
     "Digest",
     "Hashing",
     "as_id",
     "id_hash",
-    "normalize_text",
-    "plain_text_hash",
-    "text_hash",
-    "KEY_ID_INPUT",
-    "LEGACY_MARKERS",
     "is_keyed",
     "key_id",
     "keyed",
+    "normalize_text",
+    "plain_text_hash",
+    "text_hash",
 ]
 
 # Unicode `White_Space` as an explicit class: `\s` differs between regex engines (Go's is ASCII).
