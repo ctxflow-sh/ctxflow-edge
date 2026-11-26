@@ -55,6 +55,14 @@ jobs:
               print(f"{k}: {v}" + ("  <-- mismatch" if k in bad else ""))
           if bad:
               sys.exit(f"tag {tag} does not match: {', '.join(bad)}")
+          # The release date is filled in the tagged commit (docs/release-checklist.md).
+          undated = [
+              p
+              for p in ("packages/semconv/CHANGELOG.md", "packages/otel/CHANGELOG.md", "collector/CHANGELOG.md")
+              if "YYYY-MM-DD" in open(p).read()
+          ]
+          if undated:
+              sys.exit(f"CHANGELOG date placeholder YYYY-MM-DD left in: {', '.join(undated)}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"version={version}\nminor={minor}\n")
           PY
