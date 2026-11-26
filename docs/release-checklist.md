@@ -1,32 +1,61 @@
 # Release checklist
 
-For the maintainer. Agents prepare a release on a branch; **you** merge, tag and upload. `.github/workflows/release.yml` runs on the tag. Example values are for `v0.2.0`; replace them for the next release. The commands are POSIX shell: run them in `bash` (not fish).
+For the maintainer. Agents prepare a release on a branch; **you** merge and push the tag. `.github/workflows/release.yml` runs on the tag: it checks the versions, pushes the collector image to GHCR and publishes the packages to PyPI with trusted publishing (no token). Example values are for `v0.2.0`; replace them for the next release. The commands are POSIX shell: run them in `bash` (not fish).
 
 What one release publishes:
 
 | Artifact | Where | Who uploads |
 |---|---|---|
-| `ctxflow-semconv` 0.2.0 (wheel + sdist) | PyPI | you, from the workflow artifact `dist` (section 5) |
-| `ctxflow-otel` 0.2.0 (wheel + sdist), requires `ctxflow-semconv>=0.2,<0.3` | PyPI | you, same artifact |
+| `ctxflow-semconv` 0.2.0 (wheel + sdist) | PyPI | the workflow (`pypi` job), from the artifact `dist` |
+| `ctxflow-otel` 0.2.0 (wheel + sdist), requires `ctxflow-semconv>=0.2,<0.3` | PyPI | the workflow (`pypi` job), same artifact |
 | `ghcr.io/oscarrollo/ctxflow-collector`, tags `0.2.0` and `0.2`, `linux/amd64` + `linux/arm64` | GHCR | the workflow (`images` job) |
 
-There is no `latest` image tag. The workflow does not upload to PyPI and does not create a GitHub Release.
+Job order: `verify` > `dist` and `images` (in parallel) > `pypi`. PyPI is last, so a failed image never leaves the packages released alone. There is no `latest` image tag and no GitHub Release.
 
-## 0. One-time setup
+## 0. One-time setup (before the first release)
 
-- [ ] **PyPI** account with 2FA. Create an API token: scope "Entire account" for the first upload (the projects `ctxflow-semconv` and `ctxflow-otel` do not exist yet), then replace it with one token per project. Keep it only in your shell (`export UV_PUBLISH_TOKEN=pypi-...`). Never commit it, never store it as a repository secret.
-- [ ] **GitHub Actions**: repository Settings > Actions > General: actions are allowed, and "Workflow permissions" does not block the `GITHUB_TOKEN` (the `images` job asks for `packages: write` itself).
-- [ ] **GHCR visibility** (after the **first** run that pushes the image): a new package is private, and customers then need a login to pull. Profile > Packages > `ctxflow-collector` > Package settings > Danger Zone > Change visibility > **Public**. Under "Manage Actions access", the repository `ctxflow-edge` must have the **Write** role (a workflow push with `GITHUB_TOKEN` adds it; check it is there, or later pushes fail with `denied`). A public package can stay linked to the private repository; the link is only visible to you.
+### 0.1 PyPI: one pending publisher per project
+
+The projects do not exist on PyPI yet. A *pending publisher* lets this workflow create them on its first upload, without any token.
+
+1. Log in to https://pypi.org (account with 2FA). Go to Account settings > **Publishing** (https://pypi.org/manage/account/publishing/).
+2. Under "Add a new pending publisher", tab **GitHub**, fill in and click "Add":
+
+   | Field | Value |
+   |---|---|
+   | PyPI Project Name | `ctxflow-semconv` |
+   | Owner | `OscarRoLlo` |
+   | Repository name | `ctxflow-edge` |
+   | Workflow name | `release.yml` |
+   | Environment name | `pypi` |
+
+3. Repeat with PyPI Project Name `ctxflow-otel` (all other fields the same).
+4. Both appear under "Pending publishers". A pending publisher does not reserve the name: someone else can still take it until the first upload.
+
+After the first release the two entries move to each project (Manage > Publishing) as normal trusted publishers. Nothing else to do.
+
+### 0.2 GitHub: environment `pypi`
+
+Repository `ctxflow-edge` > Settings > Environments > **New environment**, name `pypi` (exactly the name in the pending publishers), then:
+
+- **Deployment branches and tags**: "Selected branches and tags" > Add deployment branch or tag rule > Ref type **Tag**, pattern `v*`. Only release tags can then publish.
+- **Required reviewers** (optional, recommended for the first release): add yourself. The `pypi` job then waits on the run page ("Review deployments" > Approve) until you approve, so you can check the image first.
+- No secrets in the environment: trusted publishing needs none.
+
+### 0.3 GitHub Actions and GHCR
+
+- [ ] Settings > Actions > General: actions are allowed, and "Workflow permissions" does not block the `GITHUB_TOKEN` (the jobs ask for `packages: write` and `id-token: write` themselves).
+- [ ] **GHCR visibility** is set after the first image push (section 4): a new package is private, and customers then need a login to pull.
 - [ ] Optional: a TestPyPI account and token for a rehearsal (`make publish-test`, see the README).
 
 ## 1. Which branch is tagged
 
-Releases are tagged on **`main`**. Work lands on `integration/f1` through pull requests; `integration/f1` reaches `main` through one pull request per release (as with #37 and #39). CI (`ci.yml`) runs on that pull request and again on the push to `main`. Do not tag `integration/f1` or a feature branch: `release.yml` does not check the branch, so you are the check.
+Releases are tagged on **`main`**. Work lands on `integration/f1` through pull requests; `integration/f1` reaches `main` through one pull request per release (as with #37 and #39). CI (`ci.yml`) runs on that pull request and again on the push to `main`. Do not tag `integration/f1` or a feature branch: `verify` fails when the tagged commit is not on `origin/main`.
 
 ## 2. Pre-flight (on the release pull request, then on `main`)
 
 - [ ] The release branch (`chore/release-0.2.0`) is merged into `integration/f1`, and the pull request `integration/f1` > `main` is open with **CI green** (jobs `gates` 3.12 and 3.13, `collector`, `quality`, `collector-image`).
-- [ ] Versions agree (the `verify` job checks the same thing after you tag):
+- [ ] Versions agree (`verify` checks the same thing after you tag):
 
   ```sh
   grep -n '^version' packages/semconv/pyproject.toml packages/otel/pyproject.toml   # 0.2.0, 0.2.0
@@ -45,7 +74,7 @@ Releases are tagged on **`main`**. Work lands on `integration/f1` through pull r
   git commit -am "CHANGELOGs: 0.2.0 released $DATE"
   ```
 
-  The sdists ship the CHANGELOG as it is in the tagged commit, so do this before the tag.
+  The sdists ship the CHANGELOG as it is in the tagged commit, so do this before the tag. `verify` fails while any of the three still has `YYYY-MM-DD`.
 - [ ] Local gates on the commit you will tag (clean checkout):
 
   ```sh
@@ -56,7 +85,8 @@ Releases are tagged on **`main`**. Work lands on `integration/f1` through pull r
   ```
 
 - [ ] **Core and semconv.** Since ADR-015 the core ignores `ctxflow.*` keys it does not know (it counts them on Data received), so the SDK can be released before the core syncs the 0.2.0 semconv. This is **not blocking**; the sync is a post-release step (section 6).
-- [ ] **docs.ctxflow.sh resolves.** The PyPI pages link to `https://ctxflow.sh`, `https://docs.ctxflow.sh` and `https://docs.ctxflow.sh/reference/changelogs/`. PyPI metadata cannot change after the upload, so publish the docs site (Cloudflare Pages, custom domain `docs.ctxflow.sh`) before or right after the upload.
+- [ ] **docs.ctxflow.sh resolves.** The PyPI pages link to `https://ctxflow.sh`, `https://docs.ctxflow.sh` and `https://docs.ctxflow.sh/reference/changelogs/`, and PyPI metadata cannot change after the upload: `curl -sI https://docs.ctxflow.sh/reference/changelogs/` answers 200.
+- [ ] Section 0 is done (pending publishers, environment `pypi`).
 
 ## 3. Tag
 
@@ -76,26 +106,36 @@ gh run list --workflow release.yml -L 1
 gh run watch <run-id> --exit-status
 ```
 
-- [ ] `verify`: the tag is `vMAJOR.MINOR.PATCH` and equals the `ctxflow-semconv` version and `dist.version` of the collector; `ctxflow-otel` has the same MAJOR.MINOR. A mismatch stops the run before anything is pushed: fix it, delete the tag (section 7) and tag again.
-- [ ] `dist` (about 1 min): green, artifact `dist` with 4 files.
-- [ ] `Push ctxflow-collector to GHCR` (amd64 + arm64, about 10-30 min): green. The Go build cross-compiles; QEMU only runs the final distroless stage.
-- [ ] GHCR shows tags `0.2.0` and `0.2`. First release: set the package to **Public** now (section 0).
+- [ ] `verify` (seconds): the tagged commit is on `origin/main`; the tag is `vMAJOR.MINOR.PATCH` and equals the `ctxflow-semconv` version and `dist.version` of the collector; `ctxflow-otel` has the same MAJOR.MINOR; no CHANGELOG has `YYYY-MM-DD`.
+- [ ] `dist` (about 1 min): artifact `dist` with 4 files.
+- [ ] `Push ctxflow-collector to GHCR` (amd64 + arm64, about 10-30 min). GHCR shows tags `0.2.0` and `0.2`.
+- [ ] **First release only: make the image public now.** Profile > Packages > `ctxflow-collector` > Package settings > Danger Zone > Change visibility > **Public**. Under "Manage Actions access" the repository `ctxflow-edge` must have the **Write** role (the first workflow push adds it; without it later pushes fail with `denied`). The package stays linked to the private repository (OCI label `source`); only you see that link. With a required reviewer on `pypi`, do this before you approve.
+- [ ] `Publish to PyPI (trusted publishing)`: with a required reviewer, approve it ("Review deployments" > `pypi` > Approve). The job uploads the 4 files; https://pypi.org/project/ctxflow-semconv/0.2.0/ and https://pypi.org/project/ctxflow-otel/0.2.0/ exist.
 
-## 5. Upload to PyPI
+## 5. If a step fails
 
-From the artifact the workflow built from the tag (not from a local build):
+| Failing job | What happened | What to do |
+|---|---|---|
+| `verify`: "not on origin/main" | You tagged a commit that is not on `main` | Delete the tag (section 7), tag the right commit of `main` |
+| `verify`: "does not match" | A version differs from the tag | Delete the tag, fix the version on `main` (pull request), tag again |
+| `verify`: "YYYY-MM-DD left in" | CHANGELOG dates not filled | Delete the tag, fill the dates (section 2) on `main`, tag again |
+| `dist` | `make build` or `twine check` failed; nothing was published | Read the log, fix on `main`, delete the tag, tag again |
+| `images` | Build or push failed; PyPI did not run | Transient (network, registry): "Re-run failed jobs"; `pypi` runs after it. `denied`: check "Manage Actions access" (section 4). A real build error: delete the tag, fix on `main`, tag again (a multi-arch push is one manifest: nothing was tagged `0.2.0` yet) |
+| `pypi`: `invalid-publisher` | The OIDC claims do not match a pending publisher | Compare the fields of section 0.1 with the error message (owner, repository, `release.yml`, environment `pypi`), fix them on pypi.org, then "Re-run failed jobs". Nothing was uploaded |
+| `pypi`: environment protection | The tag does not match the rule `v*`, or nobody approved | Fix the rule in Settings > Environments > `pypi`, re-run; or approve |
+| `pypi`: failed halfway | Some files are on PyPI, others not | "Re-run failed jobs": `skip-existing` skips the files already there |
+| `pypi` keeps failing | Trusted publishing does not work | Fallback by hand with a token (below) |
+
+Fallback upload by hand, from the artifact the workflow built (needs a PyPI API token, scope "Entire account" for a project that does not exist yet; keep it only in your shell):
 
 ```sh
 rm -rf dist-v0.2.0 && gh run download <run-id> -n dist -D dist-v0.2.0
-ls dist-v0.2.0                                 # 4 files, all 0.2.0
-uvx twine==7.0.0 check dist-v0.2.0/*
-export UV_PUBLISH_TOKEN=pypi-...               # PyPI token (section 0)
-uv publish dist-v0.2.0/ctxflow_semconv-0.2.0*  # semconv first: ctxflow-otel depends on it
-uv publish dist-v0.2.0/ctxflow_otel-0.2.0*
+ls dist-v0.2.0                                     # 4 files, all 0.2.0
+export UV_PUBLISH_TOKEN=pypi-...
+uv publish --check-url https://pypi.org/simple/ dist-v0.2.0/ctxflow_semconv-0.2.0*   # semconv first
+uv publish --check-url https://pypi.org/simple/ dist-v0.2.0/ctxflow_otel-0.2.0*
 unset UV_PUBLISH_TOKEN
 ```
-
-A file can be uploaded **once**. If the second command fails after the first succeeded, run it again: nothing is lost. If the first fails halfway, add `--check-url https://pypi.org/simple/` to skip the files already there.
 
 ## 6. Post-release checks
 
@@ -122,7 +162,7 @@ docker inspect ghcr.io/oscarrollo/ctxflow-collector:0.2.0 --format '{{json .Conf
 
 ## 7. Rollback
 
-- **Tag before anything was published** (`verify` failed, or you stopped the run before `images` pushed):
+- **Tag before anything was published** (`verify` or `dist` failed, or you cancelled the run before `images` pushed):
 
   ```sh
   git push origin :refs/tags/v0.2.0 && git tag -d v0.2.0
