@@ -96,10 +96,7 @@ def usage_processors(config: Config, provider: TracerProvider | None = None) -> 
 
 
 def export_processor_factory() -> Callable[[SpanExporter], SpanProcessor]:
-    """Build the `export_span_processor` factory: a batch processor over `ItemIdentityExporter`.
-
-    Content, ids and hashes leave as they are (ADR-016); retrieval spans get their item identity.
-    """
+    """Build the `export_span_processor` factory: a batch processor over `ItemIdentityExporter`."""
 
     def factory(exporter: SpanExporter) -> SpanProcessor:
         return BatchSpanProcessor(ItemIdentityExporter(exporter))
