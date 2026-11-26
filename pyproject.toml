@@ -3,7 +3,7 @@ name = "ctxflow-edge"
 version = "0.0.0"
 description = "ctxflow edge: everything that runs in the customer's environment"
 requires-python = ">=3.12"
-dependencies = ["ctxflow-semconv", "ctxflow-otel", "ctxflow-edge-worker"]
+dependencies = ["ctxflow-semconv", "ctxflow-otel"]
 
 [tool.uv]
 package = false
@@ -13,12 +13,10 @@ members = ["packages/*"]
 
 [tool.uv.sources]
 ctxflow-semconv = { workspace = true }
-ctxflow-edge-worker = { workspace = true }
 ctxflow-otel = { workspace = true }
 
 [dependency-groups]
 dev = [
-    "boto3-stubs[s3]>=1.44.9",
     "ctxflow-otel[llamaindex,mcp,unstructured]",
     "jsonschema>=4.26.0",
     "mypy>=2.4.1",
@@ -31,7 +29,6 @@ dev = [
     "types-jsonschema>=4.26.0.20261006",
     "types-protobuf>=7.35.1.20260906",
     "types-pyyaml>=6.0.12.20261113",
-    "types-regex>=2026.11.19.20261122",
     "vulture>=2.16",
 ]
 # Not installed by default (it pulls torch). Local Docling verification:

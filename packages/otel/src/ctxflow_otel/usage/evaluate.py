@@ -1,6 +1,6 @@
 """Turn evaluation: pick the answer and the items of a trace's span records and score them.
 
-Pure (no I/O). The SDK processor and the edge worker both call it, and the conformance vectors in
+Pure (no I/O). The SDK processor calls it, and the conformance vectors in
 `ctxflow-semconv` (`usage-turns.json`) pin its results.
 """
 

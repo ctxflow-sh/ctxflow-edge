@@ -44,7 +44,6 @@ jobs:
               dist = re.search(r"^  version:\s*(\S+)", f.read(), re.M)
           found = {
               "packages/semconv": project_version("packages/semconv/pyproject.toml"),
-              "packages/worker": project_version("packages/worker/pyproject.toml"),
               "collector (dist.version)": dist[1] if dist else "missing",
           }
           bad = {k: v for k, v in found.items() if v != version}
@@ -89,8 +88,6 @@ jobs:
         include:
           - image: ctxflow-collector
             dockerfile: collector/Dockerfile
-          - image: ctxflow-edge-worker
-            dockerfile: packages/worker/Dockerfile
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v3
