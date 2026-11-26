@@ -43,7 +43,7 @@ def child_env(service_name: str | None = None) -> dict[str, str]:
     MCP SDK closes the child's stdin, waits 2 s and then sends SIGTERM, so spans still queued at
     that point are lost.
 
-    WARNING: this forwards secrets too (OTLP headers, `CTXFLOW_HMAC_KEY`). Use it only with
+    WARNING: this forwards secrets too (OTLP headers, the core API key). Use it only with
     servers you trust.
     """
     env = {k: v for k, v in os.environ.items() if k.startswith(_PREFIXES)}
