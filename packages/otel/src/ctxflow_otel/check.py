@@ -31,6 +31,7 @@ import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from importlib.metadata import version
 from typing import Final
 from urllib.parse import unquote
 
@@ -54,6 +55,7 @@ _SUCCESS: Final = range(200, 300)
 _EMPTY_OTLP: Final = b'{"resourceSpans":[]}'
 _HTTP_UNSUPPORTED_MEDIA_TYPE: Final = 415
 _MIN_KEY_BYTES: Final = 32
+_USER_AGENT: Final = f"ctxflow-otel/{version('ctxflow-otel')}"  # not Python-urllib: CDNs block it
 
 
 class Level(StrEnum):
@@ -218,6 +220,8 @@ def _request(
     except ValueError:
         raise urllib.error.URLError("invalid URL") from None  # never the text: it can hold a key
     sent = {**headers, "Content-Type": content_type}
+    if not any(k.lower() == "user-agent" for k in headers):
+        sent["User-Agent"] = _USER_AGENT
     if user is not None:
         url = _without_userinfo(url)
         if not any(k.lower() == "authorization" for k in headers):
