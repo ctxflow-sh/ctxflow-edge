@@ -5,29 +5,31 @@
     "`pseudonym`: with custody (`CTXFLOW_CUSTODY=on` or `collector`) every exported chunk id (`ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, `ctxflow.usage.*chunk_ids`, `retrieval.documents.N.document.id`) is the HMAC of the id under `CTXFLOW_HMAC_KEY`; without a key there is none. With `CTXFLOW_CUSTODY=off` the ids leave as the store holds them (`as_id`), with or without a key."
   ],
   "pseudonym": {
-    "algorithm": "HMAC-SHA256 under the key over the UTF-8 bytes of the id exactly as the store holds it (no normalization), as lowercase hex",
+    "algorithm": "`k:<key id>:` + HMAC-SHA256 under the key over the UTF-8 bytes of the id exactly as the store holds it (no normalization), as lowercase hex. An id that already is `k:<key id>:<64 hex>` of this key is its own pseudonym (never hashed twice).",
     "key": "ctxflow-test-hmac-key",
+    "key_id_input": "ctxflow.key-id.v1",
+    "key_id": "0317b1b4",
     "no_key_hash": null,
     "cases": [
       {
         "id": "refund-policy#0",
-        "hash": "4ef129fa95a78c6770a3d5da71310a726756b22362733893b293ca2f3f43ea84"
+        "hash": "k:0317b1b4:4ef129fa95a78c6770a3d5da71310a726756b22362733893b293ca2f3f43ea84"
       },
       {
         "id": "3f1c2b6e-0f4a-5c1d-9a52-7b9a2d7e4c10",
-        "hash": "f37c8a655454bf73f665b3fc3e255be70a78651a5a5fe5810d18d3a7dc88cf35"
+        "hash": "k:0317b1b4:f37c8a655454bf73f665b3fc3e255be70a78651a5a5fe5810d18d3a7dc88cf35"
       },
       {
         "id": "9f86d081884c7d659a2feaa0c55ad015",
-        "hash": "af6375344c0e2ba08f198b501d46870503bbc0218d7750a6544ef9a569264df7"
+        "hash": "k:0317b1b4:af6375344c0e2ba08f198b501d46870503bbc0218d7750a6544ef9a569264df7"
       },
       {
         "id": "kb/Café.md:3",
-        "hash": "04a44930c3ef1cc67834f99ab28f03fbe191d2c09c1feda21e329da5aee5e997"
+        "hash": "k:0317b1b4:04a44930c3ef1cc67834f99ab28f03fbe191d2c09c1feda21e329da5aee5e997"
       },
       {
         "id": "  spaces kept  ",
-        "hash": "927508356978dd11307df9c4d0256a2c7876555a48244d6451e28b37d9ec7b4b"
+        "hash": "k:0317b1b4:927508356978dd11307df9c4d0256a2c7876555a48244d6451e28b37d9ec7b4b"
       }
     ]
   },

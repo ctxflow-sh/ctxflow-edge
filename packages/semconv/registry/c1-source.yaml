@@ -8,12 +8,12 @@ attributes:
   - name: SOURCE_VERSION
     key: ctxflow.source_version
     type: string
-    brief: Version in which the current content of the document first appeared.
+    brief: "Version in which the current content of the document first appeared. Without an explicit version, a content-derived label: `h:<12 hex>` of a plain hash, or `k:<key id>:<12 hex>` of keyed hashes."
   - name: SOURCE_HASH
     key: ctxflow.source_hash
     type: string
     content_hash: true
-    brief: "HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the original document bytes as they are (no normalization). Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody; the custody collector drops an unkeyed one."
+    brief: "keyed HMAC-SHA256 (`k:<key id>:<64 hex>`, see KEYED_PREFIX), with the customer key CTXFLOW_HMAC_KEY, of the original document bytes as they are (no normalization). Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody; the custody collector drops an unkeyed one."
   - name: CHUNKER_VERSION
     key: ctxflow.chunker_version
     type: string
@@ -46,12 +46,12 @@ attributes:
     key: ctxflow.chunks.ids
     type: string[]
     ids: true
-    brief: "Pseudonyms of the chunks a step produced or wrote: the HMAC-SHA256 hex of each chunk id under the customer key CTXFLOW_HMAC_KEY (the id as the vector store holds it, exact bytes). The same pseudonym the read side emits. Not emitted without a key."
+    brief: "Pseudonyms of the chunks a step produced or wrote: the keyed HMAC-SHA256 (`k:<key id>:<64 hex>`) of each chunk id under the customer key CTXFLOW_HMAC_KEY (the id as the vector store holds it, exact bytes). The same pseudonym the read side emits. Not emitted without a key."
   - name: CHUNKS_TEXT_HASHES
     key: ctxflow.chunks.text_hashes
     type: string[]
     content_hash: true
-    brief: "Write-side chunk identity (ADR-013): HMAC-SHA256 hex, with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text. Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody; the custody collector drops unkeyed ones."
+    brief: "Write-side chunk identity (ADR-013): keyed HMAC-SHA256 (`k:<key id>:<64 hex>`, see KEYED_PREFIX), with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text. Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody; the custody collector drops unkeyed ones."
 values:
   - name: SKIP_REASON_UNCHANGED_HASH
     value: unchanged_hash

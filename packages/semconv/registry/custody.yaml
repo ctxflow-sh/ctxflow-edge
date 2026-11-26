@@ -1,5 +1,11 @@
 title: Custody (mode of the SDK, derived keys that replace dropped content)
 values:
+  - name: KEYED_PREFIX
+    value: "k:"
+    brief: "Prefix of every value derived with the customer key (ADR-014): `k:<key id>:<lowercase hex>`, the key id being the first 8 hex of HMAC-SHA256(key, `KEY_ID_INPUT`). Pseudonymized chunk ids, text hashes, `source_hash` and data and action hashes have 64 hex; content-derived labels (`source_version`, `source_id`) 12 hex. A value with the key id of your key is keyed with it, in any process; one without it is not."
+  - name: KEY_ID_INPUT
+    value: ctxflow.key-id.v1
+    brief: The constant whose HMAC-SHA256 under the customer key gives the key id (first 8 hex); it names the key without revealing it.
   - name: CUSTODY_HMAC_PREFIX
     value: ctxflow.custody.hmac.
     brief: Prefix of the key that holds the hex HMAC-SHA256 of a dropped content value; the rest of the key is the original key.
@@ -21,12 +27,7 @@ attributes:
     key: ctxflow.custody.ids
     type: string
     marker: true
-    brief: "Set by the SDK custody on a span whose document ids it replaced by their keyed pseudonym (value `hmac`: the HMAC-SHA256 of each id under the customer key). Applies to the attributes of the span, its events and its links. A later custody step (the collector) must leave those ids as they are and never hash them again; it pseudonymizes the ids of spans without this marker."
-  - name: CUSTODY_HASHES
-    key: ctxflow.custody.hashes
-    type: string
-    marker: true
-    brief: "Set by the SDK (any custody mode) on every span it exports when it has the customer key (value `hmac`): its content hashes (`content_hash` keys, also `ctxflow.source_hash` in document metadata) and its content-derived `h:` labels are keyed. The custody collector keeps them as they are; on a span without this marker (and without `ctxflow.custody.ids=hmac`, which implies it) it recomputes or drops them, because they may be plain sha256 (ADR-014, `CTXFLOW_CUSTODY=off` without a key). Trusted as set by the app's SDK."
+    brief: "Deprecated (ADR-014): no longer set or read. Keyed values carry their key id (`k:<key id>:<hex>`, value `KEYED_PREFIX`), which tells a later custody step they are keyed. Kept so that 0.2.x data can be read."
   - name: CUSTODY_STATUS_DESCRIPTION_LEN
     key: ctxflow.custody.len.status.description
     type: int
@@ -37,10 +38,10 @@ enums:
     members:
       - name: "OFF"
         value: "off"
-        brief: "Default. Text leaves: chunk ids as stored, hashes plain sha256 (HMAC when a key is set)."
+        brief: "Default. Text leaves: chunk ids as stored, hashes plain sha256 (keyed `k:<key id>:...` when a key is set)."
       - name: "ON"
         value: "on"
-        brief: The SDK removes the text; ids and hashes are HMAC under the customer key (ADR-006, ADR-013).
+        brief: The SDK removes the text; ids and hashes are keyed with the customer key (`k:<key id>:...`, ADR-006, ADR-013, ADR-014).
       - name: COLLECTOR
         value: collector
         brief: The ctxflow collector in the customer's network removes the text (custody config).

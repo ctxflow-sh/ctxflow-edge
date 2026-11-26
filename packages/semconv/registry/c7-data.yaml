@@ -27,7 +27,7 @@ attributes:
     type: string
     content_hash: true
     hash_source: [output.value]
-    brief: "Hash of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim): HMAC-SHA256 under CTXFLOW_HMAC_KEY with a key, plain sha256 with CTXFLOW_CUSTODY=off and no key, not emitted with custody and no key. Compute it with `ctxflow_otel.content_hash`."
+    brief: "Hash of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim): keyed HMAC-SHA256 (`k:<key id>:<64 hex>`) under CTXFLOW_HMAC_KEY with a key, plain sha256 with CTXFLOW_CUSTODY=off and no key, not emitted with custody and no key. Compute it with `ctxflow_otel.content_hash`."
   - name: DATA_QUERY_HASH
     key: ctxflow.data.query_hash
     type: string

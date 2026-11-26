@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from ctxflow_otel.ingest.common import chunk_id
-from ctxflow_otel.text import normalize_text, text_hash
+from ctxflow_otel.text import KEY_ID_INPUT, normalize_text, text_hash
 from ctxflow_otel.usage.evaluate import evaluate_records, find_root
 from ctxflow_otel.usage.extract import RawSpan, extract
 from ctxflow_otel.usage.score import DEFAULT_THRESHOLD, METHOD, score_items
@@ -723,14 +723,33 @@ TEXT_CASES: list[str] = [
 TEXT_KEY = "ctxflow-test-hmac-key"
 
 
+def _key_id(key: str) -> str:
+    """Key id of a test key: the first 8 hex of HMAC-SHA256(key, KEY_ID_INPUT) (ADR-014)."""
+    return hmac.new(key.encode(), KEY_ID_INPUT, hashlib.sha256).hexdigest()[:8]
+
+
+def _keyed(key: str, data: bytes) -> str:
+    """`k:<key id>:<hex>` of HMAC-SHA256(key, data): the recognizable keyed form."""
+    return f"k:{_key_id(key)}:{hmac.new(key.encode(), data, hashlib.sha256).hexdigest()}"
+
+
+KEYED_NOTE = (
+    "Every keyed value is `k:<key id>:<lowercase hex>` (ADR-014): `key_id` is the first 8 hex of "
+    "HMAC-SHA256(key, UTF-8 `key_id_input`), so any process recognizes a value keyed with its key."
+)
+
+
 def text_vectors() -> Json:
     """Normalized text, keyed and unkeyed hash of every text case (`null` for no text)."""
     key = TEXT_KEY.encode()
     return {
-        "algorithm": "HMAC-SHA256 under the key, over the UTF-8 bytes of the normalized text, "
-        "as lowercase hex (no tag prefix)",
+        "algorithm": "`k:<key id>:` + HMAC-SHA256 under the key, over the UTF-8 bytes of the "
+        "normalized text, as lowercase hex",
         "key": TEXT_KEY,
+        "key_id_input": KEY_ID_INPUT.decode(),
+        "key_id": _key_id(TEXT_KEY),
         "notes": [
+            KEYED_NOTE,
             "Normalization: Unicode NFC, then every run of Unicode White_Space characters "
             "(U+0009-U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029, "
             "U+202F, U+205F, U+3000) becomes one space, then trim. Case and other characters "
@@ -774,11 +793,14 @@ SOURCE_CASES: list[bytes] = [
 
 def source_vectors() -> Json:
     """Keyed and unkeyed hash of the bytes of every document case."""
-    key = TEXT_KEY.encode()
     return {
-        "algorithm": "HMAC-SHA256 under the key, over the document bytes as they are, as hex",
+        "algorithm": "`k:<key id>:` + HMAC-SHA256 under the key, over the document bytes as they "
+        "are, as lowercase hex",
         "key": TEXT_KEY,
+        "key_id_input": KEY_ID_INPUT.decode(),
+        "key_id": _key_id(TEXT_KEY),
         "notes": [
+            KEYED_NOTE,
             "`ctxflow.source_hash`: the bytes of the original document, with no normalization "
             "(text is not NFC-normalized and whitespace is kept: a changed byte is a new "
             "document). A string input is its UTF-8 bytes. The key is `CTXFLOW_HMAC_KEY` "
@@ -794,7 +816,7 @@ def source_vectors() -> Json:
         "cases": [
             {
                 "data_hex": d.hex(),
-                "hash": hmac.new(key, d, hashlib.sha256).hexdigest(),
+                "hash": _keyed(TEXT_KEY, d),
                 "unkeyed_hash": hashlib.sha256(d).hexdigest(),
             }
             for d in SOURCE_CASES
@@ -850,14 +872,18 @@ def chunk_id_vectors() -> Json:
             "leave as the store holds them (`as_id`), with or without a key.",
         ],
         "pseudonym": {
-            "algorithm": "HMAC-SHA256 under the key over the UTF-8 bytes of the id exactly as the "
-            "store holds it (no normalization), as lowercase hex",
+            "algorithm": "`k:<key id>:` + HMAC-SHA256 under the key over the UTF-8 bytes of the id "
+            "exactly as the store holds it (no normalization), as lowercase hex. An id that "
+            "already is `k:<key id>:<64 hex>` of this key is its own pseudonym (never hashed "
+            "twice).",
             "key": TEXT_KEY,
+            "key_id_input": KEY_ID_INPUT.decode(),
+            "key_id": _key_id(TEXT_KEY),
             "no_key_hash": None,
             "cases": [
                 {
                     "id": i,
-                    "hash": hmac.new(TEXT_KEY.encode(), i.encode(), hashlib.sha256).hexdigest(),
+                    "hash": _keyed(TEXT_KEY, i.encode()),
                 }
                 for i in PSEUDONYM_IDS
             ],

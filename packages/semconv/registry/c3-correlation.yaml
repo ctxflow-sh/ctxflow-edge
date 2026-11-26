@@ -85,7 +85,7 @@ templates:
     key: retrieval.documents.{i}.document.id
     type: string
     external: openinference
-    brief: "Id of the i-th retrieved document. The SDK replaces it in place by its HMAC-SHA256 under the customer key CTXFLOW_HMAC_KEY (the same pseudonym as ctxflow.retrieval.item_ids) and removes it without a key: a library id can derive from the text, so the raw id never leaves the process."
+    brief: "Id of the i-th retrieved document. The SDK replaces it in place by its keyed HMAC-SHA256 (`k:<key id>:<64 hex>`) under the customer key CTXFLOW_HMAC_KEY (the same pseudonym as ctxflow.retrieval.item_ids) and removes it without a key: a library id can derive from the text, so the raw id never leaves the process."
   - name: RETRIEVAL_DOC_SCORE_FMT
     key: retrieval.documents.{i}.document.score
     type: double
