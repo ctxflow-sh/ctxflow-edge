@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from ctxflow_semconv import (
     CONTENT_HASH_SOURCES,
     CUSTODY_APPLIED,
-    CUSTODY_IDS,
     CUSTODY_MODE,
     CustodyMode,
 )
@@ -25,7 +24,7 @@ from opentelemetry.util.types import AnyValue
 
 from ctxflow_otel.retrieval import item_identity
 from ctxflow_otel.seal import seal_span
-from ctxflow_otel.text import Hashing, is_keyed
+from ctxflow_otel.text import LEGACY_MARKERS, Hashing, is_keyed
 
 __all__ = [
     "RebuildingSpanExporter",
@@ -214,7 +213,7 @@ class TextSpanExporter(RebuildingSpanExporter):
     def rebuild(self, span: ReadableSpan, resource: Resource) -> ReadableSpan:
         """With `off`, add the item identity; recompute the data and action hashes."""
         raw = span.attributes or {}
-        attributes = {k: v for k, v in raw.items() if k != CUSTODY_IDS}
+        attributes = {k: v for k, v in raw.items() if k not in LEGACY_MARKERS}
         key = self._hashing.key
         if self.mode is CustodyMode.COLLECTOR:
             rekey_content_hashes(attributes, raw, Hashing(key, True), True)

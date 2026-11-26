@@ -40,7 +40,7 @@ from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel.config import custody_mode
 from ctxflow_otel.distro import installed
-from ctxflow_otel.text import Hashing, is_keyed
+from ctxflow_otel.text import LEGACY_MARKERS, Hashing, is_keyed
 
 __all__ = [
     "NAMESPACE",
@@ -265,7 +265,7 @@ def warn_unversioned(source_id: str) -> None:
 
 # Keys `chunk_metadata` owns: a stamp clears them when it does not set them (an inherited hash or
 # marker must not stay on the chunk).
-CHUNK_OWNED_KEYS: Final = (SOURCE_HASH,)
+CHUNK_OWNED_KEYS: Final = (SOURCE_HASH, *LEGACY_MARKERS)
 
 
 def chunk_metadata(

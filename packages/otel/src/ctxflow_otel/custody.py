@@ -13,7 +13,6 @@ from typing import Final
 
 from ctxflow_semconv import (
     CUSTODY_HMAC_PREFIX,
-    CUSTODY_IDS,
     CUSTODY_LEN_PREFIX,
     CUSTODY_STATUS_DESCRIPTION_LEN,
     FILTER_ALLOWED_KEY_PATTERNS,
@@ -36,7 +35,7 @@ from ctxflow_otel.export import (
     with_item_identity,
 )
 from ctxflow_otel.seal import seal_span
-from ctxflow_otel.text import Hashing, as_id, id_hash
+from ctxflow_otel.text import LEGACY_MARKERS, Hashing, as_id, id_hash
 
 __all__ = ["CustodySpanExporter", "redact_attributes", "redact_span"]
 
@@ -126,8 +125,8 @@ def redact_attributes(attrs: Mapping[str, AnyValue], hmac_key: bytes | None) -> 
     key_bytes = hmac_key or None
     out: dict[str, AnyValue] = {}
     for key, value in attrs.items():
-        if key == CUSTODY_IDS:
-            continue  # the deprecated marker is never exported
+        if key in LEGACY_MARKERS:
+            continue  # the deprecated markers are never exported
         if is_id_key(key):
             hashed = id_hash(as_id(value), key_bytes)
             if hashed is not None:

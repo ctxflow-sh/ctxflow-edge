@@ -25,6 +25,7 @@ __all__ = [
     "plain_text_hash",
     "text_hash",
     "KEY_ID_INPUT",
+    "LEGACY_MARKERS",
     "is_keyed",
     "key_id",
     "keyed",
@@ -78,6 +79,10 @@ def id_hash(item_id: str, key: bytes | None) -> str | None:
         key, hmac.new(key, item_id.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
     )
 
+
+# Span and metadata markers of earlier builds: keyed values now carry the key id instead, so these
+# are never exported and a chunk stamp clears them.
+LEGACY_MARKERS: Final = ("ctxflow.custody.ids", "ctxflow.custody.hashes")
 
 # Input of the key id: an HMAC of this constant under the key names the key without revealing it.
 KEY_ID_INPUT: Final = b"ctxflow.key-id.v1"

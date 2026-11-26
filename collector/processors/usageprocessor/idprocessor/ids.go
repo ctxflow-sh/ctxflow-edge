@@ -62,6 +62,10 @@ func Pseudonymize(td ptrace.Traces, key []byte) {
 				for l := 0; l < s.Links().Len(); l++ {
 					maps = append(maps, s.Links().At(l).Attributes())
 				}
+				for _, m := range maps {
+					m.Remove("ctxflow.custody.ids") // markers of earlier builds: never exported
+					m.Remove("ctxflow.custody.hashes")
+				}
 				for n, m := range maps {
 					rewriteHashes(m, key, n == 0) // first: hashes use the raw texts
 					rewrite(m, key)
