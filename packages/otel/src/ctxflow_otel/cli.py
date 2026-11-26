@@ -43,4 +43,9 @@ def otel_main(argv: list[str] | None = None) -> None:
         description="Exit code 0 if every check passed, 1 otherwise. See the ctxflow-otel README.",
     )
     parser.parse_args(argv)
-    sys.exit(run_check())
+    try:
+        code = run_check()
+    except Exception as exc:  # last line of defence: never a traceback, it can echo a secret
+        print(f"FAIL: internal error ({type(exc).__name__})")
+        code = 1
+    sys.exit(code)

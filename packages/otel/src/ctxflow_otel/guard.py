@@ -70,10 +70,19 @@ def _from_env(env: Mapping[str, str]) -> tuple[str, str]:
     return endpoint, " ".join(unquote(env.get(n, "")) for n in _HEADER_VARS)
 
 
+def _host(endpoint: str) -> str:
+    """The lowercase host of `endpoint`; `""` when there is none or the URL does not parse (its
+    text is never echoed: it can hold credentials)."""
+    try:
+        return (urlparse(endpoint).hostname or "").lower() if endpoint else ""
+    except ValueError:
+        return ""
+
+
 def targets_ctxflow(endpoint: str, headers: str) -> bool:
     """True if an exporter with this endpoint and these header values sends to ctxflow itself:
     a ctxflow API key (`Bearer ctx_...`) in the headers, or a `*.ctxflow.sh` host."""
-    host = (urlparse(endpoint).hostname or "").lower() if endpoint else ""
+    host = _host(endpoint)
     return "bearer ctx_" in headers.lower() or _is_saas(host)
 
 
@@ -89,7 +98,7 @@ def keep_custody(exporter: SpanExporter, env: Mapping[str, str] | None = None) -
     endpoint, headers = (
         inspected if inspected is not None else _from_env(os.environ if env is None else env)
     )
-    host = (urlparse(endpoint).hostname or "").lower() if endpoint else ""
+    host = _host(endpoint)
     has_key = "bearer ctx_" in headers.lower()
     if targets_ctxflow(endpoint, headers):
         _log.error(

@@ -162,7 +162,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _without_userinfo(url: str) -> str:
-    """`url` without `user:password@` (the request URL; credentials go as Basic auth)."""
+    """`url` without `user:password@` (the request URL; credentials go as Basic auth). Only for a
+    URL that already parsed."""
     parts = urllib.parse.urlsplit(url)
     return urllib.parse.urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
 
@@ -193,6 +194,7 @@ def _reason(exc: BaseException) -> str:
         (ssl.SSLError, "TLS error"),
         (FileNotFoundError, "TLS file not found"),
         (urllib.error.URLError, "invalid URL"),
+        (UnicodeError, "invalid URL"),
         (ValueError, "invalid URL or header"),
     )
     for kind, text in known:
@@ -210,12 +212,16 @@ def _request(
     `user:password@` in the URL becomes Basic auth (as the exporter's HTTP client does), unless the
     headers already carry an `Authorization`.
     """
-    parts = urllib.parse.urlsplit(url)
+    try:
+        parts = urllib.parse.urlsplit(url)
+        user, password = parts.username, parts.password
+    except ValueError:
+        raise urllib.error.URLError("invalid URL") from None  # never the text: it can hold a key
     sent = {**headers, "Content-Type": content_type}
-    if parts.username is not None:
+    if user is not None:
         url = _without_userinfo(url)
         if not any(k.lower() == "authorization" for k in headers):
-            pair = f"{unquote(parts.username)}:{unquote(parts.password or '')}"
+            pair = f"{unquote(user)}:{unquote(password or '')}"
             sent["Authorization"] = "Basic " + base64.b64encode(pair.encode()).decode("ascii")
     request = urllib.request.Request(url, data=body, method="POST", headers=sent)
     handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
@@ -261,8 +267,12 @@ def probe(
 
 
 def _redirect(found: Probe) -> str:
-    host = urllib.parse.urlsplit(urllib.parse.urljoin(found.url, found.location)).hostname
-    return f"redirect ({found.status}) to {host or 'an unknown host'} not followed"
+    """The redirect, naming only the target host (never the `Location` text)."""
+    try:
+        host = urllib.parse.urlsplit(urllib.parse.urljoin(found.url, found.location)).hostname
+    except ValueError:
+        host = None
+    return f"redirect ({found.status}) to {host or 'an invalid or unknown host'} not followed"
 
 
 def _is_core_body(body: bytes) -> bool:
@@ -352,8 +362,13 @@ def _exporter(env: Mapping[str, str], url: str, headers: Mapping[str, str]) -> R
 
 
 def _core(endpoint: str, api_key: str) -> Result:
-    parts = urllib.parse.urlsplit(endpoint)
-    url = urllib.parse.urlunsplit(parts._replace(path=parts.path.rstrip("/") + "/" + _TRACES_PATH))
+    try:
+        parts = urllib.parse.urlsplit(endpoint)
+        url = urllib.parse.urlunsplit(
+            parts._replace(path=parts.path.rstrip("/") + "/" + _TRACES_PATH)
+        )
+    except ValueError:
+        return Result(Level.FAIL, "CTXFLOW_CORE_ENDPOINT: invalid URL")
     shown = redact(url)
     found = probe(url, {"Authorization": f"Bearer {api_key}"})
     failed = _failure(found, "CTXFLOW_CORE_ENDPOINT", shown)
