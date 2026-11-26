@@ -12,9 +12,10 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 ### Changed
 
 - Notes of `text-hash.json`, `source-hash.json` and `chunk-id.json` state the rule per mode: with custody (`on`, `collector`) ids and hashes are keyed and none leaves without a key; with `off` (the default since ADR-014) ids leave as stored and hashes are plain sha256 without a key (HMAC with one).
-- `ctxflow.custody.hashes` marker (`hmac`). Registry flags `marker: true` (custody markers, never in the metadata allow-list; `ctxflow.custody.ids` now uses it) and `content_hash: true` (`ctxflow.source_hash`, `ctxflow.chunks.text_hashes`, `ctxflow.retrieval.item_hashes`, `ctxflow.observe.text_hash`). Generated `CTXFLOW_ID_KEYS` and `CONTENT_HASH_KEYS` (Python) and `ctxflowIdKeys`, `contentHashKeys` in `content-keys.json`.
+- Registry flags `marker: true` (custody markers, never in the metadata allow-list) and `content_hash: true` (`ctxflow.source_hash`, `ctxflow.chunks.text_hashes`, `ctxflow.retrieval.item_hashes`, `ctxflow.observe.text_hash`). Generated `CTXFLOW_ID_KEYS` and `CONTENT_HASH_KEYS` (Python) and `ctxflowIdKeys`, `contentHashKeys` in `content-keys.json`.
 - `ctxflow.data.query_hash`, `ctxflow.data.result_hash` and `ctxflow.action.params_hash` are `content_hash` attributes with a new registry field `hash_source` (generated `CONTENT_HASH_SOURCES`, `contentHashSources`); their briefs state the keyed rule. `db.query.text` and `db.statement` are content keys of the `otel-core` dialect.
 - `ctxflow.custody.applied` (resource marker, `collector`): set by the custody config of the ctxflow collector.
+- Keyed format (ADR-014): `KEYED_PREFIX` (`k:`) and `KEY_ID_INPUT` (`ctxflow.key-id.v1`); registry briefs give `k:<key id>:<64 hex>` for keyed ids and hashes and `k:<key id>:<12 hex>` for keyed labels. Vectors `text-hash.json`, `source-hash.json` and `chunk-id.json` (`pseudonym`) carry `key_id_input`, `key_id` and prefixed hashes. `ctxflow.custody.hashes` is removed and `ctxflow.custody.ids` is deprecated (no longer set or read).
 
 ## [0.2.0] - 2026-11-24
 

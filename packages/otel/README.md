@@ -14,8 +14,8 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # a ctxflow collector
 
 | `CTXFLOW_CUSTODY` | Text | Chunk ids | Text hashes, `source_hash` | Usage span | `CTXFLOW_HMAC_KEY` |
 |---|---|---|---|---|---|
-| `off` (default) | leaves | as stored | sha256 (HMAC with a key) | yes, without a key | optional |
-| `on` | removed in the SDK | HMAC | HMAC | only with a key | required: without it no chunk ids, hashes or usage span leave (the SDK does not warn about it yet) |
+| `off` (default) | leaves | as stored | sha256 (keyed `k:<key id>:<hex>` with a key) | yes, without a key | optional |
+| `on` | removed in the SDK | `k:<key id>:<hex>` | `k:<key id>:<hex>` | only with a key | required: without it no chunk ids, hashes or usage span leave (the SDK does not warn about it yet) |
 | `collector` | removed in your collector (custody config) | HMAC (SDK with a key, else the collector; ingestion without a key in the SDK emits no `ctxflow.chunks.ids`) | HMAC with a key (else recomputed or removed by the collector) | scored by the collector | required in the collector |
 
 Each exported span declares the mode on its resource: `ctxflow.custody.mode` (`off`, `on` or `collector`; `on` when `collector` was asked but the exporter sends to ctxflow itself).
@@ -53,7 +53,7 @@ Hashes in the ingestion sections below: a "keyed hash" is the HMAC under `CTXFLO
 Each chunk carries `ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version` and `id_mode` in its metadata, hidden from embedding models and LLMs (`excluded_*_metadata_keys` of the chunk; your Documents are not changed). Spans: `ingest.run`, `ingest.parse` (`load_documents`), `ingest.chunk`, `ingest.embed`, `ingest.upsert`; they hold ids, hashes and lengths, never text.
 
 - `source_id`: `ctxflow.source_id` metadata, else `file_path` relative to `CTXFLOW_SOURCE_ROOT`, else the document id (warning if it is random and ids are deterministic). Never an absolute path. `load_documents(root)` sets it (and `source_hash`, the HMAC of the file with `CTXFLOW_HMAC_KEY`, only with a key) for you.
-- `source_version`: `ctxflow.source_version` metadata, else `with source_version("v2"):`, else `CTXFLOW_SOURCE_VERSION`, else `h:<12 hex>` of the keyed content hash with a one-time warning, or the constant `unversioned` without a key (`CTXFLOW_HMAC_KEY`). That fallback is not a corpus version label. Set the version explicitly.
+- `source_version`: `ctxflow.source_version` metadata, else `with source_version("v2"):`, else `CTXFLOW_SOURCE_VERSION`, else the label `k:<key id>:<12 hex>` of the keyed content hash (`h:<12 hex>` of a plain one with `off`) with a one-time warning, or the constant `unversioned` without a key (`CTXFLOW_HMAC_KEY`). That fallback is not a corpus version label. Set the version explicitly.
 - `CTXFLOW_DETERMINISTIC_IDS=on`: chunk ids are `uuid5(source_id | source_version | chunker_version | ordinal)`. With a stable document id (`load_documents`, or your own `id_`) the ordinal is `<doc_id>:<i>`, the chunk position inside that document, so inserting page by page, `num_workers > 1` and re-ingesting after one page changed never collide. With a random document id the ordinal is `h:<16 hex>` of the keyed hash of the document text plus the page occurrence and position, or `o:<occurrence>:<position>` without a key (content-free: the order decides). A plain digest of the text is never used. Chained parsers join their chunker versions with `/`; the chunker version also holds the parameters that change the chunks (chunk size and overlap, `chunk_sizes`, window and buffer sizes, breakpoint threshold, embedding model name). Every relationship is rewritten, so none dangles.
 
 Limits:
@@ -83,13 +83,13 @@ Limits:
 - Chunk strategies the pipeline does not run locally (`by_page`, `by_similarity`, API chunking) get no C1 and keep the library's ids; `ingest.upsert` then has no `id_mode`.
 - Not covered: the Unstructured API (`partition_by_api`, `chunk_by_api`) and `ingest.delete` (the pipeline does not propagate deletions).
 - ctxflow does not change the library's own usage telemetry: set `DO_NOT_TRACK` / `SCARF_NO_ANALYTICS` yourself.
-- Elements built by hand have no filename: source id is `h:<12 hex>` of the keyed hash of their text, or a random `u:<12 hex>` per document without a key (not stable across runs: give a filename or set `CTXFLOW_HMAC_KEY`).
+- Elements built by hand have no filename: source id is the label `k:<key id>:<12 hex>` of the keyed hash of their text (`h:<12 hex>` with `off` and no key), or a random `u:<12 hex>` per document without a key (not stable across runs: give a filename or set `CTXFLOW_HMAC_KEY`).
 
 ## Ingestion (Docling)
 
 `pip install "ctxflow-otel[docling]"` (docling 2.150+, tested on 2.151.1). `init()` or `ctxflow-instrument` wraps, when Docling is imported, the public `DocumentConverter.convert_all` (`convert` calls it) and, if `llama-index-readers-docling` is installed, `DoclingReader.lazy_load_data`.
 
-- Each converted file gets an `ingest.parse` span: `ctxflow.source_id` (path relative to `CTXFLOW_SOURCE_ROOT`, extension kept; outside the root `h:<12 hex>` of the keyed file hash with a one-time warning, or the bare file name without `CTXFLOW_HMAC_KEY`), `ctxflow.source_hash` (HMAC of the ORIGINAL file bytes, with a key, not of the converted text) and `ctxflow.parse.chars` (length of the Markdown export; size only). A failed conversion marks the span as an error.
+- Each converted file gets an `ingest.parse` span: `ctxflow.source_id` (path relative to `CTXFLOW_SOURCE_ROOT`, extension kept; outside the root the label `k:<key id>:<12 hex>` of the keyed file hash with a one-time warning, or the bare file name without `CTXFLOW_HMAC_KEY`), `ctxflow.source_hash` (HMAC of the ORIGINAL file bytes, with a key, not of the converted text) and `ctxflow.parse.chars` (length of the Markdown export; size only). A failed conversion marks the span as an error.
 - With `DoclingReader` (markdown or JSON export) each Document gets `ctxflow.source_id` and `ctxflow.source_hash` in its metadata (hidden from embeddings and LLMs; your `extra_info` wins) and, if its id is random and the source id is a root-relative path, that path as its id. The LlamaIndex extra then stamps the chunks of `DoclingNodeParser` with the hash of the original file and, with `CTXFLOW_DETERMINISTIC_IDS=on`, stable ids. The chunker version is `llamaindex-docling-<chunker kind>-<hash>` (hash of `max_tokens`, tokenizer model, `merge_peers`... of the Docling chunker), joined with `/` to other parsers in a chain.
 
 Limits:
