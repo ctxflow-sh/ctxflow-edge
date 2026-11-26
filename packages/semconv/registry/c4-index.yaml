@@ -14,7 +14,7 @@ enums:
         value: delete
         brief: Removed.
   - name: ObserveLevel
-    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. What an observer reads from the customer's system (core-architecture 2.4). Never content."
+    brief: "Deprecated (ADR-013): observers retired. What an observer read. Never content."
     members:
       - name: N1
         value: N1

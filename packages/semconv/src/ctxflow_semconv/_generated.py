@@ -362,7 +362,7 @@ class IndexOp(StrEnum):
 
 
 class ObserveLevel(StrEnum):
-    """Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. What an observer reads from the customer's system (core-architecture 2.4). Never content."""
+    """Deprecated (ADR-013): observers retired. What an observer read. Never content."""
 
     # Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source).
     N1 = "N1"
