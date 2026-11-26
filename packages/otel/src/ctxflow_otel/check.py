@@ -22,6 +22,7 @@ must not reach another host) and fails the check; each probe has a 10 s deadline
 import base64
 import json
 import os
+import socket
 import ssl
 import threading
 import urllib.error
@@ -34,7 +35,6 @@ from typing import Final
 from urllib.parse import unquote
 
 from ctxflow_semconv import CustodyMode
-from opentelemetry.util.re import parse_env_headers
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.guard import targets_ctxflow
@@ -83,12 +83,36 @@ class Probe:
     location: str = ""
 
 
-def traces_target(env: Mapping[str, str]) -> tuple[str, Mapping[str, str]]:
-    """The traces URL and headers the OTLP/HTTP exporter uses with `env` (spec rules).
+def parse_headers(raw: str) -> tuple[dict[str, str], list[str]]:
+    """`k=v,k2=v2` (URL-encoded, as `OTEL_EXPORTER_OTLP_HEADERS`) as `(headers, problems)`.
+
+    Names are lowercased. An entry without a name or `=`, or a value with a control character,
+    is left out and reported in `problems` by its position or name only, never by its value.
+    """
+    headers: dict[str, str] = {}
+    problems: list[str] = []
+    for position, entry in enumerate(raw.split(","), 1):
+        if not entry.strip():
+            continue
+        name, sep, value = entry.partition("=")
+        name = unquote(name).strip().lower()
+        if not sep or not name or not name.isprintable():
+            problems.append(f"header entry {position} is not name=value: left out")
+            continue
+        value = unquote(value).strip()
+        if not value.isprintable():
+            problems.append(f"header {name!r} has a control character: left out")
+            continue
+        headers[name] = value
+    return headers, problems
+
+
+def traces_target(env: Mapping[str, str]) -> tuple[str, dict[str, str], list[str]]:
+    """The traces URL, headers and header problems of the OTLP/HTTP exporter with `env`.
 
     `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is used as it is; `OTEL_EXPORTER_OTLP_ENDPOINT` gets
     `/v1/traces` appended; the default is `http://localhost:4318/v1/traces`. Signal headers win over
-    the generic ones.
+    the generic ones (see `parse_headers`).
     """
     url = env.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "").strip()
     if not url:
@@ -96,7 +120,8 @@ def traces_target(env: Mapping[str, str]) -> tuple[str, Mapping[str, str]]:
         url = base if base.endswith("/") else base + "/"
         url += _TRACES_PATH
     raw = env.get("OTEL_EXPORTER_OTLP_TRACES_HEADERS") or env.get("OTEL_EXPORTER_OTLP_HEADERS", "")
-    return url, parse_env_headers(raw, liberal=True)
+    headers, problems = parse_headers(raw)
+    return url, headers, problems
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,15 +161,45 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _without_userinfo(url: str) -> str:
+    """`url` without `user:password@` (the request URL; credentials go as Basic auth)."""
+    parts = urllib.parse.urlsplit(url)
+    return urllib.parse.urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
+
+
 def redact(url: str) -> str:
-    """`url` without `user:password@`, for printing."""
+    """`url` for printing: scheme, host, port and path; no `user:password@`, and the query and
+    fragment as `?***` / `#***` (they can carry a key)."""
     try:
         parts = urllib.parse.urlsplit(url)
     except ValueError:
         return "<invalid URL>"
-    if "@" not in parts.netloc:
-        return url
-    return urllib.parse.urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
+    shown = urllib.parse.urlunsplit(
+        (parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", "")
+    )
+    return shown + ("?***" if parts.query else "") + ("#***" if parts.fragment else "")
+
+
+def _reason(exc: BaseException) -> str:
+    """A fixed description of a probe error: never its message, which can hold a header value."""
+    if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, BaseException):
+        return _reason(exc.reason)
+    known: tuple[tuple[type[BaseException], str], ...] = (
+        (TimeoutError, "timed out"),
+        (socket.gaierror, "host not found"),
+        (ConnectionRefusedError, "connection refused"),
+        (ConnectionResetError, "connection reset"),
+        (ssl.SSLCertVerificationError, "TLS certificate not trusted"),
+        (ssl.SSLError, "TLS error"),
+        (FileNotFoundError, "TLS file not found"),
+        (urllib.error.URLError, "invalid URL"),
+        (ValueError, "invalid URL or header"),
+    )
+    for kind, text in known:
+        if isinstance(exc, kind):
+            return text
+    errno = getattr(exc, "errno", None)
+    return type(exc).__name__ + (f" (errno {errno})" if isinstance(errno, int) else "")
 
 
 def _request(
@@ -158,7 +213,7 @@ def _request(
     parts = urllib.parse.urlsplit(url)
     sent = {**headers, "Content-Type": content_type}
     if parts.username is not None:
-        url = redact(url)
+        url = _without_userinfo(url)
         if not any(k.lower() == "authorization" for k in headers):
             pair = f"{unquote(parts.username)}:{unquote(parts.password or '')}"
             sent["Authorization"] = "Basic " + base64.b64encode(pair.encode()).decode("ascii")
@@ -199,7 +254,7 @@ def probe(
         return Probe(url, None, False, f"no answer within {_DEADLINE_S:.0f} s")
     result = outcome[0]
     if isinstance(result, Exception):
-        return Probe(url, None, False, str(result) or type(result).__name__)
+        return Probe(url, None, False, _reason(result))
     status, answer, location = result
     is_core = status == _HTTP_UNSUPPORTED_MEDIA_TYPE and _is_core_body(answer)
     return Probe(url, status, is_core, location=location)
@@ -297,7 +352,8 @@ def _exporter(env: Mapping[str, str], url: str, headers: Mapping[str, str]) -> R
 
 
 def _core(endpoint: str, api_key: str) -> Result:
-    url = endpoint.rstrip("/") + "/" + _TRACES_PATH
+    parts = urllib.parse.urlsplit(endpoint)
+    url = urllib.parse.urlunsplit(parts._replace(path=parts.path.rstrip("/") + "/" + _TRACES_PATH))
     shown = redact(url)
     found = probe(url, {"Authorization": f"Bearer {api_key}"})
     failed = _failure(found, "CTXFLOW_CORE_ENDPOINT", shown)
@@ -317,7 +373,8 @@ def run_check(env: Mapping[str, str] | None = None) -> int:
     """Run every check, print one line each, return 0 if none failed, else 1."""
     source = os.environ if env is None else env
     results: list[Result] = []
-    url, headers = traces_target(source)
+    url, headers, problems = traces_target(source)
+    results.extend(Result(Level.FAIL, f"exporter headers: {p}") for p in problems)
     try:
         config = Config.from_env(source)
     except ValueError as exc:
@@ -331,7 +388,9 @@ def run_check(env: Mapping[str, str] | None = None) -> int:
     results.append(_exporter(source, url, headers))
     endpoint = source.get("CTXFLOW_CORE_ENDPOINT", "").strip()
     api_key = source.get("CTXFLOW_API_KEY", "").strip()
-    if endpoint and api_key:
+    if endpoint and api_key and not api_key.isprintable():
+        results.append(Result(Level.FAIL, "CTXFLOW_API_KEY has a control character"))
+    elif endpoint and api_key:
         results.append(_core(endpoint, api_key))
     elif endpoint or api_key:
         results.append(
