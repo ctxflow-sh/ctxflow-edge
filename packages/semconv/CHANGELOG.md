@@ -2,7 +2,7 @@
 
 All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 
-## [0.2.0] - unreleased
+## [0.2.0] - YYYY-MM-DD
 
 First release. Generated files carry version 0.2.0 (`SEMCONV_VERSION` in TypeScript, schema `$id`, `content-keys.json`). `ctxflow-otel` 0.2.0 requires `ctxflow-semconv>=0.2,<0.3`.
 
