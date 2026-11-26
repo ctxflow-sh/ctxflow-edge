@@ -1,6 +1,6 @@
 [project]
 name = "ctxflow-otel"
-version = "0.2.1"
+version = "0.2.0"
 description = "ctxflow OpenTelemetry distribution for Python."
 readme = "README.md"
 license = "Apache-2.0"

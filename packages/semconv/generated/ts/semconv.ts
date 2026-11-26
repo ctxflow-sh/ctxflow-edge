@@ -156,40 +156,40 @@ export const RETRIEVAL_ITEM_VERIFIABLE = "ctxflow.retrieval.item_verifiable";
 /** Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved items as JSON objects with an id and a text (remote retrieval, for example an MCP search tool). Without it, or a tool name listed in CTXFLOW_USAGE_RETRIEVAL_TOOLS, the SDK does not read the result as retrieved context. */
 export const RETRIEVAL_TOOL = "ctxflow.retrieval.tool";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`. */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`. */
 export const OBSERVE_INDEX = "ctxflow.observe.index";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Id of the chunk as the index stores it. */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Id of the chunk as the index stores it. */
 export const OBSERVE_CHUNK_ID = "ctxflow.observe.chunk_id";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Change seen (C4). */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Change seen (C4). */
 export const OBSERVE_OP = "ctxflow.observe.op";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen. */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen. */
 export const OBSERVE_VERSION = "ctxflow.observe.version";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. sha256 of the chunk text, computed inside the customer's database (level N2 only). */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. sha256 of the chunk text, computed inside the customer's database (level N2 only). */
 export const OBSERVE_TEXT_HASH = "ctxflow.observe.text_hash";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Observation level that produced the span. */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Observation level that produced the span. */
 export const OBSERVE_LEVEL = "ctxflow.observe.level";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it. */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it. */
 export const OBSERVE_OBSERVED_AT = "ctxflow.observe.observed_at";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity). */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity). */
 export const OBSERVE_POLL_INTERVAL_S = "ctxflow.observe.poll_interval_s";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value. */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value. */
 export const OBSERVE_CONFIG_VERSION = "ctxflow.observe.config_version";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time. */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time. */
 export const OBSERVE_RESYNC = "ctxflow.observe.resync";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll. */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll. */
 export const OBSERVE_SINCE = "ctxflow.observe.since";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Idempotency key, sha256 hex of (kind, index, chunk_id, op, anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the poll time when there is no previous poll. A poll re-emitted after a crash repeats the same ids (the outbox stores them); a later genuine delete or insert of the same chunk and version, or a baseline after a lost state, has another anchor, so another id. Fingerprints are internal hashes, never sent. */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Idempotency key, sha256 hex of (kind, index, chunk_id, op, anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the poll time when there is no previous poll. A poll re-emitted after a crash repeats the same ids (the outbox stores them); a later genuine delete or insert of the same chunk and version, or a baseline after a lost state, has another anchor, so another id. Fingerprints are internal hashes, never sent. */
 export const OBSERVE_EVENT_ID = "ctxflow.observe.event_id";
 
 /** Kind of change seen by an observer (index, source or rows). */
@@ -285,16 +285,16 @@ export type Confidence = (typeof Confidence)[keyof typeof Confidence];
 
 // --- C6: Source publication and staleness ---
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1). */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1). */
 export const OBSERVE_SOURCE = "ctxflow.observe.source";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Native checksum of the original as the store reports it (S3 ETag). Level N1. */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Native checksum of the original as the store reports it (S3 ETag). Level N1. */
 export const OBSERVE_ETAG = "ctxflow.observe.etag";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1. */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1. */
 export const OBSERVE_LAST_MODIFIED = "ctxflow.observe.last_modified";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Size of the original in bytes. Level N1. */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Size of the original in bytes. Level N1. */
 export const OBSERVE_SIZE = "ctxflow.observe.size";
 
 /** Is what the agent was shown still what the source had published at t? */
@@ -486,10 +486,10 @@ export const INGEST_UPSERT_SPAN = "ingest.upsert";
 /** Removal of the chunks of a deleted document. */
 export const INGEST_DELETE_SPAN = "ingest.delete";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the C1 keys of the chunk. A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true. */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the C1 keys of the chunk. A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true. */
 export const INDEX_CHANGE_SPAN = "index.change";
 
-/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. One publication of one original seen by the source observer (C6). Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (level N2). */
+/** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. One publication of one original seen by the source observer (C6). Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (level N2). */
 export const SOURCE_VERSION_SPAN = "source.version";
 
 // --- Dialects: keys of other conventions that carry content ---

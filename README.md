@@ -4,7 +4,7 @@ Everything of ctxflow that runs in the customer's environment: semantic conventi
 
 ## Start here
 
-Customer? Go to **[docs/quickstart.md](docs/quickstart.md)**. It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector (binary or Docker, compose example included), networking, the optional custody mode (`CTXFLOW_CUSTODY`), `ctxflow-otel check`, and troubleshooting. The deployment is the SDK in the agent and in the ingestion, plus an optional collector (third-party instrumentation or custody in your network). Coming from 0.2.0 with the edge worker: see [Upgrading from 0.2.0](docs/quickstart.md#upgrade-0-2-0). The sections below are reference (collector, conventions, SDK, custody); the last one, **Development**, is for contributors.
+Customer? Go to **[docs/quickstart.md](docs/quickstart.md)**. It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector (binary or Docker, compose example included), networking, the optional custody mode (`CTXFLOW_CUSTODY`), `ctxflow-otel check`, and troubleshooting. The deployment is the SDK in the agent and in the ingestion, plus an optional collector (third-party instrumentation or custody in your network). Coming from a pre-release build with the edge worker: see [Upgrading from pre-release builds](docs/quickstart.md#upgrade-pre-release). The sections below are reference (collector, conventions, SDK, custody); the last one, **Development**, is for contributors.
 
 ## Collector (reference)
 
@@ -203,7 +203,7 @@ Guarantee (`on`): everything that reaches ctxflow went through the custody. ctxf
 
 ## `ctxflow-otel check`
 
-A command of the SDK (`ctxflow-otel check`, or `python -m ctxflow_otel check`) that checks one host with the variables its app or collector uses. One line per check (`ok:`, `warn:` or `FAIL:`); exit code `0` if no check failed, `1` otherwise. It replaces `ctxflow-edge-worker check` of 0.2.0.
+A command of the SDK (`ctxflow-otel check`, or `python -m ctxflow_otel check`) that checks one host with the variables its app or collector uses. One line per check (`ok:`, `warn:` or `FAIL:`); exit code `0` if no check failed, `1` otherwise. It replaces `ctxflow-edge-worker check` of the pre-release builds.
 
 | Check | Reads | Fails when |
 |---|---|---|
@@ -225,7 +225,7 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 | `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C7), JSON Schema and dialect maps |
 | `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
 
-The edge worker (`packages/worker/`, `ctxflow-edge-worker`) was removed after 0.2.0 (ADR-013); its code stays in the git history. `tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
+The edge worker (`packages/worker/`, `ctxflow-edge-worker`) was removed before 0.2.0 (ADR-013); its code stays in the git history. `tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
 
 ### Build the collector
 `collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Customers do not need this: run the image or the binary as in [docs/quickstart.md](docs/quickstart.md). Building from source requires Go.

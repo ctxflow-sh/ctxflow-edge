@@ -4,19 +4,19 @@ attributes:
   - name: OBSERVE_SOURCE
     key: ctxflow.observe.source
     type: string
-    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1)."
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1)."
   - name: OBSERVE_ETAG
     key: ctxflow.observe.etag
     type: string
-    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Native checksum of the original as the store reports it (S3 ETag). Level N1."
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Native checksum of the original as the store reports it (S3 ETag). Level N1."
   - name: OBSERVE_LAST_MODIFIED
     key: ctxflow.observe.last_modified
     type: string
-    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1."
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1."
   - name: OBSERVE_SIZE
     key: ctxflow.observe.size
     type: int
-    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that stored 0.2.0 data can be read. Size of the original in bytes. Level N1."
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Size of the original in bytes. Level N1."
 enums:
   - name: SourceState
     brief: Is what the agent was shown still what the source had published at t?

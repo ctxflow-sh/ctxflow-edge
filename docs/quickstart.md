@@ -27,13 +27,13 @@ Only custody needs a key (ADR-014). Create it with `openssl rand -hex 32`; inges
 
 ## 2. Install the SDK
 
-Release 0.2 is on TestPyPI; the PyPI release comes after the first partner feedback. Dependencies come from PyPI, so keep it as an extra index:
+Release 0.2.0 goes to TestPyPI first, and to PyPI after the first partner feedback. From TestPyPI, dependencies come from PyPI, so keep it as an extra index:
 
 ```sh
-pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple ctxflow-otel==0.2.1
+pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple ctxflow-otel==0.2.0
 ```
 
-`ctxflow-otel` 0.2.1 pulls `ctxflow-semconv` 0.2.x. Once on PyPI: `pip install ctxflow-otel`.
+`ctxflow-otel` 0.2.0 pulls `ctxflow-semconv` 0.2.x. Once on PyPI: `pip install ctxflow-otel`.
 
 From local wheels (`ctxflow_semconv` and `ctxflow_otel`, both in the folder `dist`):
 
@@ -308,11 +308,11 @@ python agent.py
 
 The text goes to the core (default `CTXFLOW_CUSTODY=off`). For custody, the SDK is the only place where content can be removed: `export CTXFLOW_CUSTODY=on CTXFLOW_HMAC_KEY="$(openssl rand -hex 32)"` (the key is needed for chunk ids, usage and lineage). Never set `collector` here: there is no collector to remove the text (the SDK detects a ctxflow endpoint and applies `on`).
 
-<a id="upgrade-0-2-0"></a>
+<a id="upgrade-pre-release"></a>
 
-### Upgrading from 0.2.0: where did the edge worker go?
+### Upgrading from pre-release builds: where did the edge worker go?
 
-The edge worker (`ctxflow-edge-worker`, image `ghcr.io/oscarrollo/ctxflow-edge-worker`) is retired (ADR-013), with its three jobs:
+Pre-release builds had an edge worker (`ctxflow-edge-worker`, image `ghcr.io/oscarrollo/ctxflow-edge-worker`). It is retired (ADR-013) and is not part of 0.2.0, nor are its three jobs:
 
 - **Usage (`ctxflow-edge-worker usage`):** the SDK scores each turn in your process, and the collector's `usage` processor scores third-party instrumentation. Remove the `worker` service and the `--config=/etc/ctxflow/worker.yaml` argument (that file is no longer in the image: the collector does not start with it).
 - **Observers (`observe index`, `observe source`) and signed adapters:** ctxflow no longer reads your database or your document store. The index is observed from what writes it: the ingestion extras of the SDK (`ingest.*` spans) and the vector store client spans of OpenInference and OpenLLMetry. Remove the observer services, their SQLite state volume, the view's read-only role and `CTXFLOW_ADAPTER_PUBLIC_KEY`.
@@ -411,6 +411,6 @@ Troubleshooting:
 
 ## Distribution
 
-- **SDK**: `ctxflow-otel` 0.2.1 and `ctxflow-semconv` 0.2.0 are on TestPyPI (install line in section 2); PyPI follows the first partner feedback. Local wheels: `make build`.
-- **Image**: `ghcr.io/oscarrollo/ctxflow-collector`, tags `0.2.0` and `0.2`, `linux/amd64` and `linux/arm64`. CI builds it on every change (no push). The edge worker image of 0.2.0 has no newer version (retired, see [Upgrading from 0.2.0](#upgrade-0-2-0)).
+- **SDK**: `ctxflow-otel` 0.2.0 and `ctxflow-semconv` 0.2.0, TestPyPI first (install line in section 2), PyPI after the first partner feedback. Local wheels: `make build`.
+- **Image**: `ghcr.io/oscarrollo/ctxflow-collector`, tags `0.2.0` and `0.2`, `linux/amd64` and `linux/arm64`. CI builds it on every change (no push). There is no edge worker image (retired, see [Upgrading from pre-release builds](#upgrade-pre-release)).
 - **Collector binaries** (Linux and macOS, amd64 and arm64): pending.
