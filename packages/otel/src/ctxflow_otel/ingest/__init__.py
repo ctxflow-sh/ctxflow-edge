@@ -45,10 +45,7 @@ class LlamaIndexIngestInstrumentor(BaseInstrumentor):
         return ("llama-index-core >= 0.14, < 0.15",)
 
     def _instrument(self, **kwargs: Any) -> None:
-        config = kwargs.get("config")
-        deterministic = (
-            config if isinstance(config, Config) else Config.from_env()
-        ).deterministic_ids
+        deterministic = _deterministic_ids(kwargs.get("config"))
         self._active = True
         self._generation += 1
         generation = self._generation
@@ -153,10 +150,7 @@ class UnstructuredIngestInstrumentor(BaseInstrumentor):
         self._wrapped.append((owner, attr))
 
     def _instrument(self, **kwargs: Any) -> None:
-        config = kwargs.get("config")
-        deterministic = (
-            config if isinstance(config, Config) else Config.from_env()
-        ).deterministic_ids
+        deterministic = _deterministic_ids(kwargs.get("config"))
         self._active = True
         self._generation += 1
         generation = self._generation
@@ -234,6 +228,11 @@ class DoclingIngestInstrumentor(BaseInstrumentor):
         from ctxflow_otel.ingest import docling
 
         docling.uninstall()
+
+
+def _deterministic_ids(config: object) -> bool:
+    """`deterministic_ids` of the `config` passed to `instrument()`, else of the environment."""
+    return (config if isinstance(config, Config) else Config.from_env()).deterministic_ids
 
 
 def _installed(module: str) -> bool:

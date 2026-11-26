@@ -21,6 +21,7 @@ from ctxflow_otel.distro import (
     custody_processor_factory,
     installed,
     usage_processors,
+    warn_missing_key,
 )
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
@@ -60,6 +61,7 @@ def attach(provider: TracerProvider, config: Config | None = None) -> None:
         if provider in _attached:
             return
         _attached.add(provider)
+    warn_missing_key(cfg)
     provider.add_span_processor(IdentityProcessor())
     for processor in usage_processors(cfg, provider):
         provider.add_span_processor(processor)

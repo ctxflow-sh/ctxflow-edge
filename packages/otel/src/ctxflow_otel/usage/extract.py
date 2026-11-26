@@ -1,6 +1,6 @@
 """Pull the answer text and the retrieved items out of one span's attributes.
 
-Shared by the SDK usage processor and the edge worker (the worker re-exports it until T11).
+Used by the SDK usage processor (the collector processor in Go mirrors it).
 
 Reads the content keys of the dialect maps: OpenInference (`output.value`,
 `llm.output_messages.*`, `retrieval.documents.*`, `reranker.output_documents.*`), OTel GenAI
@@ -100,7 +100,7 @@ class Identity:
 
 @dataclass(frozen=True, slots=True)
 class SpanRecord:
-    """What the worker keeps of a span.
+    """What the usage processor keeps of a span.
 
     `llm_answer` is text of a model output (message content, GenAI messages, completions);
     `output_value` is a plain `output.value`. Every span is recorded (for the trace shape);

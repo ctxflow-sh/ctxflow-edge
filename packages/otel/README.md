@@ -4,6 +4,8 @@ ctxflow OpenTelemetry distribution for Python: identity from baggage, usage anal
 
 ## Quickstart
 
+Requires Python 3.12 or later.
+
 ```sh
 pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP
 export OTEL_SERVICE_NAME=my-agent
@@ -15,10 +17,16 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # a ctxflow collector
 | `CTXFLOW_CUSTODY` | Text | Chunk ids | Text hashes, `source_hash` | Usage span | `CTXFLOW_HMAC_KEY` |
 |---|---|---|---|---|---|
 | `off` (default) | leaves | as stored | sha256 (keyed `k:<key id>:<hex>` with a key) | yes, without a key | optional |
-| `on` | removed in the SDK | `k:<key id>:<hex>` | `k:<key id>:<hex>` | only with a key | required: without it no chunk ids, hashes or usage span leave (the SDK does not warn about it yet) |
-| `collector` | removed in your collector (custody config) | HMAC (SDK with a key, else the collector; ingestion without a key in the SDK emits no `ctxflow.chunks.ids`) | HMAC with a key (else recomputed or removed by the collector) | scored by the collector | required in the collector |
+| `on` | removed in the SDK | `k:<key id>:<hex>` | `k:<key id>:<hex>` | only with a key | required: without it no chunk ids, hashes or usage span leave (the SDK warns once at startup) |
+| `collector` | removed in your collector (custody config) | HMAC (SDK with a key, else the collector; ingestion without a key in the SDK emits no `ctxflow.chunks.ids`) | HMAC with a key (else recomputed or removed by the collector) | scored by the collector | required in the collector; in the app it keys ids and hashes at ingestion (the SDK warns once at startup without it) |
 
-Each exported span declares the mode on its resource: `ctxflow.custody.mode` (`off`, `on` or `collector`; `on` when `collector` was asked but the exporter sends to ctxflow itself).
+Each exported span declares the mode on its resource: `ctxflow.custody.mode` (`off`, `on` or `collector`; `on` when `collector` was asked but the exporter sends to ctxflow itself) and, when `CTXFLOW_HMAC_KEY` is set (any mode), `ctxflow.custody.key_id`: the 8-hex id of the key (not secret), so the core shows that a key is configured and detects different keys in ingestion and agent.
+
+Check a host's setup (config, custody key and its id, exporter endpoint and API key; with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`, the core as the collector reaches it):
+
+```sh
+ctxflow-otel check          # or: python -m ctxflow_otel check; exit code 1 if a check failed
+```
 
 Three integration levels:
 

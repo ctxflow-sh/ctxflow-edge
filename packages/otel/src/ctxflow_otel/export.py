@@ -2,8 +2,9 @@
 
 A span cannot be changed in `on_end` (and, in SDK 1.45, not in `_on_ending` either), so these
 exporters rebuild each finished span with the public API (`ReadableSpan`, `Event`) right before it
-reaches the inner exporter. Every exporter declares the custody mode it applied as the resource
-attribute `ctxflow.custody.mode` (ADR-014), so the core can show it.
+reaches the inner exporter. Every exporter declares on the resource the custody mode it applied
+(`ctxflow.custody.mode`, ADR-014) and, when it has a key, the key id (`ctxflow.custody.key_id`), so
+the core can show both and detect a key mismatch between ingestion and agent.
 """
 
 import logging
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 from ctxflow_semconv import (
     CONTENT_HASH_SOURCES,
     CUSTODY_APPLIED,
+    CUSTODY_KEY_ID,
     CUSTODY_MODE,
     CustodyMode,
 )
@@ -24,7 +26,7 @@ from opentelemetry.util.types import AnyValue
 
 from ctxflow_otel.retrieval import item_identity
 from ctxflow_otel.seal import seal_span, without_legacy_markers
-from ctxflow_otel.text import Hashing, is_keyed
+from ctxflow_otel.text import Hashing, is_keyed, key_id
 
 __all__ = [
     "RebuildingSpanExporter",
@@ -122,15 +124,20 @@ def with_item_identity(
 
 
 class RebuildingSpanExporter(SpanExporter):
-    """Rebuilds every span (`rebuild`), declares `mode` on its resource, then hands it to `inner`.
+    """Rebuilds every span (`rebuild`), declares `mode` and the key id on its resource, then hands
+    it to `inner`.
 
     Fails closed: a span whose rebuild fails is dropped and counted.
     """
 
-    def __init__(self, inner: SpanExporter, mode: CustodyMode) -> None:
-        """Wrap `inner`; `mode` is the custody mode declared on every span's resource."""
+    def __init__(
+        self, inner: SpanExporter, mode: CustodyMode, hmac_key: bytes | None = None
+    ) -> None:
+        """Wrap `inner`; `mode` and the id of `hmac_key` (if any) are declared on every span's
+        resource."""
         self._inner = inner
         self._mode = mode
+        self._key_id = key_id(hmac_key) if hmac_key else None
         self._resource: tuple[Resource, Resource] | None = None
         self._warned = False
         self._dropped = 0
@@ -150,14 +157,22 @@ class RebuildingSpanExporter(SpanExporter):
         return rebuild_span(span, SpanParts.of(span), resource)
 
     def _declared(self, resource: Resource) -> Resource:
-        """`resource` plus `ctxflow.custody.mode`, without `ctxflow.custody.applied` (cached: a
-        provider has one resource)."""
+        """`resource` plus `ctxflow.custody.mode` and `ctxflow.custody.key_id` (only with a key),
+        without `ctxflow.custody.applied` (cached: a provider has one resource)."""
         cached = self._resource
         if cached is not None and cached[0] is resource:
             return cached[1]
         # Only a ctxflow collector says it applied custody: an app value would pass the guard.
-        kept = {k: v for k, v in resource.attributes.items() if k != CUSTODY_APPLIED}
-        merged = Resource({**kept, CUSTODY_MODE: self._mode.value}, resource.schema_url)
+        # The key id is always ours: an app value is replaced, or removed when there is no key.
+        kept = {
+            k: v
+            for k, v in resource.attributes.items()
+            if k not in (CUSTODY_APPLIED, CUSTODY_KEY_ID)
+        }
+        declared: dict[str, AnyValue] = {CUSTODY_MODE: self._mode.value}
+        if self._key_id:
+            declared[CUSTODY_KEY_ID] = self._key_id
+        merged = Resource({**kept, **declared}, resource.schema_url)
         self._resource = (resource, merged)
         return merged
 
@@ -207,7 +222,7 @@ class TextSpanExporter(RebuildingSpanExporter):
         """Wrap `inner` for `mode` (`off` or `collector`); `hmac_key` keys the text hashes."""
         if mode is CustodyMode.ON:
             raise ValueError("custody on uses CustodySpanExporter")
-        super().__init__(inner, mode)
+        super().__init__(inner, mode, hmac_key)
         self._hashing = Hashing(hmac_key or None, custody=False)
 
     def rebuild(self, span: ReadableSpan, resource: Resource) -> ReadableSpan:

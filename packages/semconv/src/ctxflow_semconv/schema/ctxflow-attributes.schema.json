@@ -46,7 +46,7 @@
       "type": "integer"
     },
     "ctxflow.chunks.ids": {
-      "description": "Pseudonyms of the chunks a step produced or wrote: the keyed HMAC-SHA256 (`k:<key id>:<64 hex>`) of each chunk id under the customer key CTXFLOW_HMAC_KEY (the id as the vector store holds it, exact bytes). The same pseudonym the read side emits. Not emitted without a key.",
+      "description": "Ids of the chunks a step produced or wrote, the same ones the read side emits. With custody (CTXFLOW_CUSTODY=on or collector): the pseudonyms, keyed HMAC-SHA256 (`k:<key id>:<64 hex>`) of each chunk id under the customer key CTXFLOW_HMAC_KEY (the id as the vector store holds it, exact bytes); not emitted with custody and no key. With CTXFLOW_CUSTODY=off (ADR-014): the ids as stored, with or without a key.",
       "type": "array",
       "items": {
         "type": "string"
@@ -145,7 +145,7 @@
       "type": "string"
     },
     "ctxflow.retrieval.item_ids": {
-      "description": "Read-side item identity (ADR-013): the pseudonym (keyed HMAC-SHA256 `k:<key id>:<64 hex>` under the customer key CTXFLOW_HMAC_KEY, of the id exactly as the vector store holds it) of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same pseudonym as ctxflow.chunks.ids. An empty string where the item had no id; without a key it is a list of empty strings, one per document, and every item is not verifiable.",
+      "description": "Read-side item identity (ADR-013): the id of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same id as ctxflow.chunks.ids. With custody (CTXFLOW_CUSTODY=on or collector) it is the pseudonym (keyed HMAC-SHA256 `k:<key id>:<64 hex>` under the customer key CTXFLOW_HMAC_KEY, of the id exactly as the vector store holds it); with custody and no key it is a list of empty strings, one per document, and every item is not verifiable. With CTXFLOW_CUSTODY=off (ADR-014) the id as stored, with or without a key. An empty string where the item had no id.",
       "type": "array",
       "items": {
         "type": "string"
@@ -170,15 +170,15 @@
       "type": "boolean"
     },
     "ctxflow.observe.index": {
-      "description": "Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`.",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`.",
       "type": "string"
     },
     "ctxflow.observe.chunk_id": {
-      "description": "Id of the chunk as the index stores it.",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Id of the chunk as the index stores it.",
       "type": "string"
     },
     "ctxflow.observe.op": {
-      "description": "Change seen (C4).",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Change seen (C4).",
       "type": "string",
       "enum": [
         "insert",
@@ -187,15 +187,15 @@
       ]
     },
     "ctxflow.observe.version": {
-      "description": "Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen.",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen.",
       "type": "string"
     },
     "ctxflow.observe.text_hash": {
-      "description": "sha256 of the chunk text, computed inside the customer's database (level N2 only).",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. sha256 of the chunk text, computed inside the customer's database (level N2 only).",
       "type": "string"
     },
     "ctxflow.observe.level": {
-      "description": "Observation level that produced the span.",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Observation level that produced the span.",
       "type": "string",
       "enum": [
         "N1",
@@ -203,31 +203,31 @@
       ]
     },
     "ctxflow.observe.observed_at": {
-      "description": "UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it.",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it.",
       "type": "string"
     },
     "ctxflow.observe.poll_interval_s": {
-      "description": "Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity).",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity).",
       "type": "number"
     },
     "ctxflow.observe.config_version": {
-      "description": "Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value.",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value.",
       "type": "string"
     },
     "ctxflow.observe.resync": {
-      "description": "The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time.",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time.",
       "type": "boolean"
     },
     "ctxflow.observe.since": {
-      "description": "Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll.",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll.",
       "type": "string"
     },
     "ctxflow.observe.event_id": {
-      "description": "Idempotency key, sha256 hex of (kind, index, chunk_id, op, anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the poll time when there is no previous poll. A poll re-emitted after a crash repeats the same ids (the outbox stores them); a later genuine delete or insert of the same chunk and version, or a baseline after a lost state, has another anchor, so another id. Fingerprints are internal hashes, never sent.",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Idempotency key, sha256 hex of (kind, index, chunk_id, op, anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the poll time when there is no previous poll. A poll re-emitted after a crash repeats the same ids (the outbox stores them); a later genuine delete or insert of the same chunk and version, or a baseline after a lost state, has another anchor, so another id. Fingerprints are internal hashes, never sent.",
       "type": "string"
     },
     "ctxflow.usage.chunk_ids": {
-      "description": "Pseudonyms (keyed HMAC-SHA256 `k:<key id>:<64 hex>` under the customer key, as in ctxflow.retrieval.item_ids) of the retrieved chunks that the usage evaluator scored. No usage span without a key.",
+      "description": "Ids of the retrieved chunks that the usage evaluator scored, as in ctxflow.retrieval.item_ids: with custody (CTXFLOW_CUSTODY=on or collector) keyed pseudonyms (HMAC-SHA256 `k:<key id>:<64 hex>` under the customer key), and no usage span with custody and no key; with CTXFLOW_CUSTODY=off (ADR-014) the ids as stored, with or without a key.",
       "type": "array",
       "items": {
         "type": "string"
@@ -241,7 +241,7 @@
       }
     },
     "ctxflow.usage.used_chunk_ids": {
-      "description": "Pseudonyms of the chunks with a score at or above the threshold.",
+      "description": "Ids of the chunks with a score at or above the threshold, in the same form as ctxflow.usage.chunk_ids.",
       "type": "array",
       "items": {
         "type": "string"
@@ -260,7 +260,7 @@
       "type": "boolean"
     },
     "ctxflow.usage.expected_retrievals": {
-      "description": "Retrieval spans seen in the turn (the worker counts them in the trace).",
+      "description": "Retrieval spans seen in the turn (the usage evaluator counts them in the trace).",
       "type": "integer"
     },
     "ctxflow.usage.found_retrievals": {
@@ -268,7 +268,7 @@
       "type": "integer"
     },
     "ctxflow.usage.not_evaluated": {
-      "description": "Why the worker could not evaluate the turn. The span then has no scores and no method, and the turn counts as not assessed.",
+      "description": "Why the usage evaluator could not evaluate the turn. The span then has no scores and no method, and the turn counts as not assessed.",
       "type": "string",
       "enum": [
         "no_text"
@@ -279,19 +279,19 @@
       "type": "integer"
     },
     "ctxflow.observe.source": {
-      "description": "Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1).",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1).",
       "type": "string"
     },
     "ctxflow.observe.etag": {
-      "description": "Native checksum of the original as the store reports it (S3 ETag). Level N1.",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Native checksum of the original as the store reports it (S3 ETag). Level N1.",
       "type": "string"
     },
     "ctxflow.observe.last_modified": {
-      "description": "Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1.",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1.",
       "type": "string"
     },
     "ctxflow.observe.size": {
-      "description": "Size of the original in bytes. Level N1.",
+      "description": "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Size of the original in bytes. Level N1.",
       "type": "integer"
     },
     "ctxflow.data.kind": {
@@ -387,6 +387,10 @@
         "collector"
       ]
     },
+    "ctxflow.custody.key_id": {
+      "description": "Resource attribute: the key id (8 lowercase hex, see KEY_ID_INPUT) of the customer key (CTXFLOW_HMAC_KEY) the SDK runs with, in any mode; absent without a key. Not secret: it names the key without revealing it. The core shows whether a key is configured and detects a key mismatch between ingestion and agent (different key ids, or keyed values `k:<key id>:...` of another key).",
+      "type": "string"
+    },
     "ctxflow.custody.applied": {
       "description": "Resource attribute set by the ctxflow collector custody config (value `collector`) on everything it exports: the custody was applied there. A collector with the default config lets such spans pass although they declare `ctxflow.custody.mode=collector` (a chain custody collector -> default collector -> core). Trusted as set by your own collectors.",
       "type": "string"
@@ -402,7 +406,7 @@
   },
   "patternProperties": {
     "^retrieval\\.documents\\.[0-9]+\\.document\\.id$": {
-      "description": "Id of the i-th retrieved document. The SDK replaces it in place by its keyed HMAC-SHA256 (`k:<key id>:<64 hex>`) under the customer key CTXFLOW_HMAC_KEY (the same pseudonym as ctxflow.retrieval.item_ids) and removes it without a key: a library id can derive from the text, so the raw id never leaves the process.",
+      "description": "Id of the i-th retrieved document. With custody the SDK replaces it in place by its keyed HMAC-SHA256 (`k:<key id>:<64 hex>`) under the customer key CTXFLOW_HMAC_KEY (the same pseudonym as ctxflow.retrieval.item_ids) and removes it without a key, with custody (CTXFLOW_CUSTODY=on or collector): a library id can derive from the text, so the raw id never leaves the process. With CTXFLOW_CUSTODY=off (ADR-014) it leaves as stored.",
       "type": "string"
     },
     "^retrieval\\.documents\\.[0-9]+\\.document\\.score$": {
@@ -447,6 +451,7 @@
           "ctxflow.chunks.text_hashes",
           "ctxflow.custody.applied",
           "ctxflow.custody.ids",
+          "ctxflow.custody.key_id",
           "ctxflow.custody.len.status.description",
           "ctxflow.custody.mode",
           "ctxflow.data.kind",

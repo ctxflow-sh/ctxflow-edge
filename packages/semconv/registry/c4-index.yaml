@@ -14,7 +14,7 @@ enums:
         value: delete
         brief: Removed.
   - name: ObserveLevel
-    brief: What an observer reads from the customer's system (core-architecture 2.4). Never content.
+    brief: "Deprecated (ADR-013): observers retired. What an observer read. Never content."
     members:
       - name: N1
         value: N1
@@ -27,7 +27,7 @@ attributes:
     key: ctxflow.retrieval.item_ids
     type: string[]
     ids: true
-    brief: "Read-side item identity (ADR-013): the pseudonym (keyed HMAC-SHA256 `k:<key id>:<64 hex>` under the customer key CTXFLOW_HMAC_KEY, of the id exactly as the vector store holds it) of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same pseudonym as ctxflow.chunks.ids. An empty string where the item had no id; without a key it is a list of empty strings, one per document, and every item is not verifiable."
+    brief: "Read-side item identity (ADR-013): the id of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same id as ctxflow.chunks.ids. With custody (CTXFLOW_CUSTODY=on or collector) it is the pseudonym (keyed HMAC-SHA256 `k:<key id>:<64 hex>` under the customer key CTXFLOW_HMAC_KEY, of the id exactly as the vector store holds it); with custody and no key it is a list of empty strings, one per document, and every item is not verifiable. With CTXFLOW_CUSTODY=off (ADR-014) the id as stored, with or without a key. An empty string where the item had no id."
   - name: RETRIEVAL_ITEM_HASHES
     key: ctxflow.retrieval.item_hashes
     type: string[]
@@ -44,52 +44,52 @@ attributes:
   - name: OBSERVE_INDEX
     key: ctxflow.observe.index
     type: string
-    brief: Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`.
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`."
   - name: OBSERVE_CHUNK_ID
     key: ctxflow.observe.chunk_id
     type: string
     ids: true
-    brief: Id of the chunk as the index stores it. 
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Id of the chunk as the index stores it."
   - name: OBSERVE_OP
     key: ctxflow.observe.op
     type: string
     enum: IndexOp
-    brief: Change seen (C4). 
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Change seen (C4)."
   - name: OBSERVE_VERSION
     key: ctxflow.observe.version
     type: string
-    brief: Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen.
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen."
   - name: OBSERVE_TEXT_HASH
     key: ctxflow.observe.text_hash
     type: string
     content_hash: true
-    brief: sha256 of the chunk text, computed inside the customer's database (level N2 only).
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. sha256 of the chunk text, computed inside the customer's database (level N2 only)."
   - name: OBSERVE_LEVEL
     key: ctxflow.observe.level
     type: string
     enum: ObserveLevel
-    brief: Observation level that produced the span.
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Observation level that produced the span."
   - name: OBSERVE_OBSERVED_AT
     key: ctxflow.observe.observed_at
     type: string
-    brief: UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it.
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it."
   - name: OBSERVE_POLL_INTERVAL_S
     key: ctxflow.observe.poll_interval_s
     type: double
-    brief: Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity).
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity)."
   - name: OBSERVE_CONFIG_VERSION
     key: ctxflow.observe.config_version
     type: string
-    brief: "Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value."
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value."
   - name: OBSERVE_RESYNC
     key: ctxflow.observe.resync
     type: bool
-    brief: "The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time."
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time."
   - name: OBSERVE_SINCE
     key: ctxflow.observe.since
     type: string
-    brief: "Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll."
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll."
   - name: OBSERVE_EVENT_ID
     key: ctxflow.observe.event_id
     type: string
-    brief: "Idempotency key, sha256 hex of (kind, index, chunk_id, op, anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the poll time when there is no previous poll. A poll re-emitted after a crash repeats the same ids (the outbox stores them); a later genuine delete or insert of the same chunk and version, or a baseline after a lost state, has another anchor, so another id. Fingerprints are internal hashes, never sent."
+    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Idempotency key, sha256 hex of (kind, index, chunk_id, op, anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the poll time when there is no previous poll. A poll re-emitted after a crash repeats the same ids (the outbox stores them); a later genuine delete or insert of the same chunk and version, or a baseline after a lost state, has another anchor, so another id. Fingerprints are internal hashes, never sent."

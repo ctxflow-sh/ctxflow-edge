@@ -6,10 +6,9 @@ implementation produces.
 
 The vectors are language-neutral JSON: the Python SDK (`ctxflow_otel.usage`) passes them in pytest
 and the collector processor (Go) runs the same files. The cases are written here; the expected
-values are computed by the reference implementation, and were first checked against the edge
-worker's original one (same results on every case and on a random fuzz). Once the worker is gone
-the files are the source of truth: change a case only with a reason, never to make an
-implementation pass.
+values are computed by the reference implementation, and were first checked against the retired
+edge worker's original one (same results on every case and on a random fuzz). The files are the
+source of truth: change a case only with a reason, never to make an implementation pass.
 
 Files:
 - `usage-score.json`: `answer` + items -> score and `used` per item (`lexical-overlap-v1`).

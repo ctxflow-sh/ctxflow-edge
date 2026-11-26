@@ -621,6 +621,7 @@
     "ctxflow.chunker_version",
     "ctxflow.chunks.count",
     "ctxflow.chunks.text_hashes",
+    "ctxflow.custody.key_id",
     "ctxflow.custody.len.status.description",
     "ctxflow.custody.mode",
     "ctxflow.data.kind",

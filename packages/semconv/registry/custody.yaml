@@ -18,6 +18,10 @@ attributes:
     type: string
     enum: CustodyMode
     brief: "Resource attribute: the custody mode the SDK ran in (`CTXFLOW_CUSTODY`, ADR-014), so the core can show it. The SDK reports the mode it applied: `on` also when `collector` was asked but the exporter sends to ctxflow itself."
+  - name: CUSTODY_KEY_ID
+    key: ctxflow.custody.key_id
+    type: string
+    brief: "Resource attribute: the key id (8 lowercase hex, see KEY_ID_INPUT) of the customer key (CTXFLOW_HMAC_KEY) the SDK runs with, in any mode; absent without a key. Not secret: it names the key without revealing it. The core shows whether a key is configured and detects a key mismatch between ingestion and agent (different key ids, or keyed values `k:<key id>:...` of another key)."
   - name: CUSTODY_APPLIED
     key: ctxflow.custody.applied
     type: string
