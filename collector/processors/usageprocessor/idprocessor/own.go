@@ -83,7 +83,11 @@ func rewriteHashes(m pcommon.Map, key []byte, isSpan bool) {
 	}
 	for _, k := range labelKeys {
 		if v, ok := m.Get(k); ok && v.Type() == pcommon.ValueTypeStr {
-			m.PutStr(k, relabel(v.Str(), key))
+			if label, ok := relabel(v.Str(), key); ok {
+				m.PutStr(k, label)
+			} else {
+				m.Remove(k)
+			}
 		}
 	}
 	var meta []string
@@ -149,28 +153,36 @@ func keepKeyed(m pcommon.Map, k string, key []byte) {
 }
 
 // relabel replaces a content-derived label not keyed with key by `k:<key id>:` and 12 hex of its
-// HMAC; a label keyed with key, and any other label, stay.
-func relabel(v string, key []byte) string {
+// HMAC; a label keyed with key, and any other label, stay. Without a key such a label goes
+// (false), as in the SDK (`seal.relabel`).
+func relabel(v string, key []byte) (string, bool) {
 	if !labelShape.MatchString(v) || usage.IsKeyed(v, key, 12) {
-		return v
+		return v, true
 	}
 	if len(key) == 0 {
-		return "unversioned"
+		return "", false
 	}
 	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(v))
-	return usage.Keyed(key, hex.EncodeToString(mac.Sum(nil))[:12])
+	return usage.Keyed(key, hex.EncodeToString(mac.Sum(nil))[:12]), true
 }
 
 // rewriteMetadata applies the rules to document metadata: an unkeyed `ctxflow.source_hash` goes,
-// labels are relabelled.
+// labels are relabelled and the markers of earlier builds go.
 func rewriteMetadata(obj map[string]any, key []byte) {
+	for _, marker := range legacyMarkers {
+		delete(obj, marker)
+	}
 	if !usage.IsKeyed(obj[sourceHashKey], key, 64) {
 		delete(obj, sourceHashKey)
 	}
 	for _, lk := range labelKeys {
 		if lv, ok := obj[lk].(string); ok {
-			obj[lk] = relabel(lv, key)
+			if label, keep := relabel(lv, key); keep {
+				obj[lk] = label
+			} else {
+				delete(obj, lk)
+			}
 		}
 	}
 }

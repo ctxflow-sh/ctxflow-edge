@@ -42,6 +42,10 @@ func createTraces(ctx context.Context, set processor.Settings, cfg component.Con
 	}, processorhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}))
 }
 
+// legacyMarkers are the span and metadata markers of earlier builds (keyed values now carry the
+// key id): never exported.
+var legacyMarkers = []string{"ctxflow.custody.ids", "ctxflow.custody.hashes"}
+
 // Pseudonymize rewrites the document and chunk id attributes and the content hashes of spans,
 // span events and links.
 func Pseudonymize(td ptrace.Traces, key []byte) {
@@ -63,8 +67,9 @@ func Pseudonymize(td ptrace.Traces, key []byte) {
 					maps = append(maps, s.Links().At(l).Attributes())
 				}
 				for _, m := range maps {
-					m.Remove("ctxflow.custody.ids") // markers of earlier builds: never exported
-					m.Remove("ctxflow.custody.hashes")
+					for _, marker := range legacyMarkers { // markers of earlier builds: never exported
+						m.Remove(marker)
+					}
 				}
 				for n, m := range maps {
 					rewriteHashes(m, key, n == 0) // first: hashes use the raw texts
