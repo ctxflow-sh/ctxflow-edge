@@ -370,7 +370,7 @@ The collector health check (`curl localhost:13133`) only says the collector proc
 
 - **Config:** the `CTXFLOW_*` variables are valid (the same rules as `init()`).
 - **Custody and key:** `on` and `collector` need `CTXFLOW_HMAC_KEY`. With a key it prints the key id: compare it between the ingestion, agent and collector hosts. A key shorter than 32 bytes is a warning, as is `collector` while the exporter sends to ctxflow itself.
-- **Exporter:** the OTLP/HTTP traces endpoint of the SDK (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, and their `_HEADERS`). If it is the core (topology B), the core must accept the key; any other answer (your collector, topology A) counts as reachable.
+- **Exporter:** the OTLP/HTTP traces endpoint of the SDK (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, their `_HEADERS` and the TLS files `_CERTIFICATE`, `_CLIENT_CERTIFICATE`, `_CLIENT_KEY`). If it is the core (topology B), the core must accept the key. Another endpoint (your collector, topology A) must accept an empty OTLP request (`2xx`; it forwards nothing). `401`, `403`, a redirect or no answer fail; another status is a warning.
 - **Core (where the collector runs):** with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` set, the core must answer and accept that key.
 
 ```sh
@@ -384,7 +384,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=https://core.example.com OTEL_EXPORTER_OTLP_HEADERS=
 CTXFLOW_CORE_ENDPOINT=https://core.example.com CTXFLOW_API_KEY=API_KEY ctxflow-otel check
 ```
 
-The probe sends a `text/plain` body on purpose: the core checks the key first, so a good key gets `415` and nothing is ingested or marked as used; a bad one gets `401`. A rejected key also shows in the core: the key list says "Rejected 2 min ago", and the environment waiting screen too. It also fails when `CTXFLOW_CORE_ENDPOINT` answers something that is not the ctxflow core (a proxy page, for example). It does not use the exporter's TLS settings (`OTEL_EXPORTER_OTLP_CERTIFICATE`).
+The probe sends a `text/plain` body on purpose: the core checks the key first, so a good key gets `415` and nothing is ingested or marked as used; a bad one gets `401`. A rejected key also shows in the core: the key list says "Rejected 2 min ago", and the environment waiting screen too. It also fails when `CTXFLOW_CORE_ENDPOINT` answers something that is not the ctxflow core (a proxy page, for example). A redirect is never followed, so the key never reaches another host: it fails the check. Each probe has a 10 s deadline in total. A `user:password@` in a URL is sent as Basic auth, as the exporter does, and never printed.
 
 Without the SDK, an empty OTLP request with a valid key proves URL and key:
 
