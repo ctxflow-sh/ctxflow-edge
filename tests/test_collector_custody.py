@@ -12,7 +12,6 @@ from _support import HMAC_KEY, MARKER, Collector, attr, attrs_of, kvlist_attr
 from ctxflow_otel.custody import CustodySpanExporter
 from ctxflow_otel.text import id_hash
 from ctxflow_semconv import (
-    CUSTODY_HASHES,
     CUSTODY_HMAC_PREFIX,
     CUSTODY_LEN_PREFIX,
     CUSTODY_STATUS_DESCRIPTION_LEN,
@@ -199,8 +198,7 @@ def test_hmac_and_length_match_the_sdk(collector: Collector, name: str) -> None:
     from_sdk = dict(sdk_span.attributes or {})
     assert set(from_sdk) == {
         prefix + key for key in PARITY_KEYS for prefix in (CUSTODY_HMAC_PREFIX, CUSTODY_LEN_PREFIX)
-    } | {CUSTODY_HASHES}
-    from_sdk.pop(CUSTODY_HASHES)  # the SDK marker: the collector has no hashes to mark here
+    }
     for key, sdk_value in from_sdk.items():
         assert from_collector[key] == sdk_value, key
         if key.startswith(CUSTODY_HMAC_PREFIX):
