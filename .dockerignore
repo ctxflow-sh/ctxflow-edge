@@ -1,4 +1,6 @@
 **
+!LICENSE
+!collector/NOTICE
 !collector/builder-config.yaml
 !collector/config.gateway.yaml
 !collector/processors/usageprocessor/**
