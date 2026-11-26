@@ -16,7 +16,7 @@ from urllib.parse import unquote, urlparse
 
 from opentelemetry.sdk.trace.export import SpanExporter
 
-__all__ = ["keep_custody"]
+__all__ = ["keep_custody", "targets_ctxflow"]
 
 _log = logging.getLogger(__name__)
 _SAAS_DOMAIN: Final = "ctxflow.sh"
@@ -70,6 +70,13 @@ def _from_env(env: Mapping[str, str]) -> tuple[str, str]:
     return endpoint, " ".join(unquote(env.get(n, "")) for n in _HEADER_VARS)
 
 
+def targets_ctxflow(endpoint: str, headers: str) -> bool:
+    """True if an exporter with this endpoint and these header values sends to ctxflow itself:
+    a ctxflow API key (`Bearer ctx_...`) in the headers, or a `*.ctxflow.sh` host."""
+    host = (urlparse(endpoint).hostname or "").lower() if endpoint else ""
+    return "bearer ctx_" in headers.lower() or _is_saas(host)
+
+
 def keep_custody(exporter: SpanExporter, env: Mapping[str, str] | None = None) -> bool:
     """True when the SDK must strip content although `CTXFLOW_CUSTODY=collector` is set.
 
@@ -84,7 +91,7 @@ def keep_custody(exporter: SpanExporter, env: Mapping[str, str] | None = None) -
     )
     host = (urlparse(endpoint).hostname or "").lower() if endpoint else ""
     has_key = "bearer ctx_" in headers.lower()
-    if has_key or _is_saas(host):
+    if targets_ctxflow(endpoint, headers):
         _log.error(
             "CTXFLOW_CUSTODY=collector ignored: this exporter sends to ctxflow itself (%s). "
             "Content is still removed by the SDK. Point the app at your own ctxflow collector, "

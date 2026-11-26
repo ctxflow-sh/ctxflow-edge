@@ -25,6 +25,7 @@ dependencies = [
 
 [project.scripts]
 ctxflow-instrument = "ctxflow_otel.cli:main"
+ctxflow-otel = "ctxflow_otel.cli:otel_main"
 
 [project.entry-points.opentelemetry_distro]
 ctxflow = "ctxflow_otel.distro:CtxflowDistro"
