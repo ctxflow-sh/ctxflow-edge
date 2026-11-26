@@ -48,8 +48,9 @@ _BODY_LIMIT: Final = 4096
 _TRACES_PATH: Final = "v1/traces"
 _DEFAULT_ENDPOINT: Final = "http://localhost:4318/"
 _RPC_INVALID_ARGUMENT: Final = 3  # google.rpc.Code in the core's OTLP error bodies
-_HTTP_UNAUTHORIZED: Final = 401
-_HTTP_FORBIDDEN: Final = 403
+_REJECTED: Final = frozenset({401, 403})
+_REDIRECT: Final = range(300, 400)
+_SUCCESS: Final = range(200, 300)
 _EMPTY_OTLP: Final = b'{"resourceSpans":[]}'
 _HTTP_UNSUPPORTED_MEDIA_TYPE: Final = 415
 _MIN_KEY_BYTES: Final = 32
@@ -260,6 +261,17 @@ def _custody(config: Config, url: str, headers: Mapping[str, str]) -> list[Resul
     return results
 
 
+def _failure(found: Probe, what: str, shown: str) -> Result | None:
+    """The FAIL of an unreachable endpoint, a rejected key or a redirect; None otherwise."""
+    if found.status is None:
+        return Result(Level.FAIL, f"{what} unreachable at {shown}: {found.error}")
+    if found.status in _REJECTED:
+        return Result(Level.FAIL, f"{what} rejected the key ({found.status}) at {shown}")
+    if found.status in _REDIRECT:
+        return Result(Level.FAIL, f"{what} at {shown}: {_redirect(found)}")
+    return None
+
+
 def _exporter(env: Mapping[str, str], url: str, headers: Mapping[str, str]) -> Result:
     exporter = env.get("OTEL_TRACES_EXPORTER", "").strip().lower() or "otlp_proto_http"
     if exporter != "otlp_proto_http":
@@ -272,13 +284,10 @@ def _exporter(env: Mapping[str, str], url: str, headers: Mapping[str, str]) -> R
         # Not the core: an OTLP receiver (your collector) accepts an empty request, which
         # forwards nothing.
         found = probe(url, headers, tls, _EMPTY_OTLP, "application/json")
-    if found.status is None:
-        return Result(Level.FAIL, f"exporter endpoint unreachable at {shown}: {found.error}")
-    if found.status in (_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN):
-        return Result(Level.FAIL, f"exporter endpoint rejected the key ({found.status}) at {shown}")
-    if 300 <= found.status < 400:
-        return Result(Level.FAIL, f"exporter endpoint at {shown}: {_redirect(found)}")
-    if 200 <= found.status < 300:
+    failed = _failure(found, "exporter endpoint", shown)
+    if failed is not None:
+        return failed
+    if found.status in _SUCCESS:
         return Result(
             Level.OK,
             f"exporter endpoint at {shown} accepts OTLP (HTTP {found.status}, not the ctxflow "
@@ -291,15 +300,9 @@ def _core(endpoint: str, api_key: str) -> Result:
     url = endpoint.rstrip("/") + "/" + _TRACES_PATH
     shown = redact(url)
     found = probe(url, {"Authorization": f"Bearer {api_key}"})
-    if found.status is None:
-        return Result(Level.FAIL, f"core unreachable at {shown}: {found.error}")
-    if found.status in (_HTTP_UNAUTHORIZED, _HTTP_FORBIDDEN):
-        return Result(
-            Level.FAIL,
-            f"core rejected CTXFLOW_API_KEY ({found.status}) at {shown}: revoked or wrong",
-        )
-    if 300 <= found.status < 400:
-        return Result(Level.FAIL, f"CTXFLOW_CORE_ENDPOINT at {shown}: {_redirect(found)}")
+    failed = _failure(found, "CTXFLOW_CORE_ENDPOINT", shown)
+    if failed is not None:
+        return failed
     if found.is_core:
         return Result(Level.OK, f"core accepts CTXFLOW_API_KEY at {shown}")
     # 200 is no proof either: the core never answers 200 to this probe, so something else does.
