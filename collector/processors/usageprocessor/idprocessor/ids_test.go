@@ -41,7 +41,7 @@ func TestDocumentIDsArePseudonymizedInPlaceOrRemoved(t *testing.T) {
 	}
 	for k, v := range want {
 		got, ok := s.Attributes().Get(k)
-		if !ok || got.Str() != v || len(v) != 64 {
+		if !ok || got.Str() != v || !usage.IsKeyed(v, key, 64) {
 			t.Errorf("%s = %v, want %s", k, got.AsRaw(), v)
 		}
 	}
@@ -79,55 +79,40 @@ func TestDocumentIDsAreRemovedWithoutKey(t *testing.T) {
 	}
 }
 
-func TestMarkedSpansAreSkippedByMarkerOnly(t *testing.T) {
+func TestKeyedIDsAreKeptAndEverythingElseIsPseudonymized(t *testing.T) {
 	key := []byte("ctxflow-test-hmac-key")
-	already := usage.Pseudonym("doc", key)
+	already := usage.Pseudonym("doc", key)                                      // k:<key id>:<64 hex>
 	raw64 := "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" // a raw sha256-shaped id
 	td := ptrace.NewTraces()
 	rs := td.ResourceSpans().AppendEmpty()
 	rs.Resource().Attributes().PutStr("retrieval.documents.0.document.id", "resource-id")
-	spans := rs.ScopeSpans().AppendEmpty().Spans()
-	a := spans.AppendEmpty() // marked: left alone
-	a.Attributes().PutStr(IDsMarker, IDsMarkerHMAC)
-	a.Attributes().PutStr("retrieval.documents.0.document.id", already)
-	b := spans.AppendEmpty() // not marked, id shaped like a hash: hashed
-	b.Attributes().PutStr("retrieval.documents.0.document.id", raw64)
-	c := spans.AppendEmpty() // marker with a value that is not true does not count
-	c.Attributes().PutStr(IDsMarker, "true")
-	c.Attributes().PutStr("retrieval.documents.0.document.id", raw64)
-	Pseudonymize(td, key)
-	if v, _ := a.Attributes().Get("retrieval.documents.0.document.id"); v.Str() != already {
-		t.Error("a marked span was hashed twice")
-	}
-	for _, s := range []ptrace.Span{b, c} {
-		if v, _ := s.Attributes().Get("retrieval.documents.0.document.id"); v.Str() != usage.Pseudonym(raw64, key) {
-			t.Error("an unmarked span was not hashed (a hash-shaped raw id must never pass)")
-		}
-	}
-	// A forged marker on raw ids: anything that is not a 64-hex pseudonym is dropped.
-	forged := ptrace.NewTraces()
-	f := forged.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
-	f.Attributes().PutStr(IDsMarker, IDsMarkerHMAC)
-	f.Attributes().PutStr("retrieval.documents.0.document.id", "raw-id")
-	f.Attributes().PutStr("retrieval.documents.1.document.id", strings.ToUpper(already))
-	f.Attributes().PutStr("retrieval.documents.2.document.id", already[:63])
-	f.Attributes().PutInt("retrieval.documents.3.document.id", 7)
-	f.Attributes().PutStr("retrieval.documents.4.document.id", already)
-	ev := f.Events().AppendEmpty()
+	s := rs.ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+	s.Attributes().PutStr("ctxflow.custody.ids", "hmac") // the deprecated marker counts for nothing
+	s.Attributes().PutStr("retrieval.documents.0.document.id", already)
+	s.Attributes().PutStr("retrieval.documents.1.document.id", raw64)
+	s.Attributes().PutStr("retrieval.documents.2.document.id", strings.ToUpper(already))
+	s.Attributes().PutStr("retrieval.documents.3.document.id", already[:len(already)-1])
+	ev := s.Events().AppendEmpty()
 	ev.Attributes().PutStr("db.query.result.id", "raw-event-id")
-	Pseudonymize(forged, key)
-	for _, k := range []string{"0", "1", "2", "3"} {
-		if _, ok := f.Attributes().Get("retrieval.documents." + k + ".document.id"); ok {
-			t.Errorf("a forged id %s on a marked span was exported", k)
+	Pseudonymize(td, key)
+	want := map[string]string{
+		"retrieval.documents.0.document.id": already, // keyed with our key: never hashed twice
+		"retrieval.documents.1.document.id": usage.Pseudonym(raw64, key),
+		"retrieval.documents.2.document.id": usage.Pseudonym(strings.ToUpper(already), key),
+		"retrieval.documents.3.document.id": usage.Pseudonym(already[:len(already)-1], key),
+	}
+	for k, v := range want {
+		if got, _ := s.Attributes().Get(k); got.Str() != v {
+			t.Errorf("%s = %s, want %s", k, got.Str(), v)
 		}
 	}
-	if v, _ := f.Attributes().Get("retrieval.documents.4.document.id"); v.Str() != already {
-		t.Error("a pseudonym on a marked span must stay as it is")
-	}
-	if _, ok := ev.Attributes().Get("db.query.result.id"); ok {
-		t.Error("a forged raw id in an event of a marked span was exported")
+	if v, _ := ev.Attributes().Get("db.query.result.id"); v.Str() != usage.Pseudonym("raw-event-id", key) {
+		t.Error("a raw id in an event was not pseudonymized")
 	}
 	if v, _ := rs.Resource().Attributes().Get("retrieval.documents.0.document.id"); v.Str() != usage.Pseudonym("resource-id", key) {
 		t.Error("a document id in a resource attribute was not pseudonymized")
+	}
+	if usage.Pseudonym(already, []byte("another-key")) == already {
+		t.Error("a value keyed with another key must be pseudonymized under this one")
 	}
 }

@@ -1,6 +1,9 @@
 package idprocessor
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"regexp"
 	"sort"
@@ -12,24 +15,22 @@ import (
 	usage "github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor"
 )
 
-// Our own attributes (ADR-013 in the custody config, whatever the app's SDK mode). An app with
-// `CTXFLOW_CUSTODY=off` (ADR-014) or code of its own sends chunk ids as stored and hashes that can
-// be plain sha256 of the text. On a span without the SDK markers:
-//   - every chunk id in CtxflowIDKeys becomes its pseudonym (the same HMAC as the document ids, so
-//     the joins hold);
-//   - `ctxflow.retrieval.item_hashes` is recomputed (keyed) from the document texts of the span,
-//     when they are there and match it one to one, and the data and action hashes from their
-//     source text (ContentHashSources) when it is on the span; every other content hash is removed;
-//   - a content-derived label (`h:<12 hex>` in `ctxflow.source_id` / `ctxflow.source_version`,
-//     on the span or in document metadata) becomes `h:` + the first 12 hex of its HMAC, and
-//     `ctxflow.source_hash` in document metadata is removed.
-// Source texts on the span always win: item and data/action hashes are recomputed (keyed) even on a
-// marked span. A span the SDK marked keeps its other keyed values only with the shape of an HMAC
-// (ids and hashes: 64 lowercase hex); like the id marker, the hashes marker is trusted as set by
-// the app's SDK, so a forged marker can pass a raw 64-hex value but nothing of another shape.
+// Our own attributes (ADR-013 in the custody config, whatever the app's SDK mode). A value keyed
+// with the collector's key carries its key id (`k:<key id>:<hex>`, ADR-014) and stays as it is.
+// Any other value:
+//   - a chunk id in CtxflowIDKeys becomes its pseudonym (the same as the document ids, so the
+//     joins hold);
+//   - `ctxflow.retrieval.item_hashes` is recomputed (keyed) from the document texts of the span when
+//     they are there and match it one to one, and the data and action hashes from their source text
+//     (ContentHashSources); a hash with its source on the span is always recomputed (the value
+//     equals the SDK's); every other content hash that is not keyed is removed;
+//   - a content-derived label (`h:<12 hex>`, or `k:` of another key, in `ctxflow.source_id` /
+//     `ctxflow.source_version`, on the span or in document metadata) becomes `k:<key id>:` + 12 hex
+//     of its HMAC, and an unkeyed `ctxflow.source_hash` in document metadata is removed.
+// Trust boundary: a value forged with our key id passes as keyed.
 
 var (
-	labelShape = regexp.MustCompile(`^h:[0-9a-f]{12}$`)
+	labelShape = regexp.MustCompile(`^(?:h:[0-9a-f]{12}|k:[0-9a-f]{8}:[0-9a-f]{12})$`)
 	docField   = regexp.MustCompile(`^retrieval\.documents\.([0-9]+)\.document\.(.+)$`)
 	labelKeys  = []string{"ctxflow.source_id", "ctxflow.source_version"}
 )
@@ -40,21 +41,15 @@ const (
 	genAIDocsKey  = "gen_ai.retrieval.documents"
 )
 
-// marks reads the SDK markers of a span: ids already keyed, hashes already keyed.
-func marks(a pcommon.Map) (ids, hashes bool) {
-	ids = marked(a, IDsMarker)
-	return ids, ids || marked(a, HashesMarker)
-}
-
 // rewriteOwnIDs pseudonymizes our chunk id attributes (a string or a list of strings) of m.
-func rewriteOwnIDs(m pcommon.Map, key []byte, done bool) {
+func rewriteOwnIDs(m pcommon.Map, key []byte) {
 	for _, k := range usage.CtxflowIDKeys {
 		v, ok := m.Get(k)
 		if !ok {
 			continue
 		}
 		if v.Type() != pcommon.ValueTypeSlice {
-			if p := ownID(v.AsRaw(), key, done); p != "" {
+			if p := ownID(v.AsRaw(), key); p != "" {
 				m.PutStr(k, p)
 			} else {
 				m.Remove(k)
@@ -64,27 +59,17 @@ func rewriteOwnIDs(m pcommon.Map, key []byte, done bool) {
 		raw := v.Slice().AsRaw()
 		out := m.PutEmptySlice(k)
 		for _, item := range raw {
-			out.AppendEmpty().SetStr(ownID(item, key, done)) // "" keeps the position
+			out.AppendEmpty().SetStr(ownID(item, key)) // "" keeps the position
 		}
 	}
 }
 
-func ownID(v any, key []byte, done bool) string {
-	if done {
-		if s, ok := v.(string); ok && pseudonymShape.MatchString(s) {
-			return s
-		}
-		return ""
-	}
+func ownID(v any, key []byte) string {
 	return usage.Pseudonym(usage.AsID(v), key)
 }
 
-// rewriteHashes applies the hash and label rules to m. Hashes with their source text on the span
-// are always recomputed (keyed: the value the SDK would send). Otherwise, on a span the SDK marked
-// keyed (`keyed`) a hash stays only with the shape of an HMAC (64 lowercase hex; the marker is
-// trusted as set by the app's SDK, as for ids) and labels stay; on an unmarked span the hash is
-// removed and an `h:` label pseudonymized.
-func rewriteHashes(m pcommon.Map, key []byte, isSpan, keyed bool) {
+// rewriteHashes applies the hash and label rules to m (see the file comment).
+func rewriteHashes(m pcommon.Map, key []byte, isSpan bool) {
 	recomputed := map[string]bool{itemHashesKey: isSpan && recomputeItemHashes(m, key)}
 	if isSpan {
 		for k, sources := range usage.ContentHashSources {
@@ -92,20 +77,13 @@ func rewriteHashes(m pcommon.Map, key []byte, isSpan, keyed bool) {
 		}
 	}
 	for _, k := range usage.ContentHashKeys {
-		if recomputed[k] {
-			continue
-		}
-		if keyed {
-			keepHashShape(m, k)
-		} else {
-			m.Remove(k)
+		if !recomputed[k] {
+			keepKeyed(m, k, key)
 		}
 	}
-	if !keyed {
-		for _, k := range labelKeys {
-			if v, ok := m.Get(k); ok && v.Type() == pcommon.ValueTypeStr {
-				m.PutStr(k, relabel(v.Str(), key))
-			}
+	for _, k := range labelKeys {
+		if v, ok := m.Get(k); ok && v.Type() == pcommon.ValueTypeStr {
+			m.PutStr(k, relabel(v.Str(), key))
 		}
 	}
 	var meta []string
@@ -123,26 +101,26 @@ func rewriteHashes(m pcommon.Map, key []byte, isSpan, keyed bool) {
 			if json.Unmarshal([]byte(v.Str()), &obj) != nil || obj == nil {
 				continue
 			}
-			rewriteMetadata(obj, key, keyed)
+			rewriteMetadata(obj, key)
 			if out, err := json.Marshal(obj); err == nil {
 				m.PutStr(k, string(out))
 			}
 		case pcommon.ValueTypeMap:
 			obj := v.Map().AsRaw()
-			rewriteMetadata(obj, key, keyed)
+			rewriteMetadata(obj, key)
 			_ = m.PutEmptyMap(k).FromRaw(obj)
 		}
 	}
 }
 
-// keepHashShape keeps hash `k` only where it has the shape of an HMAC ("" keeps a list position).
-func keepHashShape(m pcommon.Map, k string) {
+// keepKeyed keeps hash `k` only where it is keyed with key ("" keeps a list position).
+func keepKeyed(m pcommon.Map, k string, key []byte) {
 	v, ok := m.Get(k)
 	if !ok {
 		return
 	}
 	if v.Type() == pcommon.ValueTypeStr {
-		if !pseudonymShape.MatchString(v.Str()) {
+		if !usage.IsKeyed(v.Str(), key, 64) {
 			m.Remove(k)
 		}
 		return
@@ -155,36 +133,33 @@ func keepHashShape(m pcommon.Map, k string) {
 	out := m.PutEmptySlice(k)
 	for _, item := range raw {
 		s, _ := item.(string)
-		if !pseudonymShape.MatchString(s) {
+		if !usage.IsKeyed(s, key, 64) {
 			s = ""
 		}
 		out.AppendEmpty().SetStr(s)
 	}
 }
 
-// relabel replaces a content-derived label `h:<12 hex>` by `h:` and 12 hex of its HMAC.
+// relabel replaces a content-derived label not keyed with key by `k:<key id>:` and 12 hex of its
+// HMAC; a label keyed with key, and any other label, stay.
 func relabel(v string, key []byte) string {
-	if !labelShape.MatchString(v) {
+	if !labelShape.MatchString(v) || usage.IsKeyed(v, key, 12) {
 		return v
 	}
-	p := usage.Pseudonym(v, key)
-	if p == "" {
+	if len(key) == 0 {
 		return "unversioned"
 	}
-	return "h:" + p[:12]
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(v))
+	return usage.Keyed(key, hex.EncodeToString(mac.Sum(nil))[:12])
 }
 
-// rewriteMetadata applies the rules to document metadata. Metadata a keyed ingest wrote carries
-// `ctxflow.custody.hashes=hmac` itself and counts as keyed, like a marked span.
-func rewriteMetadata(obj map[string]any, key []byte, keyed bool) {
-	keyed = keyed || obj[HashesMarker] == IDsMarkerHMAC
-	if keyed {
-		if h, ok := obj[sourceHashKey].(string); ok && !pseudonymShape.MatchString(h) {
-			delete(obj, sourceHashKey)
-		}
-		return
+// rewriteMetadata applies the rules to document metadata: an unkeyed `ctxflow.source_hash` goes,
+// labels are relabelled.
+func rewriteMetadata(obj map[string]any, key []byte) {
+	if !usage.IsKeyed(obj[sourceHashKey], key, 64) {
+		delete(obj, sourceHashKey)
 	}
-	delete(obj, sourceHashKey)
 	for _, lk := range labelKeys {
 		if lv, ok := obj[lk].(string); ok {
 			obj[lk] = relabel(lv, key)

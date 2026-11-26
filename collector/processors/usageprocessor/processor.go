@@ -331,9 +331,6 @@ func (p *usageProcessor) build(r readyTrace) (ptrace.Traces, bool) {
 				used.AppendEmpty().SetStr(exportID(it.ID))
 			}
 		}
-		if p.cfg.IDs == IDsHMAC { // already keyed: the custody_ids step must not hash them again
-			a.PutStr(IDsMarker, MarkerHMAC)
-		}
 		a.PutStr(attrMethod, Method)
 		a.PutDouble(attrThreshold, usage.Threshold)
 		a.PutBool(attrComplete, usage.Complete)

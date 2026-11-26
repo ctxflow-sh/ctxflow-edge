@@ -62,12 +62,12 @@ CUSTODY_PROCESSORS = """\
     hmac_key: ${env:CTXFLOW_HMAC_KEY}
   # custody_ids replaces the id of each retrieved document (`retrieval.documents.N.document.id` and
   # the reranker and input/output variants) and our chunk ids (`ctxflow.chunks.ids`,
-  # `ctxflow.retrieval.item_ids`, usage ids...) by their HMAC-SHA256 under the key, in place (same
-  # value as the SDK `id_hash`), or removes them without a key. A raw chunk id can derive from the
-  # text. On a span the SDK did not mark as keyed (`ctxflow.custody.hashes`, `ctxflow.custody.ids`)
-  # it recomputes `ctxflow.retrieval.item_hashes` and the data and action hashes from their text on
-  # the span, drops the other content hashes and
-  # pseudonymizes `h:` labels: an app with CTXFLOW_CUSTODY=off may send plain sha256.
+  # `ctxflow.retrieval.item_ids`, usage ids...) by their keyed HMAC-SHA256 `k:<key id>:<hex>` under
+  # the key, in place (same value as the SDK `id_hash`), or removes them without a key. A raw chunk
+  # id can derive from the text. Values already keyed with this key (its key id) stay as they are.
+  # It recomputes `ctxflow.retrieval.item_hashes` and the data and action hashes from their text on
+  # the span, drops the other content hashes that are not keyed and turns other content-derived
+  # labels into keyed ones: an app with CTXFLOW_CUSTODY=off may send plain sha256.
   custody_ids:
     hmac_key: ${env:CTXFLOW_HMAC_KEY}
   # redaction/custody only turns the values of `ctxflow.custody.hmac.*` into hex HMAC-SHA256

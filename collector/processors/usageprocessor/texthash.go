@@ -9,16 +9,6 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// Custody markers (registry `CUSTODY_IDS`, `CUSTODY_HASHES`). The ctxflow SDK sets IDsMarker to
-// MarkerHMAC on a span whose ids are already keyed pseudonyms, and HashesMarker to MarkerHMAC on
-// every span it exports with the customer key (its content hashes and `h:` labels are keyed).
-// IDsMarker implies HashesMarker: only the SDK custody with a key sets it.
-const (
-	IDsMarker    = "ctxflow.custody.ids"
-	HashesMarker = "ctxflow.custody.hashes"
-	MarkerHMAC   = "hmac"
-)
-
 // CtxflowIDKeys are our attributes that hold chunk ids (registry `ids: true`) and ContentHashKeys
 // those that hold a hash of text or document bytes (`content_hash: true`), as generated into
 // `content-keys.json` (`ctxflowIdKeys`, `contentHashKeys`). A test asserts both lists.
@@ -78,8 +68,8 @@ func NormalizeText(text string) string {
 	return b.String()
 }
 
-// TextHash is the SDK's keyed text_hash: HMAC-SHA256 (hex) under key of the UTF-8 bytes of the
-// normalized text. "" without a key or when nothing is left after normalization.
+// TextHash is the SDK's keyed text_hash: `k:<key id>:` + HMAC-SHA256 (hex) under key of the UTF-8
+// bytes of the normalized text. "" without a key or when nothing is left after normalization.
 func TextHash(text string, key []byte) string {
 	normalized := NormalizeText(text)
 	if len(key) == 0 || normalized == "" {
@@ -87,5 +77,5 @@ func TextHash(text string, key []byte) string {
 	}
 	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(normalized))
-	return hex.EncodeToString(mac.Sum(nil))
+	return Keyed(key, hex.EncodeToString(mac.Sum(nil)))
 }
