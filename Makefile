@@ -16,12 +16,10 @@ fmt:
 
 gen:
 	uv run python tools/semconv_gen.py
-	uv run python tools/custody_gen.py
 	uv run python tools/usage_vectors_gen.py
 
 gen-check:
 	uv run python tools/semconv_gen.py --check
-	uv run python tools/custody_gen.py --check
 	uv run python tools/usage_vectors_gen.py --check
 
 check: lint typecheck gen-check

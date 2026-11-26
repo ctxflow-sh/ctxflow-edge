@@ -4,12 +4,11 @@ spec: https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/r
 reviewed: >-
   2026-11-21. OpenTelemetry semantic conventions v1.45.0 (core, not GenAI). Read the `exception.*` registry.
   `exception.message` and `exception.stacktrace` are dropped: they are written by `record_exception` and can
-  quote prompts, user data or secrets. They are event attributes of the `exception` event, so the custody
-  covers them there. Left out on purpose: `exception.type` and `exception.escaped` (class name and flag).
-  The span name and `status.description` are not attributes; the SDK custody handles the status description
-  and the span name is out of scope. 2026-11-25: also `db.query.text` (database registry) and the
-  deprecated `db.statement`: the query text can hold literal values (user data). They are the source of
-  `ctxflow.data.query_hash`, which the custody recomputes from them before they go.
+  quote prompts, user data or secrets. They are event attributes of the `exception` event, so the core
+  stores them apart there. Left out on purpose: `exception.type` and `exception.escaped` (class name and flag).
+  The span name and `status.description` are not attributes and are out of scope. 2026-11-25: also
+  `db.query.text` (database registry) and the deprecated `db.statement`: the query text can hold literal
+  values (user data). They are the source of `ctxflow.data.query_hash`.
 content:
   - pattern: exception.message
     brief: Exception message, may quote user data.

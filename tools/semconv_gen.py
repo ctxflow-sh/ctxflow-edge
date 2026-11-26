@@ -80,10 +80,6 @@ class Attribute:
     enum: str | None
     external: str | None
     template: bool
-    ids: bool = False  # holds chunk ids: never in the metadata allow-list
-    marker: bool = False  # custody marker (says values are keyed): never in the allow-list
-    content_hash: bool = False  # hash of text or document bytes (keyed only under custody)
-    hash_source: tuple[str, ...] = ()  # keys whose text the hash is of, when on the same span
 
 
 @dataclass(frozen=True)
@@ -140,13 +136,6 @@ class Dialect:
     spec: str
     reviewed: str
     content: tuple[ContentPattern, ...]
-    ids: tuple[ContentPattern, ...] = ()  # keys that hold the id of a document in a store
-
-
-def id_regex(pattern: str) -> str:
-    """Regex of an id key pattern (`*` is one segment); the whole key, no sub-keys."""
-    segments = ("[^.]+" if seg == "*" else seg for seg in pattern.split("."))
-    return "^" + r"\.".join(segments) + "$"
 
 
 def pattern_regex(pattern: str) -> str:
@@ -192,15 +181,6 @@ def _opt_str(obj: dict[str, object], field: str, where: str) -> str | None:
     return _str(obj, field, where) if field in obj else None
 
 
-def _hash_source(obj: dict[str, object], where: str) -> tuple[str, ...]:
-    raw = obj.get("hash_source", [])
-    if not isinstance(raw, list) or not all(isinstance(k, str) and k for k in raw):
-        raise RegistryError(f"{where}: hash_source must be a list of keys")
-    if raw and obj.get("content_hash") is not True:
-        raise RegistryError(f"{where}: hash_source needs content_hash: true")
-    return tuple(raw)
-
-
 def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribute:
     _fields(
         obj,
@@ -211,10 +191,6 @@ def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribu
             "brief",
             "enum",
             "external",
-            "ids",
-            "marker",
-            "content_hash",
-            "hash_source",
         },
         where,
     )
@@ -226,10 +202,6 @@ def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribu
         enum=_opt_str(obj, "enum", where),
         external=_opt_str(obj, "external", where),
         template=template,
-        ids=obj.get("ids") is True,
-        marker=obj.get("marker") is True,
-        content_hash=obj.get("content_hash") is True,
-        hash_source=_hash_source(obj, where),
     )
     if attr.type not in JSON_TYPES:
         raise RegistryError(f"{where}: unknown type {attr.type!r}")
@@ -353,7 +325,7 @@ def load_dialect(path: Path) -> Dialect:
     """Parse one dialect file and check its patterns."""
     where = f"dialects/{path.name}"
     doc = _mapping(yaml.safe_load(path.read_text(encoding="utf-8")), where)
-    _fields(doc, {"dialect", "version", "spec", "reviewed", "content", "id_keys"}, where)
+    _fields(doc, {"dialect", "version", "spec", "reviewed", "content"}, where)
     dialect = Dialect(
         name=_str(doc, "dialect", where),
         version=_str(doc, "version", where),
@@ -362,10 +334,6 @@ def load_dialect(path: Path) -> Dialect:
         content=tuple(
             _content(c, f"{where}.content[{i}]")
             for i, c in enumerate(_items(doc, "content", where))
-        ),
-        ids=tuple(
-            _content(c, f"{where}.id_keys[{i}]")
-            for i, c in enumerate(_items(doc, "id_keys", where))
         ),
     )
     if dialect.name != path.stem or not DIALECT_NAME.match(dialect.name):
@@ -408,53 +376,16 @@ def check_content_clash(sections: list[Section], dialects: list[Dialect]) -> Non
                     )
 
 
-def custody_prefixes(sections: list[Section]) -> tuple[str, str]:
-    """The `(hmac, len)` key prefixes of the custody convention, read from the registry."""
-    values = {v.name: v.value for s in sections for v in s.values}
-    try:
-        return values["CUSTODY_HMAC_PREFIX"], values["CUSTODY_LEN_PREFIX"]
-    except KeyError as exc:
-        raise RegistryError(f"missing custody value {exc}") from exc
-
-
-def check_custody_prefixes(sections: list[Section], dialects: list[Dialect]) -> None:
-    """A derived key (`prefix + original key`) must never be a content key itself.
-
-    A suffix such as `.hmac` would not do: a pattern also matches the keys that continue it, so
-    `input.value.hmac` would count as content and be dropped again.
-    """
-    for prefix in custody_prefixes(sections):
-        if not prefix.startswith(PREFIX):
-            raise RegistryError(f"custody prefix {prefix} must start with {PREFIX}")
-        for dialect in dialects:
-            for item in dialect.content:
-                instance = item.pattern.replace("*", "0")
-                for probe in (prefix + "x", prefix + instance):
-                    if re.fullmatch(item.regex, probe):
-                        raise RegistryError(
-                            f"custody prefix {prefix} matches content pattern {item.pattern} "
-                            f"of dialect {dialect.name}"
-                        )
-
-
-def ctxflow_id_keys(sections: list[Section]) -> list[str]:
-    """Registry attributes that hold chunk ids (`ids: true`), sorted."""
-    return sorted(a.key for sec in sections for a in sec.attributes if a.ids)
-
-
-def content_hash_keys(sections: list[Section]) -> list[str]:
-    """Registry attributes that hold a hash of text or document bytes (`content_hash: true`)."""
-    return sorted(a.key for sec in sections for a in sec.attributes if a.content_hash)
-
-
-def content_hash_sources(sections: list[Section]) -> dict[str, list[str]]:
-    """Content hashes recomputable from a source key on the same span: key -> source keys."""
-    return {
-        a.key: list(a.hash_source)
-        for sec in sections
-        for a in sorted(sec.attributes, key=lambda x: x.key)
-        if a.hash_source
+# Attributes that hold chunk ids: never in the metadata allow-list.
+FILTER_EXCLUDED_NAMES = frozenset(
+    {
+        "CHUNKS_IDS",
+        "OBSERVE_CHUNK_ID",
+        "RETRIEVAL_ITEM_IDS",
+        "USAGE_CHUNK_IDS",
+        "USAGE_USED_CHUNK_IDS",
     }
+)
 
 
 def filter_allowed(sections: list[Section]) -> tuple[list[str], list[str]]:
@@ -463,7 +394,9 @@ def filter_allowed(sections: list[Section]) -> tuple[list[str], list[str]]:
     patterns: list[str] = []
     for section in sections:
         for attr in section.attributes:
-            if (attr.external is not None and section.contract != "C1") or attr.ids or attr.marker:
+            if (
+                attr.external is not None and section.contract != "C1"
+            ) or attr.name in FILTER_EXCLUDED_NAMES:
                 continue
             if attr.template:
                 head, tail = attr.key.split(TEMPLATE_INDEX)
@@ -561,33 +494,8 @@ def render_python(sections: list[Section], dialects: list[Dialect]) -> str:
         "FILTER_ALLOWED_KEY_PATTERNS: Final[tuple[str, ...]] = (",
         *(f"    {json.dumps(k)}," for k in key_patterns),
         ")",
-        "",
-        "# Keys that hold the id of a document in the customer's store (regexes, `re.fullmatch`):",
-        "# the SDK replaces the value by its keyed pseudonym (see ctxflow-otel custody).",
-        "ID_KEY_PATTERNS: Final[tuple[str, ...]] = (",
-        *(f"    {json.dumps(id_regex(i.pattern))}," for d in dialects for i in d.ids),
-        ")",
-        "",
-        "# Our attributes that hold chunk ids (`ids: true`) or content hashes (`content_hash`).",
-        "CTXFLOW_ID_KEYS: Final[tuple[str, ...]] = (",
-        *(f"    {json.dumps(k)}," for k in ctxflow_id_keys(sections)),
-        ")",
-        "CONTENT_HASH_KEYS: Final[tuple[str, ...]] = (",
-        *(f"    {json.dumps(k)}," for k in content_hash_keys(sections)),
-        ")",
-        "# Content hashes of the text of another key on the same span (first one present).",
-        "CONTENT_HASH_SOURCES: Final[dict[str, tuple[str, ...]]] = {",
-        *(
-            f"    {json.dumps(k)}: ({''.join(json.dumps(x) + ', ' for x in v).rstrip()}),"
-            for k, v in sorted(content_hash_sources(sections).items())
-        ),
-        "}",
     ]
     names += [
-        "CONTENT_HASH_KEYS",
-        "CONTENT_HASH_SOURCES",
-        "CTXFLOW_ID_KEYS",
-        "ID_KEY_PATTERNS",
         "ContentKey",
         "ContentKind",
         "Dialect",
@@ -608,12 +516,7 @@ def render_python(sections: list[Section], dialects: list[Dialect]) -> str:
 
 
 def render_schema(sections: list[Section], dialects: list[Dialect], version: str) -> str:
-    """JSON Schema of a span's `attributes`: unknown `ctxflow.*` keys are errors.
-
-    Custody keys (`<hmac prefix><drop key>` string of 64 hex chars, `<len prefix><drop key>` integer
-    >= 0) are allowed for any key that matches a content pattern (a `filter` value that is not a
-    JSON object falls back to `drop`).
-    """
+    """JSON Schema of a span's `attributes`: unknown `ctxflow.*` keys are errors."""
     enums = {e.name: [m.value for m in e.members] for s in sections for e in s.enums}
     properties: dict[str, object] = {}
     patterns: dict[str, object] = {}
@@ -633,21 +536,6 @@ def render_schema(sections: list[Section], dialects: list[Dialect], version: str
             properties[attr.key] = schema
             if attr.external is None:
                 own_keys.append(attr.key)
-    hmac_prefix, len_prefix = custody_prefixes(sections)
-    drop_keys = "|".join(
-        c.regex.removeprefix("^").removesuffix("$") for d in dialects for c in d.content
-    )
-    custody_types: list[tuple[str, dict[str, object]]] = [
-        (hmac_prefix, {"type": "string", "pattern": "^[0-9a-f]{64}$"}),
-        (len_prefix, {"type": "integer", "minimum": 0}),
-    ]
-    for prefix, schema in custody_types:
-        pattern = f"^{re.escape(prefix)}(?:{drop_keys})$"
-        patterns[pattern] = {
-            "description": f"Custody key: replaces the dropped content key after {prefix}",
-            **schema,
-        }
-        own_patterns.append(pattern)
     allowed: list[object] = [
         {"not": {"pattern": f"^{re.escape(PREFIX)}"}},
         {"enum": sorted(own_keys)},
@@ -733,15 +621,6 @@ def render_ts(sections: list[Section], dialects: list[Dialect], version: str) ->
         *(f"  {json.dumps(k)}," for k in key_patterns),
         "];",
         "",
-        "/** Keys that hold the id of a document in a store (the SDK pseudonymizes them). */",
-        "export const ID_KEY_PATTERNS: readonly string[] = [",
-        *(f"  {json.dumps(id_regex(i.pattern))}," for d in dialects for i in d.ids),
-        "];",
-        "const ID_MATCHERS = ID_KEY_PATTERNS.map((p) => new RegExp(p));",
-        "export function isIdKey(key: string): boolean {",
-        "  return ID_MATCHERS.some((m) => m.test(key));",
-        "}",
-        "",
         "const DIALECT_LIST: readonly Dialect[] = Object.values(DIALECTS);",
         "const CONTENT_MATCHERS = DIALECT_LIST.flatMap((d) =>",
         "  d.content.map((c) => ({ regex: new RegExp(c.regex), kind: c.kind })),",
@@ -798,16 +677,8 @@ def render_content_json(sections: list[Section], dialects: list[Dialect], versio
             }
             for d in dialects
         },
-        "idKeys": [
-            {"pattern": i.pattern, "regex": id_regex(i.pattern), "dialect": d.name}
-            for d in dialects
-            for i in d.ids
-        ],
         "filterAllowedKeys": keys,
         "filterAllowedKeyPatterns": key_patterns,
-        "ctxflowIdKeys": ctxflow_id_keys(sections),
-        "contentHashKeys": content_hash_keys(sections),
-        "contentHashSources": dict(sorted(content_hash_sources(sections).items())),
     }
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 
@@ -829,7 +700,6 @@ def render_all() -> dict[Path, str]:
     sections = load_registry()
     dialects = load_dialects()
     check_content_clash(sections, dialects)
-    check_custody_prefixes(sections, dialects)
     pyproject = tomllib.loads((SEMCONV / "pyproject.toml").read_text(encoding="utf-8"))
     version = str(pyproject["project"]["version"])
     return {

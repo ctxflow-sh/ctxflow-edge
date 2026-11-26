@@ -572,43 +572,6 @@
       ]
     }
   },
-  "idKeys": [
-    {
-      "pattern": "input.documents.*.document.id",
-      "regex": "^input\\.documents\\.[^.]+\\.document\\.id$",
-      "dialect": "openinference"
-    },
-    {
-      "pattern": "output.documents.*.document.id",
-      "regex": "^output\\.documents\\.[^.]+\\.document\\.id$",
-      "dialect": "openinference"
-    },
-    {
-      "pattern": "retrieval.documents.*.document.id",
-      "regex": "^retrieval\\.documents\\.[^.]+\\.document\\.id$",
-      "dialect": "openinference"
-    },
-    {
-      "pattern": "reranker.input_documents.*.document.id",
-      "regex": "^reranker\\.input_documents\\.[^.]+\\.document\\.id$",
-      "dialect": "openinference"
-    },
-    {
-      "pattern": "reranker.output_documents.*.document.id",
-      "regex": "^reranker\\.output_documents\\.[^.]+\\.document\\.id$",
-      "dialect": "openinference"
-    },
-    {
-      "pattern": "db.query.result.id",
-      "regex": "^db\\.query\\.result\\.id$",
-      "dialect": "openllmetry"
-    },
-    {
-      "pattern": "db.search.result.id",
-      "regex": "^db\\.search\\.result\\.id$",
-      "dialect": "openllmetry"
-    }
-  ],
   "filterAllowedKeys": [
     "ctxflow.action.params_hash",
     "ctxflow.action.status",
@@ -621,9 +584,6 @@
     "ctxflow.chunker_version",
     "ctxflow.chunks.count",
     "ctxflow.chunks.text_hashes",
-    "ctxflow.custody.key_id",
-    "ctxflow.custody.len.status.description",
-    "ctxflow.custody.mode",
     "ctxflow.data.kind",
     "ctxflow.data.query_hash",
     "ctxflow.data.record_ids",
@@ -667,43 +627,12 @@
     "ctxflow.usage.expected_retrievals",
     "ctxflow.usage.found_retrievals",
     "ctxflow.usage.method",
-    "ctxflow.usage.not_evaluated",
     "ctxflow.usage.record_ids",
     "ctxflow.usage.scores",
-    "ctxflow.usage.skipped_items",
     "ctxflow.usage.stale_records",
     "ctxflow.usage.threshold",
     "ctxflow.usage.unknown_records",
     "ctxflow.usage.used_record_ids"
   ],
-  "filterAllowedKeyPatterns": [],
-  "ctxflowIdKeys": [
-    "ctxflow.chunks.ids",
-    "ctxflow.observe.chunk_id",
-    "ctxflow.retrieval.item_ids",
-    "ctxflow.usage.chunk_ids",
-    "ctxflow.usage.used_chunk_ids"
-  ],
-  "contentHashKeys": [
-    "ctxflow.action.params_hash",
-    "ctxflow.chunks.text_hashes",
-    "ctxflow.data.query_hash",
-    "ctxflow.data.result_hash",
-    "ctxflow.observe.text_hash",
-    "ctxflow.retrieval.item_hashes",
-    "ctxflow.source_hash"
-  ],
-  "contentHashSources": {
-    "ctxflow.action.params_hash": [
-      "gen_ai.tool.call.arguments",
-      "input.value"
-    ],
-    "ctxflow.data.query_hash": [
-      "db.query.text",
-      "db.statement"
-    ],
-    "ctxflow.data.result_hash": [
-      "output.value"
-    ]
-  }
+  "filterAllowedKeyPatterns": []
 }
