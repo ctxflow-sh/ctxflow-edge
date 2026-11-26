@@ -15,13 +15,12 @@ from opentelemetry.trace import ProxyTracerProvider
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.conversation import conversation
-from ctxflow_otel.custody import CustodySpanExporter
 from ctxflow_otel.distro import (
     configure_sdk,
-    custody_processor_factory,
+    export_processor_factory,
     installed,
     usage_processors,
-    warn_missing_key,
+    warn_ignored_custody,
 )
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
@@ -30,7 +29,6 @@ from ctxflow_otel.mcp import instrument_mcp
 
 __all__ = [
     "Config",
-    "CustodySpanExporter",
     "IdentityProcessor",
     "attach",
     "content_hash",
@@ -49,11 +47,10 @@ _attached: weakref.WeakSet[TracerProvider] = weakref.WeakSet()
 def attach(provider: TracerProvider, config: Config | None = None) -> None:
     """Add ctxflow to an existing `TracerProvider` ("processors only"). Idempotent per provider.
 
-    Adds `IdentityProcessor`, `UsageProcessor` (unless `CTXFLOW_USAGE=off` or
-    `CTXFLOW_CUSTODY=collector`: it scores each turn from the text the spans hold) and a
-    `BatchSpanProcessor` over the exporter of the custody mode (wrapping an `OTLPSpanExporter`
-    that reads `OTEL_EXPORTER_OTLP_*`): with `on` content is removed, with `off` (the default) it
-    leaves as it is. Each span it exports declares the mode (`ctxflow.custody.mode`).
+    Adds `IdentityProcessor`, `UsageProcessor` (unless `CTXFLOW_USAGE=off`: it scores each turn
+    from the text the spans hold) and a `BatchSpanProcessor` over an `OTLPSpanExporter` (it reads
+    `OTEL_EXPORTER_OTLP_*`): content, ids and hashes leave as they are, and retrieval spans get
+    their item identity.
     The other exporters of the same provider are not altered and still see the raw spans.
     """
     cfg = config or Config.from_env()
@@ -61,11 +58,11 @@ def attach(provider: TracerProvider, config: Config | None = None) -> None:
         if provider in _attached:
             return
         _attached.add(provider)
-    warn_missing_key(cfg)
+    warn_ignored_custody()
     provider.add_span_processor(IdentityProcessor())
     for processor in usage_processors(cfg, provider):
         provider.add_span_processor(processor)
-    provider.add_span_processor(custody_processor_factory(cfg)(OTLPSpanExporter()))
+    provider.add_span_processor(export_processor_factory()(OTLPSpanExporter()))
 
 
 def init(config: Config | None = None) -> TracerProvider:

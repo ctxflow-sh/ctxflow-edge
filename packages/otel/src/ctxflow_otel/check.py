@@ -3,9 +3,6 @@
 One line per check (`ok:`, `warn:` or `FAIL:`), exit code 1 if any check failed:
 
 - config: the `CTXFLOW_*` variables parse (`Config.from_env`, the same rules as `init()`).
-- custody and key: `on` and `collector` need `CTXFLOW_HMAC_KEY` (ADR-014); the key id is printed so
-  you can compare it between ingestion, agent and collector hosts; `collector` while the exporter
-  sends to ctxflow itself is reported (the SDK then applies `on`).
 - exporter: the OTLP/HTTP traces endpoint the SDK exports to (`OTEL_EXPORTER_OTLP_*`), with its
   headers and TLS files. The ctxflow core is recognized and must accept the API key; another
   endpoint (your collector) must accept an empty OTLP request (2xx); other answers are warnings.
@@ -35,11 +32,7 @@ from importlib.metadata import version
 from typing import Final
 from urllib.parse import unquote
 
-from ctxflow_semconv import CustodyMode
-
 from ctxflow_otel.config import Config
-from ctxflow_otel.guard import targets_ctxflow
-from ctxflow_otel.text import key_id
 
 __all__ = ["Level", "Probe", "Result", "Tls", "probe", "redact", "run_check", "traces_target"]
 
@@ -54,7 +47,6 @@ _REDIRECT: Final = range(300, 400)
 _SUCCESS: Final = range(200, 300)
 _EMPTY_OTLP: Final = b'{"resourceSpans":[]}'
 _HTTP_UNSUPPORTED_MEDIA_TYPE: Final = 415
-_MIN_KEY_BYTES: Final = 32
 _USER_AGENT: Final = f"ctxflow-otel/{version('ctxflow-otel')}"  # not Python-urllib: CDNs block it
 
 
@@ -288,48 +280,6 @@ def _is_core_body(body: bytes) -> bool:
     return isinstance(parsed, dict) and parsed.get("code") == _RPC_INVALID_ARGUMENT
 
 
-def _custody(config: Config, url: str, headers: Mapping[str, str]) -> list[Result]:
-    mode = config.custody
-    results: list[Result] = []
-    if config.hmac_key:
-        kid = key_id(config.hmac_key.encode("utf-8"))
-        results.append(
-            Result(
-                Level.OK,
-                f"CTXFLOW_HMAC_KEY set, key id {kid}: it must be the same on every ingestion, "
-                "agent and collector host",
-            )
-        )
-        if len(config.hmac_key.encode("utf-8")) < _MIN_KEY_BYTES:
-            results.append(
-                Result(
-                    Level.WARN, "CTXFLOW_HMAC_KEY is shorter than 32 bytes: openssl rand -hex 32"
-                )
-            )
-    elif mode is CustodyMode.OFF:
-        results.append(
-            Result(Level.OK, "custody off without a key: ids as stored, plain sha256 hashes")
-        )
-    else:
-        results.append(
-            Result(
-                Level.FAIL,
-                f"CTXFLOW_CUSTODY={mode.value} needs CTXFLOW_HMAC_KEY: without it no chunk ids, "
-                "hashes or usage per chunk leave the SDK",
-            )
-        )
-    if mode is CustodyMode.COLLECTOR and targets_ctxflow(url, " ".join(headers.values())):
-        results.append(
-            Result(
-                Level.WARN,
-                f"CTXFLOW_CUSTODY=collector but the exporter sends to ctxflow itself "
-                f"({redact(url)}): "
-                "the SDK applies `on`. Point it at your ctxflow collector",
-            )
-        )
-    return results
-
-
 def _failure(found: Probe, what: str, shown: str) -> Result | None:
     """The FAIL of an unreachable endpoint, a rejected key or a redirect; None otherwise."""
     if found.status is None:
@@ -400,10 +350,7 @@ def run_check(env: Mapping[str, str] | None = None) -> int:
         results.append(Result(Level.FAIL, f"config: {exc}"))
     else:
         usage = "on" if config.usage else "off"
-        results.append(
-            Result(Level.OK, f"config: CTXFLOW_CUSTODY={config.custody.value}, usage {usage}")
-        )
-        results.extend(_custody(config, url, headers))
+        results.append(Result(Level.OK, f"config: usage {usage}"))
     results.append(_exporter(source, url, headers))
     endpoint = source.get("CTXFLOW_CORE_ENDPOINT", "").strip()
     api_key = source.get("CTXFLOW_API_KEY", "").strip()

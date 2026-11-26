@@ -20,20 +20,9 @@ __all__ = [
     "CHUNKS_COUNT",
     "CHUNKS_IDS",
     "CHUNKS_TEXT_HASHES",
-    "CONTENT_HASH_KEYS",
-    "CONTENT_HASH_SOURCES",
-    "CTXFLOW_ID_KEYS",
-    "CUSTODY_APPLIED",
-    "CUSTODY_HMAC_PREFIX",
-    "CUSTODY_IDS",
-    "CUSTODY_KEY_ID",
-    "CUSTODY_LEN_PREFIX",
-    "CUSTODY_MODE",
-    "CUSTODY_STATUS_DESCRIPTION_LEN",
     "Confidence",
     "ContentKey",
     "ContentKind",
-    "CustodyMode",
     "DATA_KIND",
     "DATA_QUERY_HASH",
     "DATA_RECORD_IDS",
@@ -55,7 +44,6 @@ __all__ = [
     "GEN_AI_AGENT_ID",
     "GEN_AI_CONVERSATION_ID",
     "GEN_AI_OPERATION",
-    "ID_KEY_PATTERNS",
     "ID_MODE",
     "ID_MODE_HEADER",
     "INDEX_CHANGE_SPAN",
@@ -71,8 +59,6 @@ __all__ = [
     "INGRESS_SPAN",
     "IdMode",
     "IndexOp",
-    "KEYED_PREFIX",
-    "KEY_ID_INPUT",
     "MCP_TOOL_SPAN_FMT",
     "N8N_EXECUTION_ID",
     "N8N_EXECUTION_SPAN",
@@ -127,10 +113,8 @@ __all__ = [
     "USAGE_METHOD",
     "USAGE_METHOD_LEXICAL",
     "USAGE_METHOD_VALUE_MATCH",
-    "USAGE_NOT_EVALUATED",
     "USAGE_RECORD_IDS",
     "USAGE_SCORES",
-    "USAGE_SKIPPED_ITEMS",
     "USAGE_SPAN_NAME",
     "USAGE_STALE_RECORDS",
     "USAGE_THRESHOLD",
@@ -138,7 +122,6 @@ __all__ = [
     "USAGE_USED_CHUNK_IDS",
     "USAGE_USED_RECORD_IDS",
     "USER_ID",
-    "UsageNotEvaluated",
 ]
 
 # --- C1: Source identity and version (ingest spans and chunk metadata) ---
@@ -146,13 +129,9 @@ __all__ = [
 # Stable id of the document in its source system.
 SOURCE_ID: Final[str] = "ctxflow.source_id"
 # Version in which the current content of the document first appeared. Without an explicit
-# version, a content-derived label: `h:<12 hex>` of a plain hash, or `k:<key id>:<12 hex>` of
-# keyed hashes.
+# version, a content-derived label: `h:<12 hex>` of a plain sha256.
 SOURCE_VERSION: Final[str] = "ctxflow.source_version"
-# keyed HMAC-SHA256 (`k:<key id>:<64 hex>`, see KEYED_PREFIX), with the customer key
-# CTXFLOW_HMAC_KEY, of the original document bytes as they are (no normalization). Without a
-# key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody; the custody
-# collector drops an unkeyed one.
+# sha256 (64 hex) of the original document bytes as they are (no normalization).
 SOURCE_HASH: Final[str] = "ctxflow.source_hash"
 # Parser and splitter with their settings, e.g.
 # docling-<ver>/llamaindex-<splitter>-<size>-<overlap>.
@@ -169,18 +148,12 @@ REINGEST: Final[str] = "ctxflow.reingest"
 PARSE_CHARS: Final[str] = "ctxflow.parse.chars"
 # Number of chunks a step produced or wrote.
 CHUNKS_COUNT: Final[str] = "ctxflow.chunks.count"
-# Ids of the chunks a step produced or wrote, the same ones the read side emits. With custody
-# (CTXFLOW_CUSTODY=on or collector): the pseudonyms, keyed HMAC-SHA256 (`k:<key id>:<64 hex>`)
-# of each chunk id under the customer key CTXFLOW_HMAC_KEY (the id as the vector store holds it,
-# exact bytes); not emitted with custody and no key. With CTXFLOW_CUSTODY=off (ADR-014): the ids
-# as stored, with or without a key.
+# Ids of the chunks a step produced or wrote, as the vector store holds them (the same ones the
+# read side emits).
 CHUNKS_IDS: Final[str] = "ctxflow.chunks.ids"
-# Write-side chunk identity (ADR-013): keyed HMAC-SHA256 (`k:<key id>:<64 hex>`, see
-# KEYED_PREFIX), with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each chunk as
+# Write-side chunk identity (ADR-013): sha256 (64 hex) of the normalized text of each chunk as
 # stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one
 # space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text.
-# Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody; the
-# custody collector drops unkeyed ones.
 CHUNKS_TEXT_HASHES: Final[str] = "ctxflow.chunks.text_hashes"
 # Skip reason when the source hash is already indexed.
 SKIP_REASON_UNCHANGED_HASH: Final[str] = "unchanged_hash"
@@ -210,7 +183,7 @@ class IdMode(StrEnum):
 SESSION_ID: Final[str] = "session.id"
 # Conversation id, OTel GenAI name.
 GEN_AI_CONVERSATION_ID: Final[str] = "gen_ai.conversation.id"
-# End user of the agent (pseudonymized).
+# End user of the agent, as sent by the app.
 USER_ID: Final[str] = "user.id"
 # Index of the turn in the conversation.
 TURN: Final[str] = "ctxflow.turn"
@@ -242,11 +215,7 @@ AGENT_EVENTS_INVALID: Final[str] = "ctxflow.agent.events_invalid"
 GEN_AI_OPERATION: Final[str] = "gen_ai.operation.name"
 # n8n execution id; join key of the n8n connector.
 N8N_EXECUTION_ID: Final[str] = "n8n.execution.id"
-# Id of the i-th retrieved document. With custody the SDK replaces it in place by its keyed
-# HMAC-SHA256 (`k:<key id>:<64 hex>`) under the customer key CTXFLOW_HMAC_KEY (the same
-# pseudonym as ctxflow.retrieval.item_ids) and removes it without a key, with custody
-# (CTXFLOW_CUSTODY=on or collector): a library id can derive from the text, so the raw id never
-# leaves the process. With CTXFLOW_CUSTODY=off (ADR-014) it leaves as stored.
+# Id of the i-th retrieved document, as the vector store holds it.
 RETRIEVAL_DOC_ID_FMT: Final[str] = "retrieval.documents.{i}.document.id"
 # Retrieval score of the i-th retrieved document.
 RETRIEVAL_DOC_SCORE_FMT: Final[str] = "retrieval.documents.{i}.document.score"
@@ -273,18 +242,11 @@ class ActionStatus(StrEnum):
 
 # Read-side item identity (ADR-013): the id of each item the vector store returned, in order,
 # measured at the retrieval call before any reranker, compressor or snippet; the same id as
-# ctxflow.chunks.ids. With custody (CTXFLOW_CUSTODY=on or collector) it is the pseudonym (keyed
-# HMAC-SHA256 `k:<key id>:<64 hex>` under the customer key CTXFLOW_HMAC_KEY, of the id exactly
-# as the vector store holds it); with custody and no key it is a list of empty strings, one per
-# document, and every item is not verifiable. With CTXFLOW_CUSTODY=off (ADR-014) the id as
-# stored, with or without a key. An empty string where the item had no id.
+# ctxflow.chunks.ids, as the vector store holds it. An empty string where the item had no id.
 RETRIEVAL_ITEM_IDS: Final[str] = "ctxflow.retrieval.item_ids"
-# keyed HMAC-SHA256 (`k:<key id>:<64 hex>`, see KEYED_PREFIX), with the customer key
-# CTXFLOW_HMAC_KEY, of the normalized text of each returned item (Unicode NFC, whitespace runs
-# as one space, trimmed), same order as the ids; the same hash the write side computes with the
-# same key. An empty string where the item had no text. Without a key: plain sha256 with
-# CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody (items are then verifiable by id
-# only); the custody collector recomputes unkeyed ones from the text, or drops them.
+# sha256 (64 hex) of the normalized text of each returned item (Unicode NFC, whitespace runs as
+# one space, trimmed), same order as the ids; the same hash the write side computes. An empty
+# string where the item had no text.
 RETRIEVAL_ITEM_HASHES: Final[str] = "ctxflow.retrieval.item_hashes"
 # Same order as the ids. False for an item with neither an id nor a text (for example a
 # summary): it cannot be checked against the index and counts as neither up to date nor stale.
@@ -373,10 +335,8 @@ class ObserveLevel(StrEnum):
 
 # --- C5: Context usage and omissions ---
 
-# Ids of the retrieved chunks that the usage evaluator scored, as in ctxflow.retrieval.item_ids:
-# with custody (CTXFLOW_CUSTODY=on or collector) keyed pseudonyms (HMAC-SHA256 `k:<key id>:<64
-# hex>` under the customer key), and no usage span with custody and no key; with
-# CTXFLOW_CUSTODY=off (ADR-014) the ids as stored, with or without a key.
+# Ids of the retrieved chunks that the usage evaluator scored, as in ctxflow.retrieval.item_ids
+# (as the vector store holds them).
 USAGE_CHUNK_IDS: Final[str] = "ctxflow.usage.chunk_ids"
 # Usage score of each id, same order as the ids.
 USAGE_SCORES: Final[str] = "ctxflow.usage.scores"
@@ -394,24 +354,10 @@ USAGE_EXPECTED_RETRIEVALS: Final[str] = "ctxflow.usage.expected_retrievals"
 # Retrieval spans of the turn whose item text the usage evaluator found (spans with no items
 # count as found).
 USAGE_FOUND_RETRIEVALS: Final[str] = "ctxflow.usage.found_retrievals"
-# Why the usage evaluator could not evaluate the turn. The span then has no scores and no
-# method, and the turn counts as not assessed.
-USAGE_NOT_EVALUATED: Final[str] = "ctxflow.usage.not_evaluated"
-# Retrieved items of a turn that was not evaluated (ids seen, text missing).
-USAGE_SKIPPED_ITEMS: Final[str] = "ctxflow.usage.skipped_items"
 # Usage method for chunks.
 USAGE_METHOD_LEXICAL: Final[str] = "lexical-overlap-v1"
 # Span emitted by the usage evaluator after each turn.
 USAGE_SPAN_NAME: Final[str] = "ctxflow.usage"
-
-
-class UsageNotEvaluated(StrEnum):
-    """Reasons a usage span reports that the turn was not evaluated."""
-
-    # The text was removed before it reached the usage evaluator (for example custody `on` in
-    # the SDK with usage left to the collector); with `on` keep CTXFLOW_USAGE on in the SDK, or
-    # set CTXFLOW_CUSTODY=collector.
-    NO_TEXT = "no_text"
 
 
 class OmissionKind(StrEnum):
@@ -483,12 +429,10 @@ DATA_SOURCE: Final[str] = "ctxflow.data.source"
 DATA_RECORD_IDS: Final[str] = "ctxflow.data.record_ids"
 # Row version or ETag of each record, same order as the ids.
 DATA_RECORD_VERSIONS: Final[str] = "ctxflow.data.record_versions"
-# JSON object {id -> HMAC tags of its values}.
+# JSON object {id -> tags of its values, as the app sets them}.
 DATA_RECORD_TAGS: Final[str] = "ctxflow.data.record_tags"
-# Hash of the result text (`output.value` on the span), normalized as the chunk text hashes
-# (NFC, whitespace runs as one space, trim): keyed HMAC-SHA256 (`k:<key id>:<64 hex>`) under
-# CTXFLOW_HMAC_KEY with a key, plain sha256 with CTXFLOW_CUSTODY=off and no key, not emitted
-# with custody and no key. Compute it with `ctxflow_otel.content_hash`.
+# sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text
+# hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`.
 DATA_RESULT_HASH: Final[str] = "ctxflow.data.result_hash"
 # Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same
 # rule as ctxflow.data.result_hash.
@@ -550,61 +494,6 @@ class DataOmissionKind(StrEnum):
     TOOL_FAILED = "tool_failed"
     # A record read whose values the answer never uses.
     CONTEXT_IGNORED = "context_ignored"
-
-
-# --- Custody (mode of the SDK, derived keys that replace dropped content) ---
-
-# Resource attribute: the custody mode the SDK ran in (`CTXFLOW_CUSTODY`, ADR-014), so the core
-# can show it. The SDK reports the mode it applied: `on` also when `collector` was asked but the
-# exporter sends to ctxflow itself.
-CUSTODY_MODE: Final[str] = "ctxflow.custody.mode"
-# Resource attribute: the key id (8 lowercase hex, see KEY_ID_INPUT) of the customer key
-# (CTXFLOW_HMAC_KEY) the SDK runs with, in any mode; absent without a key. Not secret: it names
-# the key without revealing it. The core shows whether a key is configured and detects a key
-# mismatch between ingestion and agent (different key ids, or keyed values `k:<key id>:...` of
-# another key).
-CUSTODY_KEY_ID: Final[str] = "ctxflow.custody.key_id"
-# Resource attribute set by the ctxflow collector custody config (value `collector`) on
-# everything it exports: the custody was applied there. A collector with the default config lets
-# such spans pass although they declare `ctxflow.custody.mode=collector` (a chain custody
-# collector -> default collector -> core). Trusted as set by your own collectors.
-CUSTODY_APPLIED: Final[str] = "ctxflow.custody.applied"
-# Deprecated (ADR-014): no longer set or read. Keyed values carry their key id (`k:<key
-# id>:<hex>`, value `KEYED_PREFIX`), which tells a later custody step they are keyed. Kept so
-# that 0.2.x data can be read.
-CUSTODY_IDS: Final[str] = "ctxflow.custody.ids"
-# Length in bytes (UTF-8) of the span status description that the custody removed.
-CUSTODY_STATUS_DESCRIPTION_LEN: Final[str] = "ctxflow.custody.len.status.description"
-# Prefix of every value derived with the customer key (ADR-014): `k:<key id>:<lowercase hex>`,
-# the key id being the first 8 hex of HMAC-SHA256(key, `KEY_ID_INPUT`). Pseudonymized chunk ids,
-# text hashes, `source_hash` and data and action hashes have 64 hex; content-derived labels
-# (`source_version`, `source_id`) 12 hex. A value with the key id of your key is keyed with it,
-# in any process; one without it is not. Trust boundary: the key id has 32 bits, so a value
-# keyed with another key whose id collides (about 2^-32 per pair of keys) is taken as keyed too;
-# a forged prefix passes on purpose.
-KEYED_PREFIX: Final[str] = "k:"
-# The constant whose HMAC-SHA256 under the customer key gives the key id (first 8 hex); it names
-# the key without revealing it.
-KEY_ID_INPUT: Final[str] = "ctxflow.key-id.v1"
-# Prefix of the key that holds the hex HMAC-SHA256 of a dropped content value; the rest of the
-# key is the original key.
-CUSTODY_HMAC_PREFIX: Final[str] = "ctxflow.custody.hmac."
-# Prefix of the key that holds the length in UTF-8 bytes of a dropped content value; the rest of
-# the key is the original key.
-CUSTODY_LEN_PREFIX: Final[str] = "ctxflow.custody.len."
-
-
-class CustodyMode(StrEnum):
-    """Where the content (text) of the spans is removed, if anywhere (ADR-014)."""
-
-    # Default. Text leaves: chunk ids as stored, hashes plain sha256 (keyed `k:<key id>:...`
-    # when a key is set).
-    OFF = "off"
-    # The SDK removes the text; ids and hashes are keyed with the customer key (`k:<key
-    # id>:...`, ADR-006, ADR-013, ADR-014).
-    ON = "on"
-    # The ctxflow collector in the customer's network removes the text (custody config).
-    COLLECTOR = "collector"
 
 
 # --- Span names emitted by ctxflow components or read by the reconciler ---
@@ -1109,9 +998,6 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.chunker_version",
     "ctxflow.chunks.count",
     "ctxflow.chunks.text_hashes",
-    "ctxflow.custody.key_id",
-    "ctxflow.custody.len.status.description",
-    "ctxflow.custody.mode",
     "ctxflow.data.kind",
     "ctxflow.data.query_hash",
     "ctxflow.data.record_ids",
@@ -1155,55 +1041,11 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.usage.expected_retrievals",
     "ctxflow.usage.found_retrievals",
     "ctxflow.usage.method",
-    "ctxflow.usage.not_evaluated",
     "ctxflow.usage.record_ids",
     "ctxflow.usage.scores",
-    "ctxflow.usage.skipped_items",
     "ctxflow.usage.stale_records",
     "ctxflow.usage.threshold",
     "ctxflow.usage.unknown_records",
     "ctxflow.usage.used_record_ids",
 )
 FILTER_ALLOWED_KEY_PATTERNS: Final[tuple[str, ...]] = ()
-
-# Keys that hold the id of a document in the customer's store (regexes, `re.fullmatch`):
-# the SDK replaces the value by its keyed pseudonym (see ctxflow-otel custody).
-ID_KEY_PATTERNS: Final[tuple[str, ...]] = (
-    "^input\\.documents\\.[^.]+\\.document\\.id$",
-    "^output\\.documents\\.[^.]+\\.document\\.id$",
-    "^retrieval\\.documents\\.[^.]+\\.document\\.id$",
-    "^reranker\\.input_documents\\.[^.]+\\.document\\.id$",
-    "^reranker\\.output_documents\\.[^.]+\\.document\\.id$",
-    "^db\\.query\\.result\\.id$",
-    "^db\\.search\\.result\\.id$",
-)
-
-# Our attributes that hold chunk ids (`ids: true`) or content hashes (`content_hash`).
-CTXFLOW_ID_KEYS: Final[tuple[str, ...]] = (
-    "ctxflow.chunks.ids",
-    "ctxflow.observe.chunk_id",
-    "ctxflow.retrieval.item_ids",
-    "ctxflow.usage.chunk_ids",
-    "ctxflow.usage.used_chunk_ids",
-)
-CONTENT_HASH_KEYS: Final[tuple[str, ...]] = (
-    "ctxflow.action.params_hash",
-    "ctxflow.chunks.text_hashes",
-    "ctxflow.data.query_hash",
-    "ctxflow.data.result_hash",
-    "ctxflow.observe.text_hash",
-    "ctxflow.retrieval.item_hashes",
-    "ctxflow.source_hash",
-)
-# Content hashes of the text of another key on the same span (first one present).
-CONTENT_HASH_SOURCES: Final[dict[str, tuple[str, ...]]] = {
-    "ctxflow.action.params_hash": (
-        "gen_ai.tool.call.arguments",
-        "input.value",
-    ),
-    "ctxflow.data.query_hash": (
-        "db.query.text",
-        "db.statement",
-    ),
-    "ctxflow.data.result_hash": ("output.value",),
-}

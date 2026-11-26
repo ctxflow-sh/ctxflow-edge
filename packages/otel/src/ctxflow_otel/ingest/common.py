@@ -1,14 +1,13 @@
 """Framework for the ingestion extras: C1 chunk metadata, C2 chunk ids and `ingest.*` spans.
 
 Library-agnostic. The extras (`llamaindex`, ...) call these helpers from the extension points of
-their library. Spans carry ids, hashes and lengths only: chunk text is never an attribute (and the
-custody filters content keys anyway). Ids and hashes follow the custody mode (`hashing()`).
+their library. Spans carry ids, hashes and lengths only: chunk text is never an attribute. Ids
+leave as stored and hashes are plain sha256 (ADR-016).
 """
 
 import hashlib
 import logging
 import os
-import re
 import threading
 import uuid
 from collections.abc import Iterable, Iterator, Sequence
@@ -31,16 +30,13 @@ from ctxflow_semconv import (
     SOURCE_HASH,
     SOURCE_ID,
     SOURCE_VERSION,
-    CustodyMode,
     IdMode,
 )
 from opentelemetry import trace
 from opentelemetry.trace import Span, Tracer
 from opentelemetry.util.types import AttributeValue
 
-from ctxflow_otel.config import custody_mode
-from ctxflow_otel.distro import installed
-from ctxflow_otel.text import LEGACY_MARKERS, Hashing, is_keyed
+from ctxflow_otel.text import text_hash
 
 __all__ = [
     "NAMESPACE",
@@ -56,15 +52,11 @@ __all__ = [
     "ingest_span",
     "ingest_tracer",
     "relative_source",
-    "hash_hex",
-    "hashing",
-    "own_label",
-    "own_source_hash",
     "chunk_text_hashes",
     "set_chunks",
     "content_hash",
     "source_hash",
-    "source_hash_file",
+    "nonempty",
     "source_read_attributes",
     "unversioned_label",
     "set_parse_chars",
@@ -77,10 +69,6 @@ __all__ = [
 
 SOURCE_VERSION_ENV: Final = "CTXFLOW_SOURCE_VERSION"
 SOURCE_ROOT_ENV: Final = "CTXFLOW_SOURCE_ROOT"
-# A content-derived label: `h:<12 hex>` (plain) or `k:<key id>:<12 hex>` (keyed, ADR-014).
-_LABEL: Final = re.compile(r"h:[0-9a-f]{12}|k:[0-9a-f]{8}:[0-9a-f]{12}")
-# A keyed value `k:<key id>:<hex>`.
-_KEYED: Final = re.compile(r"k:([0-9a-f]{8}):([0-9a-f]+)")
 NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_DNS, NAMESPACE_NAME)  # ADR-012: seed "ctxflow"
 
 _log = logging.getLogger(__name__)
@@ -104,56 +92,19 @@ def sha256_hex(data: bytes | str | memoryview) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def source_hash(data: bytes | str) -> str | None:
-    """`ctxflow.source_hash` of a document's bytes, a str as UTF-8 (rule: `Hashing.data`)."""
-    return hashing().data(data)
+def source_hash(data: bytes | str) -> str:
+    """`ctxflow.source_hash` of a document's bytes, a str as UTF-8: plain sha256 (hex)."""
+    return sha256_hex(data)
 
 
 def content_hash(text: str) -> str | None:
-    """Hash of a text for the data and action hashes (rule: `Hashing.text`)."""
-    return hashing().text(text) or None
+    """Hash of a text for the data and action hashes: sha256 of the normalized text."""
+    return text_hash(text)
 
 
-def source_hash_file(path: str | Path) -> str | None:
-    """`source_hash` of the bytes of a file (read in blocks)."""
-    digest = hashing().digest()
-    if digest is None:
-        return None
-    with open(path, "rb") as handle:
-        while block := handle.read(1 << 20):
-            digest.update(block)
-    return hashing().finish(digest)
-
-
-def own_source_hash(given: object) -> str | None:
-    """A `source_hash` read from metadata, only when this SDK may use it as its own.
-
-    With the key only a value keyed with it (`k:<key id>:...`, from any process): one inherited
-    from an earlier run without the key may be a plain sha256, so the caller recomputes it. With
-    custody and no key none (no hash leaves). With `off` and no key the value as it is.
-    """
-    if not isinstance(given, str) or not given:
-        return None
-    rule = hashing()
-    if rule.key:
-        return given if is_keyed(given, rule.key) else None
-    return None if rule.custody else given
-
-
-def own_label(label: object) -> str | None:
-    """A version or source label read from metadata, by the `own_source_hash` rule.
-
-    Only a content-derived label (`h:<12 hex>`, `k:<key id>:<12 hex>`) is checked; any other label
-    is the user's own. With the key only a label keyed with it is kept.
-    """
-    if not isinstance(label, str) or not label:
-        return None
-    if not _LABEL.fullmatch(label):
-        return label
-    rule = hashing()
-    if rule.key:
-        return label if is_keyed(label, rule.key, 12) else None
-    return None if rule.custody else label
+def nonempty(value: object) -> str | None:
+    """`value` if it is a non-empty string (a label or hash read from metadata), else None."""
+    return value if isinstance(value, str) and value else None
 
 
 def sha256_file(path: str | Path) -> str:
@@ -213,18 +164,8 @@ def chunk_id(source_id: str, source_version: str, chunker_version: str, ordinal:
     return str(uuid.uuid5(NAMESPACE, f"{source_id}|{source_version}|{chunker_version}|{ordinal}"))
 
 
-def hash_hex(digest: str) -> str:
-    """The hex digest of a hash value: without the `k:<key id>:` prefix of a keyed one."""
-    found = _KEYED.fullmatch(digest)
-    return found[2] if found else digest
-
-
 def fallback_source_version(content_hash: str) -> str:
-    """Version label derived from a content hash (used when no version is known): `h:<12 hex>`,
-    or `k:<key id>:<12 hex>` for a keyed hash."""
-    found = _KEYED.fullmatch(content_hash)
-    if found:  # a keyed hash gives a keyed label
-        return f"k:{found[1]}:{found[2][:12]}"
+    """Version label derived from a content hash (used when no version is known): `h:<12 hex>`."""
     return f"h:{content_hash[:12]}"
 
 
@@ -232,15 +173,10 @@ UNVERSIONED: Final = "unversioned"
 
 
 def unversioned_label(page_hashes: Sequence[str]) -> str:
-    """`h:<12 hex>` of the page hashes (`k:<key id>:<12 hex>` when they are keyed with one key), or
-    `unversioned` without them (custody, no key)."""
+    """`h:<12 hex>` of the page hashes, or `unversioned` without them."""
     if not page_hashes or not all(page_hashes):
         return UNVERSIONED
-    digest = sha256_hex("|".join(page_hashes))
-    ids = {found[1] if (found := _KEYED.fullmatch(h)) else "" for h in page_hashes}
-    if len(ids) == 1 and "" not in ids:  # derived from values keyed with one key: keyed label
-        return f"k:{ids.pop()}:{digest[:12]}"
-    return fallback_source_version(digest)
+    return fallback_source_version(sha256_hex("|".join(page_hashes)))
 
 
 def warn_once(key: str, message: str, *args: object) -> None:
@@ -263,9 +199,9 @@ def warn_unversioned(source_id: str) -> None:
     )
 
 
-# Keys `chunk_metadata` owns: a stamp clears them when it does not set them (an inherited hash or
-# marker must not stay on the chunk).
-CHUNK_OWNED_KEYS: Final = (SOURCE_HASH, *LEGACY_MARKERS)
+# Keys `chunk_metadata` owns: a stamp clears them when it does not set them (an inherited hash
+# must not stay on the chunk).
+CHUNK_OWNED_KEYS: Final = (SOURCE_HASH,)
 
 
 def chunk_metadata(
@@ -333,43 +269,18 @@ def ingest_span(
         yield span
 
 
-def hashing() -> Hashing:
-    """The id and hash rule in force: the mode and key `init()` was given, else the env.
-
-    The key is the one `init()` was given, else `CTXFLOW_HMAC_KEY`. Without `init()` the mode is
-    `CTXFLOW_CUSTODY`; an invalid value counts as `on` (fail closed).
-    """
-    active = installed()
-    key = (active[1].hmac_key if active is not None else None) or os.environ.get("CTXFLOW_HMAC_KEY")
-    if active is not None:
-        mode = active[1].custody
-    else:
-        try:
-            mode = custody_mode(os.environ.get("CTXFLOW_CUSTODY", ""))
-        except ValueError:
-            warn_once("custody-mode", "Invalid CTXFLOW_CUSTODY: ids and hashes follow `on`")
-            mode = CustodyMode.ON
-    return Hashing(key.encode("utf-8") if key else None, mode is not CustodyMode.OFF)
-
-
 def chunk_text_hashes(texts: Iterable[str | None]) -> list[str]:
-    """`text_hash` of each chunk text as stored (see `Hashing.text`); `""` where there is none."""
-    rule = hashing()
-    return [rule.text(t) for t in texts]
+    """`text_hash` of each chunk text as stored; `""` where there is none."""
+    return [text_hash(t or "") or "" for t in texts]
 
 
 def set_chunks(span: Span, ids: Sequence[str], hashes: Sequence[str] | None = None) -> None:
     """Record the count, the ids and the text hashes of chunks; never the text.
 
-    With custody, chunk ids can derive from the text, so only `id_hash(id)` leaves, and without a
-    key there are no ids (and no hashes). Without custody (ADR-014) the ids leave as stored.
-    `hashes` is from `chunk_text_hashes`, same order as `ids`.
+    The ids leave as stored. `hashes` is from `chunk_text_hashes`, same order as `ids`.
     """
     span.set_attribute(CHUNKS_COUNT, len(ids))
-    rule = hashing()
-    if not rule.exports:
-        return
-    span.set_attribute(CHUNKS_IDS, [rule.item_id(i) for i in ids])
+    span.set_attribute(CHUNKS_IDS, list(ids))
     if hashes is not None and len(hashes) == len(ids) and any(hashes):
         span.set_attribute(CHUNKS_TEXT_HASHES, list(hashes))
 

@@ -16,17 +16,15 @@ fmt:
 
 gen:
 	uv run python tools/semconv_gen.py
-	uv run python tools/custody_gen.py
 	uv run python tools/usage_vectors_gen.py
 
 gen-check:
 	uv run python tools/semconv_gen.py --check
-	uv run python tools/custody_gen.py --check
 	uv run python tools/usage_vectors_gen.py --check
 
 check: lint typecheck gen-check
 
-# Custody tests. The collector tests reuse collector/build or build it (they skip without Go).
+# Tests. The collector tests reuse collector/build or build it (they skip without Go).
 test:
 	uv run pytest tests
 
@@ -34,12 +32,8 @@ test:
 # (every gomod; dist.version is the ctxflow distribution version, not the OCB one) and the OCB_VERSION ARG in collector/Dockerfile.
 OCB_VERSION := 0.165.0
 COLLECTOR_BIN := collector/build/ctxflow-collector
-# Default config: text passes through (ADR-014), no HMAC key needed.
+# Default config: text passes through (ADR-016), no key needed.
 COLLECTOR_CONFIG := --config collector/config.gateway.yaml
-# Custody config: the default plus the generated custody chain (confmap merges the two); needs CTXFLOW_HMAC_KEY.
-COLLECTOR_CUSTODY_CONFIG := $(COLLECTOR_CONFIG) --config collector/generated/custody.yaml
-# `make collector-run CUSTODY=1` runs the custody config.
-CUSTODY ?=
 
 collector:
 	GOBIN=$(CURDIR)/collector/bin go install go.opentelemetry.io/collector/cmd/builder@v$(OCB_VERSION)
@@ -49,16 +43,13 @@ collector:
 collector-test:
 	cd collector/processors/usageprocessor && go vet ./... && go test ./...
 
-# The default config is validated without CTXFLOW_HMAC_KEY: it must not need one.
 collector-validate: collector
-	env -u CTXFLOW_HMAC_KEY CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x $(COLLECTOR_BIN) validate $(COLLECTOR_CONFIG)
-	CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x CTXFLOW_HMAC_KEY=ci-validate-key-ci-validate-key-0123 $(COLLECTOR_BIN) validate $(COLLECTOR_CUSTODY_CONFIG)
+	CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x $(COLLECTOR_BIN) validate $(COLLECTOR_CONFIG)
 
 collector-run: collector
 	@test -n "$$CTXFLOW_CORE_ENDPOINT" || { echo "CTXFLOW_CORE_ENDPOINT is empty"; exit 1; }
 	@test -n "$$CTXFLOW_API_KEY" || { echo "CTXFLOW_API_KEY is empty"; exit 1; }
-	$(if $(CUSTODY),@test -n "$$CTXFLOW_HMAC_KEY" || { echo "CTXFLOW_HMAC_KEY is empty (custody needs it)"; exit 1; })
-	$(COLLECTOR_BIN) $(if $(CUSTODY),$(COLLECTOR_CUSTODY_CONFIG),$(COLLECTOR_CONFIG))
+	$(COLLECTOR_BIN) $(COLLECTOR_CONFIG)
 
 validate-spike:
 	uv run python tools/validate_spike.py --known-defects

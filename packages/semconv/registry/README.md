@@ -7,14 +7,13 @@ Every file has the same optional sections:
 
 | Section | Entry | Generates |
 |---|---|---|
-| `attributes` | `name`, `key`, `type`, `brief`, optional `enum`, `external`, `ids`, `marker`, `content_hash`, `hash_source` | constant + JSON Schema property |
+| `attributes` | `name`, `key`, `type`, `brief`, optional `enum`, `external` | constant + JSON Schema property |
 | `templates` | same as `attributes`; `key` has an `{i}` placeholder | constant + JSON Schema pattern |
 | `values` | `name`, `value`, `brief` | constant (attribute values, header names, seeds) |
 | `spans` | `name`, `value`, `brief` | constant (span names; `{name}` placeholder allowed) |
 | `enums` | `name`, `brief`, `members` (`name`, `value`, `brief`) | `StrEnum` / TS `as const` object |
 
 - `type`: `string`, `int`, `double`, `bool`, `string[]`, `double[]`.
-- `ids: true`: the attribute holds chunk ids (generated `CTXFLOW_ID_KEYS` / `ctxflowIdKeys`); `marker: true`: a custody marker; `content_hash: true`: a hash of text or document bytes (`CONTENT_HASH_KEYS` / `contentHashKeys`). None of the `ids` or `marker` keys is allowed in document metadata. `hash_source` (with `content_hash`) lists the keys whose text the hash is of, when on the same span (generated `CONTENT_HASH_SOURCES` / `contentHashSources`). The custody collector pseudonymizes `ids` keys and keeps `content_hash` values only when they carry the key id of its key (`k:<key id>:...`); otherwise it recomputes them from their source text or drops them.
 - `external`: the convention that owns the key (`openinference`, `otel-genai`, `n8n`). Keys without
   it use the `ctxflow.` prefix (ADR-012).
 - `name` is the constant name in Python and TS. Keep the names of the spike's `contracts.py`.
@@ -31,8 +30,7 @@ Deprecated (ADR-013): the observers and the signed adapters were retired with th
 
 `dialects/<name>.yaml` (`openinference`, `otel-genai`, `openllmetry`, `otel-core`) lists the attribute keys of one
 convention that carry content: prompts, completions, messages, document text, tool arguments and results,
-system instructions, embedded text. The SDK and the collector use it to drop or hash those keys, and the
-core normalizer uses it to find them. It is not the full convention, only what carries content.
+system instructions, embedded text. The core uses it to find those keys and store their text apart. It is not the full convention, only what carries content.
 
 | Field | Meaning |
 |---|---|
@@ -42,11 +40,11 @@ core normalizer uses it to find them. It is not the full convention, only what c
 | `reviewed` | Starts with an ISO date, then what was read and what was left out on purpose. |
 | `content` | List of `pattern`, `brief` and optional `kind` (`drop`, the default, or `filter`). Patterns are unique in a file. |
 
-Kinds. `drop` is content: the whole value is removed or hashed. `filter` is a user-defined JSON value
+Kinds. `drop` is content: the whole value is stored apart from the span attributes. `filter` is a user-defined JSON value
 (`metadata`, `document.metadata`, ...) that can carry full text and also C1 keys: only the keys of
 `FILTER_ALLOWED_KEYS` (and `FILTER_ALLOWED_KEY_PATTERNS`) survive. Those are our own `ctxflow.*` keys and the
 external keys declared in a C1 file. The generator only models and emits the allow-list; applying the filter
-is the work of the SDK and the collector. A key that matches both kinds is `drop`.
+is the work of the core (and of the filter processors a customer may add to the collector). A key that matches both kinds is `drop`.
 
 Pattern syntax. A pattern is dotted segments. A segment is a literal (`A-Za-z0-9_`) or `*`.
 
@@ -61,7 +59,7 @@ Rules of the maps.
 
 - Each map is self-contained: a consumer can load one dialect and still be complete for the producers of
   that dialect. A key that two dialects emit is repeated in both (OpenLLMetry repeats `gen_ai.input.messages`).
-- Over-masking is accepted on purpose. A false negative breaks custody; a false positive costs nothing. The
+- Over-masking is accepted on purpose. A false negative leaves content among the attributes; a false positive costs nothing. The
   `gen_ai.prompt` prefix stays in `otel-genai` (it is deprecated, but old producers send it) and also covers
   `gen_ai.prompt.name` and `gen_ai.prompt.version`.
 - No registry key may match a `drop` pattern; the generator fails if one does (a template counts with `{i}`
@@ -83,13 +81,3 @@ names or values, member names that are not UPPER_SNAKE, and names that the gener
 
 To pin a new version of a dialect: read the upstream spec of that version, update the list, `version`, `spec`
 and `reviewed`, then run `make gen`.
-
-## Custody keys
-
-`custody.yaml` holds the resource attributes `ctxflow.custody.mode` (enum `CustodyMode`: `off`, the default since ADR-014, `on`, `collector`) and `ctxflow.custody.key_id` (the 8-hex id of the customer key the SDK runs with, absent without a key; not secret), the marker `ctxflow.custody.applied` (set by the custody collector), the deprecated `ctxflow.custody.ids`, the keyed format (`KEYED_PREFIX`: `k:<key id>:<hex>`, key id from `KEY_ID_INPUT`, ADR-014), and the two prefixes of the keys that replace a dropped content value (custody mode only):
-`ctxflow.custody.hmac.<original key>` (hex HMAC-SHA256, 64 chars) and `ctxflow.custody.len.<original key>`
-(length in bytes, integer >= 0). The generator emits a schema pattern per prefix that allows them
-only when the original key matches a content pattern (`drop` or `filter`: a filter value that is not a JSON
-object falls back to `drop`). The attribute `ctxflow.custody.len.status.description` holds the length of the removed span status description. The prefix must not be a suffix (`<key>.hmac`): a
-dialect pattern also matches the keys that continue it, so a suffix key would be content again. The
-generator fails if a prefix plus a key matches any content pattern.

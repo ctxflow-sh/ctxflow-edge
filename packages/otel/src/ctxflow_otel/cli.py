@@ -18,7 +18,7 @@ _log = logging.getLogger(__name__)
 def main() -> None:
     """Run `opentelemetry-instrument` selecting the ctxflow entry points (user values win).
 
-    If the user points either variable elsewhere, the ctxflow pipeline (custody mode, identity,
+    If the user points either variable elsewhere, the ctxflow pipeline (identity,
     usage) is not installed: warn loudly.
     """
     for name in ("OTEL_PYTHON_DISTRO", "OTEL_PYTHON_CONFIGURATOR"):
@@ -26,7 +26,7 @@ def main() -> None:
         if value != "ctxflow":
             _log.warning(
                 "%s=%s: the ctxflow configurator is not selected, so spans leave WITHOUT the "
-                "ctxflow pipeline (CTXFLOW_CUSTODY is not applied)",
+                "ctxflow pipeline (identity, usage and item identity are not applied)",
                 name,
                 value,
             )
@@ -39,7 +39,7 @@ def otel_main(argv: list[str] | None = None) -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser(
         "check",
-        help="check the config, the custody key, the exporter endpoint and the core API key",
+        help="check the config, the exporter endpoint and the core API key",
         description="Exit code 0 if every check passed, 1 otherwise. See the ctxflow-otel README.",
     )
     parser.parse_args(argv)
