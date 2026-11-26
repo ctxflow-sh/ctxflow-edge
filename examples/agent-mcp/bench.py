@@ -2,7 +2,7 @@
 
 The turn is `turn.run_turn` (agent span, 2 LLM-like spans with content, 2 MCP tool calls over an
 in-memory MCP transport, server tool spans included). "off": OTel API only (no-op tracer, no SDK,
-no instrumentation, no identity). "on": `init()` (identity, custody with HMAC, MCP propagation,
+no instrumentation, no identity). "on": `init()` (identity, MCP propagation,
 BatchSpanProcessor exporting to a local stub) and `conversation()` per turn.
 
 Run from the repo root: `uv run python examples/agent-mcp/bench.py [--turns 200]`.
@@ -14,7 +14,6 @@ import asyncio
 import json
 import os
 import platform
-import secrets
 import socket
 import statistics
 import subprocess
@@ -158,8 +157,6 @@ def main() -> None:
         **os.environ,
         "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{port}",
         "OTEL_SERVICE_NAME": "agent-bench",
-        "CTXFLOW_HMAC_KEY": secrets.token_hex(24),
-        "CTXFLOW_CUSTODY": "on",  # the measured mode: custody with HMAC (the default is `off`)
     }
     rounds: dict[str, list[Round]] = {"off": [], "on": []}
     try:

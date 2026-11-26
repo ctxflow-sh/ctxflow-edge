@@ -20,7 +20,7 @@ archive is not modified). The pipeline code has no spans, no C1 metadata and no 
 | `ingest_pipeline.py` | LlamaIndex pipeline: readers, `SentenceSplitter(128, 20)`, embeddings, `IngestionPipeline` with docstore `UPSERTS_AND_DELETE` over persisted `SimpleDocumentStore` + `SimpleVectorStore` |
 | `run_llamaindex.py` | One id mode and level (0: `init()` only; 1: `init()` + `ctxflow_transformations`) and parser (`lightweight`, `docling`) |
 | `run_unstructured.py` | The spike's `unstructured-ingest` pipeline (fast, `by_title` 500/150) from Python into local JSON files |
-| `ingest_metrics.py` | M1/M2 from the persisted index, in-memory span exporter, custody check |
+| `ingest_metrics.py` | M1/M2 from the persisted index, in-memory span exporter, content check |
 | `measure.py` | Runs every mode (one process each: the id mode is read once, by `init()`) and prints the tables |
 
 Metric definitions (as the spike): **M1** = chunks ever seen in the index (deleted ones included,
@@ -46,7 +46,7 @@ comparable (see differences).
 
 The LlamaIndex numbers equal the spike's exactly, including 88 live chunks after v3 and the 87
 chunks of v1 in the re-ingest. `measure.py` exits 1 if any M1 is not 100 %, a deterministic M2 is
-not 100 %, a LlamaIndex row differs from the spike, there is a custody leak, an `ingest.*` span
+not 100 %, a LlamaIndex row differs from the spike, there is a content leak, an `ingest.*` span
 comes from another tracer than the extras (`ctxflow_otel.ingest`), or the pipeline code has span,
 tracer or C1 code.
 
@@ -55,10 +55,10 @@ Spans per run, LlamaIndex level 0 (same in every mode): `ingest.run` 4, `ingest.
 uninstalled, so only `ctxflow_transformations` stamps chunks: C1, ids and `ingest.chunk` (39) are
 the same, and `ingest.parse` (57) comes from `load_documents`. There are no `ingest.run`, `embed`
 or `upsert` spans, because those come from the level-0 handler. Unstructured: `ingest.run` 4,
-`ingest.parse` 49, `ingest.chunk` 49, `ingest.upsert` 49. Custody check: 0 content keys on any
+`ingest.parse` 49, `ingest.chunk` 49, `ingest.upsert` 49. Content check: 0 content keys on any
 span, event or link, and no value shares a 32-character window (overlapping, whitespace
 normalized) with the text of any chunk (every chunk of every run, on the raw spans of the in-memory
-exporter, before any custody exporter).
+exporter, as the SDK produced them).
 
 ## Differences from the spike (honest notes)
 

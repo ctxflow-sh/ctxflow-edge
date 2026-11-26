@@ -59,9 +59,7 @@ def retrieval_span(query: str) -> list[Chunk]:
         found = retrieve(query)
         for i, chunk in enumerate(found):
             meta_keys = {sc.SOURCE_ID: chunk.source_id, sc.SOURCE_VERSION: chunk.source_version}
-            digest = ctxflow_otel.source_hash(chunk.text)  # HMAC with a key; None: custody, no key
-            if digest is not None:
-                meta_keys[sc.SOURCE_HASH] = digest
+            meta_keys[sc.SOURCE_HASH] = ctxflow_otel.source_hash(chunk.text)
             meta = json.dumps(meta_keys)
             span.set_attribute(sc.RETRIEVAL_DOC_ID_FMT.format(i=i), chunk.chunk_id)
             span.set_attribute(f"retrieval.documents.{i}.document.content", chunk.text)
