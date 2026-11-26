@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from _support import COLLECTOR, HMAC_KEY, ROOT, STUB, Collector, free_port, stop, wait_port
+from _support import COLLECTOR, ROOT, STUB, Collector, free_port, stop, wait_port
 
 
 @pytest.fixture(scope="session")
@@ -31,8 +31,8 @@ def collector_binary() -> Path:
 
 
 @contextmanager
-def running_collector(binary: Path, tmp: Path, usage: bool = False) -> Iterator[Collector]:
-    """Stub core + collector with the custody config on free ports; yields the client."""
+def running_collector(binary: Path, tmp: Path) -> Iterator[Collector]:
+    """Stub core + collector with the default config on free ports; yields the client."""
     raw = tmp / "raw.bin"
     stub_port, http_port, grpc_port, health_port = (free_port() for _ in range(4))
     ports = tmp / "ports.yaml"
@@ -41,22 +41,16 @@ def running_collector(binary: Path, tmp: Path, usage: bool = False) -> Iterator[
         "receivers:\n  otlp:\n    protocols:\n      grpc:\n"
         f"        endpoint: 127.0.0.1:{grpc_port}\n"
         f"      http:\n        endpoint: 127.0.0.1:{http_port}\n"
-        + (
-            "processors:\n  usage:\n    settle: 1s\n    idle_timeout: 2s\n"
-            if usage
-            else "processors:\n  usage:\n    enabled: false  # these tests are about custody\n"
-        )
+        + "processors:\n  usage:\n    settle: 1s\n    idle_timeout: 2s\n"
         + "service:\n  telemetry:\n    metrics:\n      level: none\n"
     )
     env = {
         **os.environ,
         "CTXFLOW_CORE_ENDPOINT": f"http://127.0.0.1:{stub_port}",
         "CTXFLOW_API_KEY": "tests-key",
-        "CTXFLOW_HMAC_KEY": HMAC_KEY,
     }
-    config = ROOT / "collector"
-    files = [config / "config.gateway.yaml", config / "generated" / "custody.yaml"]
-    args = [arg for f in (*files, ports) for arg in ("--config", str(f))]
+    files = [ROOT / "collector" / "config.gateway.yaml", ports]
+    args = [arg for f in files for arg in ("--config", str(f))]
     started: list[subprocess.Popen[bytes]] = []
     log = tmp / "collector.log"
     try:
@@ -78,20 +72,9 @@ def running_collector(binary: Path, tmp: Path, usage: bool = False) -> Iterator[
 
 
 @pytest.fixture(scope="session")
-def collector(
-    collector_binary: Path, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[Collector]:
-    """Stub core + collector with the HMAC key, on free ports."""
-    with running_collector(collector_binary, tmp_path_factory.mktemp("collector")) as client:
-        yield client
-
-
-@pytest.fixture(scope="session")
 def usage_collector(
     collector_binary: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[Collector]:
-    """As `collector`, with the usage processor on and short settle times."""
-    with running_collector(
-        collector_binary, tmp_path_factory.mktemp("usage-collector"), usage=True
-    ) as client:
+    """Stub core + collector with the default config and short usage settle times."""
+    with running_collector(collector_binary, tmp_path_factory.mktemp("usage-collector")) as client:
         yield client
