@@ -267,7 +267,7 @@ Ingestion extras, tested on 2026-11-22 the same way (built wheels, clean `uv` ve
 
 The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once, on Python 3.12, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.2,<0.3`; the version of each package is only in its `pyproject.toml`, and `make gen` writes the `ctxflow-semconv` version into the generated files (`SEMCONV_VERSION` in TS, schema `$id`, `content-keys.json`). Bump it, run `make gen` and commit both.
 
-Release to TestPyPI (the upload is manual; there is no publish job in CI):
+Release: push a tag `vX.Y.Z` on `main`; `.github/workflows/release.yml` checks it against the versions and the CHANGELOG dates, pushes the collector image to GHCR, then publishes the wheels and sdists to PyPI with trusted publishing (OIDC): `ctxflow-semconv` from the environment `pypi`, then `ctxflow-otel` from `pypi-otel`. The one-time setup, the steps, what to do when a job fails and the rollback are in [docs/release-checklist.md](docs/release-checklist.md). Optional rehearsal on TestPyPI:
 
 ```sh
 make build                                  # wheels and sdists in dist/, then `twine check`

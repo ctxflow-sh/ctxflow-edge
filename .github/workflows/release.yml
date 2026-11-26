@@ -1,7 +1,8 @@
 name: Release
 
-# Runs when the maintainer pushes a tag `vX.Y.Z`. Nothing here publishes to (Test)PyPI:
-# the wheels and sdists are an artifact, uploaded by hand with `make publish-test` (docs/release-checklist.md).
+# Runs when the maintainer pushes a tag `vX.Y.Z` on main: checks the versions, pushes the collector
+# image to GHCR, then publishes the wheels and sdists to PyPI with trusted publishing (OIDC, no token).
+# Setup on pypi.org and GitHub, and what to do when a job fails: docs/release-checklist.md.
 on:
   push:
     tags: ['v*']
@@ -22,6 +23,12 @@ jobs:
       minor: ${{ steps.check.outputs.minor }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The tagged commit is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on origin/main: tag a commit of main"; exit 1; }
       - id: check
         env:
           TAG: ${{ github.ref_name }}
@@ -55,6 +62,14 @@ jobs:
               print(f"{k}: {v}" + ("  <-- mismatch" if k in bad else ""))
           if bad:
               sys.exit(f"tag {tag} does not match: {', '.join(bad)}")
+          # The release date is filled in the tagged commit (docs/release-checklist.md).
+          undated = [
+              p
+              for p in ("packages/semconv/CHANGELOG.md", "packages/otel/CHANGELOG.md", "collector/CHANGELOG.md")
+              if "YYYY-MM-DD" in open(p).read()
+          ]
+          if undated:
+              sys.exit(f"CHANGELOG date placeholder YYYY-MM-DD left in: {', '.join(undated)}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"version={version}\nminor={minor}\n")
           PY
@@ -123,3 +138,50 @@ jobs:
             REVISION=${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  # One job per project: PyPI accepts one pending trusted publisher per (owner, repository,
+  # workflow, environment), so each project has its own environment.
+  pypi-semconv:
+    name: Publish ctxflow-semconv to PyPI (trusted publishing)
+    # After the image is pushed, so a failed image never leaves the packages released alone.
+    needs: [verify, dist, images]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/ctxflow-semconv/${{ needs.verify.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Keep only ctxflow-semconv
+        run: mkdir upload && mv dist/ctxflow_semconv-* upload/ && ls upload
+      # A re-run skips the files already on PyPI.
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: upload
+          skip-existing: true
+
+  pypi-otel:
+    name: Publish ctxflow-otel to PyPI (trusted publishing)
+    # After ctxflow-semconv: ctxflow-otel depends on it.
+    needs: [verify, dist, images, pypi-semconv]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi-otel
+      url: https://pypi.org/project/ctxflow-otel/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Keep only ctxflow-otel
+        run: mkdir upload && mv dist/ctxflow_otel-* upload/ && ls upload
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: upload
+          skip-existing: true

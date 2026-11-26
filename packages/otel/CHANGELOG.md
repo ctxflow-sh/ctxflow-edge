@@ -2,7 +2,7 @@
 
 All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 
-## [0.2.0] - unreleased
+## [0.2.0] - YYYY-MM-DD
 
 First release. Requires Python 3.12+ and `ctxflow-semconv>=0.2,<0.3`.
 

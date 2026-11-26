@@ -6,4 +6,4 @@ ctxflow semantic conventions (C1-C7): Python constants, JSON Schema of span attr
 from ctxflow_semconv import SOURCE_ID, content_kind, attributes_schema
 ```
 
-Source, registry and docs: https://github.com/OscarRoLlo/ctxflow-edge. Apache-2.0.
+Documentation and the attribute reference: https://docs.ctxflow.sh. Release notes: `CHANGELOG.md` in the source distribution. Apache-2.0.
