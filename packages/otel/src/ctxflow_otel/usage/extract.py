@@ -17,12 +17,8 @@ from typing import Final
 
 from ctxflow_semconv import (
     AGENT_TURN_SPAN,
-    CUSTODY_HMAC_PREFIX,
-    CUSTODY_LEN_PREFIX,
-    CUSTODY_STATUS_DESCRIPTION_LEN,
     GEN_AI_CONVERSATION_ID,
     GEN_AI_OPERATION,
-    OPERATION_INVOKE_AGENT,
     RETRIEVAL_SPAN,
     RETRIEVAL_TOOL,
     SESSION_ID,
@@ -53,15 +49,8 @@ _OLL_CONTENT: Final = re.compile(r"gen_ai\.completion\.(\d+)\.content")
 _RETRIEVAL_KINDS: Final = frozenset({"RETRIEVER", "RERANKER"})
 _NON_ANSWER_KINDS: Final = frozenset({"RETRIEVER", "RERANKER", "TOOL", "EMBEDDING"})
 _KIND_KEY: Final = "openinference.span.kind"
-_TURN_KINDS: Final = frozenset({"LLM", "CHAIN", "AGENT"})
-# OTel GenAI `gen_ai.operation.name` of a retrieval, and of the spans that make a stripped turn.
+# OTel GenAI `gen_ai.operation.name` of a retrieval.
 _GENAI_RETRIEVAL_OP: Final = "retrieval"
-_GENAI_TURN_OPS: Final = frozenset(
-    {"chat", "text_completion", "generate_content", OPERATION_INVOKE_AGENT}
-)
-# OpenLLMetry `llm.request.type` of a model call.
-_OLL_TYPE_KEY: Final = "llm.request.type"
-_OLL_TURN_TYPES: Final = frozenset({"chat", "completion"})
 MAX_IDENTITY_LEN: Final = 256
 _RECORD_OVERHEAD: Final = 400
 _DOC_OVERHEAD: Final = 200
@@ -118,8 +107,6 @@ class SpanRecord:
     docs: tuple[Doc, ...] = ()
     identity: Identity = field(default_factory=Identity)
     identity_dropped: int = 0
-    content_stripped: bool = False
-    stripped_turn_kind: bool = False
     is_tool: bool = False
 
     @property
@@ -305,15 +292,6 @@ def _identity(attrs: Mapping[str, object]) -> tuple[Identity, int]:
     )
 
 
-def _custody_marked(attrs: Mapping[str, object]) -> bool:
-    """True if the span carries custody markers of removed content (not only the status text)."""
-    return any(
-        k.startswith((CUSTODY_LEN_PREFIX, CUSTODY_HMAC_PREFIX))
-        and k != CUSTODY_STATUS_DESCRIPTION_LEN
-        for k in attrs
-    )
-
-
 def from_readable(span: ReadableSpan) -> RawSpan | None:
     """The `RawSpan` view of a finished SDK span, or `None` if it has no valid context."""
     context = span.get_span_context()
@@ -360,12 +338,6 @@ def extract(
         docs, answer = [], None
     identity, identity_dropped = _identity(attrs)
     output_value = _output_value(attrs)
-    stripped = (
-        _custody_marked(attrs)
-        and answer is None
-        and output_value is None
-        and not any(d.text for d in docs)
-    )
     return SpanRecord(
         span_id=span.span_id,
         parent_id=span.parent_id,
@@ -386,11 +358,4 @@ def extract(
         identity=identity,
         identity_dropped=identity_dropped,
         is_tool=is_tool,
-        content_stripped=stripped,
-        stripped_turn_kind=stripped
-        and (
-            kind in _TURN_KINDS
-            or operation in _GENAI_TURN_OPS
-            or attrs.get(_OLL_TYPE_KEY) in _OLL_TURN_TYPES
-        ),
     )

@@ -1,7 +1,7 @@
 """One deterministic agent turn, with no network LLM call: agent span, LLM-like spans, tool calls.
 
 The LLM spans carry OpenInference content attributes (`input.value`, `llm.input_messages.*`,
-`output.value` set after the "generation"), so the custody has something real to remove.
+`output.value` set after the "generation"), so the check has real content to follow.
 """
 
 from collections.abc import Awaitable, Callable
@@ -12,7 +12,7 @@ tracer = trace.get_tracer("ctxflow.example.agent")
 
 ToolCall = Callable[[str], Awaitable[str]]
 
-# A marker inside the prompts: the check fails if it reaches the backend in clear.
+# A marker inside the prompts: the check fails if it does not reach the backend as it is.
 SECRET = "SECRET-PROMPT-4711"
 QUESTION = f"{SECRET} what is the refund policy and the shipping time?"
 PLAN = "call lookup('refund policy') then lookup('shipping time')"
@@ -39,7 +39,7 @@ def answer_text() -> str:
 def expected_content() -> dict[str, list[dict[str, str]]]:
     """Content attributes this turn sets, per span name (a list: `tool.lookup` runs twice).
 
-    The check uses it to verify the custody evidence (HMAC and byte length) of every key.
+    The check uses it to verify that every value reaches the core as the app set it.
     """
     return {
         "agent.turn": [{"input.value": QUESTION, "output.value": answer_text()}],

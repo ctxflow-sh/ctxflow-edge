@@ -7,26 +7,20 @@ LlamaIndex chunk label for a document read through it.
 
 import hashlib
 import inspect
-import json
 import os
+import re
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-_PREVIOUS = {
-    k: os.environ.get(k)
-    for k in ("OTEL_TRACES_EXPORTER", "CTXFLOW_DETERMINISTIC_IDS", "CTXFLOW_CUSTODY")
-}
+_PREVIOUS = {k: os.environ.get(k) for k in ("OTEL_TRACES_EXPORTER", "CTXFLOW_DETERMINISTIC_IDS")}
 os.environ["OTEL_TRACES_EXPORTER"] = "none"  # only while init() reads them: children inherit
 os.environ["CTXFLOW_DETERMINISTIC_IDS"] = "on"
-os.environ["CTXFLOW_CUSTODY"] = "on"  # these checks are about the keyed ids and hashes of custody
 
 import ctxflow_otel  # noqa: E402
-from ctxflow_otel import CustodySpanExporter, source_hash  # noqa: E402
-from ctxflow_otel.ingest.common import chunk_text_hashes, set_chunks  # noqa: E402
-from ctxflow_otel.text import id_hash  # noqa: E402
+from ctxflow_otel import source_hash  # noqa: E402
 
 PROVIDER = ctxflow_otel.init()  # before the libraries: the extras register when they are imported
 for _name, _value in _PREVIOUS.items():
@@ -66,16 +60,10 @@ from unstructured.partition.text import partition_text  # noqa: E402
 TEXT = "# Refunds\n\nRefunds are accepted within 30 days.\n\nShipping takes five business days.\n"
 
 
-@pytest.fixture(params=[None, "customer-key"], ids=["no-key", "key"])
-def spans(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[InMemorySpanExporter]:
-    """An in-memory exporter on the ctxflow provider, with and without the customer key."""
+@pytest.fixture
+def spans(monkeypatch: pytest.MonkeyPatch) -> Iterator[InMemorySpanExporter]:
+    """An in-memory exporter on the ctxflow provider."""
     monkeypatch.delenv("CTXFLOW_SOURCE_VERSION", raising=False)
-    if request.param is None:
-        monkeypatch.delenv("CTXFLOW_HMAC_KEY", raising=False)
-    else:
-        monkeypatch.setenv("CTXFLOW_HMAC_KEY", request.param)
     exporter = InMemorySpanExporter()
     PROVIDER.add_span_processor(SimpleSpanProcessor(exporter))
     yield exporter
@@ -140,9 +128,8 @@ def test_unstructured_parse_and_chunks_share_the_version(
 
 def test_docling_label_is_the_llamaindex_chunk_label(spans: InMemorySpanExporter) -> None:
     """A Docling-read single-page document without a version gets the label its chunks get."""
-    digest = source_hash(TEXT) or ""  # computed in this process, as Docling does
-    metadata = {SOURCE_ID: "kb/a.md", **({SOURCE_HASH: digest} if digest else {})}
-    document = Document(text=TEXT, metadata=metadata)
+    digest = source_hash(TEXT)  # computed in this process, as Docling does
+    document = Document(text=TEXT, metadata={SOURCE_ID: "kb/a.md", SOURCE_HASH: digest})
     IngestionPipeline(transformations=[SentenceSplitter(chunk_size=64, chunk_overlap=8)]).run(
         documents=[document]
     )
@@ -150,22 +137,18 @@ def test_docling_label_is_the_llamaindex_chunk_label(spans: InMemorySpanExporter
     assert _versions(spans, INGEST_CHUNK_SPAN) == {read[SOURCE_VERSION]}
 
 
-def test_source_hash_is_keyed_and_the_unversioned_label_reveals_nothing(
+def test_source_hash_is_the_plain_sha256_and_the_label_derives_from_it(
     spans: InMemorySpanExporter, tmp_path: Path
 ) -> None:
-    """With a key `source_hash` is the file HMAC and the label is keyed; without a key, neither."""
+    """`source_hash` is the sha256 of the file bytes and the unversioned label is `h:<12 hex>`."""
     (tmp_path / "a.md").write_text(TEXT)
     _read_and_chunk_llamaindex(tmp_path)
     finished = [s for s in spans.get_finished_spans() if s.name.startswith("ingest.")]
     hashes = {(s.attributes or {}).get(SOURCE_HASH) for s in finished} - {None}
     versions = {(s.attributes or {}).get(SOURCE_VERSION) for s in finished} - {None}
-    if os.environ.get("CTXFLOW_HMAC_KEY"):
-        assert hashes == {source_hash((tmp_path / "a.md").read_bytes())}
-        assert all(str(v).startswith("k:") for v in versions)  # keyed label (ADR-014)
-        assert hashes != {hashlib.sha256((tmp_path / "a.md").read_bytes()).hexdigest()}
-    else:
-        assert hashes == set()
-        assert versions == {"unversioned"}
+    digest = hashlib.sha256((tmp_path / "a.md").read_bytes()).hexdigest()
+    assert hashes == {digest}
+    assert len(versions) == 1 and re.fullmatch(r"h:[0-9a-f]{12}", str(next(iter(versions))))
 
 
 def _llamaindex_ids(text: str) -> list[str]:
@@ -177,19 +160,16 @@ def _llamaindex_ids(text: str) -> list[str]:
     ]
 
 
-def test_llamaindex_ids_are_stable_and_never_a_content_digest(spans: InMemorySpanExporter) -> None:
-    """Same ids across runs; they depend on the text only through the keyed hash."""
+def test_llamaindex_ids_are_stable_and_follow_the_content(spans: InMemorySpanExporter) -> None:
+    """Same ids across runs; a random document id is made content-addressed by its sha256."""
     first, again = _llamaindex_ids(TEXT), _llamaindex_ids(TEXT)
     other = _llamaindex_ids(TEXT.replace("Refunds", "Returns"))
     assert first == again and len(first) == len(other)
-    if os.environ.get("CTXFLOW_HMAC_KEY"):
-        assert first != other  # content-addressed, but only by the keyed hash
-    else:
-        assert first == other  # content-free: the position decides
+    assert first != other
 
 
 def test_unstructured_ids_without_a_filename(spans: InMemorySpanExporter) -> None:
-    """The source id and ids: keyed and stable with a key, random per document without one."""
+    """The source id is `h:<hash>` of the texts: stable across runs, and the span has the ids."""
 
     def run() -> tuple[str, list[str], list[str]]:
         chunks = chunk_by_title(partition_text(text=TEXT), max_characters=60)
@@ -201,19 +181,14 @@ def test_unstructured_ids_without_a_filename(spans: InMemorySpanExporter) -> Non
 
     source, ids, logged = run()
     source2, ids2, _ = run()
-    key = os.environ.get("CTXFLOW_HMAC_KEY")
-    # The span carries the pseudonyms of the ids the chunks have; none without a key.
-    assert logged == ([id_hash(i, key.encode()) for i in ids] if key else [])
-    if key:
-        assert source.startswith("k:") and (source, ids) == (source2, ids2)  # keyed label
-    else:
-        assert source.startswith("u:") and source != source2 and ids != ids2
+    assert logged == ids  # the ids as the chunks have them
+    assert source.startswith("h:") and (source, ids) == (source2, ids2)
 
 
-def test_unstructured_ids_with_a_filename_never_follow_the_content_without_a_key(
+def test_unstructured_ids_with_a_filename_follow_the_content(
     spans: InMemorySpanExporter, tmp_path: Path
 ) -> None:
-    """Stable across runs; without a key a changed text with the same shape keeps the ids."""
+    """Stable across runs; a changed text with the same shape gets other ids."""
 
     def ids(text: str) -> list[str]:
         path = tmp_path / "doc.txt"
@@ -223,46 +198,7 @@ def test_unstructured_ids_with_a_filename_never_follow_the_content_without_a_key
     first, again = ids(TEXT), ids(TEXT)
     other = ids(TEXT.replace("Refunds", "Returns"))
     assert first == again and len(first) == len(other)
-    if os.environ.get("CTXFLOW_HMAC_KEY"):
-        assert first != other
-    else:
-        assert first == other
-
-
-def test_no_raw_chunk_id_in_any_exported_attribute(
-    spans: InMemorySpanExporter, tmp_path: Path
-) -> None:
-    """After the custody, no attribute holds a chunk id as the store holds it (key or no key)."""
-    key = os.environ.get("CTXFLOW_HMAC_KEY")
-    exported = InMemorySpanExporter()
-    custody = CustodySpanExporter(exported, key.encode() if key else None)
-    library_id = "9f86d081884c7d659a2feaa0c55ad015"  # sha256(filename+text+page+seq)[:32]
-    (tmp_path / "a.md").write_text(TEXT)
-    node_ids = _read_and_chunk_llamaindex(tmp_path)
-    chunks = chunk_by_title(partition_text(filename=str(tmp_path / "a.md")), max_characters=60)
-    raw = {library_id, *node_ids, *(c.id for c in chunks)}
-    tracer = PROVIDER.get_tracer("sweep")
-    for kind, prefix in (
-        ("retrieval", "retrieval.documents"),
-        ("rerank", "reranker.output_documents"),
-    ):
-        with tracer.start_as_current_span(kind) as span:
-            for i, item in enumerate(sorted(raw)):
-                span.set_attribute(f"{prefix}.{i}.document.id", item)
-                span.set_attribute(f"{prefix}.{i}.document.content", "some text")
-    with tracer.start_as_current_span("ingest.upsert") as span:
-        set_chunks(span, sorted(raw), chunk_text_hashes(["t"] * len(raw)))
-    custody.export([s for s in spans.get_finished_spans()])
-    flat = json.dumps(
-        [dict(s.attributes or {}) for s in exported.get_finished_spans()], default=str
-    )
-    assert len(raw) > 3
-    assert not [i for i in raw if i in flat]
-    pseudonym = id_hash(library_id, key.encode() if key else None)
-    if key:
-        assert pseudonym is not None and pseudonym in flat
-    else:
-        assert CHUNKS_IDS not in flat and ".document.id" not in flat
+    assert first != other
 
 
 class _AttachingHandler(BaseSpanHandler[BaseSpan]):

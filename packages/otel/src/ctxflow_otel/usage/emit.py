@@ -29,7 +29,6 @@ from opentelemetry.trace import (
 )
 from opentelemetry.util.types import AttributeValue
 
-from ctxflow_otel.text import Hashing
 from ctxflow_otel.usage.evaluate import TurnUsage
 from ctxflow_otel.usage.extract import Identity
 from ctxflow_otel.usage.score import METHOD
@@ -37,17 +36,16 @@ from ctxflow_otel.usage.score import METHOD
 __all__ = ["emit_span", "emit_usage", "usage_attributes"]
 
 
-def usage_attributes(usage: TurnUsage, hashing: Hashing) -> dict[str, AttributeValue]:
+def usage_attributes(usage: TurnUsage) -> dict[str, AttributeValue]:
     """Attributes of the usage span: ids, scores, used flags, method, threshold, completeness.
 
-    The ids are the chunk ids as `hashing` exports them (keyed pseudonyms with custody, as stored
-    without), the same ones the retrieval and ingest spans carry, so the core joins them.
+    The ids are the chunk ids as the store holds them, the same ones the retrieval and ingest spans
+    carry, so the core joins them.
     """
-    ids = {i.item_id: hashing.item_id(i.item_id) for i in usage.items}
     return {
-        USAGE_CHUNK_IDS: [ids[i.item_id] for i in usage.items],
+        USAGE_CHUNK_IDS: [i.item_id for i in usage.items],
         USAGE_SCORES: [i.score for i in usage.items],
-        USAGE_USED_CHUNK_IDS: [ids[i.item_id] for i in usage.items if i.used],
+        USAGE_USED_CHUNK_IDS: [i.item_id for i in usage.items if i.used],
         USAGE_METHOD: METHOD,
         USAGE_THRESHOLD: usage.threshold,
         USAGE_COMPLETE: usage.complete,
@@ -98,7 +96,7 @@ def emit_span(
             span.set_status(Status(StatusCode.ERROR, error))
 
 
-def emit_usage(tracer: Tracer, usage: TurnUsage, hashing: Hashing) -> None:
+def emit_usage(tracer: Tracer, usage: TurnUsage) -> None:
     """Emit the span of a scored turn (status ERROR "usage incomplete" when it is not complete)."""
     error = None if usage.complete else "usage incomplete"
-    emit_span(tracer, usage, usage_attributes(usage, hashing), error)
+    emit_span(tracer, usage, usage_attributes(usage), error)

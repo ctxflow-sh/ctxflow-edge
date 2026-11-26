@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	testKey    = "ctxflow-test-hmac-key"
 	answerText = "Refunds are accepted within 30 days of purchase. Standard shipping takes five days."
 	docText    = "Refunds are accepted within 30 days of purchase with the original receipt."
 )
@@ -27,7 +26,6 @@ type harness struct {
 
 func newHarness(mutate func(*Config)) *harness {
 	cfg := createDefaultConfig().(*Config)
-	cfg.HMACKey = testKey
 	if mutate != nil {
 		mutate(cfg)
 	}
@@ -63,8 +61,7 @@ func (h *harness) settle() []ptrace.Span {
 	return out
 }
 
-// turn builds a trace: a root turn with an answer, a retrieval span with one document and, when
-// stripped, custody markers instead of text.
+// turn builds a trace: a root turn with an answer and a retrieval span with one document.
 func turn(n byte, scope string, mutate func(root, retrieval ptrace.Span)) ptrace.Traces {
 	td := ptrace.NewTraces()
 	rs := td.ResourceSpans().AppendEmpty()
@@ -89,13 +86,6 @@ func turn(n byte, scope string, mutate func(root, retrieval ptrace.Span)) ptrace
 		mutate(root, ret)
 	}
 	return td
-}
-
-func strip(root, ret ptrace.Span) {
-	root.Attributes().Remove("output.value")
-	root.Attributes().PutStr("ctxflow.custody.len.output.value", "80")
-	ret.Attributes().Remove("retrieval.documents.0.document.content")
-	ret.Attributes().PutStr("ctxflow.custody.len.retrieval.documents.0.document.content", "74")
 }
 
 func complete(s ptrace.Span) (bool, bool) {
@@ -185,44 +175,7 @@ func TestTraceWithUsageSpanIsNotScoredAgain(t *testing.T) {
 	}
 }
 
-// (3) no_text only for a third-party stripped trace, never for the ctxflow SDK.
-func TestNotEvaluatedNoTextOnlyForThirdPartyTraces(t *testing.T) {
-	notEvaluated := func(spans []ptrace.Span) int {
-		n := 0
-		for _, s := range spans {
-			if v, ok := s.Attributes().Get(attrNotEvaluated); ok && v.Str() == notEvaluatedNoTxt {
-				n++
-			}
-		}
-		return n
-	}
-	third := newHarness(nil)
-	third.send(t, turn(1, "openinference.instrumentation", strip))
-	got := third.settle()
-	if len(got) != 1 || notEvaluated(got) != 1 {
-		t.Fatalf("third-party stripped trace: %d spans, %d no_text", len(got), notEvaluated(got))
-	}
-	if _, ok := got[0].Attributes().Get(attrScores); ok {
-		t.Fatal("a not-evaluated span carries scores")
-	}
-
-	byScope := newHarness(nil)
-	byScope.send(t, turn(1, "ctxflow_otel", strip))
-	if got := byScope.settle(); len(got) != 0 {
-		t.Fatalf("SDK scope: %d spans emitted", len(got))
-	}
-
-	byAttr := newHarness(nil)
-	byAttr.send(t, turn(1, "x", func(root, ret ptrace.Span) {
-		strip(root, ret)
-		ret.Attributes().PutStr("ctxflow.retrieval.item_ids", "refund")
-	}))
-	if got := byAttr.settle(); len(got) != 0 {
-		t.Fatalf("SDK attribute: %d spans emitted", len(got))
-	}
-}
-
-// (4) Config.Validate rules.
+// (3) Config.Validate rules.
 func TestConfigValidate(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -253,14 +206,5 @@ func TestConfigValidate(t *testing.T) {
 				t.Fatalf("error %v does not mention %q", err, c.want)
 			}
 		})
-	}
-}
-
-// Without a key no chunk id may leave, so no scored usage span is emitted (as in the SDK).
-func TestNoUsageSpanWithoutKey(t *testing.T) {
-	h := newHarness(func(c *Config) { c.HMACKey = "" })
-	h.send(t, turn(1, "x", nil))
-	if got := h.settle(); len(got) != 0 {
-		t.Fatalf("%d usage spans emitted without a key", len(got))
 	}
 }

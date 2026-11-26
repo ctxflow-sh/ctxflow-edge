@@ -5,10 +5,9 @@ that never converts):
 
 - `DocumentConverter.convert_all` (`convert` calls it, so one hook covers both). Every converted
   document gets an `ingest.parse` span: `ctxflow.source_id` (path relative to
-  `CTXFLOW_SOURCE_ROOT`, extension kept; outside the root `h:<12 hex>` of the file hash, or the
-  bare file name when there is none (custody without `CTXFLOW_HMAC_KEY`), with a one-time warning),
-  `ctxflow.source_hash` (`source_hash` of the ORIGINAL file bytes, not of the text: HMAC with a key,
-  plain sha256 with `CTXFLOW_CUSTODY=off`) and
+  `CTXFLOW_SOURCE_ROOT`, extension kept; outside the root `h:<12 hex>` of the file hash, with a
+  one-time warning), `ctxflow.source_hash` (`source_hash` of the ORIGINAL file bytes, not of the
+  text: plain sha256) and
   `ctxflow.parse.chars` (characters of the text items of the Docling document; size only). A failed
   conversion marks the span as an error, a skipped one gets `ctxflow.ingest.skipped`. Sources that
   are not a local file or a `DocumentStream` over bytes (URLs) get the span without identity.
@@ -48,8 +47,8 @@ from ctxflow_otel.ingest.common import (
     is_random_id,
     relative_source,
     set_parse_chars,
+    sha256_file,
     source_hash,
-    source_hash_file,
     source_read_attributes,
     warn_once,
 )
@@ -79,17 +78,17 @@ class _Identity:
 
 
 def _make(source_hash: str, relative: str | None, source_id_hint: str) -> _Identity:
-    """`source_id` is the root-relative path; else `h:<12 hex>` of the file hash, else the name."""
+    """`source_id` is the root-relative path, else `h:<12 hex>` of the file hash."""
     if relative is None:
         warn_once(
             "docling-source-id",
             "%s is not under CTXFLOW_SOURCE_ROOT: its source_id is a content hash "
-            "`h:<hash>` (it changes with the content), or the bare file name with custody and "
-            "no CTXFLOW_HMAC_KEY. Set CTXFLOW_SOURCE_ROOT to get path source ids",
+            "`h:<hash>` (it changes with the content). Set CTXFLOW_SOURCE_ROOT to get path "
+            "source ids",
             source_id_hint,
         )
     return _Identity(
-        relative or (fallback_source_version(source_hash) if source_hash else source_id_hint),
+        relative or fallback_source_version(source_hash),
         source_hash,
         relative is not None,
         time.time_ns(),
@@ -111,7 +110,7 @@ def _identity(source: object) -> _Identity | None:
             cached = _cache.get(key)
         if cached is not None:
             return cached
-        found = _make(source_hash_file(path) or "", relative_source(path), path.name)
+        found = _make(sha256_file(path), relative_source(path), path.name)
         with _lock:
             if len(_cache) >= _CACHE_MAX:
                 _cache.clear()
@@ -120,7 +119,7 @@ def _identity(source: object) -> _Identity | None:
     name = getattr(source, "name", None)
     buffer = getattr(getattr(source, "stream", None), "getbuffer", None)  # BytesIO
     if isinstance(name, str) and callable(buffer):
-        return _make(source_hash(bytes(buffer())) or "", None, name)
+        return _make(source_hash(bytes(buffer())), None, name)
     return None
 
 

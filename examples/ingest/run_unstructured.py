@@ -7,7 +7,7 @@ the `huggingface` extra pulls torch). Only the Markdown files are ingested (the 
 what is installed; PDF and DOCX need `unstructured[pdf,docx]`).
 
 Scenario of the spike: v1, v1 again, v2, v3. Prints one JSON line with M1, M2, span counts and the
-custody check. Run from the repo root:
+content check. Run from the repo root:
 `uv run python examples/ingest/run_unstructured.py --ids deterministic`.
 """
 
@@ -115,7 +115,7 @@ def main() -> None:
                 "m2": [m2_hits, m2_total],
                 "m1_text": format_ratio(m1_hits, m1_total),
                 "spans": capture.counts(),
-                "custody_leaks": capture.leaks(texts),
+                "content_leaks": capture.leaks(texts),
                 "span_scopes": capture.scopes(),
             }
         )

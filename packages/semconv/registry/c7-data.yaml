@@ -21,18 +21,14 @@ attributes:
   - name: DATA_RECORD_TAGS
     key: ctxflow.data.record_tags
     type: string
-    brief: JSON object {id -> HMAC tags of its values}.
+    brief: JSON object {id -> tags of its values, as the app sets them}.
   - name: DATA_RESULT_HASH
     key: ctxflow.data.result_hash
     type: string
-    content_hash: true
-    hash_source: [output.value]
-    brief: "Hash of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim): keyed HMAC-SHA256 (`k:<key id>:<64 hex>`) under CTXFLOW_HMAC_KEY with a key, plain sha256 with CTXFLOW_CUSTODY=off and no key, not emitted with custody and no key. Compute it with `ctxflow_otel.content_hash`."
+    brief: "sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`."
   - name: DATA_QUERY_HASH
     key: ctxflow.data.query_hash
     type: string
-    content_hash: true
-    hash_source: [db.query.text, db.statement]
     brief: "Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same rule as ctxflow.data.result_hash."
   - name: DATA_ROW_COUNT
     key: ctxflow.data.row_count

@@ -1,6 +1,6 @@
 """`UsageProcessor`: score each turn in the process, from the text the spans still hold.
 
-It sees every finished span before the custody exporter (if any) removes its content. `on_end` only
+It sees every finished span before the exporter. `on_end` only
 queues the span; a worker thread keeps compact records per trace (never the span) until the local
 root of the turn ends, compares the answer with the retrieved items (`lexical-overlap-v1`) and
 emits one `ctxflow.usage` span with ids and scores, never text. The app thread (an asyncio loop,
@@ -30,7 +30,6 @@ from opentelemetry.context import Context
 from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor, TracerProvider
 from opentelemetry.trace import Tracer
 
-from ctxflow_otel.text import Hashing
 from ctxflow_otel.usage.emit import emit_usage
 from ctxflow_otel.usage.evaluate import evaluate_records
 from ctxflow_otel.usage.extract import SpanRecord, extract, from_readable
@@ -85,9 +84,7 @@ class UsageProcessor(SpanProcessor):
     `threshold` is the score at or above which an item counts as used. `provider` is where the
     usage span is created (default: the global provider, resolved when it is needed).
     `retrieval_tools` are tool names whose result lists retrieved items (as does the
-    `ctxflow.retrieval.tool` attribute). With `custody` (`CTXFLOW_CUSTODY=on`) `hmac_key`
-    pseudonymizes the chunk ids of the usage span and without it nothing is emitted (ids leave only
-    keyed); without custody (ADR-014) the ids leave as stored and no key is needed.
+    `ctxflow.retrieval.tool` attribute). The ids of the usage span are the chunk ids as stored.
 
     Memory is bounded: at most 1000 traces, 64 MiB in total and 8 MiB per trace are held, for at
     most 5 minutes, and 10,000 spans wait in the queue (spans past that are dropped and counted).
@@ -101,12 +98,8 @@ class UsageProcessor(SpanProcessor):
         threshold: float = DEFAULT_THRESHOLD,
         provider: TracerProvider | None = None,
         retrieval_tools: frozenset[str] = frozenset(),
-        hmac_key: bytes | None = None,
-        *,
-        custody: bool = True,
     ) -> None:
         """Create the processor (see the class)."""
-        self._hashing = Hashing(hmac_key or None, custody)
         self._threshold = threshold
         self._provider = provider
         self._retrieval_tools = retrieval_tools
@@ -186,11 +179,11 @@ class UsageProcessor(SpanProcessor):
             return
         record = extract(raw, True, self._retrieval_tools)
         turn = self._add(raw.trace_id, record)
-        if turn is None or not _is_turn(record) or not self._hashing.exports:
+        if turn is None or not _is_turn(record):
             return
         usage = evaluate_records(raw.trace_id, turn[0], record, self._threshold, turn[1])
         if usage is not None and (usage.expected_retrievals or usage.items):
-            emit_usage(self._tracer(), usage, self._hashing)  # a turn that retrieved something
+            emit_usage(self._tracer(), usage)  # a turn that retrieved something
 
     def _add(self, trace_id: str, record: SpanRecord) -> tuple[list[SpanRecord], bool] | None:
         """Keep `record`; when it is a local root, take its subtree out and return it."""

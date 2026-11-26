@@ -26,13 +26,11 @@ attributes:
   - name: RETRIEVAL_ITEM_IDS
     key: ctxflow.retrieval.item_ids
     type: string[]
-    ids: true
-    brief: "Read-side item identity (ADR-013): the id of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same id as ctxflow.chunks.ids. With custody (CTXFLOW_CUSTODY=on or collector) it is the pseudonym (keyed HMAC-SHA256 `k:<key id>:<64 hex>` under the customer key CTXFLOW_HMAC_KEY, of the id exactly as the vector store holds it); with custody and no key it is a list of empty strings, one per document, and every item is not verifiable. With CTXFLOW_CUSTODY=off (ADR-014) the id as stored, with or without a key. An empty string where the item had no id."
+    brief: "Read-side item identity (ADR-013): the id of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same id as ctxflow.chunks.ids, as the vector store holds it. An empty string where the item had no id."
   - name: RETRIEVAL_ITEM_HASHES
     key: ctxflow.retrieval.item_hashes
     type: string[]
-    content_hash: true
-    brief: "keyed HMAC-SHA256 (`k:<key id>:<64 hex>`, see KEYED_PREFIX), with the customer key CTXFLOW_HMAC_KEY, of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes with the same key. An empty string where the item had no text. Without a key: plain sha256 with CTXFLOW_CUSTODY=off (ADR-014), not emitted with custody (items are then verifiable by id only); the custody collector recomputes unkeyed ones from the text, or drops them."
+    brief: "sha256 (64 hex) of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes. An empty string where the item had no text."
   - name: RETRIEVAL_ITEM_VERIFIABLE
     key: ctxflow.retrieval.item_verifiable
     type: bool[]
@@ -48,7 +46,6 @@ attributes:
   - name: OBSERVE_CHUNK_ID
     key: ctxflow.observe.chunk_id
     type: string
-    ids: true
     brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Id of the chunk as the index stores it."
   - name: OBSERVE_OP
     key: ctxflow.observe.op
@@ -62,7 +59,6 @@ attributes:
   - name: OBSERVE_TEXT_HASH
     key: ctxflow.observe.text_hash
     type: string
-    content_hash: true
     brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. sha256 of the chunk text, computed inside the customer's database (level N2 only)."
   - name: OBSERVE_LEVEL
     key: ctxflow.observe.level

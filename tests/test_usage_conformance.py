@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from ctxflow_otel import source_hash
 from ctxflow_otel.ingest.common import chunk_id
-from ctxflow_otel.text import Hashing, id_hash, key_id, normalize_text, text_hash
+from ctxflow_otel.text import normalize_text, text_hash
 from ctxflow_otel.usage.evaluate import evaluate_records, find_root
 from ctxflow_otel.usage.extract import RawSpan, extract
 from ctxflow_otel.usage.processor import UsageProcessor
@@ -35,7 +35,6 @@ from opentelemetry.trace import SpanContext, TraceFlags
 
 Case = dict[str, Any]
 TRACE = "0af7651916cd43dd8448eb211c80319c"
-KEY = b"customer-key"
 FLAGS = TraceFlags(1)
 
 
@@ -52,9 +51,6 @@ def _ids(cases: list[Case]) -> list[str]:
 SCORE = _cases("usage-score.json")
 TURNS = _cases("usage-turns.json")
 TEXTS = _cases("text-hash.json")
-TEXT_KEY = json.loads(conformance_vectors("text-hash.json").read_text(encoding="utf-8"))[
-    "key"
-].encode()
 
 
 def test_vectors_declare_the_method() -> None:
@@ -167,7 +163,7 @@ def test_processor_emits_the_vector(case: Case) -> None:
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     tools = frozenset(case.get("retrieval_tools", []))
-    processor = UsageProcessor(case.get("threshold", 0.2), provider, tools, KEY)
+    processor = UsageProcessor(case.get("threshold", 0.2), provider, tools)
     for span in sorted(case["spans"], key=lambda s: s["end_ns"]):
         processor.on_end(_readable(span))
     assert processor.force_flush()
@@ -178,12 +174,9 @@ def test_processor_emits_the_vector(case: Case) -> None:
         return
     assert len(emitted) == 1
     attrs = emitted[0].attributes or {}
-    pseudonyms = [id_hash(i, KEY) for i in expected["chunk_ids"]]
-    assert _list(attrs, USAGE_CHUNK_IDS) == pseudonyms
+    assert _list(attrs, USAGE_CHUNK_IDS) == expected["chunk_ids"]
     assert _list(attrs, USAGE_SCORES) == expected["scores"]
-    assert _list(attrs, USAGE_USED_CHUNK_IDS) == [
-        id_hash(i, KEY) for i in expected["used_chunk_ids"]
-    ]
+    assert _list(attrs, USAGE_USED_CHUNK_IDS) == expected["used_chunk_ids"]
     assert attrs[USAGE_THRESHOLD] == expected["threshold"]
     assert attrs[USAGE_COMPLETE] is expected["complete"]
     assert attrs[USAGE_EXPECTED_RETRIEVALS] == expected["expected_retrievals"]
@@ -196,31 +189,15 @@ def test_processor_emits_the_vector(case: Case) -> None:
 
 @pytest.mark.parametrize("case", TEXTS, ids=_ids(TEXTS))
 def test_text_hash_vectors(case: Case) -> None:
-    """Normalization and hash of a chunk text match the vector, in every custody mode."""
+    """Normalization and sha256 of a chunk text match the vector."""
     assert normalize_text(case["text"]) == case["normalized"]
-    assert text_hash(case["text"], TEXT_KEY) == case["hash"]
-    assert text_hash(case["text"], None) is None
-    for custody in (True, False):
-        assert Hashing(TEXT_KEY, custody).text(case["text"]) == (case["hash"] or "")
-    assert Hashing(None, custody=True).text(case["text"]) == ""
-    assert Hashing(None, custody=False).text(case["text"]) == (case["unkeyed_hash"] or "")
+    assert text_hash(case["text"]) == case["hash"]
 
 
-def test_source_hash_vectors(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`source_hash` matches the vector; without a key: none with custody, sha256 without."""
-    data = json.loads(conformance_vectors("source-hash.json").read_text(encoding="utf-8"))
-    monkeypatch.setenv("CTXFLOW_HMAC_KEY", data["key"])
-    key = data["key"].encode()
-    for case in data["cases"]:
-        document = bytes.fromhex(case["data_hex"])
-        assert source_hash(document) == case["hash"]
-        for custody in (True, False):
-            assert Hashing(key, custody).data(document) == case["hash"]
-        assert Hashing(None, custody=True).data(document) is None
-        assert Hashing(None, custody=False).data(document) == case["unkeyed_hash"]
-    monkeypatch.delenv("CTXFLOW_HMAC_KEY")
-    monkeypatch.setenv("CTXFLOW_CUSTODY", "on")
-    assert all(source_hash(bytes.fromhex(c["data_hex"])) is None for c in data["cases"])
+def test_source_hash_vectors() -> None:
+    """`source_hash` is the plain sha256 of the bytes, as the vector says."""
+    for case in _cases("source-hash.json"):
+        assert source_hash(bytes.fromhex(case["data_hex"])) == case["hash"]
 
 
 def test_chunk_id_vectors() -> None:
@@ -234,21 +211,3 @@ def test_chunk_id_vectors() -> None:
             case["ordinal"],
         )
         assert chunk_id(*coordinates) == case["id"]
-
-
-def test_id_pseudonym_vectors() -> None:
-    """With custody the pseudonym matches the vector (none without a key); without, the id."""
-    data = json.loads(conformance_vectors("chunk-id.json").read_text(encoding="utf-8"))
-    pseudonyms = data["pseudonym"]
-    key = pseudonyms["key"].encode()
-    for case in pseudonyms["cases"]:
-        assert id_hash(case["id"], key) == case["hash"]
-        assert id_hash(case["id"], None) is None
-        assert Hashing(key, custody=True).item_id(case["id"]) == case["hash"]
-        assert Hashing(key, custody=False).item_id(case["id"]) == case["id"]
-        assert Hashing(None, custody=False).item_id(case["id"]) == case["id"]
-    assert key_id(key) == pseudonyms["key_id"]
-    assert pseudonyms["recognition"]
-    for case in pseudonyms["recognition"]:
-        assert id_hash(case["id"], key) == case["pseudonym"]
-        assert Hashing(key, custody=True).item_id(case["id"]) == case["pseudonym"]

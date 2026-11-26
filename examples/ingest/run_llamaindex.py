@@ -1,6 +1,6 @@
 """Run the spike's ingestion scenario (v1, v1 again, v2, v3) in one id mode.
 
-Prints one JSON line with M1, M2, span counts and the custody check. Run from the repo root:
+Prints one JSON line with M1, M2, span counts and the content check. Run from the repo root:
 `uv run python examples/ingest/run_llamaindex.py --ids deterministic --level 0`.
 The id mode is an environment variable read when `init()` runs, so use one process per mode
 (`measure.py` does that).
@@ -76,7 +76,7 @@ def main() -> None:
                 "m2": [m2_hits, m2_total],
                 "live_chunks": len(vector_store_snapshot(index.vector_path)),
                 "spans": capture.counts(),
-                "custody_leaks": capture.leaks(texts),
+                "content_leaks": capture.leaks(texts),
                 "span_scopes": capture.scopes(),
                 "m2_per_reingest": ledger.reingests,
             }

@@ -2,30 +2,22 @@
 
 Each scenario is one turn, with its own stub (and collector), output files and conversation id:
 
-  path:      `collector`        app (CTXFLOW_CUSTODY=on) -> real ctxflow collector (gateway +
-                                custody config) -> stub
-             `direct`           app (CTXFLOW_CUSTODY=on) -> stub (SDK custody alone, SMART 3)
-             `collector-only`   app with CTXFLOW_CUSTODY=collector -> collector -> stub (collector
-                                alone)
-
-The default SDK mode (`off`, ADR-014) sends text on purpose, so every scenario sets the mode.
+  path:      `collector`        app -> real ctxflow collector (default gateway config) -> stub
+             `direct`           app -> stub
   transport: stdio | HTTP streamable (server `--http` on a free port)
   level:     0 lines (`ctxflow-instrument python client.py`) | `--init` (init() + conversation())
 
 A scenario passes only if, on what reaches the stub: all 5 spans of the turn are there in one
-trace, every span has the identity VALUES the client set, no key is a content key, every content
-key set by the turn has its HMAC (recomputed here) and byte length, and the marker string of the
-prompt does not appear in the raw request bytes.
+trace, every span has the identity VALUES the client set, and every content attribute set by the
+turn arrives with its value as the app set it (ADR-016: content leaves as it is), and the marker
+string of the prompt is in the raw request bytes.
 
 Needs the collector binary (`make collector`). Run from the repo root:
 `uv run python examples/agent-mcp/run_check.py`.
 """
 
-import hashlib
-import hmac
 import json
 import os
-import secrets
 import socket
 import subprocess
 import sys
@@ -36,7 +28,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ctxflow_semconv import CUSTODY_HMAC_PREFIX, CUSTODY_LEN_PREFIX, USAGE_SPAN_NAME, is_content_key
+from ctxflow_semconv import USAGE_SPAN_NAME
 from turn import SECRET, expected_content
 
 HERE = Path(__file__).resolve().parent
@@ -50,7 +42,7 @@ SERVICES = {
     "tool.lookup": "agent-mcp-server",
 }
 USER_ID, SESSION_ID, TURN = "user-7", "sess-1", "3"
-PATHS = ("collector", "direct", "collector-only")
+PATHS = ("collector", "direct")
 MARKER = "# ctxflow"
 
 
@@ -102,11 +94,6 @@ def attrs_of(span: dict[str, object]) -> dict[str, str]:
     return {str(k): str(v) for k, v in raw.items()}
 
 
-def expected_hmac(key: str, value: str) -> str:
-    """HMAC-SHA256 the custody writes for a string value (`s:` tag + UTF-8 bytes)."""
-    return hmac.new(key.encode(), b"s:" + value.encode(), hashlib.sha256).hexdigest()
-
-
 @dataclass
 class Result:
     """Outcome of one scenario."""
@@ -115,9 +102,7 @@ class Result:
     spans: int = 0
     identity_ok: int = 0
     traces: int = 0
-    content_keys: list[str] = field(default_factory=list)
-    custody_ok: int = 0
-    custody_total: int = 0
+    content_ok: int = 0
     secret_hits: int = 0
     raw_bytes: int = 0
     problems: list[str] = field(default_factory=list)
@@ -137,7 +122,7 @@ def split_usage(
     return [s for s in spans if s["name"] != USAGE_SPAN_NAME], problems
 
 
-def analyze(name: str, conv: str, key: str, spans: list[dict[str, object]], raw: bytes) -> Result:
+def analyze(name: str, conv: str, spans: list[dict[str, object]], raw: bytes) -> Result:
     """Apply every check to what reached the stub."""
     spans, usage_problems = split_usage(name, spans)
     r = Result(name, spans=len(spans), raw_bytes=len(raw), problems=usage_problems)
@@ -165,34 +150,18 @@ def analyze(name: str, conv: str, key: str, spans: list[dict[str, object]], raw:
             )
         if sname in SERVICES and s["service"] != SERVICES[sname]:
             r.problems.append(f"{sname}: service {s['service']}")
-        events = s["events"]
-        assert isinstance(events, list)
-        keys = list(attrs) + [str(k) for e in events for k in e]
-        r.content_keys += [k for k in keys if is_content_key(k)]
-        # Custody evidence: some expected content set of this span name matches exactly.
-        r.custody_total += 1
-        matches = [
-            e
-            for e in pool.get(sname, [])
-            if all(
-                attrs.get(CUSTODY_LEN_PREFIX + k) == str(len(v.encode()))
-                and attrs.get(CUSTODY_HMAC_PREFIX + k) == expected_hmac(key, v)
-                for k, v in e.items()
-            )
-        ]
+        # Content evidence: some expected content set of this span name arrives as set.
+        matches = [e for e in pool.get(sname, []) if all(attrs.get(k) == v for k, v in e.items())]
         if matches:
             pool[sname].remove(matches[0])
-            r.custody_ok += 1
+            r.content_ok += 1
         else:
-            r.problems.append(f"{sname}: custody HMAC/length do not match the turn content")
-    r.content_keys = sorted(set(r.content_keys))
-    if r.content_keys:
-        r.problems.append(f"content keys at core: {r.content_keys}")
+            r.problems.append(f"{sname}: the content does not match what the turn set")
     r.secret_hits = raw.count(SECRET.encode())
     if not raw:
         r.problems.append("no raw bytes captured")
-    if r.secret_hits:
-        r.problems.append(f"marker found {r.secret_hits}x in the raw request bytes")
+    if not r.secret_hits:
+        r.problems.append("marker not found in the raw request bytes: the content did not leave")
     return r
 
 
@@ -207,9 +176,7 @@ class Stack:
 
 
 @contextmanager
-def pipeline(
-    path: str, tmp: Path, key: str, procs: list[subprocess.Popen[bytes]]
-) -> Iterator[Stack]:
+def pipeline(path: str, tmp: Path, procs: list[subprocess.Popen[bytes]]) -> Iterator[Stack]:
     """Start the stub (and the collector unless `direct`); stop everything on exit."""
     out, raw = tmp / "spans.jsonl", tmp / "raw.bin"
     stub_port = free_port()
@@ -234,7 +201,7 @@ def pipeline(
             yield Stack(f"http://127.0.0.1:{stub_port}", out, raw, None)
             return
         http_port, grpc_port, health_port = free_port(), free_port(), free_port()
-        # Third config: moves the collector off the default ports (confmap merges the maps).
+        # Second config: moves the collector off the default ports (confmap merges the maps).
         ports = tmp / "ports.yaml"
         ports.write_text(
             f"extensions:\n  health_check:\n    endpoint: 127.0.0.1:{health_port}\n"
@@ -248,7 +215,6 @@ def pipeline(
             **os.environ,
             "CTXFLOW_CORE_ENDPOINT": f"http://127.0.0.1:{stub_port}",
             "CTXFLOW_API_KEY": "check-key",
-            "CTXFLOW_HMAC_KEY": key,
         }
         config = ROOT / "collector"
         with log.open("wb") as log_fh:
@@ -258,8 +224,6 @@ def pipeline(
                         str(COLLECTOR),
                         "--config",
                         str(config / "config.gateway.yaml"),
-                        "--config",
-                        str(config / "generated" / "custody.yaml"),
                         "--config",
                         str(ports),
                     ],
@@ -282,9 +246,7 @@ def read_spans(path: Path) -> list[dict[str, object]]:
     return [json.loads(line) for line in path.read_text("utf-8").splitlines() if line]
 
 
-def run_scenario(
-    path: str, transport: str, init: bool, index: int, key: str, venv_bin: Path
-) -> Result:
+def run_scenario(path: str, transport: str, init: bool, index: int, venv_bin: Path) -> Result:
     """One turn of the example through one pipeline; returns the analysis."""
     level = "--init" if init else "0 lines"
     name = f"{path} / {transport} / {level}"
@@ -293,16 +255,14 @@ def run_scenario(
     py = sys.executable
     extra: list[subprocess.Popen[bytes]] = []
     stderr_tail = ""
-    with pipeline(path, tmp, key, extra) as stack:
+    with pipeline(path, tmp, extra) as stack:
         env = {
             **os.environ,
             "PATH": f"{venv_bin}{os.pathsep}{os.environ['PATH']}",
             "OTEL_EXPORTER_OTLP_ENDPOINT": stack.endpoint,
             "OTEL_SERVICE_NAME": "agent-mcp-client",
             "OTEL_BSP_SCHEDULE_DELAY": "200",
-            "CTXFLOW_HMAC_KEY": key,
         }
-        env["CTXFLOW_CUSTODY"] = "collector" if path == "collector-only" else "on"
         client = (
             [py, "client.py", "--init"]
             if init
@@ -340,7 +300,7 @@ def run_scenario(
                 stop([server])
         spans = read_spans(stack.out)
         raw = stack.raw.read_bytes() if stack.raw.exists() else b""
-        result = analyze(name, conv, key, spans, raw)
+        result = analyze(name, conv, spans, raw)
         if done.returncode != 0:
             result.problems.append(f"client exit code {done.returncode}")
         if not result.passed:
@@ -360,14 +320,13 @@ def main() -> int:
         print("collector not built: run `make collector`", file=sys.stderr)
         return 2
     venv_bin = Path(sys.executable).parent
-    key = secrets.token_hex(24)
     results: list[Result] = []
     index = 0
     for path in PATHS:
         for transport in ("stdio", "http"):
             for init in (False, True):
                 index += 1
-                results.append(run_scenario(path, transport, init, index, key, venv_bin))
+                results.append(run_scenario(path, transport, init, index, venv_bin))
     client_calls, client_imports = count_lines(HERE / "client.py")
     server_calls, server_imports = count_lines(HERE / "server.py")
     print(f"expected spans per turn: {EXPECTED}")
@@ -377,15 +336,15 @@ def main() -> int:
         f"server {server_calls} + {server_imports} import; 0 with ctxflow-instrument"
     )
     print(
-        "\n| scenario | spans | identity values | 1 trace | content keys | custody HMAC+len "
+        "\n| scenario | spans | identity values | 1 trace | content as set "
         "| marker in raw bytes | result |"
     )
-    print("|---|---|---|---|---|---|---|---|")
+    print("|---|---|---|---|---|---|---|")
     for r in results:
         print(
             f"| {r.name} | {r.spans}/5 | {r.identity_ok}/{r.spans} "
-            f"| {'yes' if r.traces == 1 else 'NO'} | {len(r.content_keys)} "
-            f"| {r.custody_ok}/{r.custody_total} | {r.secret_hits} ({r.raw_bytes} B) "
+            f"| {'yes' if r.traces == 1 else 'NO'} | {r.content_ok}/{r.spans} "
+            f"| {r.secret_hits} ({r.raw_bytes} B) "
             f"| {'PASS' if r.passed else 'FAIL'} |"
         )
     for r in results:

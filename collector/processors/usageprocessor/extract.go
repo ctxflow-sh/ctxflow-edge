@@ -23,18 +23,11 @@ const (
 	userID             = "user.id"
 	turnKey            = "ctxflow.turn"
 	genAIOperation     = "gen_ai.operation.name"
-	operationInvoke    = "invoke_agent"
-	custodyLenPrefix   = "ctxflow.custody.len."
-	custodyHMACPrefix  = "ctxflow.custody.hmac."
-	custodyStatusLen   = "ctxflow.custody.len.status.description"
 	kindKey            = "openinference.span.kind"
 	genAIRetrievalOp   = "retrieval"
-	olTypeKey          = "llm.request.type"
 	maxIdentityLen     = 256
 	recordOverhead     = 400
 	docOverhead        = 200
-	sdkScopePrefix     = "ctxflow_otel"
-	sdkAttrPrefix      = "ctxflow.retrieval.item_"
 	parentIsRemoteMask = 0x200 // OTLP SpanFlags.SPAN_FLAGS_PARENT_IS_REMOTE_MASK
 )
 
@@ -45,9 +38,6 @@ var (
 
 	retrievalKinds = set("RETRIEVER", "RERANKER")
 	nonAnswerKinds = set("RETRIEVER", "RERANKER", "TOOL", "EMBEDDING")
-	turnKinds      = set("LLM", "CHAIN", "AGENT")
-	genAITurnOps   = set("chat", "text_completion", "generate_content", operationInvoke)
-	ollTurnTypes   = set("chat", "completion")
 )
 
 func set(items ...string) map[string]struct{} {
@@ -94,7 +84,6 @@ type RawSpan struct {
 	EndNS        uint64
 	Name         string
 	RemoteParent bool
-	Scope        string // instrumentation scope name
 	Attrs        Attrs
 }
 
@@ -125,11 +114,6 @@ type SpanRecord struct {
 	Docs             []Doc
 	Identity         Identity
 	IdentityDropped  int
-	ContentStripped  bool
-	StrippedTurnKind bool
-	// SDK: the span comes from the ctxflow SDK (its scope or its read-side attributes), which does
-	// its own usage and reports its own state; never a "no text" case.
-	SDK bool
 }
 
 // NBytes estimates the memory held by the record.
@@ -343,30 +327,6 @@ func identityOf(a Attrs) (Identity, int) {
 	return id, dropped
 }
 
-// fromSDK: the span carries ctxflow SDK signals (scope `ctxflow_otel*` or `ctxflow.retrieval.item_*`).
-func fromSDK(scope string, a Attrs) bool {
-	if strings.HasPrefix(scope, sdkScopePrefix) {
-		return true
-	}
-	for _, k := range a.keys {
-		if strings.HasPrefix(k, sdkAttrPrefix) {
-			return true
-		}
-	}
-	return false
-}
-
-// custodyMarked: the span carries markers of removed content (not only the status text).
-func custodyMarked(a Attrs) bool {
-	for _, k := range a.keys {
-		if (strings.HasPrefix(k, custodyLenPrefix) || strings.HasPrefix(k, custodyHMACPrefix)) &&
-			k != custodyStatusLen {
-			return true
-		}
-	}
-	return false
-}
-
 // Extract builds the compact record of a span. A span whose content cannot be parsed yields no text.
 func Extract(s RawSpan) SpanRecord {
 	a := s.Attrs
@@ -376,21 +336,28 @@ func Extract(s RawSpan) SpanRecord {
 	answer := llmAnswer(a)
 	identity, dropped := identityOf(a)
 	output := outputValue(a)
-	hasText := false
-	for _, d := range docs {
-		if d.Text != "" {
-			hasText = true
-		}
-	}
-	stripped := custodyMarked(a) && answer == "" && output == "" && !hasText
 	return SpanRecord{
 		SpanID: s.SpanID, ParentID: s.ParentID, EndNS: s.EndNS, RemoteParent: s.RemoteParent,
 		IsAgent: s.Name == agentTurnSpan,
 		IsRetrieval: len(docs) > 0 || in(retrievalKinds, kind) || s.Name == retrievalSpan ||
 			operation == genAIRetrievalOp,
-		SDK: fromSDK(s.Scope, a), LLMAnswer: answer, OutputValue: output, Docs: docs,
-		Identity: identity, IdentityDropped: dropped, ContentStripped: stripped,
-		StrippedTurnKind: stripped && (in(turnKinds, kind) || in(genAITurnOps, operation) ||
-			in(ollTurnTypes, a.vals[olTypeKey])),
+		LLMAnswer: answer, OutputValue: output, Docs: docs,
+		Identity: identity, IdentityDropped: dropped,
 	}
+}
+
+// AsID is the one id rule of the SDK (`as_id`): a non-empty string as stored (no trimming), an
+// integer as its decimal digits; a boolean, a float or anything else is no id ("").
+func AsID(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case json.Number:
+		if _, err := strconv.ParseInt(x.String(), 10, 64); err == nil {
+			return x.String()
+		}
+	}
+	return ""
 }

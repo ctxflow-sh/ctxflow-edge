@@ -44,9 +44,8 @@ metadata) is consulted when the chunk has no metadata of its own (`include_metad
 `source_version` lives on the chunk only: `ctxflow.source_version` metadata, else
 `source_version()` (context manager), else `CTXFLOW_SOURCE_VERSION`, else `h:<12 hex>` of the
 content hash (one-time warning; content-derived, not a corpus version, and it can differ between
-levels). `source_hash`: metadata, else the HMAC of the document text (level 0) or of the chunk
-texts (level 1). The hashes follow `source_hash`: HMACs with `CTXFLOW_HMAC_KEY`; without a key
-plain sha256 with `CTXFLOW_CUSTODY=off` (ADR-014) and absent with custody.
+levels). `source_hash`: metadata, else the sha256 of the document text (level 0) or of the chunk
+texts (level 1).
 C1 keys are hidden from embedding models and LLMs through the chunk's own
 `excluded_embed_metadata_keys` / `excluded_llm_metadata_keys` (copies; the user's Document is
 never mutated).
@@ -121,12 +120,10 @@ from ctxflow_otel.ingest.common import (
     chunk_metadata,
     chunk_text_hashes,
     current_source_version,
-    hash_hex,
     ingest_span,
     ingest_tracer,
     is_random_id,
-    own_label,
-    own_source_hash,
+    nonempty,
     relative_source,
     set_chunks,
     set_parse_chars,
@@ -309,7 +306,7 @@ def _doc_meta(node: BaseNode, parent: BaseNode | None) -> Mapping[str, Any]:
 def _source_id(node: BaseNode, doc_meta: Mapping[str, Any], ref: str) -> str:
     """The C1 `source_id` of a chunk (see the module docstring for the precedence)."""
     for meta in (node.metadata, doc_meta):
-        if value := own_label(meta.get(SOURCE_ID)):
+        if value := nonempty(meta.get(SOURCE_ID)):
             return value
     for meta in (node.metadata, doc_meta):
         if relative := relative_source(meta.get("file_path")):
@@ -385,9 +382,7 @@ def stamp_chunks(
     occurrence: dict[str, int] = {}
     seen_pages: dict[tuple[str, str], int] = defaultdict(int)  # per source, not per batch
     for ref, group in all_by_ref.items():
-        # `source_hash` rule: keyed, or plain sha256 with custody off; with custody and no key
-        # there is no content digest and the order decides.
-        page_hash[ref] = digest = source_hash("\n".join(n.get_content() for n in group)) or ""
+        page_hash[ref] = digest = source_hash("\n".join(n.get_content() for n in group))
         page_sid = _source_id(group[0], _doc_meta(group[0], parents.get(ref)), ref)
         occurrence[ref] = seen_pages[(page_sid, digest)]
         seen_pages[(page_sid, digest)] += 1
@@ -400,7 +395,7 @@ def stamp_chunks(
             todo.append(node)
             continue
         ref = node.ref_doc_id or node.node_id
-        expected = own_label(_doc_meta(node, parents.get(ref)).get(SOURCE_VERSION)) or version
+        expected = nonempty(_doc_meta(node, parents.get(ref)).get(SOURCE_VERSION)) or version
         upgrade = deterministic and node.metadata.get(ID_MODE) != mode.value
         if upgrade or (expected and node.metadata.get(SOURCE_VERSION) != expected):
             todo.append(node)
@@ -426,15 +421,14 @@ def stamp_chunks(
                 "Set `ctxflow.source_id` in the metadata, `CTXFLOW_SOURCE_ROOT` or `id_=`",
                 ref,
             )
-        # the chunk's own value is the one stamped before (restamp): kept, so it stays the same;
-        # with the key only if this process computed it (`own_source_hash`), else recomputed
+        # the chunk's own value is the one stamped before (restamp): kept, so it stays the same
         given = (
-            own_source_hash(group[0].metadata.get(SOURCE_HASH))
-            or own_source_hash(prior.get(ref, {}).get(SOURCE_HASH))
-            or own_source_hash(dmeta.get(SOURCE_HASH))
+            nonempty(group[0].metadata.get(SOURCE_HASH))
+            or nonempty(prior.get(ref, {}).get(SOURCE_HASH))
+            or nonempty(dmeta.get(SOURCE_HASH))
         )
         text = parent.get_content() if parent else "\n".join(n.get_content() for n in group)
-        source_ids[ref], hashes[ref] = sid, str(given or source_hash(text) or "")
+        source_ids[ref], hashes[ref] = sid, str(given or source_hash(text))
         pages[sid].append(hashes[ref])
     fallback = {sid: unversioned_label(h) for sid, h in pages.items()}
 
@@ -450,8 +444,8 @@ def stamp_chunks(
                 fresh and node.metadata.get(ID_MODE) == IdMode.DETERMINISTIC.value
             )
             node_mode = IdMode.DETERMINISTIC if det else IdMode.DEFAULT
-            carried = None if fresh else own_label(known.get(SOURCE_VERSION))
-            explicit = carried or own_label(metas[ref].get(SOURCE_VERSION)) or version
+            carried = None if fresh else nonempty(known.get(SOURCE_VERSION))
+            explicit = carried or nonempty(metas[ref].get(SOURCE_VERSION)) or version
             if not explicit:
                 warn_unversioned(sid)
             ver = str(explicit or fallback[sid])
@@ -461,13 +455,7 @@ def stamp_chunks(
             if det:
                 i = position[id(node)]
                 ordinal = (
-                    f"{ref}:{i}"
-                    if stable
-                    else (
-                        f"h:{hash_hex(page_hash[ref])[:16]}:{occurrence[ref]}:{i}"
-                        if page_hash[ref]
-                        else f"o:{occurrence[ref]}:{i}"
-                    )
+                    f"{ref}:{i}" if stable else f"h:{page_hash[ref][:16]}:{occurrence[ref]}:{i}"
                 )
                 new = chunk_id(sid, ver, chunker, ordinal)
                 renamed[node.node_id] = new
@@ -843,8 +831,8 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
     for file in _visible_files(base):
         relative = file.relative_to(base).as_posix()
         source_id = relative
-        file_hash = source_hash(file.read_bytes()) or ""
-        meta = {SOURCE_ID: source_id, **({SOURCE_HASH: file_hash} if file_hash else {})}
+        file_hash = source_hash(file.read_bytes())
+        meta = {SOURCE_ID: source_id, SOURCE_HASH: file_hash}
 
         def file_metadata(path: str, extra: dict[str, str] = meta) -> dict[str, Any]:
             return {**(user_metadata(path) if user_metadata else {}), **extra}
