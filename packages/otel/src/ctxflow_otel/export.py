@@ -23,8 +23,8 @@ from opentelemetry.trace import Link, Status
 from opentelemetry.util.types import AnyValue
 
 from ctxflow_otel.retrieval import item_identity
-from ctxflow_otel.seal import seal_span
-from ctxflow_otel.text import LEGACY_MARKERS, Hashing, is_keyed
+from ctxflow_otel.seal import seal_span, without_legacy_markers
+from ctxflow_otel.text import Hashing, is_keyed
 
 __all__ = [
     "RebuildingSpanExporter",
@@ -213,15 +213,20 @@ class TextSpanExporter(RebuildingSpanExporter):
     def rebuild(self, span: ReadableSpan, resource: Resource) -> ReadableSpan:
         """With `off`, add the item identity; recompute the data and action hashes."""
         raw = span.attributes or {}
-        attributes = {k: v for k, v in raw.items() if k not in LEGACY_MARKERS}
+        attributes = without_legacy_markers(raw)
         key = self._hashing.key
         if self.mode is CustodyMode.COLLECTOR:
             rekey_content_hashes(attributes, raw, Hashing(key, True), True)
         else:
             with_item_identity(attributes, raw, self._hashing)
             rekey_content_hashes(attributes, raw, self._hashing, False)
-        events: Sequence[Event] = span.events
-        links: Sequence[Link] = span.links
+        events: Sequence[Event] = [
+            Event(e.name, without_legacy_markers(e.attributes or {}), e.timestamp)
+            for e in span.events
+        ]
+        links: Sequence[Link] = [
+            Link(lk.context, without_legacy_markers(lk.attributes or {})) for lk in span.links
+        ]
         if key:  # with the key no unkeyed hash or label leaves (ids follow the mode)
             events, links = seal_span(attributes, events, links, key, ids=False)
         parts = SpanParts(attributes, events, links, span.status)

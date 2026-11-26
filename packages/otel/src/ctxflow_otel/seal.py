@@ -27,9 +27,9 @@ from opentelemetry.sdk.trace import Event
 from opentelemetry.trace import Link
 from opentelemetry.util.types import AnyValue
 
-from ctxflow_otel.text import Hashing, is_keyed, keyed
+from ctxflow_otel.text import LEGACY_MARKERS, Hashing, is_keyed, keyed
 
-__all__ = ["relabel", "seal_attributes", "seal_ids", "seal_span"]
+__all__ = ["relabel", "seal_attributes", "seal_ids", "seal_span", "without_legacy_markers"]
 
 _LABEL: Final = re.compile(r"h:[0-9a-f]{12}|k:[0-9a-f]{8}:[0-9a-f]{12}")
 _LABEL_KEYS: Final = (SOURCE_ID, SOURCE_VERSION)
@@ -75,11 +75,36 @@ def _parsed(value: AnyValue | None) -> dict[str, object] | None:
     return loaded if isinstance(loaded, dict) else None
 
 
+def _dumps(parsed: dict[str, object]) -> str:
+    return json.dumps(parsed, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def without_legacy_markers(attributes: Mapping[str, AnyValue]) -> dict[str, AnyValue]:
+    """`attributes` without the markers of earlier builds, also inside document metadata JSON."""
+    out: dict[str, AnyValue] = {}
+    for name, value in attributes.items():
+        if name in LEGACY_MARKERS:
+            continue
+        if _is_metadata(name):
+            parsed = _parsed(value)
+            if parsed is not None and any(m in parsed for m in LEGACY_MARKERS):
+                for marker in LEGACY_MARKERS:
+                    parsed.pop(marker, None)
+                value = json.dumps(
+                    parsed, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                )
+        out[name] = value
+    return out
+
+
 def _seal_metadata(value: AnyValue, key: bytes | None) -> AnyValue:
-    """Document metadata JSON whose `source_hash` and labels are keyed with `key`, or removed."""
+    """Document metadata JSON whose `source_hash` and labels are keyed with `key`, or removed;
+    without the markers of earlier builds."""
     parsed = _parsed(value)
     if parsed is None:
         return value
+    for marker in LEGACY_MARKERS:
+        parsed.pop(marker, None)
     if not is_keyed(parsed.get(SOURCE_HASH), key):
         parsed.pop(SOURCE_HASH, None)
     for name in _LABEL_KEYS:
@@ -90,7 +115,7 @@ def _seal_metadata(value: AnyValue, key: bytes | None) -> AnyValue:
                 del parsed[name]
             else:
                 parsed[name] = new
-    return json.dumps(parsed, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return _dumps(parsed)
 
 
 def seal_attributes(attributes: dict[str, AnyValue], key: bytes | None) -> None:
