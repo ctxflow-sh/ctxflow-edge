@@ -139,14 +139,16 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
 
-  pypi:
-    name: Publish to PyPI (trusted publishing)
+  # One job per project: PyPI accepts one pending trusted publisher per (owner, repository,
+  # workflow, environment), so each project has its own environment.
+  pypi-semconv:
+    name: Publish ctxflow-semconv to PyPI (trusted publishing)
     # After the image is pushed, so a failed image never leaves the packages released alone.
     needs: [verify, dist, images]
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/project/ctxflow-otel/${{ needs.verify.outputs.version }}/
+      url: https://pypi.org/project/ctxflow-semconv/${{ needs.verify.outputs.version }}/
     permissions:
       id-token: write
     steps:
@@ -154,8 +156,32 @@ jobs:
         with:
           name: dist
           path: dist
-      # All four files in one upload. A re-run skips the files already on PyPI.
+      - name: Keep only ctxflow-semconv
+        run: mkdir upload && mv dist/ctxflow_semconv-* upload/ && ls upload
+      # A re-run skips the files already on PyPI.
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          packages-dir: dist
+          packages-dir: upload
+          skip-existing: true
+
+  pypi-otel:
+    name: Publish ctxflow-otel to PyPI (trusted publishing)
+    # After ctxflow-semconv: ctxflow-otel depends on it.
+    needs: [verify, dist, images, pypi-semconv]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi-otel
+      url: https://pypi.org/project/ctxflow-otel/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Keep only ctxflow-otel
+        run: mkdir upload && mv dist/ctxflow_otel-* upload/ && ls upload
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: upload
           skip-existing: true

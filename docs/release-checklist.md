@@ -6,11 +6,11 @@ What one release publishes:
 
 | Artifact | Where | Who uploads |
 |---|---|---|
-| `ctxflow-semconv` 0.2.0 (wheel + sdist) | PyPI | the workflow (`pypi` job), from the artifact `dist` |
-| `ctxflow-otel` 0.2.0 (wheel + sdist), requires `ctxflow-semconv>=0.2,<0.3` | PyPI | the workflow (`pypi` job), same artifact |
+| `ctxflow-semconv` 0.2.0 (wheel + sdist) | PyPI | the workflow (`pypi-semconv` job, environment `pypi`), from the artifact `dist` |
+| `ctxflow-otel` 0.2.0 (wheel + sdist), requires `ctxflow-semconv>=0.2,<0.3` | PyPI | the workflow (`pypi-otel` job, environment `pypi-otel`), same artifact, after `pypi-semconv` |
 | `ghcr.io/oscarrollo/ctxflow-collector`, tags `0.2.0` and `0.2`, `linux/amd64` + `linux/arm64` | GHCR | the workflow (`images` job) |
 
-Job order: `verify` > `dist` and `images` (in parallel) > `pypi`. PyPI is last, so a failed image never leaves the packages released alone. There is no `latest` image tag and no GitHub Release.
+Job order: `verify` > `dist` and `images` (in parallel) > `pypi-semconv` > `pypi-otel`. PyPI is last, so a failed image never leaves the packages released alone. There is no `latest` image tag and no GitHub Release.
 
 ## 0. One-time setup (before the first release)
 
@@ -19,28 +19,28 @@ Job order: `verify` > `dist` and `images` (in parallel) > `pypi`. PyPI is last, 
 The projects do not exist on PyPI yet. A *pending publisher* lets this workflow create them on its first upload, without any token.
 
 1. Log in to https://pypi.org (account with 2FA). Go to Account settings > **Publishing** (https://pypi.org/manage/account/publishing/).
-2. Under "Add a new pending publisher", tab **GitHub**, fill in and click "Add":
+2. Under "Add a new pending publisher", tab **GitHub**, add these two (click "Add" after each):
 
-   | Field | Value |
-   |---|---|
-   | PyPI Project Name | `ctxflow-semconv` |
-   | Owner | `OscarRoLlo` |
-   | Repository name | `ctxflow-edge` |
-   | Workflow name | `release.yml` |
-   | Environment name | `pypi` |
+   | Field | First publisher | Second publisher |
+   |---|---|---|
+   | PyPI Project Name | `ctxflow-semconv` | `ctxflow-otel` |
+   | Owner | `OscarRoLlo` | `OscarRoLlo` |
+   | Repository name | `ctxflow-edge` | `ctxflow-edge` |
+   | Workflow name | `release.yml` | `release.yml` |
+   | Environment name | `pypi` | `pypi-otel` |
 
-3. Repeat with PyPI Project Name `ctxflow-otel` (all other fields the same).
-4. Both appear under "Pending publishers". A pending publisher does not reserve the name: someone else can still take it until the first upload.
+   The environments differ because PyPI refuses two pending publishers with the same owner, repository, workflow and environment.
+3. Both appear under "Pending publishers". A pending publisher does not reserve the name: someone else can still take it until the first upload.
 
 After the first release the two entries move to each project (Manage > Publishing) as normal trusted publishers. Nothing else to do.
 
-### 0.2 GitHub: environment `pypi`
+### 0.2 GitHub: environments `pypi` and `pypi-otel`
 
-Repository `ctxflow-edge` > Settings > Environments > **New environment**, name `pypi` (exactly the name in the pending publishers), then:
+Repository `ctxflow-edge` > Settings > Environments > **New environment**, twice: names `pypi` and `pypi-otel` (exactly the names in the pending publishers). For **each** of them:
 
 - **Deployment branches and tags**: "Selected branches and tags" > Add deployment branch or tag rule > Ref type **Tag**, pattern `v*`. Only release tags can then publish.
-- **Required reviewers** (optional, recommended for the first release): add yourself. The `pypi` job then waits on the run page ("Review deployments" > Approve) until you approve, so you can check the image first.
-- No secrets in the environment: trusted publishing needs none.
+- **Required reviewers** (optional, recommended for the first release): add yourself. Each publish job then waits on the run page ("Review deployments" > Approve) until you approve: first `pypi` (ctxflow-semconv), then `pypi-otel` (ctxflow-otel). You can check the image before the first approval.
+- No secrets in the environments: trusted publishing needs none.
 
 ### 0.3 GitHub Actions and GHCR
 
@@ -86,7 +86,7 @@ Releases are tagged on **`main`**. Work lands on `integration/f1` through pull r
 
 - [ ] **Core and semconv.** Since ADR-015 the core ignores `ctxflow.*` keys it does not know (it counts them on Data received), so the SDK can be released before the core syncs the 0.2.0 semconv. This is **not blocking**; the sync is a post-release step (section 6).
 - [ ] **docs.ctxflow.sh resolves.** The PyPI pages link to `https://ctxflow.sh`, `https://docs.ctxflow.sh` and `https://docs.ctxflow.sh/reference/changelogs/`, and PyPI metadata cannot change after the upload: `curl -sI https://docs.ctxflow.sh/reference/changelogs/` answers 200.
-- [ ] Section 0 is done (pending publishers, environment `pypi`).
+- [ ] Section 0 is done (two pending publishers, environments `pypi` and `pypi-otel`).
 
 ## 3. Tag
 
@@ -109,8 +109,9 @@ gh run watch <run-id> --exit-status
 - [ ] `verify` (seconds): the tagged commit is on `origin/main`; the tag is `vMAJOR.MINOR.PATCH` and equals the `ctxflow-semconv` version and `dist.version` of the collector; `ctxflow-otel` has the same MAJOR.MINOR; no CHANGELOG has `YYYY-MM-DD`.
 - [ ] `dist` (about 1 min): artifact `dist` with 4 files.
 - [ ] `Push ctxflow-collector to GHCR` (amd64 + arm64, about 10-30 min). GHCR shows tags `0.2.0` and `0.2`.
-- [ ] **First release only: make the image public now.** Profile > Packages > `ctxflow-collector` > Package settings > Danger Zone > Change visibility > **Public**. Under "Manage Actions access" the repository `ctxflow-edge` must have the **Write** role (the first workflow push adds it; without it later pushes fail with `denied`). The package stays linked to the private repository (OCI label `source`); only you see that link. With a required reviewer on `pypi`, do this before you approve.
-- [ ] `Publish to PyPI (trusted publishing)`: with a required reviewer, approve it ("Review deployments" > `pypi` > Approve). The job uploads the 4 files; https://pypi.org/project/ctxflow-semconv/0.2.0/ and https://pypi.org/project/ctxflow-otel/0.2.0/ exist.
+- [ ] **First release only: make the image public now.** Profile > Packages > `ctxflow-collector` > Package settings > Danger Zone > Change visibility > **Public**. Under "Manage Actions access" the repository `ctxflow-edge` must have the **Write** role (the first workflow push adds it; without it later pushes fail with `denied`). The package stays linked to the private repository (OCI label `source`); only you see that link. With required reviewers, do this before you approve the first publish job.
+- [ ] `Publish ctxflow-semconv to PyPI`: with a required reviewer, approve it ("Review deployments" > `pypi` > Approve). https://pypi.org/project/ctxflow-semconv/0.2.0/ exists.
+- [ ] `Publish ctxflow-otel to PyPI` (starts after the semconv job): approve it (`pypi-otel`). https://pypi.org/project/ctxflow-otel/0.2.0/ exists.
 
 ## 5. If a step fails
 
@@ -120,11 +121,12 @@ gh run watch <run-id> --exit-status
 | `verify`: "does not match" | A version differs from the tag | Delete the tag, fix the version on `main` (pull request), tag again |
 | `verify`: "YYYY-MM-DD left in" | CHANGELOG dates not filled | Delete the tag, fill the dates (section 2) on `main`, tag again |
 | `dist` | `make build` or `twine check` failed; nothing was published | Read the log, fix on `main`, delete the tag, tag again |
-| `images` | Build or push failed; PyPI did not run | Transient (network, registry): "Re-run failed jobs"; `pypi` runs after it. `denied`: check "Manage Actions access" (section 4). A real build error: delete the tag, fix on `main`, tag again (a multi-arch push is one manifest: nothing was tagged `0.2.0` yet) |
-| `pypi`: `invalid-publisher` | The OIDC claims do not match a pending publisher | Compare the fields of section 0.1 with the error message (owner, repository, `release.yml`, environment `pypi`), fix them on pypi.org, then "Re-run failed jobs". Nothing was uploaded |
-| `pypi`: environment protection | The tag does not match the rule `v*`, or nobody approved | Fix the rule in Settings > Environments > `pypi`, re-run; or approve |
-| `pypi`: failed halfway | Some files are on PyPI, others not | "Re-run failed jobs": `skip-existing` skips the files already there |
-| `pypi` keeps failing | Trusted publishing does not work | Fallback by hand with a token (below) |
+| `images` | Build or push failed; PyPI did not run | Transient (network, registry): "Re-run failed jobs"; the publish jobs run after it. `denied`: check "Manage Actions access" (section 4). A real build error: delete the tag, fix on `main`, tag again (a multi-arch push is one manifest: nothing was tagged `0.2.0` yet) |
+| `pypi-semconv` or `pypi-otel`: `invalid-publisher` | The OIDC claims do not match the pending publisher of that project | Compare the fields of section 0.1 with the error message (owner, repository, `release.yml`, environment `pypi` for semconv, `pypi-otel` for otel), fix them on pypi.org, then "Re-run failed jobs". That job uploaded nothing |
+| `pypi-semconv` or `pypi-otel`: environment protection | The tag does not match the rule `v*`, or nobody approved | Fix the rule in Settings > Environments > `pypi` / `pypi-otel`, re-run; or approve |
+| `pypi-otel` failed, `pypi-semconv` green | `ctxflow-semconv` 0.2.0 is on PyPI, `ctxflow-otel` not | Harmless for users (nothing depends on semconv alone). Fix the cause, "Re-run failed jobs" (semconv is skipped as already there) |
+| A publish job failed halfway | Some files of that project are on PyPI, others not | "Re-run failed jobs": `skip-existing` skips the files already there |
+| A publish job keeps failing | Trusted publishing does not work | Fallback by hand with a token (below) |
 
 Fallback upload by hand, from the artifact the workflow built (needs a PyPI API token, scope "Entire account" for a project that does not exist yet; keep it only in your shell):
 
