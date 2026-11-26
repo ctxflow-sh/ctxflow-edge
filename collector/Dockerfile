@@ -20,7 +20,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} builder --config builder
 RUN GOBIN=/usr/local/bin go install github.com/google/go-licenses/v2@v${GO_LICENSES_VERSION}
 RUN cd build \
     && export GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
-    && go-licenses check ./... --disallowed_types=forbidden,restricted \
+    && go-licenses check ./... --disallowed_types=forbidden,restricted,unknown \
          --ignore go.opentelemetry.io/collector/cmd/builder --ignore github.com/OscarRoLlo/ctxflow-edge \
     && go-licenses save ./... --save_path=/licenses \
          --ignore go.opentelemetry.io/collector/cmd/builder --ignore github.com/OscarRoLlo/ctxflow-edge
