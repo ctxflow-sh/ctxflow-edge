@@ -21,7 +21,9 @@ Every file has the same optional sections:
 - No attribute here carries content (P1). Content attributes of other conventions live in
   `dialects/`.
 
-## Adapter schema
+## Adapter schema (deprecated)
+
+Deprecated (ADR-013): the observers and the signed adapters were retired with the edge worker. The schema, the `ctxflow.observe.*` attributes and the `index.change` / `source.version` spans stay in the registry, marked deprecated, so that stored 0.2.0 data can be read; nothing in this repository produces them any more. The rest of this section describes them as they were.
 
 `schema/adapter.yaml` is a JSON Schema (draft 2020-12, written as YAML) of the declarative adapter an observer reads (`kind: index` or `kind: source`). It is not a registry section: `tools/semconv_gen.py` turns it into `ctxflow_semconv/schema/adapter.schema.json` (`adapter_schema()`), adds `$id`, and fails if a C1 key it lists is not a registered attribute. The digest of an adapter (`config_version` = `<name>@<version>+<digest>`) is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS). The schema carries names only, never credentials or code. The worker reads the adapter's `view`, which the customer creates from `observe index --print-view` (id, version and one text column per mapped C1 key; at N2 also `text_hash`, `sha256(text_column)` as 64 lowercase hex computed by the view in the customer's database), never the base `table`. A `kind: source` adapter (`backend: dir|s3`, `level`, `connection`, optional `prefix`, `include` globs and `id_without_suffix`) names a connection; the worker maps it to a directory or bucket in its own environment and takes S3 credentials from the standard AWS chain, so the adapter chooses nothing outside that root and never carries a secret. C6 attributes of the `source.version` span (`ctxflow.observe.{source,etag,last_modified,size}`, `ctxflow.source_id`, `ctxflow.source_hash` at N2) are in `c6-source-state.yaml`, `c1-source.yaml` and `spans.yaml`.
 
@@ -84,7 +86,7 @@ and `reviewed`, then run `make gen`.
 
 ## Custody keys
 
-`custody.yaml` holds the resource attribute `ctxflow.custody.mode` (enum `CustodyMode`: `off`, the default since ADR-014, `on`, `collector`), the marker `ctxflow.custody.applied` (set by the custody collector), the deprecated `ctxflow.custody.ids`, the keyed format (`KEYED_PREFIX`: `k:<key id>:<hex>`, key id from `KEY_ID_INPUT`, ADR-014), and the two prefixes of the keys that replace a dropped content value (custody mode only):
+`custody.yaml` holds the resource attributes `ctxflow.custody.mode` (enum `CustodyMode`: `off`, the default since ADR-014, `on`, `collector`) and `ctxflow.custody.key_id` (the 8-hex id of the customer key the SDK runs with, absent without a key; not secret), the marker `ctxflow.custody.applied` (set by the custody collector), the deprecated `ctxflow.custody.ids`, the keyed format (`KEYED_PREFIX`: `k:<key id>:<hex>`, key id from `KEY_ID_INPUT`, ADR-014), and the two prefixes of the keys that replace a dropped content value (custody mode only):
 `ctxflow.custody.hmac.<original key>` (hex HMAC-SHA256, 64 chars) and `ctxflow.custody.len.<original key>`
 (length in bytes, integer >= 0). The generator emits a schema pattern per prefix that allows them
 only when the original key matches a content pattern (`drop` or `filter`: a filter value that is not a JSON
