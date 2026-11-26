@@ -21,7 +21,7 @@ attributes:
   - name: DATA_RECORD_TAGS
     key: ctxflow.data.record_tags
     type: string
-    brief: JSON object {id -> HMAC tags of its values}.
+    brief: JSON object {id -> tags of its values, as the app sets them}.
   - name: DATA_RESULT_HASH
     key: ctxflow.data.result_hash
     type: string

@@ -429,7 +429,7 @@ DATA_SOURCE: Final[str] = "ctxflow.data.source"
 DATA_RECORD_IDS: Final[str] = "ctxflow.data.record_ids"
 # Row version or ETag of each record, same order as the ids.
 DATA_RECORD_VERSIONS: Final[str] = "ctxflow.data.record_versions"
-# JSON object {id -> HMAC tags of its values}.
+# JSON object {id -> tags of its values, as the app sets them}.
 DATA_RECORD_TAGS: Final[str] = "ctxflow.data.record_tags"
 # sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text
 # hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`.

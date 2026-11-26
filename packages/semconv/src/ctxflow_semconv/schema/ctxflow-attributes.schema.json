@@ -310,7 +310,7 @@
       }
     },
     "ctxflow.data.record_tags": {
-      "description": "JSON object {id -> HMAC tags of its values}.",
+      "description": "JSON object {id -> tags of its values, as the app sets them}.",
       "type": "string"
     },
     "ctxflow.data.result_hash": {

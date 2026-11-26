@@ -286,7 +286,7 @@ Pre-release builds had an edge worker (`ctxflow-edge-worker`, image `ghcr.io/osc
 ## 5. Local testing with a local core
 
 - **Core on plain `http://` (for example `http://localhost:3000`)**: the base collector config works as is. Only set `CTXFLOW_CORE_ENDPOINT=http://localhost:3000`. In topology B the SDK also accepts `http://`. The API key travels in clear text: local only.
-- **Core on `https://` with a self-signed certificate**: the collector refuses it, because the base config keeps `tls.insecure: false` (never weakened). Add the local override as a third config file. It turns certificate verification off for the exporter only. Local tests only.
+- **Core on `https://` with a self-signed certificate**: the collector refuses it, because the base config keeps `tls.insecure: false` (never weakened). Add the local override as a second config file. It turns certificate verification off for the exporter only. Local tests only.
 
 ```sh
 cat > config.local.yaml <<'YAML'

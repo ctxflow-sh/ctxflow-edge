@@ -16,3 +16,4 @@ First release. Based on OpenTelemetry Collector (OCB) 0.165.0; built from upstre
 ### Notes
 
 - Pre-release builds had an optional content route to an edge worker (`config.worker.yaml`, `/etc/ctxflow/worker.yaml`). The worker is retired (ADR-013) and the route is not in any release: a collector started with `--config=/etc/ctxflow/worker.yaml` does not start. To check that the core accepts the collector's key, run `ctxflow-otel check` with the same `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`.
+- The `usage` processor no longer accepts `ids`: remove `ids: plain|hmac` from copied configs, otherwise the collector fails with "has invalid keys: ids".

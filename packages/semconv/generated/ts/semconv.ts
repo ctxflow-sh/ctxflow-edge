@@ -311,7 +311,7 @@ export const DATA_RECORD_IDS = "ctxflow.data.record_ids";
 /** Row version or ETag of each record, same order as the ids. */
 export const DATA_RECORD_VERSIONS = "ctxflow.data.record_versions";
 
-/** JSON object {id -> HMAC tags of its values}. */
+/** JSON object {id -> tags of its values, as the app sets them}. */
 export const DATA_RECORD_TAGS = "ctxflow.data.record_tags";
 
 /** sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`. */
