@@ -9,10 +9,14 @@ authors = [{ name = "ctxflow" }]
 keywords = ["opentelemetry", "llm", "mcp", "ctxflow"]
 classifiers = [
     "Development Status :: 4 - Beta",
+    "Framework :: OpenTelemetry",
     "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Monitoring",
     "Typing :: Typed",
 ]
 requires-python = ">=3.12"
@@ -58,9 +62,9 @@ unstructured = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/OscarRoLlo/ctxflow-edge"
-Source = "https://github.com/OscarRoLlo/ctxflow-edge/tree/main/packages/otel"
-Issues = "https://github.com/OscarRoLlo/ctxflow-edge/issues"
+Homepage = "https://ctxflow.sh"
+Documentation = "https://docs.ctxflow.sh"
+Changelog = "https://docs.ctxflow.sh/reference/changelogs/"
 
 [tool.uv.build-backend]
 source-include = ["CHANGELOG.md"]

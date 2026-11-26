@@ -110,6 +110,6 @@ Limits:
 
 Only with `CTXFLOW_CUSTODY=on` (`CTXFLOW_CUSTODY=collector` leaves the content to your ctxflow collector with the custody config, see the quickstart): prompts, completions, messages, document text and tool arguments and results never leave the process towards ctxflow: the value is removed and only its length in bytes (plus an HMAC-SHA256 if `CTXFLOW_HMAC_KEY` is set) is sent. User JSON such as `metadata` keeps only allowed keys. A span that cannot be redacted is dropped (fail closed). This holds at all three levels. Other exporters of the same provider are not changed: set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`). With the default (`off`) the content leaves as the app wrote it.
 
-Apache-2.0. Source: https://github.com/OscarRoLlo/ctxflow-edge
+Apache-2.0. Documentation: https://docs.ctxflow.sh. Release notes: `CHANGELOG.md` in the source distribution.
 
 Chunk ids: with custody (`on`), every chunk id the SDK exports (`ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, `ctxflow.usage.*chunk_ids`, `retrieval.documents.N.document.id`) is the HMAC-SHA256 of the id under `CTXFLOW_HMAC_KEY`; without a key none is exported and no usage span is emitted. With `off` the ids leave as the store holds them, with or without a key.
