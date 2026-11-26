@@ -6,11 +6,17 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ### Added
 
+- `ctxflow.custody.key_id` (`CUSTODY_KEY_ID`, resource attribute): the 8-hex id of the customer key the SDK runs with, absent without a key (ADR-014).
 - `ctxflow.custody.mode` (resource attribute) and the enum `CustodyMode` (`off`, `on`, `collector`): the custody mode the SDK applied (ADR-014).
 - Conformance vectors: `unkeyed_hash` per case in `text-hash.json` and `source-hash.json` (plain sha256, the value with `CTXFLOW_CUSTODY=off` and no key).
 
+### Deprecated
+
+- The observer contract (ADR-013, the edge worker is retired): the `ctxflow.observe.*` attributes, the `index.change` and `source.version` spans, the `ObserveLevel` enum and the adapter schema (`adapter_schema()`). They stay in the registry and the generated files so that stored data can be read; nothing produces them any more.
+
 ### Changed
 
+- Chunk id briefs (`ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, `retrieval.documents.N.document.id`, `ctxflow.usage.chunk_ids`, `used_chunk_ids`) follow the custody mode (ADR-014): keyed pseudonyms, and none without a key, only with `CTXFLOW_CUSTODY=on` or `collector`; with `off` the ids leave as stored. The usage briefs no longer name the worker.
 - Notes of `text-hash.json`, `source-hash.json` and `chunk-id.json` state the rule per mode: with custody (`on`, `collector`) ids and hashes are keyed and none leaves without a key; with `off` (the default since ADR-014) ids leave as stored and hashes are plain sha256 without a key (HMAC with one).
 - Registry flags `marker: true` (custody markers, never in the metadata allow-list) and `content_hash: true` (`ctxflow.source_hash`, `ctxflow.chunks.text_hashes`, `ctxflow.retrieval.item_hashes`, `ctxflow.observe.text_hash`). Generated `CTXFLOW_ID_KEYS` and `CONTENT_HASH_KEYS` (Python) and `ctxflowIdKeys`, `contentHashKeys` in `content-keys.json`.
 - `ctxflow.data.query_hash`, `ctxflow.data.result_hash` and `ctxflow.action.params_hash` are `content_hash` attributes with a new registry field `hash_source` (generated `CONTENT_HASH_SOURCES`, `contentHashSources`); their briefs state the keyed rule. `db.query.text` and `db.statement` are content keys of the `otel-core` dialect.

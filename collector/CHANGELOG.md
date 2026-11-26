@@ -4,6 +4,10 @@ All notable changes to the ctxflow collector distribution (`ghcr.io/oscarrollo/c
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking: the worker route is gone (ADR-013).** `config.worker.yaml` (`/etc/ctxflow/worker.yaml` in the image), its `traces/worker` pipeline to the edge worker and its `usage.enabled: false` are removed: the `usage` processor always scores, and a collector started with `--config=/etc/ctxflow/worker.yaml` no longer starts. Remove that argument and the `worker` service. `make collector-run WITH_WORKER=1` and the endpoint check are gone. To check that the core accepts the collector's key, run `ctxflow-otel check` with the same `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`.
+
 ### Changed
 
 - **Breaking: the default config passes the text (ADR-014).** `config.gateway.yaml` alone is `memory_limiter` → `usage` (`ids: plain`) → `batch`: text and chunk ids reach the core as sent, and `CTXFLOW_HMAC_KEY` is not needed. The image `CMD` loads only `/etc/ctxflow/config.yaml`.

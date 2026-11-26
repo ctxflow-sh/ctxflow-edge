@@ -4,6 +4,16 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- `ctxflow-otel check` (also `python -m ctxflow_otel check`): checks one host's setup and prints one line per check, exit code 1 if any failed. The `CTXFLOW_*` config parses; custody `on` or `collector` has `CTXFLOW_HMAC_KEY` (the key id is printed to compare hosts; a key under 32 bytes, or `collector` with an exporter that sends to ctxflow itself, is a warning); the OTLP traces endpoint answers and, when it is the core, accepts the key; with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` the core accepts the collector's key. It replaces `ctxflow-edge-worker check` (ADR-013).
+- Resource attribute `ctxflow.custody.key_id` (ADR-014): with `CTXFLOW_HMAC_KEY` set, in any mode, every exporter declares the 8-hex key id (not secret) next to `ctxflow.custody.mode`, so the core shows that a key is configured and detects different keys in ingestion and agent. An app-set value is replaced, or removed without a key. `RebuildingSpanExporter` takes an optional `hmac_key`.
+- One warning per process at startup (`init()`, `attach()`, `ctxflow-instrument`) when `CTXFLOW_CUSTODY` is `on` or `collector` and `CTXFLOW_HMAC_KEY` is not set; it says what is lost (chunk ids, hashes, usage per chunk). No warning with `off`, where the key is optional (ADR-014).
+
+### Removed
+
+- **Breaking (deployment):** the edge worker (`ctxflow-edge-worker`, a separate package) is retired (ADR-013): usage is scored by this SDK and by the collector; there are no observers or signed adapters. Nothing changes in this package's API.
+
 ### Changed
 
 - **Breaking: the text leaves by default (ADR-014).** `CTXFLOW_CUSTODY` takes `off` (new default), `on` or `collector`. With `off` prompts, answers, retrieved and written chunk text, tool results and exceptions are exported as they are; chunk ids leave as stored (`as_id`), with or without a key; text hashes (`item_hashes`, `chunks.text_hashes`) and `ctxflow.source_hash` are plain sha256 (same normalization), or the HMAC when `CTXFLOW_HMAC_KEY` is set, so they equal the custody values; no `ctxflow.custody.ids` marker (an incoming one is dropped); the usage span is emitted without a key, with ids as stored. Without a key and with `off` the `h:` ordinals, source ids and version labels derive from the plain `source_hash`. `on` and `collector` behave as before (ADR-006/013). **`off` no longer means `collector`**: set `collector` explicitly.

@@ -1,10 +1,10 @@
 # ctxflow-edge
 
-Everything of ctxflow that runs in the customer's environment: semantic conventions, the OpenTelemetry distribution, the collector, the edge worker and deployment. Licensed under Apache-2.0.
+Everything of ctxflow that runs in the customer's environment: semantic conventions, the OpenTelemetry distribution (Python SDK), the collector and deployment. Licensed under Apache-2.0.
 
 ## Start here
 
-Customer? Go to **[docs/quickstart.md](docs/quickstart.md)**. It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector and the edge worker (binary or Docker), the index and source observers (Docker compose example included), networking, the optional custody mode (`CTXFLOW_CUSTODY`), and troubleshooting. The sections below are reference (collector, conventions, SDK, custody, worker settings); the last one, **Development**, is for contributors.
+Customer? Go to **[docs/quickstart.md](docs/quickstart.md)**. It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector (binary or Docker, compose example included), networking, the optional custody mode (`CTXFLOW_CUSTODY`), `ctxflow-otel check`, and troubleshooting. The deployment is the SDK in the agent and in the ingestion, plus an optional collector (third-party instrumentation or custody in your network). Coming from 0.2.0 with the edge worker: see [Upgrading from 0.2.0](docs/quickstart.md#upgrade-0-2-0). The sections below are reference (collector, conventions, SDK, custody); the last one, **Development**, is for contributors.
 
 ## Collector (reference)
 
@@ -22,9 +22,8 @@ Two configs (ADR-014). Health check on `:13133` in both.
 - **Order:** in the custody config `usage` is before the custody chain: it reads the text, forwards every batch unchanged and keeps only compact records (ids, answer and item text in memory, never exported). Its `ctxflow.usage` span goes through the custody chain after it. It never forwards text of its own. It computes no hash of items: those come from the SDK (read side).
 - **Ids (`ids`):** `plain` (default config): `ctxflow.usage.chunk_ids` and `used_chunk_ids` are the ids as stored, no key needed. `hmac` (custody config, and the component default): keyed pseudonyms under `hmac_key`; without a key no usage span is emitted.
 - **Grouping:** per trace, whole-trace semantics. The root is the span without parent (or with a remote parent) that ended last, else the last `agent.turn`. A trace is scored `settle` (default 8 s) after its last span when it has a root, or after `idle_timeout` (30 s) without one (then marked incomplete). A trace that already has a `ctxflow.usage` span is skipped. If the text was already stripped upstream (custody markers, no text) the turn gets `ctxflow.usage.not_evaluated=no_text` instead of a score.
-- **Chunk ids are pseudonyms (custody config only).** The `custody_ids` processor (same Go module, `idprocessor`) replaces in place the id of each retrieved document (`retrieval.documents.N.document.id`, `reranker.input_documents.N...`, `reranker.output_documents.N...`, `input.documents.N...`, `output.documents.N...`; also in span events and links) by its keyed pseudonym `k:<key id>:<64 hex>` (HMAC-SHA256 under `CTXFLOW_HMAC_KEY`), exactly the SDK `id_hash` (vectors: `chunk-id.json`, section `pseudonym`), and removes it when there is no key. An id that already carries the key id of this key is left as it is, so nothing is hashed twice. `ctxflow.usage.chunk_ids` and `used_chunk_ids` carry the same pseudonyms; without a key (`usage.hmac_key` empty) no usage span is emitted. The custody config sets both keys from `CTXFLOW_HMAC_KEY`. The worker route copy keeps raw ids on purpose (worker, same network). **With the custody config, any extra pipeline that exports to the core must list `custody_ids` (and the custody chain)**: a pipeline without it sends every raw id. It also covers `db.query.result.id` and `db.search.result.id` (OpenLLMetry) and a document id in a resource attribute.
+- **Chunk ids are pseudonyms (custody config only).** The `custody_ids` processor (same Go module, `idprocessor`) replaces in place the id of each retrieved document (`retrieval.documents.N.document.id`, `reranker.input_documents.N...`, `reranker.output_documents.N...`, `input.documents.N...`, `output.documents.N...`; also in span events and links) by its keyed pseudonym `k:<key id>:<64 hex>` (HMAC-SHA256 under `CTXFLOW_HMAC_KEY`), exactly the SDK `id_hash` (vectors: `chunk-id.json`, section `pseudonym`), and removes it when there is no key. An id that already carries the key id of this key is left as it is, so nothing is hashed twice. `ctxflow.usage.chunk_ids` and `used_chunk_ids` carry the same pseudonyms; without a key (`usage.hmac_key` empty) no usage span is emitted. The custody config sets both keys from `CTXFLOW_HMAC_KEY`. **With the custody config, any extra pipeline that exports to the core must list `custody_ids` (and the custody chain)**: a pipeline without it sends every raw id. It also covers `db.query.result.id` and `db.search.result.id` (OpenLLMetry) and a document id in a resource attribute.
 - **Limits** (`usage:` in `config.gateway.yaml`): `enabled`, `ids`, `threshold`, `settle`, `idle_timeout`, `ttl` (300 s, a trace without a root is dropped), `max_traces` (1000), `max_bytes` (64 MiB), `max_trace_bytes` (8 MiB; past it the turn is incomplete). An evicted trace (count or bytes) is remembered (10,000 ids) and never scored; its later spans are ignored. The collector logs one warning when eviction starts.
-- **With the worker route** `config.worker.yaml` sets `usage.enabled: false` (the worker scores until it is removed, ADR-013), so a trace is never scored twice.
 - **Metrics and logs:** counters `ctxflow_usage_evaluated`, `_not_evaluated`, `_dropped_ttl`, `_evicted` and `_late_spans` go through the collector telemetry; a warning (at most one per 5 minutes) says when traces of third-party instrumentation arrive without text.
 
 ### Custody in the collector (custody config only)
@@ -38,7 +37,7 @@ Only with the custody config (`--config config.gateway.yaml --config generated/c
 - A map or list attribute (kvlist) at a prefix of a content pattern (for example `gen_ai` = `{prompt: ...}`) is deleted whole, with no HMAC or length. `flatten` is not used for this: it would also split every list attribute into indexed keys.
 - **Keyed values are recognizable (ADR-014).** Every value derived with the customer key (pseudonymized ids, text hashes, `source_hash`, data and action hashes) is `k:<key id>:<64 hex>`, and a content-derived label is `k:<key id>:<12 hex>`; the key id is the first 8 hex of HMAC-SHA256(key, `ctxflow.key-id.v1`) and does not reveal the key. Any process with the key recognizes its own values without state, so the SDK and the collector never hash them twice and no span markers are needed (`ctxflow.custody.ids` is deprecated and ignored). **Trust boundary:** a value that carries your key id passes as keyed; forging it is deliberate. The key id has 32 bits: a value keyed with another key whose id happens to be the same (about 1 in 4 billion per pair of keys) also passes as keyed. It is still an HMAC under a key, never a plain hash, but it is not re-keyed with yours. Only your own apps should reach the collector.
 - A client-sent `ctxflow.custody.len.<key>` that is not an int is deleted for every key that the collector expands (see the index limit below); a forged length under any other key cannot be checked.
-- **Our own ids and hashes, whatever the app's SDK mode.** `custody_ids` also replaces our chunk id attributes (`ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, `ctxflow.usage.chunk_ids`, `used_chunk_ids`, `ctxflow.observe.chunk_id`: generated `ctxflowIdKeys`) by the same pseudonym, so they join with the document ids. A content hash (`contentHashKeys`: `ctxflow.chunks.text_hashes`, `ctxflow.retrieval.item_hashes`, `ctxflow.source_hash`, `ctxflow.observe.text_hash`, data and action hashes) without the key id of this key may be a plain sha256 (`CTXFLOW_CUSTODY=off` without a key, ADR-014): `item_hashes` is recomputed as the keyed text hash from the documents' text on the span (same order and normalization as the SDK; removed when the counts differ), the data and action hashes from their source text on the span (`contentHashSources`: `db.query.text` or `db.statement`, `output.value`, `gen_ai.tool.call.arguments` or `input.value`), and every other unkeyed one is removed, also `ctxflow.source_hash` in document metadata. A content-derived label (`h:<12 hex>`, or `k:` of another key) in `ctxflow.source_id` / `ctxflow.source_version` (span or metadata) becomes `k:<key id>:` + 12 hex of its HMAC (the same on every span, so joins hold). Still use `CTXFLOW_CUSTODY=collector` in the app with the custody config: with `off` and no key the SDK's item and source hashes cannot all be recomputed and are dropped.
+- **Our own ids and hashes, whatever the app's SDK mode.** `custody_ids` also replaces our chunk id attributes (`ctxflow.chunks.ids`, `ctxflow.retrieval.item_ids`, `ctxflow.usage.chunk_ids`, `used_chunk_ids`, the deprecated `ctxflow.observe.chunk_id`: generated `ctxflowIdKeys`) by the same pseudonym, so they join with the document ids. A content hash (`contentHashKeys`: `ctxflow.chunks.text_hashes`, `ctxflow.retrieval.item_hashes`, `ctxflow.source_hash`, the deprecated `ctxflow.observe.text_hash`, data and action hashes) without the key id of this key may be a plain sha256 (`CTXFLOW_CUSTODY=off` without a key, ADR-014): `item_hashes` is recomputed as the keyed text hash from the documents' text on the span (same order and normalization as the SDK; removed when the counts differ), the data and action hashes from their source text on the span (`contentHashSources`: `db.query.text` or `db.statement`, `output.value`, `gen_ai.tool.call.arguments` or `input.value`), and every other unkeyed one is removed, also `ctxflow.source_hash` in document metadata. A content-derived label (`h:<12 hex>`, or `k:` of another key) in `ctxflow.source_id` / `ctxflow.source_version` (span or metadata) becomes `k:<key id>:` + 12 hex of its HMAC (the same on every span, so joins hold). Still use `CTXFLOW_CUSTODY=collector` in the app with the custody config: with `off` and no key the SDK's item and source hashes cannot all be recomputed and are dropped.
 
 Limitations (differences vs the SDK custody):
 - Only string values get an HMAC. Other types (number, bytes, list, map) are deleted with no HMAC and no length (the SDK also hashes them with a `b:` or `j:` tag).
@@ -52,22 +51,13 @@ Limitations (differences vs the SDK custody):
 | `CTXFLOW_CORE_ENDPOINT` | Base URL of ctxflow-core (OTLP/HTTP), e.g. `https://core.example.com`. `https://` is mandatory outside dev (`tls.insecure: false`) |
 | `CTXFLOW_API_KEY` | Project key, sent as `Authorization: Bearer <key>` |
 | `CTXFLOW_HMAC_KEY` | Custody config only. HMAC key, at least 32 bytes. Use the same key as the SDK if you want equal HMACs. The custody config does not start without it; the default config does not read it |
-| `CTXFLOW_WORKER_ENDPOINT` | Only with the worker route. Worker URL, default `http://127.0.0.1:4319`; plain http, private network only |
 
 Operational notes:
 - All variables the config reads must be non-empty. `make collector-run` checks this (`CTXFLOW_HMAC_KEY` only with `CUSTODY=1`); the distroless image has no shell, so there you must check it yourself before `docker run`.
 - Run the gateway in a private network only: the OTLP receivers have no auth or TLS yet.
+- The `:13133` health check only says the process is up, not that the core accepts the key: run `ctxflow-otel check` with the same `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` ([ctxflow-otel check](#ctxflow-otel-check)).
 - Give the container a memory limit (`docker run --memory ...`): `memory_limiter` uses `limit_percentage`, which needs a limit to be meaningful.
 - Collector version changes in three places together: every `gomod` line of `collector/builder-config.yaml`, `OCB_VERSION` in the `Makefile` and the `OCB_VERSION` ARG in `collector/Dockerfile`. The distribution version (`dist.version`, image tag) is separate and follows the release.
-
-### Worker route (optional)
-
-`collector/config.worker.yaml` adds a second traces pipeline from the same OTLP receiver, a **content copy for the local edge worker** (ADR-006): `memory_limiter` → `filter/worker_loop` → `batch/worker` → OTLP/HTTP to `CTXFLOW_WORKER_ENDPOINT` (default `http://127.0.0.1:4319`, the `ctxflow-edge-worker usage` receiver). Enable it with a third `--config` (`make collector-run WITH_WORKER=1`; the image holds it as `/etc/ctxflow/worker.yaml`); without it the collector has no worker route and the default deployment needs no worker. The pipeline to the core is unchanged (with the custody config it keeps the custody chain); the worker pipeline has **no custody processors on purpose**, so the text reaches the worker (and, with the custody config, never the core).
-
-- **Plain http, no key.** The worker endpoint is meant for loopback or a private network (same host, same compose network). Nothing is authenticated and no API key or header is sent to the worker. Never point it at ctxflow-core or at a public host: it would receive the text. `make collector-run WITH_WORKER=1` rejects hosts that are not loopback, a private address or a dotless service name.
-- **No loop.** The worker exports `ctxflow.usage` spans (ids and scores only) to the collector. `filter/worker_loop` drops spans named `ctxflow.usage` from the worker pipeline; the worker also ignores them. In the core pipeline they pass unchanged (the custody chain has no content key to touch).
-- **Worker down or slow.** The worker exporter has its own `sending_queue` (32 MiB, never blocking) and a retry window of 10 s, separate from the core exporter. When the queue is full or the retries end, the content copies are dropped (a collector log line says so); the worker then scores those turns as incomplete or not at all. The core pipeline never waits for the worker, but both share one `memory_limiter`, so the worker queue is capped in bytes to keep a slow worker from using the shared memory budget.
-- Worker and collector deployment: see [docs/quickstart.md](docs/quickstart.md), which has the compose file inline (worker without published ports). The repository also holds it as `examples/compose/docker-compose.yml` (repository only).
 
 ## Semantic conventions
 
@@ -135,7 +125,7 @@ Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `
 | Variable | Default | Meaning |
 |---|---|---|
 | `CTXFLOW_CUSTODY` | `off` | `off` (text leaves, chunk ids as stored, hashes sha256), `on` (the SDK removes content, ids and hashes are HMAC) or `collector` (your ctxflow collector with the custody config removes it); see below. Other values raise `ValueError` |
-| `CTXFLOW_HMAC_KEY` | unset | Required with `on` (without it no chunk ids, hashes or usage span leave; the SDK does not warn about it yet): HMAC of content, chunk ids and hashes. Optional with `off`: it keys the text hashes and `source_hash` (so they equal the custody values), never the ids |
+| `CTXFLOW_HMAC_KEY` | unset | Required with `on` and `collector` (ADR-014): HMAC of content, chunk ids and hashes. Without it no chunk ids, hashes or usage span leave with `on` (with `collector`, no keyed ids or hashes from the SDK), and the SDK logs one warning at startup that says so. Optional with `off` (no warning): it keys the text hashes and `source_hash` (so they equal the custody values), never the ids. With a key, every exported resource carries its key id, `ctxflow.custody.key_id` |
 | `CTXFLOW_DETERMINISTIC_IDS` | `off` | Deterministic chunk ids in the ingestion extras |
 | `CTXFLOW_SOURCE_VERSION` | unset | Default source version of ingested documents |
 
@@ -195,7 +185,7 @@ Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `param
 - `collector`: `TextSpanExporter` too, spans left as they are for your collector with the custody config. Fail closed: when the exporter carries a ctxflow key or points at `*.ctxflow.sh`, the SDK applies `on` instead and logs an error.
 - `on`: `CustodySpanExporter` (ADR-006/013). Every span is rebuilt just before export, so no content attribute leaves the process; ids and hashes are keyed under `CTXFLOW_HMAC_KEY` (`k:<key id>:<hex>`) and none leaves without it. A value the span did not get keyed (set by the app, or read from a store written without the key) is made keyed or removed: ids become pseudonyms, unkeyed hashes go (data and action hashes are recomputed from their source text first), `h:` labels become keyed ones, an unkeyed `ctxflow.source_hash` in document metadata goes:
 
-Every exporter declares the mode it applied as the resource attribute `ctxflow.custody.mode` (`off`, `on` or `collector`; `on` when the collector guard tripped), so the core can show it.
+Every exporter declares the mode it applied as the resource attribute `ctxflow.custody.mode` (`off`, `on` or `collector`; `on` when the collector guard tripped) and, when `CTXFLOW_HMAC_KEY` is set (any mode), the key id as `ctxflow.custody.key_id` (8 hex of HMAC-SHA256(key, `ctxflow.key-id.v1`); it names the key and does not reveal it). An app-set value of either is replaced. The core shows the mode and whether a key is configured, and can tell when ingestion and agent run with different keys.
 
 | Attribute kind (from the dialect maps) | What is sent |
 |---|---|
@@ -209,136 +199,20 @@ The span name is not redacted: do not put content in it. If a span cannot be red
 
 Guarantee (`on`): everything that reaches ctxflow went through the custody. ctxflow does not change what other exporters of the same provider receive; for those, set the flags of your instrumentation too (OpenInference `OPENINFERENCE_HIDE_*`, Traceloop `TRACELOOP_TRACE_CONTENT=false`). This holds in "processors only" mode (`attach`, or `init()` on an existing provider) too.
 
-## Edge worker (`ctxflow-edge-worker`)
+<a id="ctxflow-otel-check"></a>
 
-One process per role, chosen by subcommand: `ctxflow-edge-worker <subcommand>`. Subcommands: `usage`, `check` (healthcheck of the core connection), `observe index` and `observe source`. Its own README (`packages/worker/README.md`) is the short reference for the customer. The image (Python slim, non-root user 10001; the Dockerfile is `packages/worker/Dockerfile`) is on GHCR (`ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0`, amd64 and arm64) or you can build it from the repository root:
+## `ctxflow-otel check`
 
-```sh
-docker build -f packages/worker/Dockerfile -t ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0 .
-docker run --rm ghcr.io/oscarrollo/ctxflow-edge-worker:0.2.0 usage      # default command
-```
+A command of the SDK (`ctxflow-otel check`, or `python -m ctxflow_otel check`) that checks one host with the variables its app or collector uses. One line per check (`ok:`, `warn:` or `FAIL:`); exit code `0` if no check failed, `1` otherwise. It replaces `ctxflow-edge-worker check` of 0.2.0.
 
-Common configuration (environment only):
-
-| Variable | Default | Meaning |
+| Check | Reads | Fails when |
 |---|---|---|
-| `CTXFLOW_WORKER_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
-| `CTXFLOW_WORKER_STATS_INTERVAL_S` | `30` | Seconds between stats log lines |
+| Config | `CTXFLOW_*` (same rules as `init()`) | A value is invalid |
+| Custody and key | `CTXFLOW_CUSTODY`, `CTXFLOW_HMAC_KEY` | `on` or `collector` without a key. Prints the key id to compare between hosts; warns on a key shorter than 32 bytes and on `collector` with an exporter that sends to ctxflow itself |
+| Exporter | `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_[TRACES_]ENDPOINT`, `OTEL_EXPORTER_OTLP_[TRACES_]HEADERS` | The traces endpoint is unreachable, or it is the core and answers `401`. Another answer (your collector) passes as reachable. Another `OTEL_TRACES_EXPORTER` is a warning, not probed |
+| Core | `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` (the collector's), only when set | The core is unreachable, answers `401`, or the endpoint is not the core |
 
-Logs are one JSON object per line on stderr (`ts`, `level`, `logger`, `msg` and fields). They carry counts and ids, never span content. `SIGTERM` and `SIGINT` stop the worker gracefully: it finishes what is buffered, flushes its spans and exits 0. A bad variable exits with code 2 and a message.
-
-### `usage`
-
-Answers one question per turn: did the agent use the context items it retrieved? It receives the content-bearing copy of the traces over OTLP/HTTP, compares the answer with the text of each retrieved item, and emits one `ctxflow.usage` span per turn with item ids, scores, used flags, method (`lexical-overlap-v1`), threshold and `complete`. **No text is emitted**: the text is dropped as soon as the turn is scored, and the span goes through `ctxflow_otel.init()` with custody forced on.
-
-```sh
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # where ctxflow.usage spans go (collector or core)
-export CTXFLOW_HMAC_KEY=...                                # optional, as in any ctxflow-otel process
-ctxflow-edge-worker usage                                  # receiver on 127.0.0.1:4319
-```
-
-**Security.** The receiver (`POST /v1/traces`, protobuf or JSON, gzip; `GET /healthz` returns the counters) has **no authentication** and receives raw prompts and documents. It binds to `127.0.0.1` by default. In a container set `CTXFLOW_WORKER_USAGE_HOST=0.0.0.0` and publish the port only on a private network or loopback; never expose it. Uploads need `Content-Length` (chunked gets 411), at most 8 posts are handled at once (503 beyond), and `GET /healthz` returns 503 if the sweeper stalls. This text must not reach ctxflow: only the worker may receive it.
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `CTXFLOW_WORKER_USAGE_HOST`, `_PORT` | `127.0.0.1`, `4319` | Receiver address |
-| `CTXFLOW_WORKER_USAGE_MAX_BODY_BYTES` | 16 MiB | Largest request body, compressed and decompressed |
-| `CTXFLOW_WORKER_USAGE_THRESHOLD` | `0.2` | Score at or above which an item counts as used |
-| `CTXFLOW_WORKER_USAGE_SETTLE_S` | `8` | Quiet time before a turn with a root span is scored: covers the app's batch span processor delay plus the collector batch |
-| `CTXFLOW_WORKER_USAGE_IDLE_TIMEOUT_S` | `30` | A trace with no new span for this long is scored as incomplete |
-| `CTXFLOW_WORKER_USAGE_BUFFER_TTL_S` | `300` | A trace older than this and still not ready is dropped |
-| `CTXFLOW_WORKER_USAGE_BUFFER_MAX_TRACES`, `_MAX_BYTES` | `1000`, 64 MiB | Buffer limits (memory estimate, ids included); the least recently updated trace is dropped, and its later spans are dropped too |
-| `CTXFLOW_WORKER_USAGE_BUFFER_MAX_TRACE_BYTES` | 8 MiB | Cap per trace: past it, new text is dropped and the turn is incomplete |
-
-How it works:
-
-- **Turn = trace.** The root is the span with no parent in the trace, a remote parent, or (as fallback) an AGENT span, so traces continued from another service work. The answer is the root's plain-text `output.value`; if that is JSON (often a whole agent state, which would inflate scores) or missing, the output of the last model span (`llm.output_messages.*`, `gen_ai.output.messages`, `gen_ai.completion.*`). Items are the `retrieval.documents.*` and `reranker.output_documents.*` entries (OpenInference) and `gen_ai.retrieval.documents` (OTel GenAI) with an id and a text, deduplicated by id. Limits: a trace that holds several user turns, or several parallel LLM calls, is scored as one turn against one answer (the last model output); keep one turn per trace.
-- **Buffer.** Only the relevant text of each span is kept, in memory, with the limits above. A trace is scored once it has a root span and `SETTLE_S` passed with no new span, or after `IDLE_TIMEOUT_S` without spans. `complete` is true when a root was seen, nothing was truncated, and `found_retrievals >= expected_retrievals` (retrieval and reranker spans; a span counts as found if it has item text or no items) with text for every item. An incomplete span has status ERROR. Traces with no answer text are skipped. Spans of an already scored or dropped trace are ignored and counted. `ctxflow.usage` spans that come back are ignored (loop guard).
-- **Method.** `lexical-overlap-v1`: share of the answer's word 3-grams found in the item text, lowercase and without accents; used when `score >= threshold`. It cannot tell paraphrase from non-use, so read a low score as "no overlap detected", not as "ignored".
-- **Counters** (logged every `STATS_INTERVAL_S`, on stop, and at `/healthz`): spans received, spans whose text was removed upstream (`content_stripped`: custody markers and no text; one warning is logged per 5 minutes telling to set `CTXFLOW_CUSTODY=collector` in the app, or leave the default `off`), buffered traces and bytes, evaluated, incomplete, skipped, emit errors, dropped by capacity and by TTL, late spans and evaluation p95.
-
-### `observe index` (levels N1 and N2)
-
-`ctxflow-edge-worker observe index [--once]` polls an index in Postgres/pgvector and emits one `index.change` span per chunk that was added (`insert`), removed (`delete`) or whose version or C1 keys changed (`update`). Spans go to the OTLP exporter (`OTEL_EXPORTER_OTLP_*`) with custody forced on. N1 cannot see a text change that does not change the version; that is the limit of the level. At N2 the same change gives an `update`: the view also exposes `text_hash`, and the fingerprint of a chunk is the hash of (`text_hash` + version + C1) instead of (version + C1).
-
-**The worker reads a view, never the table.** (Run it in Docker: [docs/quickstart.md](docs/quickstart.md#observers).) `ctxflow-edge-worker observe index --print-view [--adapter NAME]` prints, from the adapter, the SQL of a view that exposes only `id`, `version` and one text column per mapped C1 key (JSON paths are resolved in the view and only a string, number or boolean comes out). The script runs `DROP VIEW IF EXISTS` (no `CASCADE`) and then `CREATE VIEW` in one transaction (a failed `CREATE` keeps the old view), because `CREATE OR REPLACE VIEW` fails when a column is added, removed or renamed; the drop also removes the grants, so the `GRANT` is run again after each change. The customer reviews it, creates it, and grants the worker's role `SELECT` on **the view only**; the role has no privilege on the base table, so no adapter can reach chunk text. At level N2 the view also has a `text_hash` column: `encode(sha256(convert_to(<text_column>, 'UTF8')), 'hex')` (PostgreSQL 11 or later, no extension). The database computes it, so the text never leaves it, and the customer can read that one line in the reviewed SQL.
-
-An adapter is a declarative YAML file validated by `ctxflow_semconv.adapter_schema()` (`kind: index`): `table` (base table, used only to generate the view), `view`, `id_column`, `version_from`, C1 mapping (`column` / `path` / `regex` / `const`), level, optional `text_column` and a **connection name**. It never holds credentials or code. Adapters come from a local directory (no signature, reloaded when a file changes) or from the control plane (signed; see *Adapters from the control plane* below). They are treated as untrusted:
-
-- Before each poll the view is resolved (`to_regclass`, same `search_path` as the SELECT) and checked: it must be a view or materialized view (a table is refused), and the columns the observer reads must exist and be text (at N2 this includes `text_hash`). No mapping may use the `text_column`, which is required at N2 and is only used to generate the view.
-- At N2 a `text_hash` that is not 64 lowercase hex characters is dropped and counted in `dropped_values`; the event then has no `ctxflow.observe.text_hash`.
-- Every value is capped at 256 characters; longer values are dropped and counted (`dropped_values` in the log). `regex` is bounded (200 chars) and runs in the worker with a timeout.
-- Duplicate ids are counted (`duplicate_ids`); the row with the smallest fingerprint wins, so the result does not oscillate.
-- The connection has `connect_timeout` 10 s and `statement_timeout` 60 s.
-- The observer's tracer has explicit attribute limits and an always-on sampler (`OTEL_*` limits and `OTEL_TRACES_SAMPLER` are ignored), and a batch fails if any span lost or changed an attribute.
-
-```yaml
-kind: index
-name: llamaindex_deterministic
-version: "1"
-connection: spike          # DSN in CTXFLOW_WORKER_OBSERVE_DSN_SPIKE
-level: N1
-table: data_chunks_deterministic
-view: ctxflow_observe_chunks
-id_column: node_id
-text_column: text
-version_from: {column: metadata_, path: [ctxobs.source_version]}
-c1:
-  ctxflow.source_id: {column: metadata_, path: [ctxobs.source_id]}
-  ctxflow.source_version: {column: metadata_, path: [ctxobs.source_version]}
-  ctxflow.id_mode: {const: deterministic}
-```
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `CTXFLOW_WORKER_OBSERVE_ADAPTERS` | `dir` | `dir` (local files) or `control` (the control plane) |
-| `CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR` | required for `dir` | Directory with the adapter files. The worker checks it at every poll and reloads the adapters when a file is added, changed or removed; a change that does not validate is logged and the previous adapters keep running |
-| `CTXFLOW_WORKER_OBSERVE_DSN_<CONNECTION>` | required per connection | DSN of a connection an adapter names. Use a role with `SELECT` only |
-| `CTXFLOW_WORKER_OBSERVE_SOURCE_<CONNECTION>` | required per source connection | Root of the source a `kind: source` adapter names: a directory or a bucket name |
-| `CTXFLOW_WORKER_OBSERVE_STATE_PATH` | `observe-state.sqlite` (the image: `/var/lib/ctxflow/observe-state.sqlite`, writable by the worker user) | SQLite state file; put it on a volume, one per observer process |
-| `CTXFLOW_WORKER_OBSERVE_INTERVAL_S` | `60` | Seconds between polls (finite, greater than 0); recorded in each event as `ctxflow.observe.poll_interval_s` |
-
-**Events.** Besides the C1 keys of the chunk, each span has `ctxflow.observe.{index, chunk_id, op, version, text_hash (N2 only), level, observed_at, since, poll_interval_s, config_version, event_id}` and, in a baseline, `resync=true`. `observed_at` is taken after the read. `since` is the start of the previous successful poll, so the change happened in (`since`, `observed_at`], which is the real granularity after downtime. `event_id` is a deterministic idempotency key: a poll re-emitted after a failure repeats the same ids. `config_version` is `<name>@<version>+<digest>`, the digest being the first 16 hex chars of the sha256 of the adapter canonicalized with RFC 8785 (JCS).
-
-**Baseline (`resync`).** If the state file is missing, or the adapter's level (N1 to N2 included), table, columns, C1 mapping, connection or (at N2) text column changed, the observer emits an `insert` with `resync=true` for every existing chunk (and a `delete` with `resync=true` for chunks of an old state that are gone) instead of treating them as new publications; their `observed_at` is only an upper bound. Changes between a lost state and the baseline are not observable.
-
-**Delivery (transactional outbox).** A poll writes its snapshot and its events (attributes, `observed_at`, `since` and `event_id` fixed) to SQLite in one transaction, then delivers them in batches of 512 and deletes each batch only after the exporter took it. Every poll drains the outbox first; if that fails, no new snapshot is read (the poll fails, exit code 1 with `--once`) and nothing is lost. A batch exported but not yet deleted is sent again with the same `event_id`, so the core dedupes. The observer's tracer is always-on (`OTEL_TRACES_SAMPLER` is ignored) and a batch fails if events and spans differ in number. State keys are namespaced `index:<name>`. The snapshot is complete per poll and held in memory: it does not scale to millions of chunks.
-
-### Adapters from the control plane
-
-With `CTXFLOW_WORKER_OBSERVE_ADAPTERS=control`, `observe index` and `observe source` take their adapters from `GET <CTXFLOW_CORE_ENDPOINT>/v1/adapters` (`Authorization: Bearer <CTXFLOW_API_KEY>`, the same endpoint and environment key as the collector; the key is never logged and redirects are not followed). The worker polls every `CTXFLOW_WORKER_OBSERVE_ADAPTERS_POLL_S` seconds (default 60) with `If-None-Match`; `304` changes nothing. Each observer applies only the adapters of its own `kind`, and applies a change in the running loop, without a restart: an adapter that is added is polled from the next turn, a changed one runs with its new `config_version` (a scope change gives a `resync`, as with local files), a removed one is no longer polled (its state is kept).
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `CTXFLOW_CORE_ENDPOINT` | required | Base URL of ctxflow-core |
-| `CTXFLOW_API_KEY` | required | Environment API key |
-| `CTXFLOW_ADAPTER_PUBLIC_KEY` | required | Ed25519 public key that signs the adapters (PEM, or base64 of the raw 32 bytes). The worker pins it; no key, no start (exit 2) |
-| `CTXFLOW_WORKER_OBSERVE_ADAPTERS_POLL_S` | `60` | Seconds between control plane polls |
-
-Trust model. Only `document` is signed (Ed25519 over the UTF-8 JCS bytes). For each adapter the worker checks `keyId` against the pinned key, verifies the signature, validates the document against the adapter JSON Schema, derives `name`, `kind` and `version` from the document (never from the envelope) and recomputes `config_version`, which must equal the envelope's. An adapter that fails any check is not applied and the previous version of that adapter keeps running; the reason is logged (`adapter rejected`, no secrets) and the other adapters go on. A failed poll (network, HTTP status, bad body) changes nothing. The last good set is saved in the state file (`adapter_set`) and re-verified on start, so a restart with the control plane down runs the last verified adapters; an empty set is not an error in this mode (the observer waits). Rotating the signing key means updating the pin and restarting; versions signed by the old key are then dropped. A connection that an adapter names still needs its `CTXFLOW_WORKER_OBSERVE_DSN_*` / `..._SOURCE_*` variable; without it the adapter is reported as `rejected` at each poll. `--print-view` reads local files only.
-
-### `observe source` (levels N1 and N2)
-
-`ctxflow-edge-worker observe source [--once]` polls a directory or an S3 (or S3-compatible) bucket of original documents and emits one `source.version` span per document that was published (`insert`), changed (`update`) or removed (`delete`). It uses the same state, outbox, checked export and baseline as `observe index` (state keys `source:<name>`).
-
-- **N1** reads native metadata only: S3 `ETag`, `LastModified`, size; for a directory, mtime and size. Change detection at N1 is the change of that metadata: a directory whose files are all re-written on publication (new mtime, same bytes) shows every file as `update`. Use N2 there, or a publisher that writes only what changed.
-- **N2** also computes the sha256 of the original **in the worker, inside the customer's network**; only the hash leaves (`ctxflow.source_hash`), never bytes. A directory file is read on every poll; an S3 object whose ETag and size did not change keeps its saved hash and is not downloaded again.
-- **Connection.** The adapter (`kind: source`) names a connection; the worker reads its root from `CTXFLOW_WORKER_OBSERVE_SOURCE_<CONNECTION>` (a directory, or a bucket name). The adapter never carries a path outside that root, a bucket, an endpoint or a credential. S3 credentials, region and endpoint come from the standard AWS variables or credential chain of the worker (`AWS_*`, `AWS_ENDPOINT_URL` for MinIO and the like). Symbolic links of a directory are not followed.
-- **Document id** (`ctxflow.source_id`) is the path relative to `prefix` (the key for S3); `id_without_suffix: true` drops the extension so it matches an ingestion that does (`politicas/vacaciones.md` becomes `politicas/vacaciones`). Two files that share an id keep the one with the smaller fingerprint and are counted (`duplicate_ids`).
-
-```yaml
-kind: source
-name: policies
-version: "1"
-connection: policies       # root in CTXFLOW_WORKER_OBSERVE_SOURCE_POLICIES
-backend: s3                # or: dir
-level: N2
-prefix: docs               # optional folder / key prefix
-include: ["*.md", "*.pdf", "*.docx"]   # optional; `*` also matches `/`; default every document
-id_without_suffix: true
-```
-
-**Events.** Each span has `ctxflow.observe.{source, op, version, level, observed_at, since, poll_interval_s, config_version, event_id}`, `ctxflow.source_id`, in a baseline `resync=true`, and what the store reported: `ctxflow.observe.etag` (S3), `ctxflow.observe.last_modified` (RFC 3339 UTC), `ctxflow.observe.size` (int) and, at N2, `ctxflow.source_hash`. `version` is the sha256 at N2, else the ETag (S3) or `<mtime_ns>:<size>` (directory). A delete carries the last metadata and hash seen. The baseline is one `insert` per existing document (and a `delete` per document of an old state that is gone), all with `resync=true`; `event_id` is deterministic as for the index. `observe source` and `observe index` read the same `CTXFLOW_WORKER_OBSERVE_ADAPTERS_DIR` and each loads only the adapters of its own `kind`. The compose example for both observers is in [docs/quickstart.md](docs/quickstart.md#observers).
+The probe is the request an OTLP exporter sends (same URL and headers) with a `text/plain` body: the core checks the key before the content type, so a good key gets `415` with the core's OTLP error body (`{"code":3,...}`) and nothing is ingested. It does not use the exporter's TLS settings (`OTEL_EXPORTER_OTLP_CERTIFICATE`) and has a 5 s timeout. Use it where the collector runs (the collector reports healthy while its exporter drops every batch with a `401`, and its image has no shell) and on each app host. Treat it as readiness (an alert), not liveness: a restart does not fix a key or the network.
 
 ## Development
 
@@ -350,9 +224,8 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 |---|---|---|
 | `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C7), JSON Schema and dialect maps |
 | `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
-| `packages/worker/` | `ctxflow-edge-worker` | Edge worker: usage evaluator, observers, MCP gateway, connectors |
 
-`tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
+The edge worker (`packages/worker/`, `ctxflow-edge-worker`) was removed after 0.2.0 (ADR-013); its code stays in the git history. `tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
 
 ### Build the collector
 `collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Customers do not need this: run the image or the binary as in [docs/quickstart.md](docs/quickstart.md). Building from source requires Go.
@@ -360,7 +233,7 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 ```sh
 make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
 make collector-run   # runs the default config (text passes); CUSTODY=1 adds generated/custody.yaml (needs CTXFLOW_HMAC_KEY)
-make collector-validate  # validates the default config without a key and the custody config with one (each also with the worker route)
+make collector-validate  # validates the default config without a key and the custody config with one
 docker build -f collector/Dockerfile -t ghcr.io/oscarrollo/ctxflow-collector:0.2.0 .   # optional, distroless
 ```
 
