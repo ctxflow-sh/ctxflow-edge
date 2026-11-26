@@ -36,6 +36,7 @@ __all__ = [
     "export_mode",
     "installed",
     "usage_processors",
+    "warn_missing_key",
 ]
 
 DISTRO_NAME: Final = "ctxflow-otel"
@@ -47,6 +48,19 @@ _OTEL_CONFIG_FILE: Final = "OTEL_CONFIG_FILE"
 _log = logging.getLogger(__name__)
 _state_lock = threading.Lock()
 _installed: tuple[TracerProvider, Config] | None = None
+_key_warned = threading.Event()
+
+# What custody without `CTXFLOW_HMAC_KEY` loses, per mode (ADR-014: the key is required only there).
+_MISSING_KEY: Final[dict[CustodyMode, str]] = {
+    CustodyMode.ON: (
+        "no chunk ids, text or source hashes and no usage span leave this process: retrieved "
+        "items are not verifiable and there is no lineage or usage per chunk"
+    ),
+    CustodyMode.COLLECTOR: (
+        "this process exports no keyed chunk ids or hashes (ingestion emits no "
+        "`ctxflow.chunks.ids`); your collector's custody config keys the rest with its own key"
+    ),
+}
 
 # Only traces are shipped for now: metrics and logs exporters stay off unless the user sets them.
 # The exporter is `otlp_proto_http` (the only OTLP exporter in our dependencies).
@@ -76,6 +90,23 @@ def installed() -> tuple[TracerProvider, Config] | None:
 def configure_sdk(config: Config) -> None:
     """Install the ctxflow pipeline with `config` (what `init()` calls)."""
     CtxflowConfigurator().configure(ctxflow_config=config)
+
+
+def warn_missing_key(config: Config) -> None:
+    """Warn once per process when custody is `on` or `collector` and `CTXFLOW_HMAC_KEY` is not set.
+
+    With `off` (the default) the key is optional and nothing is logged.
+    """
+    lost = _MISSING_KEY.get(config.custody)
+    if lost is None or config.hmac_key or _key_warned.is_set():
+        return
+    _key_warned.set()
+    _log.warning(
+        "CTXFLOW_CUSTODY=%s without CTXFLOW_HMAC_KEY: %s. Set CTXFLOW_HMAC_KEY (`openssl rand -hex "
+        "32`, the same key in ingestion, agent and collector), or use CTXFLOW_CUSTODY=off",
+        config.custody.value,
+        lost,
+    )
 
 
 def usage_processors(config: Config, provider: TracerProvider | None = None) -> list[SpanProcessor]:
@@ -138,6 +169,7 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
         if explicit is not None and not isinstance(explicit, Config):
             raise TypeError(f"ctxflow_config must be a Config, got {type(explicit).__name__}")
         config = explicit or Config.from_env()
+        warn_missing_key(config)
         propagators = os.environ.get("OTEL_PROPAGATORS")
         if propagators is not None and "baggage" not in {
             p.strip().lower() for p in propagators.split(",")

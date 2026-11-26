@@ -194,7 +194,7 @@ class CustodySpanExporter(RebuildingSpanExporter):
 
     def __init__(self, inner: SpanExporter, hmac_key: bytes | None = None) -> None:
         """Wrap `inner`; `hmac_key` keys ids, hashes and the HMAC of dropped values."""
-        super().__init__(inner, CustodyMode.ON)
+        super().__init__(inner, CustodyMode.ON, hmac_key)
         self._hmac_key = hmac_key or None
 
     def rebuild(self, span: ReadableSpan, resource: Resource) -> ReadableSpan:
