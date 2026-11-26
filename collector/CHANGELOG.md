@@ -16,6 +16,7 @@ All notable changes to the ctxflow collector distribution (`ghcr.io/oscarrollo/c
 - `custody_guard` matches `ctxflow.custody.mode` case-insensitively and trimmed, on the resource, the scope and the span, and lets through resources with `ctxflow.custody.applied=collector`. The custody config sets `ctxflow.custody.applied=collector`, so a custody collector can feed a collector with the default config.
 - Custody config: a hash whose source text is on the span is always recomputed; item hashes only when the item text is still there. Trust boundary: a value that carries the key id of the collector's key passes as keyed (forging it is deliberate).
 - Keyed format (ADR-014): the custody config recognizes values keyed with its key by their key id (`k:<key id>:<hex>`) instead of span markers; pseudonyms and recomputed hashes are prefixed the same way, relabelled labels are `k:<key id>:<12 hex>`, pseudonymizing is idempotent, and the usage span no longer carries a marker.
+- Markers of earlier builds (`ctxflow.custody.ids`, `ctxflow.custody.hashes`) are never exported: the custody config removes them everywhere, the default config from span and span event attributes (`transform/legacy_markers`). Without a key, an unkeyed content-derived label is removed (as in the SDK), never replaced by `unversioned`.
 
 ## [0.2.0] - 2026-11-24
 
