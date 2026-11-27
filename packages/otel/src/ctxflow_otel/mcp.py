@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Final
 
 from opentelemetry import baggage, context, propagate
 from opentelemetry.context import Context
+from opentelemetry.instrumentation.dependencies import DependencyConflictError
 
 if TYPE_CHECKING:
     from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
@@ -31,7 +32,7 @@ __all__ = ["child_env", "instrument_mcp", "native_propagation"]
 
 _log = logging.getLogger(__name__)
 _PREFIXES: Final = ("OTEL_", "CTXFLOW_")
-_patched = {"server": False}
+_patched = {"server": False, "warned": False}
 
 
 def native_propagation() -> bool:
@@ -67,8 +68,8 @@ class _BaggageMiddleware:
 
 
 def _install_baggage_middleware() -> None:
-    """Add `_BaggageMiddleware` first (outermost) to every MCP 2.x low-level server. Once."""
-    from mcp.server.lowlevel.server import Server  # noqa: PLC0415  # lazy: loads the transports
+    """Add `_BaggageMiddleware` first (outermost) to the server of each MCP 2.x connection."""
+    from mcp.server.runner import ServerRunner  # noqa: PLC0415  # lazy: loads the server modules
 
     if _patched["server"]:
         return
@@ -78,36 +79,52 @@ def _install_baggage_middleware() -> None:
         @functools.wraps(init)
         def wrapper(self: object, *args: object, **kwargs: object) -> None:
             init(self, *args, **kwargs)
-            if isinstance(self, Server):
-                self.middleware.insert(0, _BaggageMiddleware())
+            middleware = getattr(getattr(self, "server", None), "middleware", None)
+            if not isinstance(middleware, list):
+                if not _patched["warned"]:
+                    _patched["warned"] = True
+                    _log.warning("MCP server has no middleware list: no identity in handlers")
+                return
+            if not any(isinstance(m, _BaggageMiddleware) for m in middleware):
+                middleware.insert(0, _BaggageMiddleware())
 
         return wrapper
 
-    setattr(Server, "__init__", with_middleware(Server.__init__))  # noqa: B010
+    setattr(ServerRunner, "__init__", with_middleware(ServerRunner.__init__))  # noqa: B010
 
 
 def instrument_mcp() -> bool:
     """Make MCP propagate trace context and baggage, exactly once. Idempotent.
 
-    With MCP 1.x the transports are replaced in their modules: a name bound earlier (`from
+    With MCP 1.x (1.24+) the transports are replaced in their modules: a name bound earlier (`from
     mcp.client.stdio import stdio_client`, or FastMCP imported before this call for a stdio
     server) stays uninstrumented. Call this before importing them, or use module attributes.
-    With MCP 2.x (native propagation) there is nothing to import in a special order: servers
-    created after this call attach the incoming baggage, and the openinference instrumentation
-    is not applied.
+    With MCP 2.x (native propagation) there is no import order to respect: every connection of a
+    server attaches the incoming baggage, and the openinference instrumentation is not used.
 
-    Returns False (and does nothing) if the `[mcp]` extra is not installed. `init()` calls this;
-    `ctxflow-instrument` does it in its configurator. `attach()` does not: it only adds
+    Returns False (and does nothing) if MCP is not installed or, with MCP 1.x, if a compatible
+    `openinference-instrumentation-mcp` is not; with 2.x that package is not used. `init()` calls
+    this; `ctxflow-instrument` does it in its configurator. `attach()` does not: it only adds
     processors to a provider you own, so call this yourself if you want MCP.
     """
     if native_propagation():
-        _install_baggage_middleware()
+        try:
+            _install_baggage_middleware()
+        except (ImportError, AttributeError) as e:
+            _log.warning(
+                "MCP 2.x baggage middleware not installed (%s): handler spans carry no identity", e
+            )
+            return False
         return True
     try:
-        from openinference.instrumentation.mcp import MCPInstrumentor
+        from openinference.instrumentation.mcp import MCPInstrumentor  # noqa: PLC0415
     except ImportError:
         return False
-    MCPInstrumentor().instrument()
+    try:
+        MCPInstrumentor().instrument(raise_exception_on_conflict=True)
+    except DependencyConflictError as e:
+        _log.warning("MCP not instrumented: %s", e)
+        return False
     return True
 
 

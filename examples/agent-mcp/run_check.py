@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ctxflow_otel.mcp import native_propagation
 from ctxflow_semconv import USAGE_SPAN_NAME
 from turn import QUERIES, SECRET, expected_content
 
@@ -136,8 +137,9 @@ def split_mcp(
     mcp = [s for s in spans if "mcp.method.name" in attrs_of(s)]
     problems: list[str] = []
     calls = {n: sum(s["name"] == n for s in mcp) for n in MCP_CALLS}
-    if mcp and any(n != len(QUERIES) for n in calls.values()):
-        problems.append(f"MCP spans per tools/call {calls}, expected {len(QUERIES)} each")
+    expected = {n: len(QUERIES) if native_propagation() else 0 for n in MCP_CALLS}
+    if calls != expected:
+        problems.append(f"MCP spans per tools/call {calls}, expected {expected}")
     for s in mcp:
         attrs = attrs_of(s)
         if attrs.get("gen_ai.conversation.id") != conv or attrs.get("user.id") != USER_ID:
