@@ -28,8 +28,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ctxflow_otel.mcp import native_propagation
 from ctxflow_semconv import USAGE_SPAN_NAME
-from turn import SECRET, expected_content
+from turn import QUERIES, SECRET, expected_content
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -44,6 +45,7 @@ SERVICES = {
 USER_ID, SESSION_ID, TURN = "user-7", "sess-1", "3"
 PATHS = ("collector", "direct")
 MARKER = "# ctxflow"
+MCP_CALLS = ("MCP send tools/call lookup", "tools/call lookup")
 
 
 def free_port() -> int:
@@ -122,10 +124,37 @@ def split_usage(
     return [s for s in spans if s["name"] != USAGE_SPAN_NAME], problems
 
 
+def split_mcp(
+    spans: list[dict[str, object]], conv: str, turn_trace: str
+) -> tuple[list[dict[str, object]], list[str]]:
+    """Take the spans of the MCP SDK itself (mcp 2.x, native) out of `spans` and check them.
+
+    mcp 2.x starts a client span (`MCP send <method>`) and a server span per request; mcp 1.x
+    starts none (nothing to take out). Each `tools/call` must appear once per side (no double
+    instrumentation), in the turn trace, with the identity of the client. `server/discover` is
+    sent when the session opens, outside the turn, so only its identity is checked.
+    """
+    mcp = [s for s in spans if "mcp.method.name" in attrs_of(s)]
+    problems: list[str] = []
+    calls = {n: sum(s["name"] == n for s in mcp) for n in MCP_CALLS}
+    expected = {n: len(QUERIES) if native_propagation() else 0 for n in MCP_CALLS}
+    if calls != expected:
+        problems.append(f"MCP spans per tools/call {calls}, expected {expected}")
+    for s in mcp:
+        attrs = attrs_of(s)
+        if attrs.get("gen_ai.conversation.id") != conv or attrs.get("user.id") != USER_ID:
+            problems.append(f"{s['name']}: identity is not the client's")
+        if attrs["mcp.method.name"] != "server/discover" and s["trace"] != turn_trace:
+            problems.append(f"{s['name']}: not in the trace of the turn")
+    return [s for s in spans if s not in mcp], problems
+
+
 def analyze(name: str, conv: str, spans: list[dict[str, object]], raw: bytes) -> Result:
     """Apply every check to what reached the stub."""
     spans, usage_problems = split_usage(name, spans)
-    r = Result(name, spans=len(spans), raw_bytes=len(raw), problems=usage_problems)
+    turn = next((s for s in spans if s["name"] == "agent.turn"), None)
+    spans, mcp_problems = split_mcp(spans, conv, str(turn["trace"]) if turn else "")
+    r = Result(name, spans=len(spans), raw_bytes=len(raw), problems=usage_problems + mcp_problems)
     counts = {n: sum(s["name"] == n for s in spans) for n in EXPECTED}
     if counts != EXPECTED or len(spans) != sum(EXPECTED.values()):
         r.problems.append(f"span set {counts} (total {len(spans)}), expected {EXPECTED}")

@@ -1,6 +1,6 @@
 {
   "metrics": {
-    "excess_docs.more_doc_than_code": 9,
+    "excess_docs.more_doc_than_code": 8,
     "excess_docs.over_15_lines": 1,
     "jscpd.clones": 0,
     "jscpd.duplicated_pct": 0,
@@ -13,7 +13,7 @@
     "ruff.D107": 4,
     "ruff.PERF401": 4,
     "ruff.PLC0206": 1,
-    "ruff.PLC0415": 34,
+    "ruff.PLC0415": 33,
     "ruff.PLE0604": 1,
     "ruff.PLR0912": 2,
     "ruff.PLR0913": 5,
