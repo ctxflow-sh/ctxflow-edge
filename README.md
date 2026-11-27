@@ -203,7 +203,7 @@ docker build -f collector/Dockerfile -t ghcr.io/oscarrollo/ctxflow-collector:0.2
 
 ### Compatibility and releases
 
-Tested on 2026-11-27: install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, and `ctxflow_otel.init()`. Every row had the `[mcp]` extra installed; versions are the ones the resolver picked, except the last row, which pins every minimum.
+Tested on 2026-11-27: install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, and `ctxflow_otel.init()`. The matrix checks the install, not the propagation: MCP propagation is checked by `examples/agent-mcp/run_check.py` (repository only). Every row had the `[mcp]` extra installed; versions are the ones the resolver picked, except the last row, which pins every minimum.
 
 | Python | opentelemetry-sdk | opentelemetry-instrumentation | mcp | openinference-instrumentation-mcp | Result |
 |---|---|---|---|---|---|

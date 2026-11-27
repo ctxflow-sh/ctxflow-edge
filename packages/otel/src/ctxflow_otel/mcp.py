@@ -73,7 +73,6 @@ def _install_baggage_middleware() -> None:
 
     if _patched["server"]:
         return
-    _patched["server"] = True
 
     def with_middleware(init: Callable[..., None]) -> Callable[..., None]:
         @functools.wraps(init)
@@ -91,6 +90,7 @@ def _install_baggage_middleware() -> None:
         return wrapper
 
     setattr(ServerRunner, "__init__", with_middleware(ServerRunner.__init__))  # noqa: B010
+    _patched["server"] = True
 
 
 def instrument_mcp() -> bool:
