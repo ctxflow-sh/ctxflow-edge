@@ -21,6 +21,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from ctxflow_otel.config import Config, ignored_custody_variables
 from ctxflow_otel.export import ItemIdentityExporter
 from ctxflow_otel.identity import IdentityProcessor
+from ctxflow_otel.mcp import instrument_mcp, native_propagation
 from ctxflow_otel.usage.processor import UsageProcessor
 
 __all__ = [
@@ -40,6 +41,7 @@ DISTRO_NAME: Final = "ctxflow-otel"
 # Local constant: the SDK exports `OTEL_CONFIG_FILE` only from 1.43, and before that it does not
 # read the variable at all.
 _OTEL_CONFIG_FILE: Final = "OTEL_CONFIG_FILE"
+_DISABLED_INSTRUMENTATIONS: Final = "OTEL_PYTHON_DISABLED_INSTRUMENTATIONS"
 
 _log = logging.getLogger(__name__)
 _state_lock = threading.Lock()
@@ -117,6 +119,12 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
                 "your own TracerProvider and call ctxflow_otel.attach(provider)."
             )
         apply_env_defaults()
+        if native_propagation():
+            # The MCP SDK propagates natively: instrument_mcp() adds the baggage and the
+            # openinference entry point (loaded after this configurator) must not inject again.
+            disabled = os.environ.get(_DISABLED_INSTRUMENTATIONS, "")
+            os.environ[_DISABLED_INSTRUMENTATIONS] = ",".join(filter(None, [disabled, "mcp"]))
+            instrument_mcp()
         explicit = kwargs.pop("ctxflow_config", None)  # passed by `configure_sdk`
         if explicit is not None and not isinstance(explicit, Config):
             raise TypeError(f"ctxflow_config must be a Config, got {type(explicit).__name__}")
