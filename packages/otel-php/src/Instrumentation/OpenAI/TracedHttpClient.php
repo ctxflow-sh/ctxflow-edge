@@ -27,7 +27,8 @@ final class TracedHttpClient implements ClientInterface
 
     public const SCOPE_NAME = 'ctxflow.instrumentation.openai-php';
 
-    private static bool $warned = false;
+    /** @var array<string, true> */
+    private static array $warned = [];
 
     public function __construct(private readonly ClientInterface $inner) {}
 
@@ -56,7 +57,7 @@ final class TracedHttpClient implements ClientInterface
     private function start(RequestInterface $request): ?array
     {
         $api = $request->getMethod() === 'POST' ? GenAi::apiOf($request->getUri()->getPath()) : null;
-        $text = $api === null ? null : self::bodyText($request->getBody());
+        $text = $api === null ? null : $this->bodyText($request->getBody(), 'request');
         $body = $text === null ? null : Json::decode($text);
         if ($api === null || $body === null || ($body['stream'] ?? false) === true) {
             return null;
@@ -74,7 +75,7 @@ final class TracedHttpClient implements ClientInterface
 
     private function finish(SpanInterface $span, string $api, ResponseInterface $response): void
     {
-        $text = self::bodyText($response->getBody());
+        $text = $this->bodyText($response->getBody(), 'response');
         $status = $response->getStatusCode();
         if ($status < 400) {
             $body = $text === null ? null : Json::decode($text);
@@ -84,7 +85,7 @@ final class TracedHttpClient implements ClientInterface
 
             return;
         }
-        // A client that does not throw on 4xx/5xx (Guzzle does by default): the HTTP status is the error type.
+        // Guzzle's PSR-18 `sendRequest()` forces `http_errors` off, so a 4xx/5xx comes back as a response, not as an exception: the HTTP status is the error type.
         $span->setAttribute('error.type', (string) $status);
         $span->setStatus(StatusCode::STATUS_ERROR, GenAi::errorMessage($text ?? '') ?? $response->getReasonPhrase());
     }
@@ -96,16 +97,27 @@ final class TracedHttpClient implements ClientInterface
         $span->setStatus(StatusCode::STATUS_ERROR, $e->getMessage());
     }
 
-    /** The body as text without consuming it; null when the stream cannot be rewound. */
-    private static function bodyText(StreamInterface $body): ?string
+    /** The body as text, leaving the stream where it was; null (and one warning) when it cannot be rewound. */
+    private function bodyText(StreamInterface $body, string $what): ?string
     {
         if (!$body->isSeekable()) {
+            $this->warnOnce($what, "a $what body is not seekable, so the span has no content or token usage (or no span for a request)");
+
             return null;
         }
+        $position = $body->tell();
         $text = (string) $body;
-        $body->rewind();
+        $body->seek($position);
 
         return $text;
+    }
+
+    private function warnOnce(string $key, string $message): void
+    {
+        if (!isset(self::$warned[$key])) {
+            self::$warned[$key] = true;
+            self::logWarning('ctxflow openai-php instrumentation: ' . $message);
+        }
     }
 
     /**
@@ -120,10 +132,7 @@ final class TracedHttpClient implements ClientInterface
         try {
             return $block();
         } catch (Throwable $e) {
-            if (!self::$warned) {
-                self::$warned = true;
-                self::logWarning('ctxflow openai-php instrumentation failed, the call goes on without a span: ' . $e->getMessage());
-            }
+            $this->warnOnce('failed', 'failed, the call goes on without a span: ' . $e->getMessage());
 
             return null;
         }

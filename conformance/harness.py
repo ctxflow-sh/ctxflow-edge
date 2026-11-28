@@ -362,7 +362,7 @@ def dump(document: Json) -> str:
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
-def _all_scenarios() -> list[Path]:
+def all_scenarios() -> list[Path]:
     """Every scenario file, sorted by name (`schema.json` and the goldens are not scenarios)."""
     return sorted(
         p for p in SCENARIOS.glob("*.json") if p.name != "schema.json" and ".golden." not in p.name
@@ -383,7 +383,7 @@ def plays(scenario: Path, driver: str) -> bool:
 
 def scenario_files(driver: str = REFERENCE_DRIVER) -> list[Path]:
     """The scenario files `driver` plays, sorted by name (default: the reference driver)."""
-    return [p for p in _all_scenarios() if plays(p, driver)]
+    return [p for p in all_scenarios() if plays(p, driver)]
 
 
 def golden_path(scenario: Path, profile: str = "full") -> Path:
@@ -395,7 +395,7 @@ def golden_path(scenario: Path, profile: str = "full") -> Path:
 def _fixed_goldens() -> set[Path]:
     """Goldens of the scenarios the reference driver does not play (written by hand)."""
     fixed: set[Path] = set()
-    for scenario in _all_scenarios():
+    for scenario in all_scenarios():
         for driver in drivers_of(scenario) or []:
             if driver != REFERENCE_DRIVER:
                 config = json.loads((DRIVERS / driver / "driver.json").read_text(encoding="utf-8"))
@@ -429,7 +429,7 @@ def gen(check: bool) -> int:
 def compare(driver: str, scenarios: list[Path]) -> int:
     """Play each scenario with `driver`; print a diff against the golden of its profile."""
     failed = 0
-    for scenario in scenarios or _all_scenarios():
+    for scenario in scenarios or all_scenarios():
         if not plays(scenario, driver):
             print(f"skip {scenario.stem} ({driver} is not in the drivers of the scenario)")
             continue

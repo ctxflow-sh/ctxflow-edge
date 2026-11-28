@@ -442,11 +442,12 @@ $client = OpenAiInstrumentation::factory()->withApiKey(getenv('OPENAI_API_KEY'))
 $client->chat()->create(['model' => 'gpt-4o-mini', 'messages' => [['role' => 'user', 'content' => 'Hi']]]);
 ```
 
-`factory()` returns the library's own `OpenAI\Factory` (chain `withBaseUri()`, `withOrganization()` and the rest), already set to send through a traced PSR-18 client; pass your own client to `factory($http)`. For a library that builds its own factory, give it `OpenAiInstrumentation::httpClient()` through `withHttpClient()`. To make the turn, wrap the calls in a span with `gen_ai.operation.name=invoke_agent` inside `conversation()`, as `examples/php/openai/app.php` does. No PHP extension is needed. Notes:
+`factory()` returns the library's own `OpenAI\Factory` (chain `withBaseUri()`, `withOrganization()` and the rest), already set to send through a traced PSR-18 client; pass your own client to `factory($http)`. For a factory you build yourself, use `OpenAiInstrumentation::instrument($factory)`: it sets the traced client and the stream handler (Guzzle and Symfony `Psr18Client` clients; with another client set your own `withStreamHandler()`). If you only give `OpenAiInstrumentation::httpClient()` to `withHttpClient()`, `createStreamed()` fails with the library's "you must provide an stream handler" error until you add one. To make the turn, wrap the calls in a span with `gen_ai.operation.name=invoke_agent` inside `conversation()`, as `examples/php/openai/app.php` does. No PHP extension is needed. Notes:
 
 - The span is made at the HTTP layer, so it needs the app to build its client this way. Streamed calls (`createStreamed()`) work as before and are not traced.
 - A call that the API refuses (HTTP 4xx or 5xx) leaves a span with the error status, `error.type` set to the HTTP status code and the message of the API. A call that fails before an answer (network error) records the exception and `error.type` is its class. The app always gets the library's own exception, unchanged.
-- If the instrumentation itself fails, one warning goes to the OpenTelemetry log and the call goes on with no span.
+- If the instrumentation itself fails (for example an unsupported version of the library), one warning goes to the OpenTelemetry log and the call goes on with no span; `factory()` and `instrument()` then return the plain factory. A response or request body that cannot be rewound (a non-seekable stream) gives a span without text and token usage, or no span for a request, and one warning.
+- `ctxflow/otel` conflicts with `openai-php/client` below 0.19.2.
 
 Run the example without an OpenAI key, against a local stub of the API:
 
