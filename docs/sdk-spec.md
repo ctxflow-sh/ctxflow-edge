@@ -30,13 +30,13 @@ An SDK reads a value of the wire (a baggage entry, an environment variable) with
 
 ### 2.1 `CTXFLOW_*` variables
 
-The SDK reads the variables once, when it starts. A value is trimmed of surrounding whitespace before it is read. Any other `CTXFLOW_*` variable is ignored.
+The SDK reads the variables once, when it starts. A value is trimmed of surrounding Unicode white space (Python `str.strip()`, so U+00A0 is trimmed too; ASCII-only trims such as PHP `trim()` are not enough) before it is read. Any other `CTXFLOW_*` variable is ignored.
 
 | Variable | Type | Default | Rule |
 |---|---|---|---|
 | `CTXFLOW_DETERMINISTIC_IDS` | flag | off | `1`, `true`, `on`, `yes` (any case) turn it on; every other value, empty or not, is off. Never an error. Used by the ingestion extras only. |
 | `CTXFLOW_USAGE` | flag | on | `1`, `true`, `on`, `yes` are on; `0`, `false`, `off`, `no` are off; empty is on; any other value is an error that names the variable. |
-| `CTXFLOW_USAGE_THRESHOLD` | number | `0.2` | A number in (0, 1], so 1 is valid and 0 is not. Empty is the default. NaN, infinity, text and numbers out of range are an error that names the variable. |
+| `CTXFLOW_USAGE_THRESHOLD` | number | `0.2` | A number in (0, 1], so 1 is valid and 0 is not. Empty is the default. Grammar after the trim: a decimal literal as Python `float()` reads it (optional sign, digits with an optional point so `.5` and `5.` are valid, optional exponent, single underscores between digits), matching the whole text. Hexadecimal (`0x1`), trailing text (`0.5abc`) and `inf`, `Infinity` and `nan` are errors, as are numbers out of range. JavaScript `Number()` / `parseFloat()` and PHP `(float)` accept other forms: parse with the grammar first, then check the range. An error names the variable. |
 | `CTXFLOW_USAGE_RETRIEVAL_TOOLS` | set of names | empty | Comma-separated tool names. Each name is trimmed, empty items are dropped, case is kept, duplicates count once. |
 
 The usage variables configure the Python usage scorer. An SDK without a scorer reads them for validation only (a typo in `CTXFLOW_USAGE` fails the same way in every language) or ignores them, as it documents. The vectors in `config.json` cover all four variables; an SDK checks the fields it implements.
@@ -58,7 +58,7 @@ Only traces are shipped. The defaults are in `config.json` (`otel_env_defaults`)
 
 Three more `OTEL_*` variables change what the SDK does:
 
-- `OTEL_SDK_DISABLED=true` (any case): the SDK installs nothing.
+- `OTEL_SDK_DISABLED=true` (any case): the configurator installs nothing. In Python, `ctxflow-instrument` then runs without ctxflow, and `init()` raises `RuntimeError` (it cannot return a provider it did not install). An SDK SHOULD fail in `init()` the same way instead of returning a no-op silently.
 - `OTEL_PROPAGATORS` set without `baggage`: the SDK logs a warning, because the identity will not cross service boundaries. It does not change the value.
 - `OTEL_CONFIG_FILE` set (declarative configuration): in Python this is an error, because declarative configuration builds its own processors and the spans would leave without identity. An SDK that cannot support it SHOULD fail the same way.
 
@@ -71,7 +71,7 @@ Besides the `telemetry.sdk.*` attributes of the OpenTelemetry SDK, the SDK sets 
 | `telemetry.distro.name` | The name of the SDK package, for example `ctxflow-otel` |
 | `telemetry.distro.version` | The version of the SDK package |
 
-A value given by the user (through `OTEL_RESOURCE_ATTRIBUTES` or the code) wins. The service name is the user's (`OTEL_SERVICE_NAME`); the SDK does not invent one.
+The SDK sets these two when it installs the provider itself (`init()` on a process with no SDK provider, and auto-instrumentation). They are given as explicit resource attributes, so they win over the same keys in `OTEL_RESOURCE_ATTRIBUTES`: `OTEL_RESOURCE_ATTRIBUTES="telemetry.distro.name=mine"` still gives `ctxflow-otel`. The user has no ctxflow setting to change them. When the app owns the provider (`attach(provider)`, or `init()` finding an SDK provider already installed), the SDK does not touch the resource: no `telemetry.distro.*` is added and the provider keeps the resource it has. The service name is the user's (`OTEL_SERVICE_NAME`); the SDK does not invent one.
 
 ## 4. Conversation and identity
 
@@ -95,9 +95,9 @@ A span processor, installed before every other processor, so that the processors
 - `ctxflow.turn` is copied as an integer attribute when the baggage value is a string of ASCII digits (`[0-9]+`, at most 256 characters, leading zeros allowed) whose value is in [0, 2^63 - 1]. Any other value (sign, space, decimal point, non-ASCII digits, empty, too large) is not copied.
 - Other baggage keys are never copied.
 - A rejected value does not affect the other keys.
-- A rejected value logs one warning per key and per process (not one per span) that names the key and the reason, and shows the value cut to 64 characters.
+- A rejected value logs one warning per key and per identity processor instance (not one per span) that names the key and the reason, and shows the value cut to 64 characters.
 
-A language without 64-bit integers MUST still read and write `ctxflow.turn` over the whole range (for example `BigInt` in JavaScript when the value is above 2^53). The values come from incoming baggage, so they are only as trustworthy as the caller that sent them.
+A language without 64-bit integers MUST still read and write `ctxflow.turn` over the whole range (for example `BigInt` in JavaScript when the value is above 2^53), and a JSON reader of the vectors MUST decode such integers without loss, in the expected attributes and in the `conversation` arguments (JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`). The values come from incoming baggage, so they are only as trustworthy as the caller that sent them.
 
 ### 4.3 `conversation()`
 
@@ -105,7 +105,7 @@ A helper that puts the identity in the baggage for the duration of a block (a `w
 
 - The inner block overrides the keys it sets and keeps the rest of the outer one.
 - A key that is not passed is not touched.
-- The values are validated when the helper is called, not when a span starts: a string must be non-empty, equal to its trimmed form and at most 256 characters; `turn` must be an integer in [0, 2^63 - 1] (a boolean is not an integer). A bad value is an error that names the argument.
+- The values are validated when the helper is called, not when a span starts: a string must be non-empty, equal to its trimmed form and at most 256 characters; `turn` must be an integer in [0, 2^63 - 1] or a string of ASCII digits with a value in that range (`"3"` is accepted and the baggage keeps the text as passed; a boolean, a decimal number and other text are not). A bad value is an error that names the argument.
 - The turn is written to the baggage as a decimal string.
 - Concurrent tasks each see their own scope. In an async runtime, the helper uses the context mechanism of the runtime, not a global.
 
@@ -125,11 +125,11 @@ The SDK offers three levels of integration. A language offers the ones that fit 
 | `init()` | One line | Installs the tracer provider (idempotent, returns the provider) |
 | `attach(provider)` | One line, for a provider the app owns | Adds the processors and an exporter to that provider (idempotent per provider) |
 
-What `init()` installs, in this order: the identity processor; (Python only) the usage processor; a batch span processor over an OTLP/HTTP protobuf exporter that reads the `OTEL_EXPORTER_OTLP_*` variables. Rules:
+What `init()` installs when it creates the provider, in this order: the identity processor; (Python only) the usage processor; a batch span processor over an OTLP/HTTP protobuf exporter that reads the `OTEL_EXPORTER_OTLP_*` variables. Rules:
 
 - `init()` called again returns the first provider. A different config in the second call is ignored, with a warning.
 - If the global provider is already an SDK provider, the SDK adds its processors to it instead of replacing it, and warns. If it is another kind of provider, `init()` fails.
-- `attach(provider)` leaves the other exporters of the provider as they are; they see the raw spans.
+- `attach(provider)` leaves the other exporters of the provider as they are; they see the raw spans. It adds its processors after the ones the provider already has, so the identity attributes are set after those processors ran: they do not see the identity. The same holds for `init()` over an existing SDK provider.
 - Spans are batched. Export errors are logged by the exporter, never thrown to the app (a `401` from a wrong key shows in the log only).
 
 ### 5.1 Topologies
@@ -160,6 +160,8 @@ An SDK is conformant when it passes:
    | `identity.json` | Baggage to span attributes and warnings; `conversation()` arguments to baggage or error | Identity processor, `conversation()` |
    | `text-hash.json`, `source-hash.json`, `chunk-id.json` | Hashes and ids | Ingestion extras, collector |
    | `usage-score.json`, `usage-turns.json` | Usage | Python SDK, collector, core |
+
+   JSON readers MUST decode integers beyond 2^53 without loss (`ctxflow.turn` in `identity.json`, and `args.turn` of the `conversation` cases): JavaScript with a `BigInt` reviver or the source text, PHP with `JSON_BIGINT_AS_STRING`. The `notes` of each file say what is not obvious.
 
    A vector file changes only for a reason in the behaviour of the reference, never to make an implementation pass.
 

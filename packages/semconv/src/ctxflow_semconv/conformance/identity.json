@@ -3,7 +3,8 @@
     "`cases`: the baggage entries in the context a span starts in (all values are strings, as on the wire) -> the identity attributes of the span. `warnings` lists the baggage keys the SDK warns about (one warning per key and process: the vector has one span per case). A dropped value never drops the other keys.",
     "Length is in Unicode code points, not bytes or UTF-16 units.",
     "`ctxflow.turn` is an integer attribute in [0, 2**63-1] (beyond 2**53 a JSON reader must keep the digits: JavaScript needs `BigInt`); the other three are strings.",
-    "`conversation`: the arguments of the `conversation()` helper -> the baggage it sets (values as strings), or `error`: the argument that is invalid. Unlike the span side, the helper rejects bad values (it fails where the app writes them)."
+    "A JSON reader MUST decode integers beyond 2**53 without loss, both in `expected.attributes` (`ctxflow.turn`) and in `conversation[].args.turn` (JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`).",
+    "`conversation`: the arguments of the `conversation()` helper -> the baggage it sets (values as strings), or `error`: the argument that is invalid. `turn` may be an integer or a string of ASCII digits (a boolean is not an integer; the baggage keeps the text). Unlike the span side, the helper rejects bad values (it fails where the app writes them)."
   ],
   "cases": [
     {
@@ -346,6 +347,59 @@
           "ctxflow.turn": "0",
           "gen_ai.conversation.id": "c1"
         }
+      }
+    },
+    {
+      "name": "turn as a digit string is accepted",
+      "args": {
+        "conversation_id": "c1",
+        "turn": "3"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.turn": "3",
+          "gen_ai.conversation.id": "c1"
+        }
+      }
+    },
+    {
+      "name": "turn as a negative string is an error",
+      "args": {
+        "conversation_id": "c1",
+        "turn": "-1"
+      },
+      "expected": {
+        "error": "turn"
+      }
+    },
+    {
+      "name": "turn as text is an error",
+      "args": {
+        "conversation_id": "c1",
+        "turn": "x"
+      },
+      "expected": {
+        "error": "turn"
+      }
+    },
+    {
+      "name": "turn as a boolean is an error",
+      "args": {
+        "conversation_id": "c1",
+        "turn": true
+      },
+      "expected": {
+        "error": "turn"
+      }
+    },
+    {
+      "name": "turn as a decimal number is an error",
+      "args": {
+        "conversation_id": "c1",
+        "turn": 1.5
+      },
+      "expected": {
+        "error": "turn"
       }
     },
     {

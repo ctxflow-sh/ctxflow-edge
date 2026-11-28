@@ -856,6 +856,18 @@ CONFIG_CASES: list[tuple[str, dict[str, str]]] = [
     ("threshold: not a number is an error", {"CTXFLOW_USAGE_THRESHOLD": "high"}),
     ("threshold: NaN is an error", {"CTXFLOW_USAGE_THRESHOLD": "nan"}),
     ("threshold: infinity is an error", {"CTXFLOW_USAGE_THRESHOLD": "inf"}),
+    ("threshold: hexadecimal is an error", {"CTXFLOW_USAGE_THRESHOLD": "0x1"}),
+    ("threshold: 1_0 is 10, out of range", {"CTXFLOW_USAGE_THRESHOLD": "1_0"}),
+    ("threshold: an underscore between digits is accepted", {"CTXFLOW_USAGE_THRESHOLD": "0.5_0"}),
+    ("threshold: a plus sign is accepted", {"CTXFLOW_USAGE_THRESHOLD": "+0.5"}),
+    ("threshold: no integer part is accepted", {"CTXFLOW_USAGE_THRESHOLD": ".5"}),
+    ("threshold: trailing text is an error", {"CTXFLOW_USAGE_THRESHOLD": "0.5abc"}),
+    ("threshold: Infinity is an error", {"CTXFLOW_USAGE_THRESHOLD": "Infinity"}),
+    (
+        "threshold: no-break spaces around the number are trimmed",
+        {"CTXFLOW_USAGE_THRESHOLD": "\u00a00.5\u00a0"},
+    ),
+    ("usage: no-break spaces around the value are trimmed", {"CTXFLOW_USAGE": "\u00a0off\u00a0"}),
     ("tools: one name", {"CTXFLOW_USAGE_RETRIEVAL_TOOLS": "search_docs"}),
     (
         "tools: a list, trimmed, empty items dropped, duplicates once",
@@ -905,6 +917,15 @@ def config_vectors() -> Json:
             "`usage_retrieval_tools` is a set: the vector lists it sorted.",
             "`otel_env_defaults`: the `OTEL_*` variables the SDK sets when the user did not (a "
             "value the user set wins).",
+            "Values are trimmed of Unicode white space (Python `str.strip()`: U+00A0 and the "
+            "other White_Space characters too; PHP `trim()` and JavaScript `trim()` differ: use a "
+            "Unicode-aware trim).",
+            "`CTXFLOW_USAGE_THRESHOLD` grammar: after the trim, a decimal literal as Python "
+            "`float()` reads it: optional sign, digits with an optional point (`.5` and `5.` "
+            "are valid), optional exponent, underscores between digits; the whole text must "
+            "match. Hexadecimal, trailing text and `inf`/`nan` spellings are errors (`inf` and "
+            "`nan` fail the range check). JavaScript `Number()` and `parseFloat()` and PHP "
+            "`(float)` read other forms: parse with the grammar, then check the range.",
             "Fields an SDK does not implement (for example `usage*` in an SDK that leaves usage "
             "to the core) are not checked.",
         ],
@@ -980,6 +1001,11 @@ CONVERSATION_CASES: list[tuple[str, Json]] = [
         {"conversation_id": "c1", "user_id": "u1", "session_id": "s1", "turn": 3},
     ),
     ("turn zero", {"conversation_id": "c1", "turn": 0}),
+    ("turn as a digit string is accepted", {"conversation_id": "c1", "turn": "3"}),
+    ("turn as a negative string is an error", {"conversation_id": "c1", "turn": "-1"}),
+    ("turn as text is an error", {"conversation_id": "c1", "turn": "x"}),
+    ("turn as a boolean is an error", {"conversation_id": "c1", "turn": True}),
+    ("turn as a decimal number is an error", {"conversation_id": "c1", "turn": 1.5}),
     ("turn int64 maximum", {"conversation_id": "c1", "turn": INT64_MAX}),
     ("a value of exactly 256 characters", {"conversation_id": "c" * _MAX}),
     ("256 astral characters", {"conversation_id": _ASTRAL * _MAX}),
@@ -1054,9 +1080,14 @@ def identity_vectors() -> Json:
             "Length is in Unicode code points, not bytes or UTF-16 units.",
             "`ctxflow.turn` is an integer attribute in [0, 2**63-1] (beyond 2**53 a JSON reader "
             "must keep the digits: JavaScript needs `BigInt`); the other three are strings.",
+            "A JSON reader MUST decode integers beyond 2**53 without loss, both in "
+            "`expected.attributes` (`ctxflow.turn`) and in `conversation[].args.turn` "
+            "(JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`).",
             "`conversation`: the arguments of the `conversation()` helper -> the baggage it sets "
-            "(values as strings), or `error`: the argument that is invalid. Unlike the span "
-            "side, the helper rejects bad values (it fails where the app writes them).",
+            "(values as strings), or `error`: the argument that is invalid. `turn` may be an "
+            "integer or a string of ASCII digits (a boolean is not an integer; the baggage keeps "
+            "the text). Unlike the span side, the helper rejects bad values (it fails where the "
+            "app writes them).",
         ],
         "cases": [
             {"name": name, "baggage": entries, "expected": _identity_expected(entries)}

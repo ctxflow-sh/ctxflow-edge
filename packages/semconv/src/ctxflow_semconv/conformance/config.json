@@ -3,6 +3,8 @@
     "`env` is the environment of the process (only the `CTXFLOW_*` variables matter); `expected.config` is the result, `expected.error` the variable that is invalid (the SDK fails at start-up and names it).",
     "`usage_retrieval_tools` is a set: the vector lists it sorted.",
     "`otel_env_defaults`: the `OTEL_*` variables the SDK sets when the user did not (a value the user set wins).",
+    "Values are trimmed of Unicode white space (Python `str.strip()`: U+00A0 and the other White_Space characters too; PHP `trim()` and JavaScript `trim()` differ: use a Unicode-aware trim).",
+    "`CTXFLOW_USAGE_THRESHOLD` grammar: after the trim, a decimal literal as Python `float()` reads it: optional sign, digits with an optional point (`.5` and `5.` are valid), optional exponent, underscores between digits; the whole text must match. Hexadecimal, trailing text and `inf`/`nan` spellings are errors (`inf` and `nan` fail the range check). JavaScript `Number()` and `parseFloat()` and PHP `(float)` read other forms: parse with the grammar, then check the range.",
     "Fields an SDK does not implement (for example `usage*` in an SDK that leaves usage to the core) are not checked."
   ],
   "otel_env_defaults": {
@@ -417,6 +419,112 @@
       },
       "expected": {
         "error": "CTXFLOW_USAGE_THRESHOLD"
+      }
+    },
+    {
+      "name": "threshold: hexadecimal is an error",
+      "env": {
+        "CTXFLOW_USAGE_THRESHOLD": "0x1"
+      },
+      "expected": {
+        "error": "CTXFLOW_USAGE_THRESHOLD"
+      }
+    },
+    {
+      "name": "threshold: 1_0 is 10, out of range",
+      "env": {
+        "CTXFLOW_USAGE_THRESHOLD": "1_0"
+      },
+      "expected": {
+        "error": "CTXFLOW_USAGE_THRESHOLD"
+      }
+    },
+    {
+      "name": "threshold: an underscore between digits is accepted",
+      "env": {
+        "CTXFLOW_USAGE_THRESHOLD": "0.5_0"
+      },
+      "expected": {
+        "config": {
+          "deterministic_ids": false,
+          "usage": true,
+          "usage_threshold": 0.5,
+          "usage_retrieval_tools": []
+        }
+      }
+    },
+    {
+      "name": "threshold: a plus sign is accepted",
+      "env": {
+        "CTXFLOW_USAGE_THRESHOLD": "+0.5"
+      },
+      "expected": {
+        "config": {
+          "deterministic_ids": false,
+          "usage": true,
+          "usage_threshold": 0.5,
+          "usage_retrieval_tools": []
+        }
+      }
+    },
+    {
+      "name": "threshold: no integer part is accepted",
+      "env": {
+        "CTXFLOW_USAGE_THRESHOLD": ".5"
+      },
+      "expected": {
+        "config": {
+          "deterministic_ids": false,
+          "usage": true,
+          "usage_threshold": 0.5,
+          "usage_retrieval_tools": []
+        }
+      }
+    },
+    {
+      "name": "threshold: trailing text is an error",
+      "env": {
+        "CTXFLOW_USAGE_THRESHOLD": "0.5abc"
+      },
+      "expected": {
+        "error": "CTXFLOW_USAGE_THRESHOLD"
+      }
+    },
+    {
+      "name": "threshold: Infinity is an error",
+      "env": {
+        "CTXFLOW_USAGE_THRESHOLD": "Infinity"
+      },
+      "expected": {
+        "error": "CTXFLOW_USAGE_THRESHOLD"
+      }
+    },
+    {
+      "name": "threshold: no-break spaces around the number are trimmed",
+      "env": {
+        "CTXFLOW_USAGE_THRESHOLD": " 0.5 "
+      },
+      "expected": {
+        "config": {
+          "deterministic_ids": false,
+          "usage": true,
+          "usage_threshold": 0.5,
+          "usage_retrieval_tools": []
+        }
+      }
+    },
+    {
+      "name": "usage: no-break spaces around the value are trimmed",
+      "env": {
+        "CTXFLOW_USAGE": " off "
+      },
+      "expected": {
+        "config": {
+          "deterministic_ids": false,
+          "usage": false,
+          "usage_threshold": 0.2,
+          "usage_retrieval_tools": []
+        }
       }
     },
     {

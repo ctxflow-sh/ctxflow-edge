@@ -1,4 +1,5 @@
 parameters:
     level: max
+    phpVersion: 80200
     paths:
         - packages/semconv/generated/php
