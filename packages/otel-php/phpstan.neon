@@ -7,4 +7,4 @@ parameters:
         - ../../conformance/drivers/php
         - ../../examples/php
     excludePaths:
-        - ../../examples/php/vendor
+        - ../../examples/php/vendor (?)

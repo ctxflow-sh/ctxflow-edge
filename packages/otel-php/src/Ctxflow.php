@@ -56,7 +56,7 @@ final class Ctxflow
             return self::$installed;
         }
         if (self::hasForeignProvider()) {
-            throw new RuntimeException('init() found a tracer provider that the app installed; ctxflow cannot add processors to it. Call init() before the app installs its own provider, or use the zero-code start');
+            throw new RuntimeException('init() found a global tracer provider that is not the ctxflow one: one the app installed, or the plain OpenTelemetry autoloader provider when the zero-code start failed (see its warning in the log). ctxflow cannot add processors to it. Call init() before the app installs its own provider, or use the zero-code start');
         }
         $provider = self::build();
         Sdk::builder()->setTracerProvider($provider)
