@@ -1,6 +1,6 @@
 # ctxflow quickstart
 
-From zero to a first trace in ctxflow-core. You do not need a checkout of this repository, only Python 3.12+ (or Node.js 20+, section 3J) and, for the collector, Docker or the release binary.
+From zero to a first trace in ctxflow-core. You do not need a checkout of this repository, only Python 3.12+ (or Node.js 22.15+, section 3J) and, for the collector, Docker or the release binary.
 
 You need two values from ctxflow-core (see the core onboarding guide): the **core URL** (for example `https://core.example.com`) and a **project API key**. The examples call them `CORE_URL` and `API_KEY`.
 
@@ -171,7 +171,7 @@ Using LangChain or LlamaIndex? With the OpenInference instrumentation (`openinfe
 
 ## 3J. JavaScript and TypeScript
 
-The Node.js SDK `@ctxflow/otel` (Node 20+) does what the Python SDK does for configuration, identity, the resource and export. It does no usage scoring: the core computes usage from the text it receives. Until it is on npm, build the two tarballs in a checkout (`make pack-js` writes `dist/ctxflow-semconv-0.2.0.tgz` and `dist/ctxflow-otel-0.2.0.tgz`) and install both.
+The Node.js SDK `@ctxflow/otel` (Node 22.15+) does what the Python SDK does for configuration, identity, the resource and export. It does no usage scoring: the core computes usage from the text it receives. Until it is on npm, build the two tarballs in a checkout (`make pack-js` writes `dist/ctxflow-semconv-0.2.0.tgz` and `dist/ctxflow-otel-0.2.0.tgz`) and install both.
 
 ```sh
 npm install ./ctxflow-semconv-0.2.0.tgz ./ctxflow-otel-0.2.0.tgz
@@ -191,8 +191,8 @@ await conversation("conv-1", { userId: "u1", turn: 0 }, () => answer("How long d
 `init()` (from `@ctxflow/otel`) replaces `--import` when you prefer code; call `await sdk.shutdown()` before exit. LLM calls are traced by the instrumentation of your library, started after the SDK:
 
 - **OpenInference** (`@arizeai/openinference-instrumentation-openai` and the others). In ES modules patch the class by hand with `manuallyInstrument(OpenAI)`. The turn is a span of kind `AGENT` or `CHAIN` around the calls, with the answer in `output.value`; retriever spans follow the attributes of section 3.
-- **Vercel AI SDK.** With AI SDK 7, install `@ai-sdk/otel` and call `registerTelemetry(new OpenTelemetry())` once. With AI SDK 6 and older, pass `experimental_telemetry: { isEnabled: true }` to each call.
-- **OpenLLMetry (Traceloop).** Register the instrumentation packages (for example `@traceloop/instrumentation-openai`) with `registerInstrumentations` after the SDK starts; do not call `traceloop.initialize()`, which installs its own provider.
+- **Vercel AI SDK.** With AI SDK 7 (tested), install `@ai-sdk/otel` and call `registerTelemetry(new OpenTelemetry())` once. With AI SDK 6 and older, pass `experimental_telemetry: { isEnabled: true }` to each call (not tested).
+- **OpenLLMetry (Traceloop)** (not tested). Register the instrumentation packages (for example `@traceloop/instrumentation-openai`) with `registerInstrumentations` after the SDK starts; do not call `traceloop.initialize()`, which installs its own provider.
 
 A complete app with a stub of the OpenAI API (no key needed): `examples/js` (`npm install`, then `npm start -w ctxflow-example-js` with the variables above). Details, limits and the turn limit of 2^53 - 1: `packages/otel-js/README.md`.
 
