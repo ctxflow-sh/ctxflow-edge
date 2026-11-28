@@ -1,4 +1,4 @@
-.PHONY: test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check check validate-spike collector collector-test collector-validate collector-run quality quality-ci quality-update
+.PHONY: build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check check validate-spike collector collector-test collector-validate collector-run quality quality-ci quality-update
 
 install: install-js install-php
 	uv sync --all-packages
@@ -41,6 +41,21 @@ check-php:
 	vendor/bin/php-cs-fixer fix --dry-run --diff
 
 check: lint typecheck gen-check check-js check-php
+
+# The JS packages compiled to dist/ (the SDK imports @ctxflow/semconv from its dist).
+build-js:
+	npm run build --workspaces --if-present
+
+# Tier 1 of the JS SDK: the config and identity vectors.
+test-js: build-js
+	npm test --workspace @ctxflow/otel
+
+# Tier 3: every scenario with every driver in conformance/drivers/*/driver.json against its golden.
+# A difference prints a diff and fails the target (after all the drivers ran).
+conformance-compare: build-js
+	@status=0; for dir in conformance/drivers/*/; do \
+		uv run python conformance/harness.py compare $$(basename $$dir) || status=1; \
+	done; exit $$status
 
 # The npm package @ctxflow/semconv as a tarball in dist/ (never published from here).
 pack-js:

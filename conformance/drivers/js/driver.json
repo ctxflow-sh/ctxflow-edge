@@ -1,0 +1,5 @@
+{
+  "command": ["node", "run.mjs"],
+  "distro": "@ctxflow/otel",
+  "profile": "common"
+}
