@@ -50,6 +50,7 @@
     },
     "suggest": {
         "ext-protobuf": "Faster OTLP encoding than the pure PHP protobuf library",
+        "ctxflow/otel-prism": "Traced text and structured calls of Laravel Prism (ctxflow for Laravel/Prism)",
         "openai-php/client": "Traced chat completions and Responses API calls (Ctxflow\\Otel\\Instrumentation\\OpenAI\\OpenAiInstrumentation)",
         "theodo-group/llphant": "Traced LLPhant chats (OpenAI) and tool calls (Ctxflow\\Otel\\Instrumentation\\LLPhant\\LlphantInstrumentation); needs openai-php/client too"
     },

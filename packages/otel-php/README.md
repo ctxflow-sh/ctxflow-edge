@@ -48,6 +48,8 @@ Optional, and only active when the library is installed (`openai-php/client` and
 
 **LLPhant** (`theodo-group/llphant` 1.10.11 or later, OpenAI chat only): `Ctxflow\Otel\Instrumentation\LLPhant\LlphantInstrumentation::openAiConfig()` returns an `OpenAIConfig` whose client (the injection point `OpenAIConfig::$client`) is an `openai-php/client` client that sends through the traced HTTP client above, so each LLPhant chat request is a GenAI chat span. `LlphantInstrumentation::tool($functionInfo)` wraps a tool so that each call the model makes gets an `execute_tool <name>` span. LLPhant has no agent concept: use `agentTurn()`. LLPhant requires `openai-php/client` `^0.19.2`, so the dev tree of this package (and the tier 2 scenarios) run on 0.19.x. Development: the dev tree needs `ext-gd`, `ext-dom`, `ext-zip` and `ext-xml` (LLPhant pulls `phpoffice/phpword`); `make test-php-latest` runs the checks on the latest `openai-php/client` without LLPhant. See `docs/quickstart.md` (section "LLPhant") and `examples/php/llphant/`.
 
+**Laravel Prism** is in its own package, `ctxflow/otel-prism` (ctxflow for Laravel/Prism, `packages/otel-prism/`): it needs `illuminate/support` for its Laravel service provider, which `ctxflow/otel` must not require.
+
 ## Notes
 
 - `OTEL_TRACES_EXPORTER` defaults to `otlp_proto_http` (an alias of `otlp` that the SDK registers), `OTEL_EXPORTER_OTLP_PROTOCOL` to `http/protobuf`, metrics and logs to `none`. A value you set wins.
@@ -67,4 +69,4 @@ php tests/vectors.php     # tier 1: the vectors of packages/semconv/src/ctxflow_
 vendor/bin/phpstan analyse && vendor/bin/php-cs-fixer fix --dry-run --diff
 ```
 
-Tier 2 (scenarios, `openai-php-chat` and `llphant-chat` with the real libraries against a local stub of the OpenAI API): `uv run python conformance/harness.py compare php` from the repository root. Apache-2.0.
+Tier 2 (scenarios, `openai-php-chat` and `llphant-chat` with the real libraries, and `prism-openai-chat` with real Laravel Prism through `ctxflow/otel-prism`, against a local stub of the OpenAI API): `uv run python conformance/harness.py compare php` from the repository root. Apache-2.0.

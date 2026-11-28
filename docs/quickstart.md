@@ -458,6 +458,46 @@ OPENAI_BASE_URI=http://127.0.0.1:8089/v1 OTEL_EXPORTER_OTLP_ENDPOINT=http://loca
   OTEL_SERVICE_NAME=php-openai php examples/php/openai/app.php
 ```
 
+### Laravel Prism
+
+If the app calls LLMs with [Laravel Prism](https://github.com/prism-php/prism) (`prism-php/prism` 0.103.x), install ctxflow for Laravel/Prism, `ctxflow/otel-prism` (it requires `ctxflow/otel`), and call `Ctxflow::init()` once (for example in `AppServiceProvider::boot()`):
+
+```sh
+composer require ctxflow/otel-prism
+```
+
+That is all: Laravel's package discovery registers `CtxflowPrismServiceProvider`, and every `Prism::text()` and `Prism::structured()` call, with any Prism provider (OpenAI, Anthropic, Gemini and the others), gets GenAI spans (`chat <model>`, kind CLIENT), one per LLM call: `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model` and `gen_ai.response.id`, token usage (`gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`), `gen_ai.system_instructions`, `gen_ai.input.messages` and `gen_ai.output.messages` (text, tool calls), `gen_ai.response.finish_reasons`, and, on a failure, `error.type` and the error status. Only `ctxflow/otel-prism` needs `illuminate/support`; `ctxflow/otel` stays free of Laravel.
+
+```php
+use Prism\Prism\Facades\Prism;
+
+use function Ctxflow\Otel\agentTurn;
+use function Ctxflow\Otel\conversation;
+
+conversation(fn() => agentTurn(function (): void {
+    $reply = Prism::text()->using('openai', 'gpt-4o-mini')->withPrompt('Hi')->asText();
+}, 'support-bot'), 'conv-1', userId: 'u1', turn: 0);
+```
+
+Wrap the calls of one agent turn in `agentTurn($block, $agent)` inside `conversation()`, as in the OpenAI PHP section: the core makes the agent turn from its `invoke_agent` span (Prism has no agent concept of its own, so ctxflow does not make one; without `agentTurn()` each LLM call is its own synthesized turn). See `examples/php/prism/app.php`. No PHP extension is needed. Notes:
+
+- Hook: Prism has no events or middleware for its calls, and its HTTP calls differ by provider. ctxflow decorates the one seam they all share: the `PrismManager` in the container makes each request's `Provider` (through `Application::extend()`), and the provider it returns reads model, messages, usage and errors from Prism's own request and response objects. The container then holds a `TracedPrismManager` (a `PrismManager` that forwards the methods of a subclass of yours) and the providers are `TracedProvider` objects that forward the properties and methods of the real provider; `instanceof OpenAI` and `method_exists()` on a provider see the decorator.
+- Tool loops: Prism runs the whole loop inside one `asText()` call and its response has one step per LLM call. Each step becomes its own `chat` span with its model, response id, tokens, messages (the assistant message with the tool calls, then the tool results) and finish reason (`tool_calls`, then `stop`). The spans are siblings under the current span (the `invoke_agent` span of `agentTurn()`), made when the call ends: while Prism runs your tool code no ctxflow span is active, so what the tool traces (for example an `execute_tool` span) is a sibling of the `chat` spans and never a child of a CLIENT span, as in GenAI semconv. Prism gives no timing per step, so the wall time of the call is split equally between the steps. A call that fails leaves one `chat` span with the error; the steps that had succeeded before it are lost with the exception.
+- Cached input: Prism reports its prompt tokens without cache reads and writes. `gen_ai.usage.input_tokens` adds them back (GenAI semconv says it includes cached tokens), and `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_write.input_tokens` carry them when the provider reports them. The core does not read the two cache attributes yet.
+- Only `text()` and `structured()` are traced. Streams (`asStream()` and the adapters), embeddings, images, audio and moderation work as before and are not traced. `Prism::fake()` bypasses the container, so a faked test makes no spans.
+- A call that the provider refuses (HTTP 4xx or 5xx) leaves a span with the error status, `error.type` set to the provider's error code (`error.code` of the body, else its `error.type`, else the HTTP status code) and the provider's message. Any other exception (a connection error, a Prism exception) is recorded and `error.type` is its class. The app always gets Prism's own exception, unchanged.
+- `ctxflow/otel-prism` requires `prism-php/prism` `^0.103`: the decorator extends Prism's `Provider` class, so it is tied to the minor version it was tested with. If the hook cannot be set, one warning goes to the OpenTelemetry log and the app goes on untraced. An app that turned package discovery off for `ctxflow/otel-prism` calls `PrismInstrumentation::install($app)` from its own service provider's `register()`.
+- In a long-running worker (Horizon, Octane) the spans are not flushed per request: they leave with the batch timing or when the worker exits.
+
+Run the example without an OpenAI key, against the local stub of the OpenAI example (the script builds the smallest Laravel container itself, a real app does not):
+
+```sh
+composer install --working-dir=examples/php
+php -S 127.0.0.1:8089 examples/php/openai/stub.php &
+OPENAI_BASE_URI=http://127.0.0.1:8089/v1 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 \
+  OTEL_SERVICE_NAME=php-prism php examples/php/prism/app.php
+```
+
 ### LLPhant
 
 If the app uses [LLPhant](https://github.com/LLPhant/LLPhant) (`theodo-group/llphant`, 1.10.11 or later) with its OpenAI chat, make the chat from a ctxflow config and wrap its tools: each chat request gets the same GenAI span as in "OpenAI PHP" (`chat <model>`: model, tokens, input and output messages, `error.type`), and each tool call the model makes gets an `execute_tool <name>` span (`gen_ai.tool.name`, `gen_ai.tool.description`, `gen_ai.tool.call.arguments` as JSON, `gen_ai.tool.call.result`; on an exception, the error status and `error.type` = its class). The library is optional (`composer require theodo-group/llphant`).
