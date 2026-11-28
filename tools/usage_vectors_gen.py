@@ -861,6 +861,16 @@ CONFIG_CASES: list[tuple[str, dict[str, str]]] = [
     ("threshold: an underscore between digits is accepted", {"CTXFLOW_USAGE_THRESHOLD": "0.5_0"}),
     ("threshold: a plus sign is accepted", {"CTXFLOW_USAGE_THRESHOLD": "+0.5"}),
     ("threshold: no integer part is accepted", {"CTXFLOW_USAGE_THRESHOLD": ".5"}),
+    (
+        "threshold: Arabic-Indic digits are digits (Python float() accepts every Unicode Nd digit)",
+        {"CTXFLOW_USAGE_THRESHOLD": "\u0660.\u0665"},
+    ),
+    ("threshold: full-width digits", {"CTXFLOW_USAGE_THRESHOLD": "\uff10.\uff15"}),
+    ("threshold: scripts may be mixed", {"CTXFLOW_USAGE_THRESHOLD": "\u0660.5"}),
+    (
+        "threshold: non-ASCII digits in the exponent",
+        {"CTXFLOW_USAGE_THRESHOLD": "\u0665E-\u0661"},
+    ),
     ("threshold: trailing text is an error", {"CTXFLOW_USAGE_THRESHOLD": "0.5abc"}),
     ("threshold: Infinity is an error", {"CTXFLOW_USAGE_THRESHOLD": "Infinity"}),
     (
