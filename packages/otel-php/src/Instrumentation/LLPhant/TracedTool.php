@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Ctxflow\Otel\Instrumentation\LLPhant;
 
 use Ctxflow\Otel\Instrumentation\OpenAI\Json;
-use BadMethodCallException;
 use Ctxflow\Semconv\Semconv;
+use LLPhant\Chat\FunctionInfo\FunctionInfo;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\SpanInterface;
@@ -28,17 +28,25 @@ final class TracedTool
 
     private static bool $warned = false;
 
-    public function __construct(private readonly mixed $instance, private readonly string $name, private readonly string $description) {}
+    /** @param FunctionInfo $tool the original tool: its own `callWithArguments()` does the call */
+    public function __construct(private readonly FunctionInfo $tool) {}
+
+    /** The tool instance of the app, without the span. Named so that it cannot be a method of an app tool. */
+    public function ctxflowInstance(): mixed
+    {
+        return $this->tool->instance;
+    }
 
     /**
-     * @param array<mixed> $arguments the arguments of the model, by name
+     * @param array<string, mixed> $arguments the arguments of the model, by name
      */
     public function __call(string $method, array $arguments): mixed
     {
         $call = $this->guard(fn(): array => $this->start($arguments));
         try {
-            $target = [$this->instance, $method];
-            $result = is_callable($target) ? $target(...$arguments) : throw new BadMethodCallException("$this->name is not a method of the tool");
+            // LLPhant's own call, made from its non-strict file: a string "3" for an `int` parameter is coerced
+            // as it is without the span (this file is `strict_types`, a direct call from here would throw).
+            $result = $this->tool->callWithArguments($arguments);
             if ($call !== null) {
                 $this->guard(fn() => $call[0]->setAttribute('gen_ai.tool.call.result', is_string($result) ? $result : Json::encode($result)));
             }
@@ -64,15 +72,15 @@ final class TracedTool
     private function start(array $arguments): array
     {
         $span = Globals::tracerProvider()->getTracer('ctxflow.instrumentation.llphant')
-            ->spanBuilder("execute_tool $this->name")
+            ->spanBuilder("execute_tool {$this->tool->name}")
             ->setSpanKind(SpanKind::KIND_INTERNAL)
             ->setAttribute(Semconv::GEN_AI_OPERATION, Semconv::OPERATION_EXECUTE_TOOL)
-            ->setAttribute('gen_ai.tool.name', $this->name)
+            ->setAttribute('gen_ai.tool.name', $this->tool->name)
             ->setAttribute('gen_ai.tool.type', 'function')
-            ->setAttribute('gen_ai.tool.call.arguments', Json::encode($arguments))
+            ->setAttribute('gen_ai.tool.call.arguments', $arguments === [] ? '{}' : Json::encode($arguments))
             ->startSpan();
-        if ($this->description !== '') {
-            $span->setAttribute('gen_ai.tool.description', $this->description);
+        if ($this->tool->description !== '') {
+            $span->setAttribute('gen_ai.tool.description', $this->tool->description);
         }
 
         return [$span, $span->activate()];

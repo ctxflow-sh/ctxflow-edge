@@ -31,7 +31,8 @@ $openai = is_array($scenario) && is_array($scenario['stub'] ?? null) && is_array
 $messages = is_array($request) && is_array($request['messages'] ?? null) ? $request['messages'] : [];
 $last = end($messages);
 $afterTool = is_array($last) && ($last['role'] ?? null) === 'tool';
-$canned = is_string($model) ? ($afterTool ? $openai["$model+tool_result"] ?? null : null) ?? $openai[$model] ?? null : null;
+$afterToolAnswer = $afterTool && is_string($model) ? ($openai["$model+tool_result"] ?? null) : null;
+$canned = is_string($model) ? ($afterToolAnswer ?? $openai[$model] ?? null) : null;
 
 return is_array($canned) && is_int($canned['status'] ?? null)
     ? reply($canned['status'], $canned['body'] ?? null)

@@ -475,8 +475,8 @@ conversation(fn() => agentTurn(fn() => $chat->generateText('How long is the warr
 `openAiConfig()` takes the arguments of `OpenAIConfig` (`apiKey`, `url`, `model`, `modelOptions`) and `timeout`. How it hooks: LLPhant lets the app inject the `openai-php/client` client (`OpenAIConfig::$client`), so the config carries a client that sends through the traced PSR-18 client of the OpenAI instrumentation; LLPhant's own HTTP error handling (`HttpException` on a non-2xx answer) is kept, and the trace sits under it, so the span of a refused call has the API's error code as `error.type`. LLPhant has no agent concept, so wrap the calls of a turn in `agentTurn()` as in the OpenAI section. Notes:
 
 - Only the OpenAI chat is covered. LLPhant's Anthropic, Mistral, Gemini and Ollama chats, its embeddings and its vector stores are not traced. Streamed chats (`generateChatStream()`) work as before and are not traced; the tool calls of a streamed chat still get their span.
-- The tool span has no `gen_ai.tool.call.id`: LLPhant does not pass it to the tool.
-- LLPhant requires `openai-php/client` `^0.19.2`, so a project with LLPhant runs the library on 0.19.x. `ctxflow/otel` conflicts with `theodo-group/llphant` below 1.10.11.
+- The tool span has no `gen_ai.tool.call.id`: LLPhant does not pass it to the tool. The tool runs through LLPhant's own `callWithArguments()`, so argument coercion does not change. `$functionInfo->instance` of a traced tool (and `definition->instance` in `$chat->functionsCalled`) holds a wrapper, not your object: use `LlphantInstrumentation::instanceOf($functionInfo)` to get the object.
+- LLPhant requires `openai-php/client` `^0.19.2`, so a project with LLPhant runs the library on 0.19.x. `ctxflow/otel` conflicts with `theodo-group/llphant` below 1.10.11 and from 2.0.
 - A failure of the instrumentation (for example an unsupported version) logs one warning and the chat runs without a span.
 
 Run the example without an OpenAI key, against a local stub of the API (it has its own `composer.json`, because of the `openai-php/client` pin):
