@@ -458,6 +458,35 @@ OPENAI_BASE_URI=http://127.0.0.1:8089/v1 OTEL_EXPORTER_OTLP_ENDPOINT=http://loca
   OTEL_SERVICE_NAME=php-openai php examples/php/openai/app.php
 ```
 
+### Neuron AI (PHP)
+
+If the app uses [Neuron AI](https://github.com/neuron-core/neuron-ai) agents (`neuron-core/neuron-ai`, MIT, **4.x only**, any release from 4.0.0), call `NeuronInstrumentation::instrument()` once on each agent and every run gets spans: `invoke_agent <name>` for the run, `chat <model>` (kind CLIENT) for each model call and `execute_tool <tool>` for each tool call, nested as they happen. A chat span has `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model` and `gen_ai.response.id` (when the provider answer has them), token usage, `gen_ai.system_instructions`, `gen_ai.input.messages` (the conversation sent) and `gen_ai.output.messages` (text and tool calls, with the finish reason); a tool span has the name, the call id, `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`. It works with every provider of Neuron (OpenAI, Anthropic, Gemini, Mistral, Ollama and the rest), because it reads Neuron's own messages and token usage, not the HTTP bodies. The library is optional: `ctxflow/otel` does not require it, so install it yourself (`composer require neuron-core/neuron-ai`).
+
+```php
+use Ctxflow\Otel\Instrumentation\Neuron\NeuronInstrumentation;
+use NeuronAI\Chat\Messages\UserMessage;
+
+$agent = NeuronInstrumentation::instrument(SupportAgent::make()->setThreadId($threadId), 'support-bot');
+conversation(fn() => $agent->chat(new UserMessage($question)), 'conv-1', userId: 'u1', turn: 0);
+```
+
+`instrument($agent, $name)` subscribes one listener to the agent and returns the agent (`$name` is `gen_ai.agent.name`, default the short class name). Call it on the agent you build; a copy made with `for($threadId)` keeps the listener. The run makes its own `invoke_agent` span, so `agentTurn()` is **not** needed around `chat()`, `stream()` or `structured()`; if you wrap the run in `agentTurn()` anyway, that span is the turn and the run adds no second `invoke_agent` (the model and tool spans nest under it). The core makes the agent turn from the run span: agent, model and tokens (the sum of the model calls), and no context item, because a call that is only an LLM call has no retrieval documents. See `examples/php/neuron/app.php`. No PHP extension is needed. Notes:
+
+- Hook: Neuron emits typed observability events (PSR-14, one dispatcher for each agent) and `Agent::subscribe()` is its public way to listen. It needs no patching and no `ext-opentelemetry`. A run that is interrupted (an approval) or resumed is one `invoke_agent` span for each segment.
+- A failed model call leaves a `chat` span with the error status and `error.type`: the provider error code of the body (`error.code`, else `error.type`, else the HTTP status) for an HTTP error, else the class of the exception. The `invoke_agent` span gets the error status and the class of the exception. The app always gets Neuron's own exception, unchanged. The exception is not recorded as a span event (its trace and message carry the URL of the call).
+- A tool that returns `ToolOutput::error()` has the error status (`error.type=tool_error`). A tool that throws is handled by Neuron's tool error handler, which turns it into a result: the span shows that text and no error status.
+- The chat span reads the stored conversation of the agent (`getChatHistory()`) to show the whole input, one more read of its message store for each model call; an agent without a thread id shows only the new messages. Image, audio, file and reasoning content are not copied. Streamed runs get the same spans, ended when the stream ends, with no `gen_ai.response.id` or model of the answer. The tool calls of a parallel branch (`parallelToolCalls()`) are not traced.
+- If the hook cannot be set (an unsupported version of the library) one warning goes to the OpenTelemetry log and the agent runs with no spans. `ctxflow/otel` conflicts with `neuron-core/neuron-ai` below 4.0 and from 5.0. Not supported: `inspector-apm/neuron-ai` and the 3.x and older releases (other licence terms).
+
+Run the example without an OpenAI key, against a local stub of the API (an agent with a tool: two model calls and one tool call for each question):
+
+```sh
+composer install --working-dir=examples/php
+php -S 127.0.0.1:8090 examples/php/neuron/stub.php &
+OPENAI_BASE_URI=http://127.0.0.1:8090/v1 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 \
+  OTEL_SERVICE_NAME=php-neuron php examples/php/neuron/app.php
+```
+
 ## Distribution
 
 - **SDK**: `ctxflow-otel` 0.2.0 and `ctxflow-semconv` 0.2.0 on PyPI (install line in section 2). Local wheels: `make build`.

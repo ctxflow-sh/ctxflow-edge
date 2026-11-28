@@ -1,0 +1,140 @@
+{
+  "$schema": "schema.json",
+  "name": "neuron-php-agent",
+  "description": "PHP only. Three runs of a real Neuron AI agent (neuron-core/neuron-ai 4.x, an OpenAI-compatible provider pointed at a local stub): a run that uses a tool (invoke_agent, a chat span for each of the two model calls, an execute_tool span), a run inside the SDK helper agentTurn() (the run adds no second invoke_agent span), and a run whose model call fails with HTTP 429. The instrumentation reads Neuron's observability events; the SDK helper agentTurn() adds the one invoke_agent span of the second run. The golden is fixed by hand from the GenAI attributes.",
+  "drivers": ["php"],
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-neuron-php"
+  },
+  "stub": {
+    "openai": {
+      "gpt-conformance-agent": {
+        "status": 200,
+        "body": {
+          "id": "chatcmpl-neuron-1",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "gpt-conformance-agent-2026-01-01",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "call_warranty_1",
+                    "type": "function",
+                    "function": {
+                      "name": "lookup_warranty",
+                      "arguments": "{\"topic\":\"Aurora kettle\"}"
+                    }
+                  }
+                ]
+              },
+              "logprobs": null,
+              "finish_reason": "tool_calls"
+            }
+          ],
+          "usage": { "prompt_tokens": 42, "completion_tokens": 14, "total_tokens": 56 }
+        }
+      },
+      "gpt-conformance-agent#after-tool": {
+        "status": 200,
+        "body": {
+          "id": "chatcmpl-neuron-2",
+          "object": "chat.completion",
+          "created": 1767225601,
+          "model": "gpt-conformance-agent-2026-01-01",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "The Aurora kettle has a two year limited warranty."
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": { "prompt_tokens": 71, "completion_tokens": 12, "total_tokens": 83 }
+        }
+      },
+      "gpt-conformance-plain": {
+        "status": 200,
+        "body": {
+          "id": "chatcmpl-neuron-3",
+          "object": "chat.completion",
+          "created": 1767225602,
+          "model": "gpt-conformance-plain-2026-01-01",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "Unused products can be returned within thirty days."
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": { "prompt_tokens": 25, "completion_tokens": 9, "total_tokens": 34 }
+        }
+      },
+      "gpt-conformance-agent-error": {
+        "status": 429,
+        "body": {
+          "error": {
+            "message": "Rate limit reached for gpt-conformance-agent-error in organization org-conformance on requests per min (RPM): Limit 3, Used 3, Requested 1.",
+            "type": "requests",
+            "param": null,
+            "code": "rate_limit_exceeded"
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "conversation",
+      "id": "conv-neuron-1",
+      "user_id": "user-42",
+      "turn": 0,
+      "steps": [
+        {
+          "op": "neuron_agent",
+          "agent": "warranty-bot",
+          "model": "gpt-conformance-agent",
+          "system": "You answer questions about the Aurora kettle. Use the tool for facts.",
+          "prompt": "How long is the warranty on the Aurora kettle?",
+          "tool": {
+            "name": "lookup_warranty",
+            "description": "Look up the warranty terms of a product.",
+            "result": "Two year limited warranty."
+          }
+        },
+        {
+          "op": "agent_turn",
+          "agent": "support-bot",
+          "steps": [
+            {
+              "op": "neuron_agent",
+              "agent": "returns-bot",
+              "model": "gpt-conformance-plain",
+              "system": "Answer in one short sentence.",
+              "prompt": "Can I return an unused kettle?"
+            }
+          ]
+        },
+        {
+          "op": "neuron_agent",
+          "agent": "refund-bot",
+          "model": "gpt-conformance-agent-error",
+          "system": "You answer questions about the Aurora kettle.",
+          "prompt": "Does the kettle have an auto shut-off?",
+          "expect_error": true
+        }
+      ]
+    }
+  ]
+}

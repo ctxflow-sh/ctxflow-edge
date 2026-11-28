@@ -42,9 +42,11 @@ One request is one process: the spans are batched and sent when the process ends
 
 `agentTurn(callable $block, string $agent)` (next to `conversation()`) runs a block as one agent turn: an `invoke_agent <agent>` span that the LLM spans nest under; an exception is recorded and rethrown unchanged.
 
-Optional, and only active when the library is installed (`openai-php/client` is in `suggest` and `require-dev`, never in `require`).
+Optional, and only active when the library is installed (`openai-php/client` and `neuron-core/neuron-ai` are in `suggest` and `require-dev`, never in `require`).
 
 **`openai-php/client`** (0.19.2 or later): `Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation::factory()` returns an `OpenAI\Factory` that sends through a PSR-18 decorator, which gives each chat completion and Responses API call a GenAI span (model, token usage, input and output text, error status and type). Why the HTTP layer: the library has no event or middleware API, a PSR-18 client is its public extension point (`withHttpClient()`), and this needs no PHP extension and no patching. The bodies of the HTTP calls are the contract, so it does not depend on the classes of a library version. Streamed calls are not traced and keep working: `factory()` and `instrument($factory)` set the stream handler that the library would choose for the inner client (Guzzle, Symfony `Psr18Client`); if you only pass `httpClient()` to `withHttpClient()`, add your own `withStreamHandler()`. `php-http/discovery` is a direct dependency (it finds the PSR-18 client); the package conflicts with `openai-php/client` below 0.19.2. See `docs/quickstart.md` (section "OpenAI PHP") and `examples/php/openai/`.
+
+**`neuron-core/neuron-ai`** (4.x only, MIT): `Ctxflow\Otel\Instrumentation\Neuron\NeuronInstrumentation::instrument($agent)` subscribes a listener to the agent and makes an `invoke_agent` span for each run, a `chat` span for each model call and an `execute_tool` span for each tool call. Why events: Neuron emits typed observability events (PSR-14, one dispatcher for each agent) and `Agent::subscribe()` is its public API, so this needs no patching and no PHP extension, and it covers every provider of Neuron (the model call is read from Neuron's own `Message` and `Usage`, not from HTTP bodies). The run makes its own `invoke_agent` span, so `agentTurn()` is not needed; inside `agentTurn()` no second one is made. The package conflicts with `neuron-core/neuron-ai` below 4.0 and from 5.0. See `docs/quickstart.md` (section "Neuron AI (PHP)") and `examples/php/neuron/`.
 
 ## Notes
 
@@ -65,4 +67,4 @@ php tests/vectors.php     # tier 1: the vectors of packages/semconv/src/ctxflow_
 vendor/bin/phpstan analyse && vendor/bin/php-cs-fixer fix --dry-run --diff
 ```
 
-Tier 2 (scenarios, `openai-php-chat` with the real library against a local stub of the OpenAI API): `uv run python conformance/harness.py compare php` from the repository root. Apache-2.0.
+Tier 2 (scenarios, `openai-php-chat` and `neuron-php-agent` with the real library against a local stub of the OpenAI API): `uv run python conformance/harness.py compare php` from the repository root. Apache-2.0.

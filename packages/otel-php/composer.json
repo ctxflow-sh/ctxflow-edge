@@ -17,10 +17,12 @@
         "php-http/discovery": "^1.14"
     },
     "conflict": {
+        "neuron-core/neuron-ai": "<4.0 || >=5.0",
         "openai-php/client": "<0.19.2"
     },
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.95",
+        "neuron-core/neuron-ai": "^4.0",
         "openai-php/client": "^0.19.2 || ^0.20 || ^0.21 || ^0.22",
         "phpstan/phpstan": "^2.1"
     },
@@ -48,6 +50,7 @@
     },
     "suggest": {
         "ext-protobuf": "Faster OTLP encoding than the pure PHP protobuf library",
+        "neuron-core/neuron-ai": "Traced Neuron AI 4.x agents: agent runs, model calls and tool calls (Ctxflow\\Otel\\Instrumentation\\Neuron\\NeuronInstrumentation)",
         "openai-php/client": "Traced chat completions and Responses API calls (Ctxflow\\Otel\\Instrumentation\\OpenAI\\OpenAiInstrumentation)"
     },
     "minimum-stability": "stable",

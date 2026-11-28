@@ -5,6 +5,7 @@
     "license": "Apache-2.0",
     "require": {
         "ctxflow/otel": "*@dev",
+        "neuron-core/neuron-ai": "^4.0",
         "openai-php/client": "^0.22"
     },
     "repositories": [

@@ -12,7 +12,12 @@ declare(strict_types=1);
  */
 
 use Ctxflow\Otel\Ctxflow;
+use Ctxflow\Otel\Instrumentation\Neuron\NeuronInstrumentation;
 use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
+use NeuronAI\Agent\Agent;
+use NeuronAI\Chat\Messages\UserMessage;
+use NeuronAI\Exceptions\HttpException;
+use NeuronAI\Providers\OpenAILike;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\TracerInterface;
 
@@ -154,6 +159,42 @@ function openAiCall(array $step, ?string $baseUri): void
     }
 }
 
+/**
+ * Run a real Neuron AI agent (an OpenAI-compatible provider pointed at the stub), instrumented by the SDK:
+ * one `chat()` run, with the tool of the step when it has one.
+ *
+ * @param array<mixed> $step
+ */
+function neuronAgentRun(array $step, ?string $baseUri): void
+{
+    require_once __DIR__ . '/neuron-tool.php';
+    $agent = Agent::make()
+        ->setAiProvider(new OpenAILike(baseUri: $baseUri ?? throw new InvalidArgumentException('scenario: neuron_agent needs `stub`'), key: 'sk-conformance', model: text($step['model'])))
+        ->setThreadId('conformance-' . text($step['model']));
+    $system = optionalText($step, 'system');
+    if ($system !== null) {
+        $agent->setInstructions($system);
+    }
+    if (isset($step['tool'])) {
+        $tool = arr($step['tool']);
+        $agent->setTools([new ConformanceNeuronTool(text($tool['name']), text($tool['description']), text($tool['result']))]);
+    }
+    NeuronInstrumentation::instrument($agent, optionalText($step, 'agent'));
+    try {
+        $agent->chat(new UserMessage(text($step['prompt'])));
+    } catch (Throwable $e) {
+        // The exception the app sees is the library's own, untouched by the instrumentation.
+        if (($step['expect_error'] ?? false) !== true || !$e instanceof HttpException) {
+            throw $e;
+        }
+
+        return;
+    }
+    if (($step['expect_error'] ?? false) === true) {
+        throw new RuntimeException('scenario: the run had to fail');
+    }
+}
+
 /** @param array<mixed> $steps */
 function runSteps(TracerInterface $tracer, array $steps, ?string $openAiUri = null): void
 {
@@ -185,6 +226,12 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     if ($op === 'openai_chat') {
         usleep(CLOCK_STEP_US);
         openAiCall($step, $openAiUri); // the span is made by the instrumentation
+
+        return;
+    }
+    if ($op === 'neuron_agent') {
+        usleep(CLOCK_STEP_US);
+        neuronAgentRun($step, $openAiUri); // the spans are made by the instrumentation
 
         return;
     }
