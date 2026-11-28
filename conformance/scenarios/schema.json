@@ -23,7 +23,7 @@
       },
       "additionalProperties": { "type": "string" }
     },
-    "steps": { "$ref": "#/$defs/steps" }
+    "steps": { "$ref": "#/$defs/steps", "minItems": 1 }
   },
   "$defs": {
     "steps": {
@@ -38,16 +38,21 @@
         ]
       }
     },
+    "double": {
+      "description": "A double. A JSON number with an integral value (1, 1.0) is an integer to a reader such as JavaScript, so it is not accepted here: use a value with a fraction.",
+      "type": "number",
+      "not": { "type": "integer" }
+    },
     "attributeValue": {
-      "description": "A span attribute: a scalar or a homogeneous array of scalars.",
-      "oneOf": [
+      "description": "A span attribute: a scalar or a homogeneous array of scalars. The type follows the JSON value: an integral number is an int64, any other number a double.",
+      "anyOf": [
         { "type": "string" },
         { "type": "integer" },
-        { "type": "number" },
+        { "$ref": "#/$defs/double" },
         { "type": "boolean" },
         { "type": "array", "items": { "type": "string" } },
         { "type": "array", "items": { "type": "integer" } },
-        { "type": "array", "items": { "type": "number" } },
+        { "type": "array", "items": { "$ref": "#/$defs/double" } },
         { "type": "array", "items": { "type": "boolean" } }
       ]
     },
@@ -99,7 +104,7 @@
             "properties": {
               "id": { "type": "string" },
               "text": { "type": "string" },
-              "score": { "type": "number" }
+              "score": { "$ref": "#/$defs/double" }
             }
           }
         }

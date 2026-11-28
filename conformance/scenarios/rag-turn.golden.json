@@ -12,7 +12,7 @@
           {
             "key": "telemetry.distro.name",
             "value": {
-              "stringValue": "ctxflow-otel"
+              "stringValue": "<distro>"
             }
           }
         ]

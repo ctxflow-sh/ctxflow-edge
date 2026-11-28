@@ -7,6 +7,7 @@ section 7.
 
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any, cast
 
@@ -19,6 +20,8 @@ from opentelemetry.util.types import AttributeValue
 Step = dict[str, Any]
 
 _OI_KIND = "openinference.span.kind"
+# Spans start at least 2 ms apart, so the order of their start times survives a 1 ms clock.
+_CLOCK_STEP_S = 0.002
 
 
 def _run_steps(tracer: Tracer, steps: list[Step]) -> None:
@@ -70,6 +73,7 @@ def _run_step(tracer: Tracer, step: Step) -> None:
     else:
         raise ValueError(f"unknown step {op!r}")
     default_name = {"retrieval": "retrieve", "llm": "generate"}.get(op, "")
+    time.sleep(_CLOCK_STEP_S)
     with tracer.start_as_current_span(step.get("name", default_name), attributes=attributes):
         _run_steps(tracer, step.get("steps", []))
 

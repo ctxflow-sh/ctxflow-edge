@@ -5,6 +5,7 @@ stub), like the other SDK drivers will be.
 """
 
 import gzip
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -12,9 +13,20 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness import SCENARIOS, OtlpStub, golden_path, run_driver, scenario_files
+from harness import (
+    DISTRO_PLACEHOLDER,
+    SCENARIOS,
+    OtlpStub,
+    compare,
+    golden_path,
+    normalize,
+    play,
+    run_driver,
+    scenario_files,
+)
 from jsonschema import Draft202012Validator
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+from opentelemetry.proto.trace.v1.trace_pb2 import ResourceSpans, ScopeSpans, Span
 
 Json = dict[str, Any]
 SCHEMA = json.loads((SCENARIOS / "schema.json").read_text(encoding="utf-8"))
@@ -63,6 +75,29 @@ def test_scenario_follows_schema(path: Path) -> None:
 def test_schema_rejects_bad_steps(bad: Json) -> None:
     """The schema refuses malformed steps."""
     scenario = {"name": "x", "description": "d", "env": {}, "steps": [bad]}
+    assert not Draft202012Validator(SCHEMA).is_valid(scenario)
+
+
+@pytest.mark.parametrize("value", ["a", 5, 0, -3, 0.5, True, [], ["a"], [1, 2], [0.5], [True]])
+def test_schema_accepts_attribute_values(value: object) -> None:
+    """Strings, integers, fractional doubles, booleans and homogeneous arrays (empty too)."""
+    step = {"op": "span", "name": "s", "attributes": {"k": value}}
+    scenario = {"name": "x", "description": "d", "env": {}, "steps": [step]}
+    assert Draft202012Validator(SCHEMA).is_valid(scenario)
+
+
+@pytest.mark.parametrize("value", [[1, 0.5], ["a", 1], {"a": 1}, None])
+def test_schema_rejects_attribute_values(value: object) -> None:
+    """Mixed arrays, objects and null are not attribute values (1.0 is the integer 1)."""
+    step = {"op": "span", "name": "s", "attributes": {"k": value}}
+    scenario = {"name": "x", "description": "d", "env": {}, "steps": [step]}
+    assert not Draft202012Validator(SCHEMA).is_valid(scenario)
+
+
+def test_schema_rejects_an_integral_score() -> None:
+    """A retrieval score must have a fraction (JavaScript cannot tell 1.0 from 1)."""
+    step = {"op": "retrieval", "documents": [{"id": "a", "text": "t", "score": 1.0}]}
+    scenario = {"name": "x", "description": "d", "env": {}, "steps": [step]}
     assert not Draft202012Validator(SCHEMA).is_valid(scenario)
 
 
@@ -148,8 +183,113 @@ def test_common_profile_drops_what_only_python_makes() -> None:
     assert not [k for s in spans for k in _attrs(s) if k.startswith("ctxflow.retrieval.item_")]
 
 
-def test_identity_golden_keeps_the_int64_turn() -> None:
-    """A turn above 2^53 is exported as an exact int64 (`intValue` is a decimal string)."""
+def test_identity_golden_uses_a_turn_every_language_holds() -> None:
+    """Tier 2 turns stay at or below 2^53 - 1 (int64 is covered by the tier 1 vectors)."""
     golden = json.loads(golden_path(SCENARIOS / "identity.json").read_text(encoding="utf-8"))
     for span in _spans(golden):
-        assert _attrs(span)["ctxflow.turn"] == {"intValue": "9223372036854775807"}
+        assert _attrs(span)["ctxflow.turn"] == {"intValue": str(2**53 - 1)}
+
+
+def test_goldens_do_not_name_the_sdk() -> None:
+    """`telemetry.distro.name` is the placeholder, so one golden serves every SDK."""
+    golden = json.loads(golden_path(SCENARIOS / "resource.json").read_text(encoding="utf-8"))
+    names = [a["value"] for a in golden["resourceSpans"][0]["resource"]["attributes"]]
+    assert {"stringValue": DISTRO_PLACEHOLDER} in names
+
+
+def test_wrong_distro_name_fails() -> None:
+    """The driver declares its distro name; another value in the resource is an error."""
+    played = play(SCENARIOS / "resource.json")
+    with pytest.raises(ValueError, match="telemetry.distro.name"):
+        normalize(played.requests, "full", "some-other-sdk")
+
+
+def test_stub_reads_a_chunked_body() -> None:
+    """`Transfer-Encoding: chunked` without Content-Length (OTel JS) is decoded."""
+    request = ExportTraceServiceRequest(
+        resource_spans=[ResourceSpans(scope_spans=[ScopeSpans(spans=[Span(name="x")])])]
+    )
+    body = request.SerializeToString()
+    with OtlpStub() as stub:
+        conn = http.client.HTTPConnection("127.0.0.1", int(stub.endpoint.rsplit(":", 1)[1]))
+        conn.request(
+            "POST",
+            "/v1/traces",
+            body=iter([body[:5], body[5:]]),
+            headers={"Content-Type": "application/x-protobuf"},
+            encode_chunked=True,
+        )
+        assert conn.getresponse().status == 200
+        assert stub.requests == [request]
+
+
+def test_proxy_variables_do_not_break_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A proxy in the harness environment is not passed to the driver: spans still arrive."""
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    assert _spans(run_driver(SCENARIOS / "resource.json"))
+
+
+def test_a_driver_that_exports_nothing_fails(tmp_path: Path) -> None:
+    """Exit code 0 with no span is an error, not an empty golden."""
+    scenario = tmp_path / "x.json"
+    scenario.write_text(json.dumps({"name": "x", "description": "d", "env": {}, "steps": []}))
+    with pytest.raises(RuntimeError, match="no span"):
+        play(scenario)
+
+
+def test_ordering_survives_a_one_millisecond_clock() -> None:
+    """Parents come before children and siblings keep their order with times cut to 1 ms."""
+    played = play(SCENARIOS / "rag-turn.json")
+    for request in played.requests:
+        for rs in request.resource_spans:
+            for ss in rs.scope_spans:
+                for span in ss.spans:
+                    span.start_time_unix_nano -= span.start_time_unix_nano % 1_000_000
+                    span.end_time_unix_nano -= span.end_time_unix_nano % 1_000_000
+    assert played.normalized() == json.loads(
+        golden_path(SCENARIOS / "rag-turn.json").read_text(encoding="utf-8")
+    )
+
+
+def test_structural_order_puts_a_parent_before_its_child() -> None:
+    """With identical start times a child never precedes its parent."""
+    parent, child = Span(name="a-child"), Span(name="z-parent")
+    parent.trace_id = child.trace_id = b"t" * 16
+    parent.span_id, child.span_id = b"1" * 8, b"2" * 8
+    parent.parent_span_id = b"2" * 8  # "a-child" hangs from "z-parent"
+    request = ExportTraceServiceRequest(
+        resource_spans=[ResourceSpans(scope_spans=[ScopeSpans(spans=[parent, child])])]
+    )
+    names = [s["name"] for s in _spans(normalize([request]))]
+    assert names == ["z-parent", "a-child"]
+
+
+def test_common_golden_is_what_a_common_driver_is_compared_to() -> None:
+    """The `common` golden of rag-turn has neither the usage span nor an empty scope."""
+    golden = json.loads(
+        golden_path(SCENARIOS / "rag-turn.json", "common").read_text(encoding="utf-8")
+    )
+    assert [ss["scope"]["name"] for ss in golden["resourceSpans"][0]["scopeSpans"]] == [
+        "ctxflow-conformance"
+    ]
+
+
+def test_compare_passes_for_the_reference_and_prints_a_diff_when_it_fails(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`compare python` is green; a changed golden gives a diff and a non-zero code."""
+    scenario = SCENARIOS / "resource.json"
+    assert compare("python", [scenario]) == 0
+    golden = golden_path(scenario)
+    real = golden.read_text(encoding="utf-8")
+    read = Path.read_text
+
+    def stale(self: Path, *args: Any, **kwargs: Any) -> str:
+        text = read(self, *args, **kwargs)
+        return text.replace("conformance-resource", "x") if self == golden else text
+
+    monkeypatch.setattr(Path, "read_text", stale)
+    assert real != stale(golden)
+    assert compare("python", [scenario]) == 1
+    assert "-" in capsys.readouterr().err

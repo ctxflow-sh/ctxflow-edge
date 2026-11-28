@@ -1,4 +1,5 @@
 {
   "command": ["{python}", "run.py"],
+  "distro": "ctxflow-otel",
   "profile": "full"
 }

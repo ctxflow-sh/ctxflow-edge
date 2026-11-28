@@ -6,6 +6,7 @@ stub normalizes what it received. `docs/sdk-spec.md`, section 7, is the specific
 Usage:
     python conformance/harness.py run <scenario> [--driver python] [--out FILE]
     python conformance/harness.py gen [--check]    regenerate (or check) the goldens
+    python conformance/harness.py compare <driver> [scenario ...]    diff a driver against them
 
 `run` prints (or writes) the normalized JSON. `gen` plays every scenario with the reference
 (Python) driver and writes `<name>.golden.json` next to it; with `--check` it fails if a committed
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import difflib
 import gzip
 import json
 import os
@@ -23,7 +25,9 @@ import subprocess
 import sys
 import threading
 import zlib
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BufferedIOBase
 from pathlib import Path
 from typing import Any, Final
 
@@ -50,8 +54,22 @@ PYTHON_ONLY_ATTRIBUTES: Final = frozenset(
     }
 )
 PROFILES: Final = ("full", "common")
+DISTRO_PLACEHOLDER: Final = "<distro>"
 
 Json = dict[str, Any]
+
+
+def _read_chunked(stream: BufferedIOBase) -> bytes:
+    """The body of a chunked request (chunk extensions and trailers are ignored)."""
+    body = bytearray()
+    while True:
+        size = int(stream.readline().split(b";")[0].strip() or b"0", 16)
+        if size == 0:
+            while stream.readline().strip():  # trailers, up to the empty line
+                pass
+            return bytes(body)
+        body += stream.read(size)
+        stream.readline()  # the CRLF after the chunk
 
 
 class OtlpStub:
@@ -65,7 +83,13 @@ class OtlpStub:
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
-                body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
+                    body = _read_chunked(self.rfile)
+                elif "Content-Length" in self.headers:
+                    body = self.rfile.read(int(self.headers["Content-Length"]))
+                else:
+                    self.send_error(411)
+                    return
                 encoding = self.headers.get("Content-Encoding", "identity")
                 if encoding == "gzip":
                     body = gzip.decompress(body)
@@ -156,25 +180,61 @@ def _hex(value: str) -> str:
     return base64.b64decode(value).hex()
 
 
-def _span_order(span: Json) -> tuple[int, int, str]:
-    return (
-        int(span.get("startTimeUnixNano", 0)),
-        int(span.get("endTimeUnixNano", 0)),
-        span["name"],
-    )
+def _sibling_key(span: Json) -> tuple[int, str]:
+    return (int(span.get("startTimeUnixNano", 0)), span["name"])
+
+
+def _structural_order(spans: list[Json]) -> list[Json]:
+    """Parents before their children (depth first); siblings by start time, then name.
+
+    A span whose parent is not in `spans` (another scope, or none) is a top of this list.
+    """
+    known = {s["spanId"] for s in spans}
+    children: dict[str, list[Json]] = {}
+    tops: list[Json] = []
+    for span in sorted(spans, key=_sibling_key):
+        parent = span.get("parentSpanId", "")
+        if parent in known:
+            children.setdefault(parent, []).append(span)
+        else:
+            tops.append(span)
+    ordered: list[Json] = []
+    pending = list(reversed(tops))
+    while pending:
+        span = pending.pop()
+        ordered.append(span)
+        pending.extend(reversed(children.get(span["spanId"], [])))
+    return ordered
 
 
 def _keep(span: Json, profile: str) -> bool:
     return not (profile == "common" and span["name"] == USAGE_SPAN)
 
 
-def normalize(requests: list[ExportTraceServiceRequest], profile: str = "full") -> Json:
+def _neutral_distro(resource: Json, distro: str) -> None:
+    """Check `telemetry.distro.name` is the declared one and replace it by the placeholder."""
+    for attribute in resource["attributes"]:
+        if attribute["key"] == "telemetry.distro.name":
+            found = attribute["value"].get("stringValue")
+            if found != distro:
+                raise ValueError(
+                    f"telemetry.distro.name is {found!r}, the driver declares {distro!r}"
+                )
+            attribute["value"] = {"stringValue": DISTRO_PLACEHOLDER}
+            return
+    raise ValueError(f"the resource has no telemetry.distro.name (the driver declares {distro!r})")
+
+
+def normalize(
+    requests: list[ExportTraceServiceRequest], profile: str = "full", distro: str | None = None
+) -> Json:
     """The canonical JSON of what a driver exported (sdk-spec section 7.4).
 
     It keeps the OTLP/JSON structure (`resourceSpans` > `scopeSpans` > `spans`), with ids
     renumbered by order of appearance, no time fields and sorted attributes. `profile` `common`
     also drops what only the Python SDK produces (the `ctxflow.usage` span and the item identity
-    attributes).
+    attributes). With `distro`, the resource MUST carry that `telemetry.distro.name`; it is then
+    written as `DISTRO_PLACEHOLDER`, so goldens are the same for every SDK.
     """
     groups: dict[str, tuple[Json, dict[str, list[Json]]]] = {}
     for request in requests:
@@ -187,6 +247,8 @@ def normalize(requests: list[ExportTraceServiceRequest], profile: str = "full") 
                     and a["key"] not in _DROPPED_RESOURCE
                 ]
             }
+            if distro is not None:
+                _neutral_distro(resource, distro)
             _sort_attributes(resource)
             _, scopes = groups.setdefault(json.dumps(resource, sort_keys=True), (resource, {}))
             for ss in rs.get("scopeSpans", []):
@@ -197,10 +259,12 @@ def normalize(requests: list[ExportTraceServiceRequest], profile: str = "full") 
     for key in sorted(groups):
         group_resource, scopes = groups[key]
         scope_spans: list[Json] = [
-            {"scope": {"name": name}, "spans": sorted(scopes[name], key=_span_order)}
+            {"scope": {"name": name}, "spans": _structural_order(scopes[name])}
             for name in sorted(scopes)
+            if scopes[name]
         ]
-        resource_spans.append({"resource": group_resource, "scopeSpans": scope_spans})
+        if scope_spans:
+            resource_spans.append({"resource": group_resource, "scopeSpans": scope_spans})
     spans_in_order = [s for rs in resource_spans for ss in rs["scopeSpans"] for s in ss["spans"]]
     for span in spans_in_order:  # own ids first, so a parent is numbered before its children
         span["spanId"] = span_ids(_hex(span["spanId"]))
@@ -232,21 +296,43 @@ def _finish(span: Json, profile: str, span_ids: _Ids, traces: _Ids) -> None:
 # --- driver runner -----------------------------------------------------------------------------
 
 
-def run_driver(scenario: Path, driver: str = REFERENCE_DRIVER, profile: str | None = None) -> Json:
-    """Play `scenario` with `drivers/<driver>` against a fresh stub and return the normalized JSON.
+_PROXY_VARIABLES: Final = ("http_proxy", "https_proxy", "all_proxy")
 
-    The driver environment is the harness one without any `CTXFLOW_*` or `OTEL_*` variable, plus
-    the scenario `env`, plus `OTEL_EXPORTER_OTLP_ENDPOINT` (the stub). The driver runs in its own
-    directory and gets the scenario path as its only argument.
+
+@dataclass(frozen=True)
+class Played:
+    """What one driver run exported, and what `driver.json` says about the driver."""
+
+    requests: list[ExportTraceServiceRequest]
+    profile: str
+    distro: str
+
+    def normalized(self, profile: str | None = None) -> Json:
+        """The normalized JSON, in `profile` (default: the driver's)."""
+        return normalize(self.requests, profile or self.profile, self.distro)
+
+
+def play(scenario: Path, driver: str = REFERENCE_DRIVER) -> Played:
+    """Play `scenario` with `drivers/<driver>` against a fresh stub.
+
+    The driver environment is the harness one without any `CTXFLOW_*`, `OTEL_*` or proxy variable,
+    plus the scenario `env`, plus `OTEL_EXPORTER_OTLP_ENDPOINT` (the stub) and `NO_PROXY`. The
+    driver runs in its own directory and gets the scenario path as its only argument. A driver
+    that fails, or that exports no span, is an error.
     """
     directory = DRIVERS / driver
     config = json.loads((directory / "driver.json").read_text(encoding="utf-8"))
     command = [sys.executable if c == "{python}" else c for c in config["command"]]
     spec = json.loads(scenario.read_text(encoding="utf-8"))
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CTXFLOW_", "OTEL_"))}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("CTXFLOW_", "OTEL_")) and k.lower() not in _PROXY_VARIABLES
+    }
     with OtlpStub() as stub:
         env.update(spec["env"])
         env["OTEL_EXPORTER_OTLP_ENDPOINT"] = stub.endpoint
+        env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1,localhost"
         done = subprocess.run(
             [*command, str(scenario.resolve())],
             cwd=directory,
@@ -257,7 +343,14 @@ def run_driver(scenario: Path, driver: str = REFERENCE_DRIVER, profile: str | No
         )
         if done.returncode != 0:
             raise RuntimeError(f"driver {driver} failed on {scenario.name}:\n{done.stderr[-2000:]}")
-        return normalize(stub.requests, profile or config["profile"])
+        if not any(rs.scope_spans for r in stub.requests for rs in r.resource_spans):
+            raise RuntimeError(f"driver {driver} exported no span for {scenario.name}")
+        return Played(stub.requests, config["profile"], config["distro"])
+
+
+def run_driver(scenario: Path, driver: str = REFERENCE_DRIVER, profile: str | None = None) -> Json:
+    """The normalized JSON of `scenario` played by `driver` (`profile`: default the driver's)."""
+    return play(scenario, driver).normalized(profile)
 
 
 def dump(document: Json) -> str:
@@ -272,24 +365,57 @@ def scenario_files() -> list[Path]:
     )
 
 
-def golden_path(scenario: Path) -> Path:
-    """Where the golden of `scenario` lives."""
-    return scenario.with_name(f"{scenario.stem}.golden.json")
+def golden_path(scenario: Path, profile: str = "full") -> Path:
+    """Where the golden of `scenario` lives: `<name>.golden.json`, or `.common.golden.json`."""
+    suffix = ".golden.json" if profile == "full" else f".{profile}.golden.json"
+    return scenario.with_name(scenario.stem + suffix)
 
 
 def gen(check: bool) -> int:
-    """Write the goldens with the reference driver, or (check) report the stale ones."""
-    stale = 0
+    """Write the goldens with the reference driver, or (check) report stale and orphan ones."""
+    problems = 0
+    expected: set[Path] = set()
     for scenario in scenario_files():
-        text = dump(run_driver(scenario))
-        target = golden_path(scenario)
-        if check:
-            if not target.exists() or target.read_text(encoding="utf-8") != text:
+        played = play(scenario)
+        for profile in PROFILES:
+            target = golden_path(scenario, profile)
+            expected.add(target)
+            text = dump(played.normalized(profile))
+            if not check:
+                target.write_text(text, encoding="utf-8")
+            elif not target.exists() or target.read_text(encoding="utf-8") != text:
                 print(f"stale: {target.relative_to(ROOT)} (run `make gen`)", file=sys.stderr)
-                stale += 1
+                problems += 1
+    if check:
+        for orphan in sorted(set(SCENARIOS.glob("*.golden.json")) - expected):
+            print(f"orphan golden: {orphan.relative_to(ROOT)} (no scenario)", file=sys.stderr)
+            problems += 1
+    return 1 if problems else 0
+
+
+def compare(driver: str, scenarios: list[Path]) -> int:
+    """Play each scenario with `driver`; print a diff against the golden of its profile."""
+    failed = 0
+    for scenario in scenarios or scenario_files():
+        played = play(scenario, driver)
+        profile = played.profile
+        target = golden_path(scenario, profile)
+        want = target.read_text(encoding="utf-8")
+        got = dump(played.normalized())
+        if got != want:
+            failed += 1
+            diff = difflib.unified_diff(
+                want.splitlines(),
+                got.splitlines(),
+                target.name,
+                f"{driver}:{scenario.stem}",
+                lineterm="",
+            )
+            print("\n".join(diff), file=sys.stderr)
+            print(f"FAIL {scenario.stem} ({driver}, profile {profile})", file=sys.stderr)
         else:
-            target.write_text(text, encoding="utf-8")
-    return 1 if stale else 0
+            print(f"ok   {scenario.stem} ({driver}, profile {profile})")
+    return 1 if failed else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -303,9 +429,16 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--out", type=Path)
     generate = sub.add_parser("gen", help="regenerate the goldens with the reference driver")
     generate.add_argument("--check", action="store_true", help="fail if a golden is stale")
+    comp = sub.add_parser(
+        "compare", help="play scenarios with a driver and diff against the golden"
+    )
+    comp.add_argument("driver")
+    comp.add_argument("scenarios", nargs="*", type=Path, help="default: all")
     args = parser.parse_args(argv)
     if args.command == "gen":
         return gen(args.check)
+    if args.command == "compare":
+        return compare(args.driver, args.scenarios)
     text = dump(run_driver(args.scenario, args.driver, args.profile))
     if args.out:
         args.out.write_text(text, encoding="utf-8")
