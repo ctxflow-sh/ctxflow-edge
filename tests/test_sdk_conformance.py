@@ -1,0 +1,82 @@
+"""SDK conformance vectors (ctxflow-semconv): config from the environment and identity from baggage.
+
+Tier 1: the vectors are language-neutral and generated from this SDK (`make gen`); the other SDKs
+read the same files. Identity cases run through the real `IdentityProcessor` on a real span.
+"""
+
+import json
+import logging
+from typing import Any
+
+import pytest
+from ctxflow_otel import Config, IdentityProcessor, conversation
+from ctxflow_otel.distro import _ENV_DEFAULTS
+from ctxflow_semconv import conformance_vectors
+from opentelemetry import baggage, context
+from opentelemetry.sdk.trace import TracerProvider
+
+Case = dict[str, Any]
+
+
+def _load(name: str) -> dict[str, Any]:
+    data = json.loads(conformance_vectors(name).read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+CONFIG = _load("config.json")
+IDENTITY = _load("identity.json")
+
+
+@pytest.mark.parametrize("case", CONFIG["cases"], ids=lambda c: c["name"])
+def test_config_from_env(case: Case) -> None:
+    """`Config.from_env` gives the vector's config, or fails naming the invalid variable."""
+    expected = case["expected"]
+    if "error" in expected:
+        with pytest.raises(ValueError, match=f"{expected['error']}="):
+            Config.from_env(case["env"])
+        return
+    config = Config.from_env(case["env"])
+    assert {
+        "deterministic_ids": config.deterministic_ids,
+        "usage": config.usage,
+        "usage_threshold": config.usage_threshold,
+        "usage_retrieval_tools": sorted(config.usage_retrieval_tools),
+    } == expected["config"]
+
+
+def test_otel_env_defaults() -> None:
+    """The exporter defaults of the vectors are the ones the SDK applies."""
+    assert CONFIG["otel_env_defaults"] == _ENV_DEFAULTS
+
+
+@pytest.mark.parametrize("case", IDENTITY["cases"], ids=lambda c: c["name"])
+def test_identity_from_baggage(case: Case, caplog: pytest.LogCaptureFixture) -> None:
+    """A span started under this baggage gets the vector's attributes and warnings."""
+    provider = TracerProvider()
+    provider.add_span_processor(IdentityProcessor())
+    ctx = context.get_current()
+    for key, value in case["baggage"].items():
+        ctx = baggage.set_baggage(key, value, ctx)
+    token = context.attach(ctx)
+    try:
+        with caplog.at_level(logging.WARNING, logger="ctxflow_otel.identity"):
+            span = provider.get_tracer("conformance").start_span("probe")
+    finally:
+        context.detach(token)
+    expected = case["expected"]
+    assert dict(getattr(span, "attributes", None) or {}) == expected["attributes"]
+    warned = sorted(str(r.args[0]) for r in caplog.records if isinstance(r.args, tuple))
+    assert warned == expected["warnings"]
+
+
+@pytest.mark.parametrize("case", IDENTITY["conversation"], ids=lambda c: c["name"])
+def test_conversation_baggage(case: Case) -> None:
+    """`conversation()` sets the vector's baggage, or rejects the invalid argument."""
+    expected = case["expected"]
+    if "error" in expected:
+        with pytest.raises(ValueError, match=expected["error"]):
+            conversation(**case["args"])
+        return
+    with conversation(**case["args"]):
+        assert {k: str(v) for k, v in baggage.get_all().items()} == expected["baggage"]
