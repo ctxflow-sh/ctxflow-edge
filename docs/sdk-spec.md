@@ -12,7 +12,7 @@ Words: MUST, SHOULD and MAY are used as in RFC 2119.
 |---|---|---|---|
 | Config | Reads `CTXFLOW_*` from the environment and fails at start-up on an invalid value (section 2) | MUST | `Config.from_env` |
 | Exporter defaults | Sets the `OTEL_*` exporter defaults that the user did not set (section 2.2) | MUST | `apply_env_defaults` |
-| Resource | Adds `telemetry.distro.name` and `telemetry.distro.version` (section 3) | MUST | `CtxflowConfigurator` |
+| Resource | Adds `telemetry.distro.name`, `telemetry.distro.version` and `ctxflow.semconv.version` (section 3) | MUST | `CtxflowConfigurator` |
 | Identity processor | Copies the identity keys from the baggage to every span at start (section 4.2) | MUST | `IdentityProcessor` |
 | `conversation()` | Puts the identity keys in the baggage for a block of code (section 4.3) | MUST | `conversation` |
 | Exporter | Sends the spans by OTLP/HTTP protobuf, batched (section 5) | MUST | `init`, `attach`, `ctxflow-instrument` |
@@ -54,11 +54,11 @@ The standard OpenTelemetry SDK variables (service name, endpoint, headers, TLS f
 | `OTEL_METRICS_EXPORTER` | `none` |
 | `OTEL_LOGS_EXPORTER` | `none` |
 
-Only traces are shipped. The defaults are in `config.json` (`otel_env_defaults`).
+Only traces are shipped. The defaults are in `config.json` (`otel_env_defaults`). A value the user set for `OTEL_TRACES_EXPORTER` (`none`, `console`) wins in every language. `otlp_proto_http` is a Python name: an SDK whose OpenTelemetry SDK does not accept it (JavaScript) does not write it to the environment, and exports OTLP/HTTP protobuf when the variable is unset. Likewise the `OTEL_BSP_*` batch settings are honoured when the SDK builds the batch processor itself. The SDK shows the exporter's warnings (a `401`, an unreachable core) unless the app set its own diagnostics logger or `OTEL_LOG_LEVEL`.
 
 Three more `OTEL_*` variables change what the SDK does:
 
-- `OTEL_SDK_DISABLED=true` (any case): the configurator installs nothing. In Python, `ctxflow-instrument` then runs without ctxflow, and `init()` raises `RuntimeError` (it cannot return a provider it did not install). An SDK SHOULD fail in `init()` the same way instead of returning a no-op silently.
+- `OTEL_SDK_DISABLED=true` (any case): the configurator installs nothing. In Python, `ctxflow-instrument` then runs without ctxflow, and `init()` raises `RuntimeError` (it cannot return a provider it did not install). An SDK MUST fail in `init()` the same way instead of returning a no-op silently, and its zero-code entry (`ctxflow-instrument`, `--import @ctxflow/otel/register`, the PHP autoload) MUST do nothing and let the app run.
 - `OTEL_PROPAGATORS` set without `baggage`: the SDK logs a warning, because the identity will not cross service boundaries. It does not change the value.
 - `OTEL_CONFIG_FILE` set (declarative configuration): in Python this is an error, because declarative configuration builds its own processors and the spans would leave without identity. An SDK that cannot support it SHOULD fail the same way.
 
@@ -70,7 +70,7 @@ Besides the `telemetry.sdk.*` attributes of the OpenTelemetry SDK, the SDK sets 
 |---|---|
 | `telemetry.distro.name` | The name of the SDK package, for example `ctxflow-otel`. Each SDK keeps the name of its own package (decision: user, 2026-11-28); the goldens do not depend on it (section 7.4) |
 | `telemetry.distro.version` | The version of the SDK package |
-| `ctxflow.semconv.version` | The `SEMCONV_VERSION` of the generated semconv the SDK was built with: the version of the contract it writes. New SDKs (JS, PHP) MUST set it; the Python SDK does not yet. The conformance harness drops it, like the distro version (section 7.4) |
+| `ctxflow.semconv.version` | The `SEMCONV_VERSION` of the generated semconv the SDK was built with: the version of the contract it writes. Every SDK MUST set it (decision: user, 2026-11-28). The goldens keep it: a new `SEMCONV_VERSION` needs `make gen` |
 
 The SDK sets these when it installs the provider itself (`init()` on a process with no SDK provider, and auto-instrumentation). They are given as explicit resource attributes, so they win over the same keys in `OTEL_RESOURCE_ATTRIBUTES`: `OTEL_RESOURCE_ATTRIBUTES="telemetry.distro.name=mine"` still gives `ctxflow-otel`. The user has no ctxflow setting to change them. When the app owns the provider (`attach(provider)`, or `init()` finding an SDK provider already installed), the SDK does not touch the resource: no `telemetry.distro.*` or `ctxflow.semconv.version` is added and the provider keeps the resource it has. The service name is the user's (`OTEL_SERVICE_NAME`); the SDK does not invent one.
 
@@ -100,7 +100,7 @@ A span processor. On the provider the SDK creates it is installed before every o
 - A rejected value does not affect the other keys.
 - A rejected value logs one warning per key and per identity processor instance (not one per span) that names the key and the reason, and shows the value cut to 64 characters.
 
-The range is a limit per language (decision: user, 2026-11-28). The reference accepts the whole [0, 2^63 - 1]. An SDK whose OpenTelemetry attribute API cannot hold an int64 (JavaScript: a number is exact up to 2^53 - 1) does not copy a turn above its maximum: it treats it as an invalid turn (not copied, the same warning). The cases of `identity.json` that need more than 53 bits carry `"int64_only": true`, so such an SDK expects the drop and the warning for them, or skips them. A JSON reader of the vectors MUST still decode integers beyond 2^53 without loss, in the expected attributes and in the `conversation` arguments (JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`). `conversation()` is not limited the same way (decision: the JavaScript SDK, 2026-11-28): the baggage is a string that may travel to a service with int64 attributes, so a `bigint` or a digit string up to 2^63 - 1 is accepted and written to the baggage as it is. The local identity processor then drops the turn from the span attributes with the warning above, once per processor. A JavaScript `number` above 2^53 - 1 has already lost its digits, so `conversation()` rejects it like any non-integer. The `int64_only` case of `conversation` therefore passes in JavaScript with a `BigInt` argument and expects the baggage of the vector. The scenarios of section 7 only use turns up to 2^53 - 1. The values come from incoming baggage, so they are only as trustworthy as the caller that sent them.
+The range is a limit per language (decision: user, 2026-11-28). The reference accepts the whole [0, 2^63 - 1]. An SDK whose OpenTelemetry attribute API cannot hold an int64 (JavaScript: a number is exact up to 2^53 - 1) does not copy a turn above its maximum: it treats it as an invalid turn (not copied, the same warning). The cases of `identity.json` that need more than 53 bits carry `"int64_only": true`, so such an SDK expects the drop and the warning for them, or skips them. A JSON reader of the vectors MUST still decode integers beyond 2^53 without loss, in the expected attributes and in the `conversation` arguments (JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`). `conversation()` is not limited the same way (decision: user, 2026-11-28): the baggage is a string that may travel to a service with int64 attributes, so a `bigint` or a digit string up to 2^63 - 1 is accepted and written to the baggage as it is. The local identity processor then drops the turn from the span attributes with the warning above, once per processor. A JavaScript `number` above 2^53 - 1 has already lost its digits, so `conversation()` rejects it like any non-integer. The `int64_only` case of `conversation` therefore passes in JavaScript with a `BigInt` argument and expects the baggage of the vector. The scenarios of section 7 only use turns up to 2^53 - 1. The values come from incoming baggage, so they are only as trustworthy as the caller that sent them.
 
 ### 4.3 `conversation()`
 
@@ -131,7 +131,8 @@ The SDK offers three levels of integration. A language offers the ones that fit 
 What `init()` installs when it creates the provider, in this order: the identity processor; (Python only) the usage processor; a batch span processor over an OTLP/HTTP protobuf exporter that reads the `OTEL_EXPORTER_OTLP_*` variables. Rules:
 
 - `init()` called again returns the first provider. A different config in the second call is ignored, with a warning.
-- If the global provider is already an SDK provider, the SDK adds its processors to it instead of replacing it, and warns. If it is another kind of provider, `init()` fails.
+- If the global provider is already an SDK provider, the SDK adds its processors to it instead of replacing it, and warns (Python). If it is another kind of provider, `init()` fails.
+- A language whose provider takes no processors after it is built (JavaScript, PHP) cannot attach. The rule (decision: user, 2026-11-28): `init()` fails with an error that says so and names the fix (call `init()` first, or put the identity processor first in your own provider), and the zero-code entry logs one warning and lets the app run without ctxflow. Only an invalid `CTXFLOW_*` value stops the app at start-up.
 - `attach(provider)` leaves the other exporters of the provider as they are; they see the raw spans. It adds its processors after the ones the provider already has, so the identity attributes are set after those processors ran: they do not see the identity. The same holds for `init()` over an existing SDK provider.
 - Spans are batched. Export errors are logged by the exporter, never thrown to the app (a `401` from a wrong key shows in the log only).
 
@@ -243,7 +244,7 @@ Standalone: `python conformance/harness.py run conformance/scenarios/rag-turn.js
 
 The output is the OTLP/JSON `ExportTraceServiceRequest` (protobuf JSON mapping; field names in lowerCamelCase, 64-bit integers as decimal strings, enums as numbers) of all requests merged, with these rules, applied in this order:
 
-1. **Resource.** Requests are merged by identical resource. Dropped from the resource attributes: every `telemetry.sdk.*`, `telemetry.distro.version` and `ctxflow.semconv.version` (they change with each release, and the Python SDK does not write the second) and `service.instance.id` (random). `telemetry.distro.name` stays, but its value is checked against `distro` of `driver.json` and written as `<distro>`.
+1. **Resource.** Requests are merged by identical resource. Dropped from the resource attributes: every `telemetry.sdk.*`, `telemetry.distro.version` and `ctxflow.semconv.version` (it changes with each release) and `service.instance.id` (random). `ctxflow.semconv.version` stays. `telemetry.distro.name` stays, but its value is checked against `distro` of `driver.json` and written as `<distro>`.
 2. **Scope.** Only the scope `name` is kept (no version, no attributes). Scopes of a resource are sorted by name. A scope with no span left (see 3) is removed, and so is a resource with no scope.
 3. **Profile `common`** drops every span named `ctxflow.usage` and the attributes `ctxflow.retrieval.item_ids`, `ctxflow.retrieval.item_hashes` and `ctxflow.retrieval.item_verifiable` (section 1: Python only). `full` drops nothing.
 4. **Span order.** Within a scope, structural: a parent comes before its children (depth first), and siblings (and the spans whose parent is in another scope or absent) are ordered by start time, then name. The start times are used only for this, then dropped; because drivers wait 2 ms between spans (section 7.3) the order is the same on a clock of 1 ms.
