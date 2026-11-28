@@ -29,7 +29,7 @@ use Prism\Prism\ValueObjects\ToolResult;
 final class PrismGenAi
 {
     /** Prism provider keys that have another name in GenAI semconv (`gen_ai.provider.name`). */
-    private const PROVIDER_NAMES = ['gemini' => 'gcp.gemini', 'mistral' => 'mistral_ai', 'xai' => 'x_ai'];
+    private const PROVIDER_NAMES = ['gemini' => 'gcp.gemini', 'xai' => 'x_ai'];
 
     /** Prism finish reasons with another spelling in GenAI semconv. */
     private const FINISH_REASONS = [
@@ -84,7 +84,7 @@ final class PrismGenAi
      * The attributes of one LLM call, from its step (or, for a call without steps, from the response).
      * `gen_ai.usage.input_tokens` includes the cached input, as GenAI semconv says: Prism reports its
      * prompt tokens without the cache reads and writes (for every provider it maps), so they are added
-     * back and also given as `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens`.
+     * back and also given as `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_write.input_tokens`.
      *
      * @return array<non-empty-string, bool|int|string|list<string>>
      */
@@ -104,7 +104,7 @@ final class PrismGenAi
             $attributes['gen_ai.usage.cache_read.input_tokens'] = $usage->cacheReadInputTokens;
         }
         if ($usage->cacheWriteInputTokens !== null) {
-            $attributes['gen_ai.usage.cache_creation.input_tokens'] = $usage->cacheWriteInputTokens;
+            $attributes['gen_ai.usage.cache_write.input_tokens'] = $usage->cacheWriteInputTokens;
         }
         $reason = self::FINISH_REASONS[$call->finishReason->value] ?? $call->finishReason->value;
         $text = $call->text;
