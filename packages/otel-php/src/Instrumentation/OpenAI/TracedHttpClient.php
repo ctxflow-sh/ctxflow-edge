@@ -85,8 +85,8 @@ final class TracedHttpClient implements ClientInterface
 
             return;
         }
-        // Guzzle's PSR-18 `sendRequest()` forces `http_errors` off, so a 4xx/5xx comes back as a response, not as an exception: the HTTP status is the error type.
-        $span->setAttribute('error.type', (string) $status);
+        // Guzzle's PSR-18 `sendRequest()` forces `http_errors` off, so a 4xx/5xx comes back as a response, not as an exception: the provider error code (else its type, else the HTTP status) is the error type.
+        $span->setAttribute('error.type', GenAi::errorCode($text ?? '') ?? (string) $status);
         $span->setStatus(StatusCode::STATUS_ERROR, GenAi::errorMessage($text ?? '') ?? $response->getReasonPhrase());
     }
 

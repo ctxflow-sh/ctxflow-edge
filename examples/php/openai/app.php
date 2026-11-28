@@ -15,12 +15,11 @@ require __DIR__ . '/../vendor/autoload.php';
 
 use Ctxflow\Otel\Ctxflow;
 use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
-use OpenTelemetry\API\Globals;
 
+use function Ctxflow\Otel\agentTurn;
 use function Ctxflow\Otel\conversation;
 
 Ctxflow::init();
-$tracer = Globals::tracerProvider()->getTracer('my-agent');
 
 // The only ctxflow line for the library: the factory sends through a traced HTTP client.
 $factory = OpenAiInstrumentation::factory()->withApiKey(getenv('OPENAI_API_KEY') ?: 'sk-stub');
@@ -28,21 +27,12 @@ $baseUri = getenv('OPENAI_BASE_URI');
 $client = ($baseUri === false || $baseUri === '' ? $factory : $factory->withBaseUri($baseUri))->make();
 
 foreach (['How long is the warranty on the Aurora kettle?', 'And can I return it?'] as $turn => $question) {
-    conversation(function () use ($tracer, $client, $question): void {
-        // The agent turn (the core makes the turn from `invoke_agent`); the calls below are its children.
-        $span = $tracer->spanBuilder('invoke_agent support-bot')->startSpan();
-        $span->setAttribute('gen_ai.operation.name', 'invoke_agent');
-        $span->setAttribute('gen_ai.agent.name', 'support-bot');
-        $scope = $span->activate();
-        try {
-            $chat = $client->chat()->create(['model' => 'gpt-4o-mini', 'messages' => [['role' => 'user', 'content' => $question]]]);
-            echo $chat->choices[0]->message->content, "\n";
-            $reply = $client->responses()->create(['model' => 'gpt-4o-mini', 'input' => $question]);
-            echo $reply->outputText ?? '', "\n";
-        } finally {
-            $scope->detach();
-            $span->end();
-        }
-    }, 'conv-openai-1', userId: 'u1', turn: $turn);
+    // agentTurn() is one agent turn: the core makes the turn of the conversation from its span.
+    conversation(fn() => agentTurn(function () use ($client, $question): void {
+        $chat = $client->chat()->create(['model' => 'gpt-4o-mini', 'messages' => [['role' => 'user', 'content' => $question]]]);
+        echo $chat->choices[0]->message->content, "\n";
+        $reply = $client->responses()->create(['model' => 'gpt-4o-mini', 'input' => $question]);
+        echo $reply->outputText ?? '', "\n";
+    }, 'support-bot'), 'conv-openai-1', userId: 'u1', turn: $turn);
 }
 // No shutdown call: the spans are flushed when the script ends.

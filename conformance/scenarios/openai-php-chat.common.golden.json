@@ -26,59 +26,13 @@
       "scopeSpans": [
         {
           "scope": {
-            "name": "ctxflow-conformance"
-          },
-          "spans": [
-            {
-              "traceId": "00000000000000000000000000000001",
-              "spanId": "0000000000000001",
-              "parentSpanId": "",
-              "name": "invoke_agent support-bot",
-              "kind": 1,
-              "attributes": [
-                {
-                  "key": "ctxflow.turn",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
-                {
-                  "key": "gen_ai.agent.name",
-                  "value": {
-                    "stringValue": "support-bot"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-openai-1"
-                  }
-                },
-                {
-                  "key": "gen_ai.operation.name",
-                  "value": {
-                    "stringValue": "invoke_agent"
-                  }
-                },
-                {
-                  "key": "user.id",
-                  "value": {
-                    "stringValue": "user-42"
-                  }
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "scope": {
             "name": "ctxflow.instrumentation.openai-php"
           },
           "spans": [
             {
               "traceId": "00000000000000000000000000000001",
-              "spanId": "0000000000000002",
-              "parentSpanId": "0000000000000001",
+              "spanId": "0000000000000001",
+              "parentSpanId": "0000000000000004",
               "name": "chat gpt-conformance-chat",
               "kind": 3,
               "attributes": [
@@ -170,8 +124,8 @@
             },
             {
               "traceId": "00000000000000000000000000000001",
-              "spanId": "0000000000000003",
-              "parentSpanId": "0000000000000001",
+              "spanId": "0000000000000002",
+              "parentSpanId": "0000000000000004",
               "name": "chat gpt-conformance-resp",
               "kind": 3,
               "attributes": [
@@ -269,8 +223,8 @@
             },
             {
               "traceId": "00000000000000000000000000000001",
-              "spanId": "0000000000000004",
-              "parentSpanId": "0000000000000001",
+              "spanId": "0000000000000003",
+              "parentSpanId": "0000000000000004",
               "name": "chat gpt-conformance-error",
               "kind": 3,
               "attributes": [
@@ -283,7 +237,7 @@
                 {
                   "key": "error.type",
                   "value": {
-                    "stringValue": "429"
+                    "stringValue": "rate_limit_exceeded"
                   }
                 },
                 {
@@ -324,9 +278,55 @@
                 }
               ],
               "status": {
-                "message": "Rate limit reached for gpt-conformance-error.",
+                "message": "Rate limit reached for gpt-conformance-error in organization org-conformance on requests per min (RPM): Limit 3, Used 3, Requested 1.",
                 "code": 2
               }
+            }
+          ]
+        },
+        {
+          "scope": {
+            "name": "ctxflow/otel"
+          },
+          "spans": [
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000004",
+              "parentSpanId": "",
+              "name": "invoke_agent support-bot",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.turn",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "support-bot"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "conv-openai-1"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                }
+              ]
             }
           ]
         }

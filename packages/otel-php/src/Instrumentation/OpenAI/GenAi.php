@@ -87,9 +87,21 @@ final class GenAi
     /** The provider message of an error body (`{"error": {"message": ...}}`), if any. */
     public static function errorMessage(string $text): ?string
     {
-        $error = Json::arr((Json::decode($text) ?? [])['error'] ?? null);
+        return Json::str(self::errorObject($text)['message'] ?? null);
+    }
 
-        return Json::str($error['message'] ?? null);
+    /** The provider error code of an error body: `error.code`, else `error.type`; null when it has neither. */
+    public static function errorCode(string $text): ?string
+    {
+        $error = self::errorObject($text);
+
+        return Json::str($error['code'] ?? null) ?? Json::str($error['type'] ?? null);
+    }
+
+    /** @return array<mixed> */
+    private static function errorObject(string $text): array
+    {
+        return Json::arr((Json::decode($text) ?? [])['error'] ?? null);
     }
 
     /**

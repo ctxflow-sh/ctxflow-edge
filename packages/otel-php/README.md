@@ -40,6 +40,8 @@ One request is one process: the spans are batched and sent when the process ends
 
 ## Library instrumentation
 
+`agentTurn(callable $block, string $agent)` (next to `conversation()`) runs a block as one agent turn: an `invoke_agent <agent>` span that the LLM spans nest under; an exception is recorded and rethrown unchanged.
+
 Optional, and only active when the library is installed (`openai-php/client` is in `suggest` and `require-dev`, never in `require`).
 
 **`openai-php/client`** (0.19.2 or later): `Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation::factory()` returns an `OpenAI\Factory` that sends through a PSR-18 decorator, which gives each chat completion and Responses API call a GenAI span (model, token usage, input and output text, error status and type). Why the HTTP layer: the library has no event or middleware API, a PSR-18 client is its public extension point (`withHttpClient()`), and this needs no PHP extension and no patching. The bodies of the HTTP calls are the contract, so it does not depend on the classes of a library version. Streamed calls are not traced and keep working: `factory()` and `instrument($factory)` set the stream handler that the library would choose for the inner client (Guzzle, Symfony `Psr18Client`); if you only pass `httpClient()` to `withHttpClient()`, add your own `withStreamHandler()`. `php-http/discovery` is a direct dependency (it finds the PSR-18 client); the package conflicts with `openai-php/client` below 0.19.2. See `docs/quickstart.md` (section "OpenAI PHP") and `examples/php/openai/`.

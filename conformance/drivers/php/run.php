@@ -16,6 +16,7 @@ use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\TracerInterface;
 
+use function Ctxflow\Otel\agentTurn;
 use function Ctxflow\Otel\conversation;
 
 require __DIR__ . '/../../../packages/otel-php/vendor/autoload.php';
@@ -173,6 +174,11 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
             optionalText($step, 'session_id'),
             $step['turn'] ?? null,
         );
+
+        return;
+    }
+    if ($op === 'agent_turn') {
+        agentTurn(static fn() => runSteps($tracer, arr($step['steps']), $openAiUri), text($step['agent']));
 
         return;
     }

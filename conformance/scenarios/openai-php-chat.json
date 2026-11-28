@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "openai-php-chat",
-  "description": "PHP only. An agent turn that calls the real openai-php/client three times against a local stub of the OpenAI API: a chat completion, a Responses API call, and a chat completion that fails with HTTP 429. The instrumentation makes one GenAI span per call (model, tokens, input and output messages, error type); the driver adds only the invoke_agent span around them. The golden is fixed by hand from the GenAI attributes.",
+  "description": "PHP only. An agent turn that calls the real openai-php/client three times against a local stub of the OpenAI API: a chat completion, a Responses API call, and a chat completion that fails with HTTP 429. The instrumentation makes one GenAI span per call (model, tokens, input and output messages, error type); the SDK helper agentTurn() adds the invoke_agent span around them. The golden is fixed by hand from the GenAI attributes.",
   "drivers": ["php"],
   "env": {
     "OTEL_SERVICE_NAME": "conformance-openai-php"
@@ -81,8 +81,8 @@
         "status": 429,
         "body": {
           "error": {
-            "message": "Rate limit reached for gpt-conformance-error.",
-            "type": "rate_limit_error",
+            "message": "Rate limit reached for gpt-conformance-error in organization org-conformance on requests per min (RPM): Limit 3, Used 3, Requested 1.",
+            "type": "requests",
             "param": null,
             "code": "rate_limit_exceeded"
           }
@@ -98,12 +98,8 @@
       "turn": 0,
       "steps": [
         {
-          "op": "span",
-          "name": "invoke_agent support-bot",
-          "attributes": {
-            "gen_ai.operation.name": "invoke_agent",
-            "gen_ai.agent.name": "support-bot"
-          },
+          "op": "agent_turn",
+          "agent": "support-bot",
           "steps": [
             {
               "op": "openai_chat",
