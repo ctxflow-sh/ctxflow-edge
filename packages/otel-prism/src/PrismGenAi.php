@@ -10,7 +10,9 @@ use Illuminate\Http\Client\RequestException;
 use Prism\Prism\Contracts\Message;
 use Prism\Prism\Enums\FinishReason;
 use Prism\Prism\Structured\Response as StructuredResponse;
+use Prism\Prism\Structured\Step as StructuredStep;
 use Prism\Prism\Text\Response as TextResponse;
+use Prism\Prism\Text\Step as TextStep;
 use Prism\Prism\ValueObjects\Messages\AssistantMessage;
 use Prism\Prism\ValueObjects\Messages\SystemMessage;
 use Prism\Prism\ValueObjects\Messages\ToolResultMessage;
@@ -62,23 +64,54 @@ final class PrismGenAi
     }
 
     /**
-     * Usage is the sum over the steps of a tool loop, the model and id are those of the last step.
+     * The messages that a step sent. The structured handlers of Prism add the model's answer to the request
+     * before they make the step, so a structured step ends with its own output: that one is left out.
+     *
+     * @return array<Message>
+     */
+    public static function inputMessages(TextStep|StructuredStep $step): array
+    {
+        $messages = $step->messages;
+        $last = end($messages);
+        if ($step instanceof StructuredStep && $last instanceof AssistantMessage && $last->content === $step->text) {
+            array_pop($messages);
+        }
+
+        return $messages;
+    }
+
+    /**
+     * The attributes of one LLM call, from its step (or, for a call without steps, from the response).
+     * `gen_ai.usage.input_tokens` includes the cached input, as GenAI semconv says: Prism reports its
+     * prompt tokens without the cache reads and writes (for every provider it maps), so they are added
+     * back and also given as `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_creation.input_tokens`.
      *
      * @return array<non-empty-string, bool|int|string|list<string>>
      */
-    public static function responseAttributes(TextResponse|StructuredResponse $response): array
+    public static function responseAttributes(TextStep|StructuredStep|TextResponse|StructuredResponse $call): array
     {
         $attributes = [];
-        if ($response->meta->model !== '') {
-            $attributes['gen_ai.response.model'] = $response->meta->model;
+        if ($call->meta->model !== '') {
+            $attributes['gen_ai.response.model'] = $call->meta->model;
         }
-        if ($response->meta->id !== '') {
-            $attributes['gen_ai.response.id'] = $response->meta->id;
+        if ($call->meta->id !== '') {
+            $attributes['gen_ai.response.id'] = $call->meta->id;
         }
-        $attributes['gen_ai.usage.input_tokens'] = $response->usage->promptTokens;
-        $attributes['gen_ai.usage.output_tokens'] = $response->usage->completionTokens;
-        $reason = self::FINISH_REASONS[$response->finishReason->value] ?? $response->finishReason->value;
-        $parts = [...($response->text === '' ? [] : [['type' => 'text', 'content' => $response->text]]), ...self::toolCallParts($response->toolCalls)];
+        $usage = $call->usage;
+        $attributes['gen_ai.usage.input_tokens'] = $usage->promptTokens + ($usage->cacheReadInputTokens ?? 0) + ($usage->cacheWriteInputTokens ?? 0);
+        $attributes['gen_ai.usage.output_tokens'] = $usage->completionTokens;
+        if ($usage->cacheReadInputTokens !== null) {
+            $attributes['gen_ai.usage.cache_read.input_tokens'] = $usage->cacheReadInputTokens;
+        }
+        if ($usage->cacheWriteInputTokens !== null) {
+            $attributes['gen_ai.usage.cache_creation.input_tokens'] = $usage->cacheWriteInputTokens;
+        }
+        $reason = self::FINISH_REASONS[$call->finishReason->value] ?? $call->finishReason->value;
+        $text = $call->text;
+        if ($text === '' && ($call instanceof StructuredStep || $call instanceof StructuredResponse) && $call->structured !== null && $call->structured !== []) {
+            $text = Json::encode($call->structured); // native structured output: the answer is not in `text`
+        }
+        $parts = [...($text === '' ? [] : [['type' => 'text', 'content' => $text]]), ...self::toolCallParts($call->toolCalls)];
         if ($parts !== []) {
             $attributes['gen_ai.output.messages'] = Json::encode([['role' => 'assistant', 'parts' => $parts, 'finish_reason' => $reason]]);
         }

@@ -17,14 +17,12 @@
         "php-http/discovery": "^1.14"
     },
     "conflict": {
-        "openai-php/client": "<0.19.2",
-        "prism-php/prism": "<0.103"
+        "openai-php/client": "<0.19.2"
     },
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.95",
         "openai-php/client": "^0.19.2 || ^0.20 || ^0.21 || ^0.22",
-        "phpstan/phpstan": "^2.1",
-        "prism-php/prism": "^0.103"
+        "phpstan/phpstan": "^2.1"
     },
     "repositories": [
         {
@@ -39,11 +37,6 @@
         },
         "files": ["src/autoload.php"]
     },
-    "extra": {
-        "laravel": {
-            "providers": ["Ctxflow\\Otel\\Instrumentation\\Prism\\CtxflowPrismServiceProvider"]
-        }
-    },
     "config": {
         "sort-packages": true,
         "allow-plugins": {
@@ -55,8 +48,8 @@
     },
     "suggest": {
         "ext-protobuf": "Faster OTLP encoding than the pure PHP protobuf library",
-        "openai-php/client": "Traced chat completions and Responses API calls (Ctxflow\\Otel\\Instrumentation\\OpenAI\\OpenAiInstrumentation)",
-        "prism-php/prism": "Traced text and structured calls of ctxflow for Laravel/Prism (Ctxflow\\Otel\\Instrumentation\\Prism, a Laravel service provider found by package discovery)"
+        "ctxflow/otel-prism": "Traced text and structured calls of Laravel Prism (ctxflow for Laravel/Prism)",
+        "openai-php/client": "Traced chat completions and Responses API calls (Ctxflow\\Otel\\Instrumentation\\OpenAI\\OpenAiInstrumentation)"
     },
     "minimum-stability": "stable",
     "prefer-stable": true

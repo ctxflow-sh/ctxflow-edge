@@ -12,7 +12,9 @@ use Prism\Prism\Providers\Provider;
 
 /**
  * The `PrismManager` of the container, decorated: every provider it resolves is a `TracedProvider`
- * (the provider of Prism's own config or one added with `extend()`).
+ * (the provider of Prism's own config or one added with `extend()`). This is a type change: the container
+ * gives a `TracedPrismManager`, which is a `PrismManager` and forwards the methods that a subclass of the
+ * manager adds to the one it wraps (`__call`).
  *
  * @internal
  */
@@ -36,5 +38,15 @@ final class TracedPrismManager extends PrismManager
         $this->inner->extend($provider, $callback);
 
         return $this;
+    }
+
+    /**
+     * The extra methods of a user's own `PrismManager` subclass.
+     *
+     * @param array<mixed> $arguments
+     */
+    public function __call(string $method, array $arguments): mixed
+    {
+        return $this->inner->{$method}(...$arguments);
     }
 }

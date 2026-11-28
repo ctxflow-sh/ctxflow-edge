@@ -8,8 +8,7 @@ use Illuminate\Support\ServiceProvider;
 
 /**
  * Laravel service provider of ctxflow for Laravel/Prism, found by package discovery (`extra.laravel`
- * of `ctxflow/otel`). Only Laravel loads this class, so `ctxflow/otel` needs no `illuminate/support`;
- * without Prism in the app it does nothing.
+ * of `ctxflow/otel-prism`).
  */
 final class CtxflowPrismServiceProvider extends ServiceProvider
 {

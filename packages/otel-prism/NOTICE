@@ -1,0 +1,6 @@
+ctxflow/otel-prism
+Copyright 2026 ctxflow
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+It includes no third-party code. It depends on ctxflow/otel, Laravel Prism (prism-php/prism, MIT)
+and Laravel (illuminate/support, MIT), installed by Composer.

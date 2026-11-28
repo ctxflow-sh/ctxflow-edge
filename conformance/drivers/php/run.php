@@ -8,23 +8,13 @@ declare(strict_types=1);
  * Usage: `php run.php <scenario.json>`. The harness sets the environment (the scenario `env` and
  * `OTEL_EXPORTER_OTLP_ENDPOINT`); this script only reads the scenario. See `docs/sdk-spec.md`,
  * section 7. Needs `composer install` in `packages/otel-php`. A scenario with a `stub` also starts
- * a local stub of the OpenAI API (`openai-stub.php`) for its `openai_chat` and `prism_text` steps.
+ * a local stub of the OpenAI API (`openai-stub.php`) for its `openai_chat` and `prism_text` steps (`prism.php` plays the latter).
  */
 
 use Ctxflow\Otel\Ctxflow;
 use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
-use Ctxflow\Otel\Instrumentation\Prism\CtxflowPrismServiceProvider;
-use Illuminate\Config\Repository;
-use Illuminate\Foundation\Application;
-use Illuminate\Support\Facades\Facade;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\TracerInterface;
-use Prism\Prism\Exceptions\PrismException;
-use Prism\Prism\Facades\Prism;
-use Prism\Prism\PrismServiceProvider;
-use Prism\Prism\Schema\ObjectSchema;
-use Prism\Prism\Schema\StringSchema;
-use Prism\Prism\Structured\PendingRequest as StructuredRequest;
 
 use function Ctxflow\Otel\agentTurn;
 use function Ctxflow\Otel\conversation;
@@ -165,46 +155,26 @@ function openAiCall(array $step, ?string $baseUri): void
 }
 
 /**
- * Call the real Prism (OpenAI provider) against the stub. Prism needs a Laravel container: the smallest one
- * is an `Application` with a config repository and the two service providers that Laravel's package
- * discovery would register (Prism's and ctxflow's).
+ * Call the real Laravel Prism (ctxflow for Laravel/Prism, `packages/otel-prism`) against the stub. Its code is in
+ * `prism.php`, which needs the Composer autoloader of that package, loaded only for a scenario that has the step.
  *
  * @param array<mixed> $step
  */
 function prismCall(array $step, ?string $baseUri): void
 {
-    static $booted = false;
-    if (!$booted) {
-        $app = new Application(sys_get_temp_dir());
-        Facade::setFacadeApplication($app);
-        $app->instance('config', new Repository([]));
-        $app->register(PrismServiceProvider::class);
-        $app->register(CtxflowPrismServiceProvider::class);
-        $booted = true;
+    $autoload = __DIR__ . '/../../../packages/otel-prism/vendor/autoload.php';
+    if (!is_file($autoload)) {
+        throw new RuntimeException('scenario: prism_text needs `composer install` in packages/otel-prism');
     }
-    $request = ($step['structured'] ?? false) === true
-        ? Prism::structured()->withSchema(new ObjectSchema('reply', 'The reply', [new StringSchema('answer', 'The answer')], ['answer']))
-        : Prism::text();
-    $system = optionalText($step, 'system');
-    $request = $request
-        ->using('openai', text($step['model']), ['api_key' => 'sk-conformance', 'url' => $baseUri ?? throw new InvalidArgumentException('scenario: prism_text needs `stub`')])
-        ->withPrompt(text($step['prompt']));
-    if ($system !== null) {
-        $request = $request->withSystemPrompt($system);
+    static $call = null;
+    if ($call === null) {
+        require_once $autoload;
+        $call = require __DIR__ . '/prism.php';
     }
-    try {
-        $request instanceof StructuredRequest ? $request->asStructured() : $request->asText();
-    } catch (Throwable $e) {
-        // The exception the app sees is Prism's own, untouched by the instrumentation.
-        if (($step['expect_error'] ?? false) !== true || !$e instanceof PrismException) {
-            throw $e;
-        }
-
-        return;
+    if (!is_callable($call)) {
+        throw new RuntimeException('prism.php must return a callable');
     }
-    if (($step['expect_error'] ?? false) === true) {
-        throw new RuntimeException('scenario: the call had to fail');
-    }
+    $call($step, $baseUri ?? throw new InvalidArgumentException('scenario: prism_text needs `stub`'));
 }
 
 /** @param array<mixed> $steps */
@@ -243,7 +213,7 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     }
     if ($op === 'prism_text') {
         usleep(CLOCK_STEP_US);
-        prismCall($step, $openAiUri); // the span is made by the instrumentation
+        prismCall($step, $openAiUri); // the spans are made by the instrumentation
 
         return;
     }

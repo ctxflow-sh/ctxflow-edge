@@ -11,7 +11,7 @@ declare(strict_types=1);
  * With a real key: set OPENAI_API_KEY and leave OPENAI_BASE_URI unset.
  *
  * In a Laravel app none of the container lines below exist: package discovery registers
- * CtxflowPrismServiceProvider, so the only ctxflow line is `Ctxflow::init()` (in a service provider
+ * CtxflowPrismServiceProvider (`composer require ctxflow/otel-prism`), so the only ctxflow line is `Ctxflow::init()` (in a service provider
  * or `bootstrap/app.php`). This script has no Laravel app, so it builds the smallest container itself.
  */
 

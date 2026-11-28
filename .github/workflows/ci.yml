@@ -63,6 +63,7 @@ jobs:
           tools: composer
           coverage: none
       - run: composer install --no-interaction --prefer-dist --working-dir=packages/otel-php
+      - run: composer install --no-interaction --prefer-dist --working-dir=packages/otel-prism
       - run: make test-js
       - run: make test-php
       - run: make conformance-compare

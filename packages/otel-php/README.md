@@ -42,11 +42,11 @@ One request is one process: the spans are batched and sent when the process ends
 
 `agentTurn(callable $block, string $agent)` (next to `conversation()`) runs a block as one agent turn: an `invoke_agent <agent>` span that the LLM spans nest under; an exception is recorded and rethrown unchanged.
 
-Optional, and only active when the library is installed (`openai-php/client` and `prism-php/prism` are in `suggest` and `require-dev`, never in `require`).
+Optional, and only active when the library is installed (`openai-php/client` is in `suggest` and `require-dev`, never in `require`).
 
 **`openai-php/client`** (0.19.2 or later): `Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation::factory()` returns an `OpenAI\Factory` that sends through a PSR-18 decorator, which gives each chat completion and Responses API call a GenAI span (model, token usage, input and output text, error status and type). Why the HTTP layer: the library has no event or middleware API, a PSR-18 client is its public extension point (`withHttpClient()`), and this needs no PHP extension and no patching. The bodies of the HTTP calls are the contract, so it does not depend on the classes of a library version. Streamed calls are not traced and keep working: `factory()` and `instrument($factory)` set the stream handler that the library would choose for the inner client (Guzzle, Symfony `Psr18Client`); if you only pass `httpClient()` to `withHttpClient()`, add your own `withStreamHandler()`. `php-http/discovery` is a direct dependency (it finds the PSR-18 client); the package conflicts with `openai-php/client` below 0.19.2. See `docs/quickstart.md` (section "OpenAI PHP") and `examples/php/openai/`.
 
-**`prism-php/prism`** (0.103.x; ctxflow for Laravel/Prism): the Laravel service provider `Ctxflow\Otel\Instrumentation\Prism\CtxflowPrismServiceProvider` is found by package discovery (`extra.laravel` of this package) and decorates the container's `PrismManager`, so each provider Prism resolves is a decorator that gives every `Prism::text()` and `Prism::structured()` call a GenAI span (model, token usage, input and output messages, error status and type) from Prism's own request and response objects, whatever the Prism provider. Why this seam: Prism has no events or middleware for its calls and each provider has its own HTTP format, but every call goes through `Provider`. No sibling package: only Laravel loads the service provider, so `ctxflow/otel` needs no `illuminate/*`; the package conflicts with `prism-php/prism` below 0.103, and an unsupported newer version logs one warning and is not traced. Streams, embeddings, images and audio are not traced. See `docs/quickstart.md` (section "Laravel Prism") and `examples/php/prism/`.
+**Laravel Prism** is in its own package, `ctxflow/otel-prism` (ctxflow for Laravel/Prism, `packages/otel-prism/`): it needs `illuminate/support` for its Laravel service provider, which `ctxflow/otel` must not require.
 
 ## Notes
 
@@ -67,4 +67,4 @@ php tests/vectors.php     # tier 1: the vectors of packages/semconv/src/ctxflow_
 vendor/bin/phpstan analyse && vendor/bin/php-cs-fixer fix --dry-run --diff
 ```
 
-Tier 2 (scenarios, `openai-php-chat` and `prism-openai-chat` with the real libraries against a local stub of the OpenAI API): `uv run python conformance/harness.py compare php` from the repository root. Apache-2.0.
+Tier 2 (scenarios, `openai-php-chat` with the real library, and `prism-openai-chat` with real Laravel Prism through `ctxflow/otel-prism`, against a local stub of the OpenAI API): `uv run python conformance/harness.py compare php` from the repository root. Apache-2.0.

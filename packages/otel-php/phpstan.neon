@@ -8,3 +8,5 @@ parameters:
         - ../../examples/php
     excludePaths:
         - ../../examples/php/vendor (?)
+        - ../../conformance/drivers/php/prism.php
+        - ../../examples/php/prism

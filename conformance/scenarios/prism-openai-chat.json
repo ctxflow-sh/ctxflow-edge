@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "prism-openai-chat",
-  "description": "PHP only. An agent turn that calls the real Laravel Prism (OpenAI provider) three times against a local stub of the OpenAI API: a text call, a structured call, and a text call that fails with HTTP 429. The instrumentation (the Laravel service provider of ctxflow for Laravel/Prism) makes one GenAI span per call (model, tokens, input and output messages, error type); the SDK helper agentTurn() adds the invoke_agent span around them. The golden is fixed by hand from the GenAI attributes.",
+  "description": "PHP only. An agent turn that calls the real Laravel Prism (OpenAI provider) four times against a local stub of the OpenAI API: a text call, a structured call, a text call with a tool (two LLM calls in one Prism call) and a text call that fails with HTTP 429. The instrumentation (the Laravel service provider of ctxflow for Laravel/Prism) makes one GenAI span per LLM call, as siblings under the turn (model, tokens, input and output messages, error type); the SDK helper agentTurn() adds the invoke_agent span around them. The golden is fixed by hand from the GenAI attributes.",
   "drivers": ["php"],
   "env": {
     "OTEL_SERVICE_NAME": "conformance-prism"
@@ -136,6 +136,119 @@
             "code": "rate_limit_exceeded"
           }
         }
+      },
+      "gpt-prism-tool": {
+        "status": 200,
+        "body": {
+          "id": "resp_prism_3",
+          "object": "response",
+          "created_at": 1767225600,
+          "status": "completed",
+          "error": null,
+          "incomplete_details": null,
+          "instructions": null,
+          "max_output_tokens": null,
+          "model": "gpt-prism-tool-2026-01-01",
+          "output": [
+            {
+              "type": "function_call",
+              "id": "fc_prism_1",
+              "call_id": "call_prism_1",
+              "name": "warranty_lookup",
+              "arguments": "{\"sku\":\"aurora\"}",
+              "status": "completed"
+            }
+          ],
+          "parallel_tool_calls": true,
+          "previous_response_id": null,
+          "reasoning": {
+            "effort": null,
+            "generate_summary": null
+          },
+          "store": true,
+          "temperature": 0.7,
+          "text": {
+            "format": {
+              "type": "text"
+            }
+          },
+          "tool_choice": "auto",
+          "tools": [],
+          "top_p": 0.9,
+          "truncation": "disabled",
+          "usage": {
+            "input_tokens": 40,
+            "input_tokens_details": {
+              "cached_tokens": 0
+            },
+            "output_tokens": 6,
+            "output_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "total_tokens": 46
+          },
+          "user": null,
+          "metadata": {}
+        }
+      },
+      "gpt-prism-tool+tool_result": {
+        "status": 200,
+        "body": {
+          "id": "resp_prism_4",
+          "object": "response",
+          "created_at": 1767225600,
+          "status": "completed",
+          "error": null,
+          "incomplete_details": null,
+          "instructions": null,
+          "max_output_tokens": null,
+          "model": "gpt-prism-tool-2026-01-01",
+          "output": [
+            {
+              "type": "message",
+              "id": "msg_conformance_1",
+              "status": "completed",
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "Sku aurora: the warranty is 24 months.",
+                  "annotations": []
+                }
+              ]
+            }
+          ],
+          "parallel_tool_calls": true,
+          "previous_response_id": null,
+          "reasoning": {
+            "effort": null,
+            "generate_summary": null
+          },
+          "store": true,
+          "temperature": 0.7,
+          "text": {
+            "format": {
+              "type": "text"
+            }
+          },
+          "tool_choice": "auto",
+          "tools": [],
+          "top_p": 0.9,
+          "truncation": "disabled",
+          "usage": {
+            "input_tokens": 58,
+            "input_tokens_details": {
+              "cached_tokens": 0
+            },
+            "output_tokens": 12,
+            "output_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "total_tokens": 70
+          },
+          "user": null,
+          "metadata": {}
+        }
       }
     }
   },
@@ -162,6 +275,12 @@
               "model": "gpt-prism-structured",
               "system": "Answer in one short sentence.",
               "prompt": "Can I return an unused kettle?"
+            },
+            {
+              "op": "prism_text",
+              "with_tool": true,
+              "model": "gpt-prism-tool",
+              "prompt": "What is the warranty of sku aurora?"
             },
             {
               "op": "prism_text",
