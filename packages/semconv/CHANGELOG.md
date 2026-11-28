@@ -2,6 +2,14 @@
 
 All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Conformance vectors for the SDKs: `config.json` (`CTXFLOW_*` environment to config or the invalid variable, and the `OTEL_*` exporter defaults) and `identity.json` (baggage to span attributes and warnings; `conversation()` arguments to baggage or error). Generated from the Python SDK by `tools/usage_vectors_gen.py`.
+- PHP constants: `generated/php/Semconv.php`, one `final class Ctxflow\Semconv\Semconv` with the constants, the dialect maps and `contentKind()` / `isContentKey()`.
+- npm package `@ctxflow/semconv` (`packages/semconv-js`), built from `generated/ts/semconv.ts`. Not published yet.
+
 ## [0.2.0] - 2026-11-26
 
 First release. Generated files carry version 0.2.0 (`SEMCONV_VERSION` in TypeScript, schema `$id`, `content-keys.json`). `ctxflow-otel` 0.2.0 requires `ctxflow-semconv>=0.2,<0.3`.

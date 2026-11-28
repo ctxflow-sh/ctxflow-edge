@@ -44,13 +44,16 @@ The registry in `packages/semconv/registry/` (YAML, format in its `README.md`) i
 |---|---|
 | `packages/semconv/src/ctxflow_semconv/_generated.py` | Python: `from ctxflow_semconv import SOURCE_ID, IdMode` |
 | `packages/semconv/src/ctxflow_semconv/schema/ctxflow-attributes.schema.json` | Validation of a span's `attributes` (`ctxflow_semconv.attributes_schema()`); unknown `ctxflow.*` keys are errors |
-| `packages/semconv/generated/ts/semconv.ts` | `ctxflow-core`, copied at a fixed tag; also has the dialect maps |
+| `packages/semconv/generated/ts/semconv.ts` | `ctxflow-core`, copied at a fixed tag; also has the dialect maps. `packages/semconv-js/` builds it as the npm package `@ctxflow/semconv` (`make pack-js` makes the tarball; it is not published from here) |
+| `packages/semconv/generated/php/Semconv.php` | PHP: one `final class Ctxflow\Semconv\Semconv` with the constants (an enum member is `<ENUM>_<MEMBER>`, for example `ID_MODE_DETERMINISTIC`), `DIALECTS`, `contentKind()` and `isContentKey()` |
 
-The dialect maps (`registry/dialects/`) list the keys of OpenInference, OTel GenAI and OpenLLMetry that carry content, each with a pinned convention version. They are generated as `DIALECTS` (Python, TS and `content-keys.json`). `ctxflow_semconv.content_kind(key)` and `isContentKey`/`contentKind` in TS give the same answer from the same compiled patterns.
+The dialect maps (`registry/dialects/`) list the keys of OpenInference, OTel GenAI and OpenLLMetry that carry content, each with a pinned convention version. They are generated as `DIALECTS` (Python, TS, PHP and `content-keys.json`). `ctxflow_semconv.content_kind(key)` and `isContentKey`/`contentKind` in TS give the same answer from the same compiled patterns.
 
 `make validate-spike` exports `otel_spans` of the 4 spike databases to JSONL in a temp dir (`tools/validate_spike.py --out DIR` to choose it; `SPIKE_DB_URL_BASE` or `--db-url-base` for the server, default `postgresql://ctxobs:ctxobs@localhost:55432`), translates the `ctxobs.` prefix to `ctxflow.`, and validates attributes against the JSON Schema and span names against the registry. It also counts content attributes (expected 0). It fails on any error or content attribute. `--known-defects` (used by the make target) lists the documented spike defects separately; today only `ctxflow.turn` as a string.
 
-Change the YAML, run `make gen` and commit the registry and the outputs together. Never edit the outputs by hand.
+Change the YAML, run `make gen` and commit the registry and the outputs together. Never edit the outputs by hand. `make gen-check` fails if any output (Python, schema, TS or PHP) is stale, or if `packages/semconv-js/package.json` has another version than `ctxflow-semconv`.
+
+What every ctxflow SDK does (config, resource, identity from baggage, export) is in [docs/sdk-spec.md](docs/sdk-spec.md). Its executable part is the set of vectors in `packages/semconv/src/ctxflow_semconv/conformance/`, generated from the Python SDK by `tools/usage_vectors_gen.py` (`make gen`): `config.json` (environment to config or error) and `identity.json` (baggage to span attributes; `conversation()` arguments to baggage or error) next to the usage, hash and chunk-id vectors. `tests/test_sdk_conformance.py` runs the first two against the Python SDK.
 
 ## ctxflow-otel (Python)
 
@@ -180,7 +183,7 @@ The probe is the request an OTLP exporter sends (same URL and headers) with a `t
 
 ## Development
 
-Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.sh/uv/) >= 0.12.
+Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.sh/uv/) >= 0.12. The TS and PHP quality gates also need Node 22+ and PHP 8.2+ with Composer (the `iconv` extension must be enabled: a dependency of PHP-CS-Fixer needs it).
 
 ### Layout
 
@@ -188,6 +191,7 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 |---|---|---|
 | `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C7), JSON Schema and dialect maps |
 | `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
+| `packages/semconv-js/` | `@ctxflow/semconv` | npm package built from the generated TS constants (`package.json`, `tsconfig`; no sources of its own) |
 
 The edge worker (`packages/worker/`, `ctxflow-edge-worker`) was removed before 0.2.0 (ADR-013); its code stays in the git history. `tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
 
@@ -247,14 +251,17 @@ A version can be uploaded only once per index: bump it before the next upload.
 ### Run locally
 
 ```sh
-make install     # uv sync --all-packages
-make check       # lint + format check + mypy --strict + generated files up to date
+make install     # uv sync --all-packages, npm ci, composer install
+make check       # lint + format check + mypy --strict + generated files up to date + TS and PHP gates
+make check-js    # tsc --noEmit (strict) on the generated TS, ESLint (typescript-eslint strict), Prettier
+make check-php   # PHPStan level max and PHP-CS-Fixer (PER-CS) on the generated PHP
+make pack-js     # npm pack of @ctxflow/semconv into dist/
 make fmt         # fix lint and format
 make gen         # regenerate the semconv outputs from the registry
 make validate-spike  # validate the ctxobs spike spans (Postgres in Docker) against the contracts
 ```
 
-CI runs `make check` on Python 3.12 and 3.13 on every push to `main` and on every pull request, plus the collector validation.
+CI runs `make check` (with Node 22 and PHP 8.4) on Python 3.12 and 3.13 on every push to `main` and on every pull request, plus the collector validation.
 
 ### Code quality
 
