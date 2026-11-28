@@ -3,5 +3,8 @@ import { init } from "./init.js";
 
 const sdk = init();
 process.once("beforeExit", () => {
-  void sdk.shutdown();
+  // An export error (core down, wrong key) is a warning, never a crash of the app.
+  sdk.shutdown().catch((error: unknown) => {
+    console.warn("ctxflow: the last spans were not exported:", error);
+  });
 });
