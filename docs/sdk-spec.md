@@ -36,7 +36,7 @@ The SDK reads the variables once, when it starts. A value is trimmed of surround
 |---|---|---|---|
 | `CTXFLOW_DETERMINISTIC_IDS` | flag | off | `1`, `true`, `on`, `yes` (any case) turn it on; every other value, empty or not, is off. Never an error. Used by the ingestion extras only. |
 | `CTXFLOW_USAGE` | flag | on | `1`, `true`, `on`, `yes` are on; `0`, `false`, `off`, `no` are off; empty is on; any other value is an error that names the variable. |
-| `CTXFLOW_USAGE_THRESHOLD` | number | `0.2` | A number in (0, 1], so 1 is valid and 0 is not. Empty is the default. Grammar after the trim, matching the whole text: `sign? ( digits ( "." digits? )? | "." digits ) ( ("e" | "E") sign? digits )?`, with `sign` = `+` or `-`, and `digits` = one or more digits with at most one underscore between two digits (`1_0` is 10; `1__0`, `_1`, `1_` and `1._5` are errors). A digit is any character of the Unicode category Nd, not only `0`-`9`, because that is what Python `float()` reads: `"٠.٥"` (Arabic-Indic) and `"０.５"` (full-width) are 0.5, and scripts may be mixed. Hexadecimal (`0x1`), trailing text (`0.5abc`), `inf`, `Infinity` and `nan` are errors, as are numbers out of range. JavaScript `Number()` / `parseFloat()` and PHP `(float)` accept other forms and read only ASCII digits: check the text against the grammar first (in PHP a regular expression with `\p{Nd}` and the `u` flag), map every digit to its value (`0`-`9`), then parse and check the range. The vectors in `config.json` include non-ASCII digits. An error names the variable. |
+| `CTXFLOW_USAGE_THRESHOLD` | number | `0.2` | A number in (0, 1], so 1 is valid and 0 is not. Empty is the default. Grammar after the trim, matching the whole text: `sign? ( digits ( "." digits? )? | "." digits ) ( ("e" | "E") sign? digits )?`, with `sign` = `+` or `-`, and `digits` = one or more digits with at most one underscore between two digits (`1_0` is 10; `1__0`, `_1`, `1_` and `1._5` are errors). A digit is any character of the Unicode category Nd, not only `0`-`9`, because that is what Python `float()` reads: `"٠.٥"` (Arabic-Indic) and `"０.５"` (full-width) are 0.5, and scripts may be mixed. (The Nd digits come in contiguous runs of ten that start at zero, so the value of a digit is its code point minus the code point of the first of its run; the standard library of most languages has a function for it.) Hexadecimal (`0x1`), trailing text (`0.5abc`), `inf`, `Infinity` and `nan` are errors, as are numbers out of range. JavaScript `Number()` / `parseFloat()` and PHP `(float)` accept other forms and read only ASCII digits: check the text against the grammar first (in PHP a regular expression with `\p{Nd}` and the `u` flag), map every digit to its value (`0`-`9`), then parse and check the range. The vectors in `config.json` include non-ASCII digits. An error names the variable. |
 | `CTXFLOW_USAGE_RETRIEVAL_TOOLS` | set of names | empty | Comma-separated tool names. Each name is trimmed, empty items are dropped, case is kept, duplicates count once. |
 
 The usage variables configure the Python usage scorer. An SDK without a scorer reads them for validation only (a typo in `CTXFLOW_USAGE` fails the same way in every language) or ignores them, as it documents. The vectors in `config.json` cover all four variables; an SDK checks the fields it implements.
@@ -68,10 +68,12 @@ Besides the `telemetry.sdk.*` attributes of the OpenTelemetry SDK, the SDK sets 
 
 | Attribute | Value |
 |---|---|
-| `telemetry.distro.name` | The name of the SDK package, for example `ctxflow-otel` |
+| `telemetry.distro.name` | The name of the SDK package, for example `ctxflow-otel`. Each SDK keeps the name of its own package (decision: user, 2026-11-28); the goldens do not depend on it (section 7.4) |
 | `telemetry.distro.version` | The version of the SDK package |
 
 The SDK sets these two when it installs the provider itself (`init()` on a process with no SDK provider, and auto-instrumentation). They are given as explicit resource attributes, so they win over the same keys in `OTEL_RESOURCE_ATTRIBUTES`: `OTEL_RESOURCE_ATTRIBUTES="telemetry.distro.name=mine"` still gives `ctxflow-otel`. The user has no ctxflow setting to change them. When the app owns the provider (`attach(provider)`, or `init()` finding an SDK provider already installed), the SDK does not touch the resource: no `telemetry.distro.*` is added and the provider keeps the resource it has. The service name is the user's (`OTEL_SERVICE_NAME`); the SDK does not invent one.
+
+The SDK adds no resource detector (host, process, OS, container, cloud). The resource of an SDK that installs the provider is `service.name`, the attributes of `OTEL_RESOURCE_ATTRIBUTES`, `telemetry.sdk.*` and `telemetry.distro.*`, and nothing else (the Python SDK also sets a random `service.instance.id`, which the conformance harness drops). An SDK whose OpenTelemetry distribution turns detectors on by default (the Node.js `NodeSDK` env, host, OS and process detectors; the PHP SDK resource detectors) MUST turn them off.
 
 ## 4. Conversation and identity
 
@@ -97,7 +99,7 @@ A span processor. On the provider the SDK creates it is installed before every o
 - A rejected value does not affect the other keys.
 - A rejected value logs one warning per key and per identity processor instance (not one per span) that names the key and the reason, and shows the value cut to 64 characters.
 
-A language without 64-bit integers MUST still read and write `ctxflow.turn` over the whole range (for example `BigInt` in JavaScript when the value is above 2^53), and a JSON reader of the vectors MUST decode such integers without loss, in the expected attributes and in the `conversation` arguments (JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`). The values come from incoming baggage, so they are only as trustworthy as the caller that sent them.
+The range is a limit per language (decision: user, 2026-11-28). The reference accepts the whole [0, 2^63 - 1]. An SDK whose OpenTelemetry attribute API cannot hold an int64 (JavaScript: a number is exact up to 2^53 - 1) does not copy a turn above its maximum: it treats it as an invalid turn (not copied, the same warning). The cases of `identity.json` that need more than 53 bits carry `"int64_only": true`, so such an SDK expects the drop and the warning for them, or skips them. A JSON reader of the vectors MUST still decode integers beyond 2^53 without loss, in the expected attributes and in the `conversation` arguments (JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`). The scenarios of section 7 only use turns up to 2^53 - 1. The values come from incoming baggage, so they are only as trustworthy as the caller that sent them.
 
 ### 4.3 `conversation()`
 
@@ -161,7 +163,7 @@ An SDK is conformant when it passes:
    | `text-hash.json`, `source-hash.json`, `chunk-id.json` | Hashes and ids | Ingestion extras, collector |
    | `usage-score.json`, `usage-turns.json` | Usage | Python SDK, collector, core |
 
-   JSON readers MUST decode integers beyond 2^53 without loss (`ctxflow.turn` in `identity.json`, and `args.turn` of the `conversation` cases): JavaScript with a `BigInt` reviver or the source text, PHP with `JSON_BIGINT_AS_STRING`. The `notes` of each file say what is not obvious.
+   JSON readers MUST decode integers beyond 2^53 without loss (`ctxflow.turn` in `identity.json`, and `args.turn` of the `conversation` cases): JavaScript with a `BigInt` reviver or the source text, PHP with `JSON_BIGINT_AS_STRING`. Cases marked `int64_only` are the ones an SDK without int64 attributes drops (section 4.2). The `notes` of each file say what is not obvious.
 
    A vector file changes only for a reason in the behaviour of the reference, never to make an implementation pass.
 
@@ -183,17 +185,20 @@ conformance/
   scenarios/
     schema.json                 JSON Schema (2020-12) of a scenario
     <name>.json                 a scenario
-    <name>.golden.json          its golden: the normalized output of the Python driver
+    <name>.golden.json          its golden: the normalized output of the Python driver, profile `full`
+    <name>.common.golden.json   the same run in profile `common` (section 7.4), the reference of the SDKs that are not Python
   drivers/<language>/
     driver.json                 how to run the driver
     ...                         the driver itself
 ```
 
-`make gen` rewrites every golden with the Python driver (`python conformance/harness.py gen`). `make gen-check` plays every scenario again and fails, naming the file, when a committed golden differs. A golden changes only for a reason in the behaviour of the Python SDK, never to make another SDK pass.
+`make gen` rewrites every golden with the Python driver (`python conformance/harness.py gen`). `make gen-check` plays every scenario again and fails, naming the file, when a committed golden differs or when a golden has no scenario. `python conformance/harness.py compare <driver> [scenario ...]` plays the scenarios (all by default) with `conformance/drivers/<driver>`, normalizes the output in the profile of its `driver.json` and compares it with the golden of that profile (`full`: `<name>.golden.json`; `common`: `<name>.common.golden.json`). It prints a unified diff and exits with 1 on any difference, and prints `ok` per scenario otherwise. This is the check of the other SDKs (and the tier 3 job).
+
+A golden changes only for a reason in the behaviour of the Python SDK, never to make another SDK pass.
 
 ### 7.2 Scenario
 
-A UTF-8 JSON file that follows `schema.json`. Top level: `name` (the file name without `.json`), `description`, `env` and `steps`. A reader MUST decode integers beyond 2^53 without loss (the `turn` of a `conversation` step, section 6).
+A UTF-8 JSON file that follows `schema.json`. Top level: `name` (the file name without `.json`), `description`, `env` and `steps` (at least one step, and the scenario MUST export at least one span). The `turn` of a `conversation` step is at most 2^53 - 1 in a scenario (section 4.2).
 
 `env` maps variable names to strings. Only `CTXFLOW_*` and `OTEL_*` names are allowed, and not `OTEL_EXPORTER_OTLP_ENDPOINT` (the harness sets it).
 
@@ -204,31 +209,32 @@ A UTF-8 JSON file that follows `schema.json`. Top level: `name` (the file name w
 | `conversation` | `id` (string), `user_id`, `session_id` (strings, optional), `turn` (integer, optional), `steps` | Runs the child steps inside `conversation(id, user_id, session_id, turn)` (section 4.3). A field that is absent is not passed. |
 | `span` | `name`, `attributes` (object, optional), `steps` (optional) | Starts a span (kind INTERNAL) with these attributes, makes it the current span while the child steps run, ends it after them. |
 | `retrieval` | `name` (default `retrieve`), `query` (optional), `documents`: list of `{id, text, score?}` | A span that is a leaf: attributes `openinference.span.kind` = `RETRIEVER`, `input.value` = `query`, and for the document at index `i` (from 0) `retrieval.documents.<i>.document.id`, `.document.content` and, if `score` is there, `.document.score` (a double). |
-| `llm` | `name` (default `generate`), `model`, `prompt` (optional), `output` | A leaf span: `openinference.span.kind` = `LLM`, `llm.model_name` = `model`, `input.value` = `prompt`, `llm.output_messages.0.message.role` = `assistant` and `llm.output_messages.0.message.content` = `output`. An absent optional field gives no attribute. |
+| `llm` | `name` (default `generate`), `model`, `prompt` (optional), `output` | A leaf span: `openinference.span.kind` = `LLM`, `llm.model_name` = `model` (optional), `input.value` = `prompt` (optional), `llm.output_messages.0.message.role` = `assistant` and `llm.output_messages.0.message.content` = `output`. An absent optional field gives no attribute. |
 
-A `span` attribute value is a string, an integer (int64), a double, a boolean or an array of one of these; the driver keeps the JSON type. A `retrieval` or `llm` step is a span made with the attributes above and nothing else: the driver does not call an LLM library. Spans started by a step are children of the span that is current when the step runs, so nesting follows the nesting of the steps. The driver makes spans with a tracer named `ctxflow-conformance`.
+A `span` attribute value is a string, an integer, a double, a boolean or an array of one of these. The type comes from the JSON value, and a driver cannot rely on the text `1.0` (JavaScript reads it as the integer 1 and OpenTelemetry JS exports it as `intValue`): a number with an integral value is an integer, and a double MUST have a fraction (`0.5`, not `1.0`). The schema enforces this for `score`; the attribute value `1.0` is simply the integer 1. A `retrieval` or `llm` step is a span made with the attributes above and nothing else: the driver does not call an LLM library. Spans started by a step are children of the span that is current when the step runs, so nesting follows the nesting of the steps. The driver makes spans with a tracer named `ctxflow-conformance`.
 
 ### 7.3 Driver
 
 A driver is a program in `conformance/drivers/<language>/` described by `driver.json`:
 
 ```json
-{ "command": ["{python}", "run.py"], "profile": "full" }
+{ "command": ["{python}", "run.py"], "distro": "ctxflow-otel", "profile": "full" }
 ```
 
 - `command`: the program and its arguments. The harness appends the absolute path of the scenario as the last argument and runs the command with the driver directory as the working directory. The token `{python}` is the interpreter of the harness.
+- `distro`: the `telemetry.distro.name` the SDK emits (Python: `ctxflow-otel`). The harness fails the run when the resource has another value or none, and writes the placeholder `<distro>` in its place, so goldens are the same for every SDK (decision: user, 2026-11-28).
 - `profile`: the normalization profile (section 7.4) the output of this driver is compared in: `full` for the reference (Python), `common` for an SDK that does not do what section 1 marks as Python only.
 
-What the harness does for one run: it starts the stub on a free `127.0.0.1` port; it builds the environment of the driver as the environment of the harness without every variable whose name starts with `CTXFLOW_` or `OTEL_`, then adds the scenario `env`, then sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the stub (`http://127.0.0.1:<port>`, without `/v1/traces`); it runs the driver (60 s limit); it normalizes the spans the stub received. A driver that exits with a code other than 0 fails the run and its standard error is shown.
+What the harness does for one run: it starts the stub on a free `127.0.0.1` port; it builds the environment of the driver as the environment of the harness without every variable whose name starts with `CTXFLOW_` or `OTEL_` and without the proxy variables (`http_proxy`, `https_proxy`, `all_proxy`, any case), sets `NO_PROXY` and `no_proxy` to `127.0.0.1,localhost`, then adds the scenario `env`, then sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the stub (`http://127.0.0.1:<port>`, without `/v1/traces`); it runs the driver (60 s limit); it normalizes the spans the stub received. A driver that exits with a code other than 0 fails the run and its standard error is shown. A run in which the stub received no span fails too (an exporter that cannot reach the stub is an error, not an empty golden).
 
 What the driver does:
 
 1. Reads the scenario file. It does not set environment variables: it runs with the one it was given, so the SDK reads it like in production (section 2).
 2. Calls the SDK start-up as a user does (`init()` or the zero-code entry), with no arguments. It MUST NOT add exporters, processors, resource detectors (host, process) or resource attributes of its own.
-3. Plays the steps.
+3. Plays the steps. Before it starts each span it waits 2 ms, so that the start times of spans are distinct even on a clock of 1 ms and the order of section 7.4 does not depend on the clock of the language.
 4. Ends all spans, flushes and shuts the provider down (so that the batch of spans, and in Python the usage span, are exported), then exits with 0. It MUST NOT export more than the spans of the steps and the spans the SDK makes itself.
 
-The stub accepts `POST /v1/traces` with an OTLP protobuf body (`Content-Type: application/x-protobuf`), plain or `gzip`/`deflate`; it answers 200 with an empty `ExportTraceServiceResponse`. Any other path, content type or encoding is an error response, so a driver that exports JSON or to the wrong path fails visibly. It keeps every request; the order of requests does not matter.
+The stub accepts `POST /v1/traces` with an OTLP protobuf body (`Content-Type: application/x-protobuf`), plain or `gzip`/`deflate`, with a `Content-Length` or `Transfer-Encoding: chunked` (OpenTelemetry JS sends chunked bodies; a body with neither is refused); it answers 200 with an empty `ExportTraceServiceResponse`. Any other path, content type or encoding is an error response, so a driver that exports JSON or to the wrong path fails visibly. It keeps every request; the order of requests does not matter.
 
 Standalone: `python conformance/harness.py run conformance/scenarios/rag-turn.json --driver python [--profile common] [--out file]` runs one scenario and prints (or writes) the normalized JSON.
 
@@ -236,17 +242,17 @@ Standalone: `python conformance/harness.py run conformance/scenarios/rag-turn.js
 
 The output is the OTLP/JSON `ExportTraceServiceRequest` (protobuf JSON mapping; field names in lowerCamelCase, 64-bit integers as decimal strings, enums as numbers) of all requests merged, with these rules, applied in this order:
 
-1. **Resource.** Requests are merged by identical resource. Dropped from the resource attributes: every `telemetry.sdk.*`, `telemetry.distro.version` (it changes with each release) and `service.instance.id` (random). `telemetry.distro.name` stays.
-2. **Scope.** Only the scope `name` is kept (no version, no attributes). Scopes of a resource are sorted by name.
+1. **Resource.** Requests are merged by identical resource. Dropped from the resource attributes: every `telemetry.sdk.*`, `telemetry.distro.version` (it changes with each release) and `service.instance.id` (random). `telemetry.distro.name` stays, but its value is checked against `distro` of `driver.json` and written as `<distro>`.
+2. **Scope.** Only the scope `name` is kept (no version, no attributes). Scopes of a resource are sorted by name. A scope with no span left (see 3) is removed, and so is a resource with no scope.
 3. **Profile `common`** drops every span named `ctxflow.usage` and the attributes `ctxflow.retrieval.item_ids`, `ctxflow.retrieval.item_hashes` and `ctxflow.retrieval.item_verifiable` (section 1: Python only). `full` drops nothing.
-4. **Span order.** Within a scope, by start time, then end time, then name. The times are used only for the order, then dropped.
+4. **Span order.** Within a scope, structural: a parent comes before its children (depth first), and siblings (and the spans whose parent is in another scope or absent) are ordered by start time, then name. The start times are used only for this, then dropped; because drivers wait 2 ms between spans (section 7.3) the order is the same on a clock of 1 ms.
 5. **Time and noise.** Dropped everywhere: `startTimeUnixNano`, `endTimeUnixNano`, event `timeUnixNano`, every `dropped*Count`, `flags` and `traceState`.
 6. **Ids.** Walking `resourceSpans`, `scopeSpans` and `spans` in the order of the output (after 1 to 4): each span's `traceId` is replaced by the order of first appearance as 32 lowercase hex digits (`00000000000000000000000000000001`, `...02`), and each `spanId` by its position as 16 hex digits (`0000000000000001`, `...02`). `parentSpanId` and the `traceId` and `spanId` of links are mapped with the same tables (an id that is not the id of an exported span gets the next number when first seen); a span with no parent has `"parentSpanId": ""`.
 7. **Attributes** of every span, event and link are sorted by key (byte order of the UTF-8 key). Values keep their OTLP type: `intValue` and `doubleValue` are different, arrays keep their order.
 8. **Fields.** A span has, in this order: `traceId`, `spanId`, `parentSpanId`, `name`, `kind` (number), `attributes`, `events`, `links`, `status` (the last three only when there is something to say; `status` is absent for UNSET).
 9. **Text.** The reference writes it with two spaces of indent, no ASCII escaping, a final newline (`json.dumps(indent=2, ensure_ascii=False)`). The comparison between drivers is of the decoded JSON; only `make gen-check` compares text.
 
-Two runs of one driver give identical output. Anything the driver or the SDK adds that is not in the golden is a difference, including a new resource attribute or span. A new attribute of the Python SDK therefore needs a new golden (`make gen`) and a new look at the other drivers.
+Two runs of one driver give identical output. The output of the `full` profile is the golden `<name>.golden.json`; the `common` one is `<name>.common.golden.json`. Anything the driver or the SDK adds that is not in the golden is a difference, including a new resource attribute or span. A new attribute of the Python SDK therefore needs a new golden (`make gen`) and a new look at the other drivers.
 
 ### 7.5 Scenarios
 
@@ -254,11 +260,15 @@ Two runs of one driver give identical output. Anything the driver or the SDK add
 |---|---|
 | `rag-turn` | A turn with a retrieval of three documents and an LLM answer; text attributes and the Python `ctxflow.usage` span |
 | `conversation` | Scopes: no identity outside, inner overrides outer and keeps the rest, identity gone after |
-| `identity` | All four identity keys, a turn above 2^53, a non-ASCII user id, children inherit |
+| `identity` | All four identity keys, the turn 2^53 - 1, a non-ASCII user id, children inherit |
 | `resource` | `telemetry.distro.name` wins over `OTEL_RESOURCE_ATTRIBUTES`; service name and other attributes are the user's |
 
 ### 7.6 Replaying a golden (for the core)
 
-A golden keeps the OTLP/JSON structure, so the core turns it back into an OTLP request by sending it as it is: `POST /v1/traces` with `Content-Type: application/json` and the golden as the body gives a valid `ExportTraceServiceRequest`. Only the times are missing: a replayer MUST add them before sending, as the number of spans `N` and the position `i` of the span in the whole file (from 0): `startTimeUnixNano = T0 + i * 1 ms` and `endTimeUnixNano = T0 + (2N - i) * 1 ms`, as decimal strings, where `T0` is a fixed instant (so a parent starts before its children and ends after them, and runs are repeatable). The ids are already valid (`traceId` 32 hex digits, `spanId` 16 hex digits, both non-zero).
+A golden keeps the OTLP/JSON structure, so the core turns it back into an OTLP request by sending it as `POST /v1/traces` with `Content-Type: application/json`, after three changes:
 
-To check usage in the core, send the golden `rag-turn.golden.json` without the span named `ctxflow.usage` (and with the `ctxflow.retrieval.item_*` attributes, as the SDK would send them, or without: the core does not need them), then compare the verdicts the core computes with that span, which stays in the file as the expected value: its attributes `ctxflow.usage.chunk_ids`, `scores` and `used_chunk_ids`, `method` and `threshold` are the reference for the turn.
+1. **Ids.** The goldens share the same ids (`...01` is the first trace of every file). A replayer MUST replace every `traceId` and `spanId` (also `parentSpanId` and the ids in `links`) by fresh random ones, the same value for the same golden id, on every replay, so two replays or two goldens never collide.
+2. **Times.** The goldens have none. A replayer adds them from the tree that `parentSpanId` defines, with a counter `t` that starts at 0 and a fixed instant `T0`: walk the spans depth first, the children of a span in file order; on entering a span set `startTimeUnixNano = T0 + t ms` and add 1 to `t`; on leaving it (after its children) set `endTimeUnixNano = T0 + t ms` and add 1 to `t`. Times are decimal strings. A parent so encloses its children, and siblings do not overlap: a later sibling starts and ends later, so the span with the latest end among the siblings is the last in file order, as in the run that made the golden (the usage scorers pick the root and the answer by the latest end). The numbering counts the spans that are sent, so removing the `ctxflow.usage` span (below) before numbering changes nothing for the others.
+3. **The usage span** (only when the core must compute usage itself): remove the span named `ctxflow.usage` and keep its attributes as the expected value.
+
+To check usage in the core, send `rag-turn.golden.json` without the span named `ctxflow.usage`, then compare the verdicts the core computes with the attributes of that span: `ctxflow.usage.chunk_ids`, `scores` and `used_chunk_ids`, `method` and `threshold`. The `ctxflow.retrieval.item_*` attributes may stay or go: the core does not need them. The resource carries `<distro>` as `telemetry.distro.name`; a replayer MAY keep it.
