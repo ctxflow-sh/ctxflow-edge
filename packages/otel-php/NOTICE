@@ -1,0 +1,6 @@
+ctxflow/otel
+Copyright 2026 ctxflow
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+It includes no third-party code. It depends on the OpenTelemetry PHP SDK and exporter
+(Apache-2.0) and on Guzzle (MIT), installed by Composer.

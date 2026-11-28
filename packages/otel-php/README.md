@@ -1,0 +1,60 @@
+# ctxflow/otel
+
+ctxflow for PHP: a thin OpenTelemetry distribution. It reads the `CTXFLOW_*` variables, declares itself in the resource (`telemetry.distro.name=ctxflow/otel`), puts the conversation and the user on every span, and exports the spans to ctxflow by OTLP/HTTP (protobuf). It does not hash, score or hide data. The behaviour is the SDK specification, `docs/sdk-spec.md` of the ctxflow-edge repository.
+
+Needs PHP 8.2+ and `ext-mbstring`. It needs `open-telemetry/sdk` and `exporter-otlp` 1.3 or later (older versions miss APIs it uses or drop `user.id`); `make test-php-lowest` checks the floors. HTTP goes through Guzzle (any PSR-18 client that `php-http/discovery` finds works). `ext-protobuf` is optional and makes the encoding faster.
+
+## Install
+
+```sh
+composer require ctxflow/otel
+```
+
+In the monorepo, `ctxflow/semconv` (the generated `Ctxflow\Semconv\Semconv` constants, `packages/semconv/generated/php/Semconv.php`) comes from a Composer path repository (`../semconv`, see `composer.json`). When the package is split for Packagist, `ctxflow/semconv` is split with it and the `repositories` entry goes away.
+
+## Use
+
+Point the exporter at the collector or the core with the standard variables (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`), then choose one:
+
+**Zero code.** Set `OTEL_PHP_AUTOLOAD_ENABLED=true` in the environment of the PHP process (with php-fpm, `env[...]` in the pool, or `clear_env = no`). The SDK installs itself when Composer's autoloader loads.
+
+**One line.**
+
+```php
+use Ctxflow\Otel\Ctxflow;
+use function Ctxflow\Otel\conversation;
+
+Ctxflow::init();
+$tracer = \OpenTelemetry\API\Globals::tracerProvider()->getTracer('my-app');
+
+conversation(function () use ($tracer) {
+    $span = $tracer->spanBuilder('chat')->startSpan();
+    // ... call the model ...
+    $span->end();
+}, 'conv-1', userId: 'u1', turn: 0);
+```
+
+`conversation($block, $conversationId, $userId, $sessionId, $turn)` runs the block with the identity in the baggage, so every span started inside carries it, and restores the context on exit. `Conversation::start(...)` returns the scope to `detach()` yourself. Values must be non-empty, trimmed, at most 256 characters; `$turn` is an int (or a string of digits) from 0 to 2^63 - 1. A bad value throws `InvalidArgumentException`.
+
+One request is one process: the spans are batched and sent when the process ends (shutdown function), also in php-fpm. Export errors are logged by the SDK and never thrown.
+
+## Notes
+
+- `OTEL_TRACES_EXPORTER` defaults to `otlp_proto_http` (an alias of `otlp` that the SDK registers), `OTEL_EXPORTER_OTLP_PROTOCOL` to `http/protobuf`, metrics and logs to `none`. A value you set wins.
+- No resource detectors (host, process): the resource is the service, `OTEL_RESOURCE_ATTRIBUTES`, `telemetry.sdk.*` and `telemetry.distro.*`. `OTEL_PHP_DETECTORS` is ignored.
+- A provider you build yourself is not supported yet (PHP providers do not take processors after they are built): use `init()` or the zero-code start. If the app already installed a real global tracer provider, `init()` throws `RuntimeException` and the zero-code start logs one warning and installs nothing (only when the provider exists before the autoloader runs; in the usual order, autoloader first and the app's provider after, ctxflow cannot warn). `OTEL_SDK_DISABLED` and `OTEL_CONFIG_FILE` make `init()` throw.
+- The zero-code start never breaks the app: any failure (for example an invalid `CTXFLOW_*` value) is logged once and ctxflow installs nothing. It also skips what the OpenTelemetry autoloader skips: `OTEL_PHP_EXCLUDED_URLS`, excluded request headers and Composer scripts. `init()` throws on an invalid value.
+- Call `init()` outside any active scope (not inside `conversation()` or a span): the provider is registered in the current OpenTelemetry context and would be lost when that scope ends.
+- Composer plugins: an app that requires `ctxflow/otel` must allow `tbachert/spi` and `php-http/discovery` in `config.allow-plugins` (the OpenTelemetry SDK needs both).
+- Zero code replaces the initializer of the OpenTelemetry autoloader. The automatic root span (`OTEL_PHP_TRANSACTION_SPAN_ENABLED`) is started before ctxflow loads and is not part of the ctxflow pipeline.
+- PHP integers are 64-bit, so `ctxflow.turn` reaches 2^63 - 1 exactly (no JavaScript-style limit).
+
+## Development
+
+```sh
+composer install          # in this directory
+php tests/vectors.php     # tier 1: the vectors of packages/semconv/src/ctxflow_semconv/conformance
+vendor/bin/phpstan analyse && vendor/bin/php-cs-fixer fix --dry-run --diff
+```
+
+Tier 2 (scenarios): `uv run python conformance/harness.py compare php` from the repository root. Apache-2.0.

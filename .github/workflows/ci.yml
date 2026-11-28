@@ -37,7 +37,7 @@ jobs:
       - run: make check
       - run: uv run pytest tests --ignore=tests/test_collector_usage.py
 
-  # Tier 1 (JS vectors) and tier 3: every scenario with every driver in conformance/drivers/*/
+  # Tier 1 (JS and PHP vectors) and tier 3: every scenario with every driver in conformance/drivers/*/
   # against its golden. A new SDK driver is picked up by its driver.json; a difference prints a diff.
   conformance:
     runs-on: ubuntu-latest
@@ -55,7 +55,15 @@ jobs:
           cache: npm
       - run: uv sync --all-packages --locked
       - run: npm ci
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, iconv
+          tools: composer
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist --working-dir=packages/otel-php
       - run: make test-js
+      - run: make test-php
       - run: make conformance-compare
 
   collector:

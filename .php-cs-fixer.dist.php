@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 $finder = PhpCsFixer\Finder::create()
     ->in(__DIR__ . '/packages')
+    ->exclude('otel-php') // has its own config and vendor/
     ->name('*.php');
 
 return (new PhpCsFixer\Config())

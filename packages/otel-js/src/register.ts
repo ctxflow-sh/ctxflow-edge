@@ -1,9 +1,9 @@
 /**
  * Zero-code entry: `node --import @ctxflow/otel/register app.js`. Starts the SDK from the environment and flushes
- * at exit. It never stops the app, except for an invalid `CTXFLOW_*` value (a typo fails at start-up):
- * `OTEL_SDK_DISABLED=true` and a tracer provider that is already registered only run the app without ctxflow.
+ * at exit. It never stops the app: any error from `init()` (an invalid `CTXFLOW_*` value, a tracer provider that
+ * is already registered) logs one warning and the app runs without ctxflow. `OTEL_SDK_DISABLED=true` does nothing.
  */
-import { ProviderConflictError, init, shutdown } from "./init.js";
+import { init, shutdown } from "./init.js";
 
 function flush(): Promise<void> {
   return shutdown().catch((error: unknown) => {
@@ -25,7 +25,7 @@ if ((process.env["OTEL_SDK_DISABLED"] ?? "").trim().toLowerCase() !== "true") {
       });
     }
   } catch (error) {
-    if (!(error instanceof ProviderConflictError)) throw error;
-    console.warn(`ctxflow: not started, the app runs without ctxflow. ${error.message}`);
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`ctxflow: not started, the app runs without ctxflow. ${message}`);
   }
 }
