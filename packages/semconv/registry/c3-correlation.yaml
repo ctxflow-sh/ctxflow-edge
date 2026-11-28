@@ -20,6 +20,10 @@ attributes:
     key: ctxflow.turn
     type: int
     brief: Index of the turn in the conversation.
+  - name: RESOURCE_SEMCONV_VERSION
+    key: ctxflow.semconv.version
+    type: string
+    brief: Resource attribute. The SEMCONV_VERSION of the contract the SDK was built with.
   - name: TOOL_NAME
     key: tool.name
     type: string

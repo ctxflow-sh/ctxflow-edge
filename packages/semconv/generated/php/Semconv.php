@@ -82,6 +82,9 @@ final class Semconv
     /** Index of the turn in the conversation. */
     public const TURN = 'ctxflow.turn';
 
+    /** Resource attribute. The SEMCONV_VERSION of the contract the SDK was built with. */
+    public const RESOURCE_SEMCONV_VERSION = 'ctxflow.semconv.version';
+
     /** Name of the tool called. */
     public const TOOL_NAME = 'tool.name';
 
@@ -1053,6 +1056,7 @@ final class Semconv
         'ctxflow.retrieval.item_hashes',
         'ctxflow.retrieval.item_verifiable',
         'ctxflow.retrieval.tool',
+        'ctxflow.semconv.version',
         'ctxflow.source_hash',
         'ctxflow.source_id',
         'ctxflow.source_version',

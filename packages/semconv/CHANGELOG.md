@@ -6,6 +6,7 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ### Added
 
+- `RESOURCE_SEMCONV_VERSION` (`ctxflow.semconv.version`), the resource attribute every SDK writes with the contract version (`SEMCONV_VERSION`; in Python the version of this package).
 - Conformance vectors for the SDKs: `config.json` (`CTXFLOW_*` environment to config or the invalid variable, and the `OTEL_*` exporter defaults) and `identity.json` (baggage to span attributes and warnings; `conversation()` arguments to baggage or error). Generated from the Python SDK by `tools/usage_vectors_gen.py`.
 - `config.json` cases for `CTXFLOW_USAGE_THRESHOLD` with non-ASCII digits (Arabic-Indic, full-width, mixed, in the exponent): Python `float()` reads every Unicode Nd digit, and the spec now states the grammar.
 - `identity.json`: cases whose valid turn needs more than 53 bits carry `int64_only: true` (an SDK without int64 attributes expects the drop and the warning, or skips them).

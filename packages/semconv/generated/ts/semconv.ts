@@ -76,6 +76,9 @@ export const USER_ID = "user.id";
 /** Index of the turn in the conversation. */
 export const TURN = "ctxflow.turn";
 
+/** Resource attribute. The SEMCONV_VERSION of the contract the SDK was built with. */
+export const RESOURCE_SEMCONV_VERSION = "ctxflow.semconv.version";
+
 /** Name of the tool called. */
 export const TOOL_NAME = "tool.name";
 
@@ -640,6 +643,7 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.retrieval.item_hashes",
   "ctxflow.retrieval.item_verifiable",
   "ctxflow.retrieval.tool",
+  "ctxflow.semconv.version",
   "ctxflow.source_hash",
   "ctxflow.source_id",
   "ctxflow.source_version",

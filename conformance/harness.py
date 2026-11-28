@@ -136,9 +136,7 @@ class OtlpStub:
 # --- normalization -----------------------------------------------------------------------------
 
 # Dropped from the resource: the version of the SDK and the random id of the process.
-_DROPPED_RESOURCE: Final = frozenset(
-    {"telemetry.distro.version", "ctxflow.semconv.version", "service.instance.id"}
-)
+_DROPPED_RESOURCE: Final = frozenset({"telemetry.distro.version", "service.instance.id"})
 _SPAN_FIELDS: Final = (
     "traceId",
     "spanId",
