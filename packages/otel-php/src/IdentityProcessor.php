@@ -42,29 +42,32 @@ final class IdentityProcessor implements SpanProcessorInterface
     {
         $baggage = Baggage::fromContext($parentContext);
         foreach ([Semconv::SESSION_ID, Semconv::GEN_AI_CONVERSATION_ID, Semconv::USER_ID] as $key) {
-            $text = self::scalar($baggage->getValue($key));
+            $text = $baggage->getValue($key);
             if ($text === null) {
                 continue;
             }
-            if (Text::length($text) > self::MAX_LENGTH) {
+            if (!is_string($text)) {
+                $this->warnOnce($key, self::describe($text), 'not a string');
+            } elseif (Text::length($text) > self::MAX_LENGTH) {
                 $this->warnOnce($key, $text, 'longer than ' . self::MAX_LENGTH . ' characters');
             } else {
                 $span->setAttribute($key, $text);
             }
         }
-        $text = self::scalar($baggage->getValue(Semconv::TURN));
-        if ($text !== null) {
-            if (self::isTurnString($text)) {
+        $raw = $baggage->getValue(Semconv::TURN);
+        if ($raw !== null) {
+            $text = is_int($raw) ? (string) $raw : $raw; // a real int is fine; a bool or a float is not
+            if (is_string($text) && self::isTurnString($text)) {
                 $span->setAttribute(Semconv::TURN, (int) $text);
             } else {
-                $this->warnOnce(Semconv::TURN, $text, 'not an integer in [0, 2**63-1]');
+                $this->warnOnce(Semconv::TURN, self::describe($raw), 'not an integer in [0, 2**63-1]');
             }
         }
     }
 
-    private static function scalar(mixed $value): ?string
+    private static function describe(mixed $value): string
     {
-        return is_scalar($value) ? (string) $value : null;
+        return is_scalar($value) ? var_export($value, true) : get_debug_type($value);
     }
 
     private function warnOnce(string $key, string $value, string $reason): void

@@ -23,19 +23,41 @@ const OI_KIND = 'openinference.span.kind';
 const CLOCK_STEP_US = 2000;
 
 /**
- * @param array<string, mixed> $step
- * @return array<string, mixed>
+ * A scenario is data: narrow a decoded JSON value, and fail loudly on a wrong shape.
+ *
+ * @return array<mixed>
+ */
+function arr(mixed $value): array
+{
+    return is_array($value) ? $value : throw new InvalidArgumentException('scenario: expected an object or list');
+}
+
+function text(mixed $value): string
+{
+    return is_string($value) ? $value : throw new InvalidArgumentException('scenario: expected a string');
+}
+
+/** @param array<mixed> $step */
+function optionalText(array $step, string $key): ?string
+{
+    return isset($step[$key]) ? text($step[$key]) : null;
+}
+
+/**
+ * @param array<mixed> $step
+ * @return array<non-empty-string, mixed>
  */
 function retrievalAttributes(array $step): array
 {
     $attributes = [OI_KIND => 'RETRIEVER'];
     if (isset($step['query'])) {
-        $attributes['input.value'] = $step['query'];
+        $attributes['input.value'] = text($step['query']);
     }
-    foreach ($step['documents'] as $i => $doc) {
+    foreach (arr($step['documents']) as $i => $doc) {
+        $doc = arr($doc);
         $prefix = "retrieval.documents.$i.document";
-        $attributes["$prefix.id"] = $doc['id'];
-        $attributes["$prefix.content"] = $doc['text'];
+        $attributes["$prefix.id"] = text($doc['id']);
+        $attributes["$prefix.content"] = text($doc['text']);
         if (isset($doc['score'])) {
             $attributes["$prefix.score"] = $doc['score'];
         }
@@ -45,69 +67,77 @@ function retrievalAttributes(array $step): array
 }
 
 /**
- * @param array<string, mixed> $step
- * @return array<string, mixed>
+ * @param array<mixed> $step
+ * @return array<non-empty-string, mixed>
  */
 function llmAttributes(array $step): array
 {
     $attributes = [
         OI_KIND => 'LLM',
         'llm.output_messages.0.message.role' => 'assistant',
-        'llm.output_messages.0.message.content' => $step['output'],
+        'llm.output_messages.0.message.content' => text($step['output']),
     ];
     if (isset($step['model'])) {
-        $attributes['llm.model_name'] = $step['model'];
+        $attributes['llm.model_name'] = text($step['model']);
     }
     if (isset($step['prompt'])) {
-        $attributes['input.value'] = $step['prompt'];
+        $attributes['input.value'] = text($step['prompt']);
     }
 
     return $attributes;
 }
 
-/** @param list<array<string, mixed>> $steps */
+/** @param array<mixed> $steps */
 function runSteps(TracerInterface $tracer, array $steps): void
 {
     foreach ($steps as $step) {
-        runStep($tracer, $step);
+        runStep($tracer, arr($step));
     }
 }
 
-/** @param array<string, mixed> $step */
+/** @param array<mixed> $step */
 function runStep(TracerInterface $tracer, array $step): void
 {
-    $op = $step['op'];
+    $op = text($step['op']);
     if ($op === 'conversation') {
         conversation(
-            static fn() => runSteps($tracer, $step['steps']),
-            $step['id'],
-            $step['user_id'] ?? null,
-            $step['session_id'] ?? null,
+            static fn() => runSteps($tracer, arr($step['steps'])),
+            text($step['id']),
+            optionalText($step, 'user_id'),
+            optionalText($step, 'session_id'),
             $step['turn'] ?? null,
         );
 
         return;
     }
     $attributes = match ($op) {
-        'span' => $step['attributes'] ?? [],
+        'span' => arr($step['attributes'] ?? []),
         'retrieval' => retrievalAttributes($step),
         'llm' => llmAttributes($step),
         default => throw new InvalidArgumentException("unknown step '$op'"),
     };
-    $defaultName = ['retrieval' => 'retrieve', 'llm' => 'generate'][$op] ?? '';
+    $name = optionalText($step, 'name') ?? ['retrieval' => 'retrieve', 'llm' => 'generate'][$op] ?? '';
+    if ($name === '') {
+        throw new InvalidArgumentException('scenario: a span needs a name');
+    }
     usleep(CLOCK_STEP_US);
-    $span = $tracer->spanBuilder($step['name'] ?? $defaultName)->startSpan();
-    $span->setAttributes($attributes);
+    $span = $tracer->spanBuilder($name)->startSpan();
+    foreach ($attributes as $key => $value) {
+        if ($key === '' || !(is_scalar($value) || is_array($value))) {
+            throw new InvalidArgumentException('scenario: bad attribute');
+        }
+        $span->setAttribute((string) $key, $value);
+    }
     $scope = $span->activate();
     try {
-        runSteps($tracer, $step['steps'] ?? []);
+        runSteps($tracer, arr($step['steps'] ?? []));
     } finally {
         $scope->detach();
         $span->end();
     }
 }
 
-$scenario = json_decode((string) file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);
+$scenario = arr(json_decode((string) file_get_contents($argv[1] ?? ''), true, 512, JSON_THROW_ON_ERROR));
 $provider = Ctxflow::init();
-runSteps(Globals::tracerProvider()->getTracer('ctxflow-conformance'), $scenario['steps']);
+runSteps(Globals::tracerProvider()->getTracer('ctxflow-conformance'), arr($scenario['steps']));
 $provider->shutdown();

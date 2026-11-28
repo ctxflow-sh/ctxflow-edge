@@ -1,4 +1,4 @@
-.PHONY: test-php build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check check validate-spike collector collector-test collector-validate collector-run quality quality-ci quality-update
+.PHONY: test-php test-php-lowest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check check validate-spike collector collector-test collector-validate collector-run quality quality-ci quality-update
 
 install: install-js install-php
 	uv sync --all-packages
@@ -74,6 +74,14 @@ test-php:
 	cd packages/otel-php && composer install --no-interaction --quiet
 	php packages/otel-php/tests/vectors.php
 	uv run python conformance/harness.py compare php
+
+# The same PHP checks against the lowest versions that composer.json allows (the floors must be true).
+# It rewrites vendor/ and then restores the locked versions; composer.lock is put back untouched.
+test-php-lowest:
+	cd packages/otel-php && cp composer.lock composer.lock.bak && \
+		{ composer update --prefer-lowest --no-interaction --quiet && php tests/vectors.php && \
+		vendor/bin/phpstan analyse --no-progress && cd ../.. && uv run python conformance/harness.py compare php; }; \
+		status=$$?; cd $(CURDIR)/packages/otel-php && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet; exit $$status
 
 # Collector version: change together in this file, collector/builder-config.yaml
 # (every gomod; dist.version is the ctxflow distribution version, not the OCB one) and the OCB_VERSION ARG in collector/Dockerfile.

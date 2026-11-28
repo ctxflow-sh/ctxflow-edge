@@ -99,9 +99,15 @@ $logger = new class extends AbstractLogger {
         return $lines;
     }
 
-    public function log($level, string|\Stringable $message, array $context = []): void
+    /**
+     * Untyped parameters: valid for psr/log 1 and 3.
+     *
+     * @param mixed $message
+     * @param array<mixed> $context
+     */
+    public function log($level, $message, array $context = []): void
     {
-        $this->lines[] = (string) $message;
+        $this->lines[] = is_string($message) || $message instanceof \Stringable ? (string) $message : '';
     }
 };
 LoggerHolder::set($logger);

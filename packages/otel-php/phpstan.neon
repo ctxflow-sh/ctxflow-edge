@@ -4,3 +4,7 @@ parameters:
     paths:
         - src
         - tests
+        - ../../conformance/drivers/php
+        - ../../examples/php
+    excludePaths:
+        - ../../examples/php/vendor
