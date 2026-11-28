@@ -9,7 +9,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable
-from importlib.metadata import version
+from importlib.metadata import EntryPoint, version
 from typing import Final
 
 from opentelemetry import trace
@@ -21,6 +21,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from ctxflow_otel.config import Config, ignored_custody_variables
 from ctxflow_otel.export import ItemIdentityExporter
 from ctxflow_otel.identity import IdentityProcessor
+from ctxflow_otel.mcp import instrument_mcp, native_propagation
 from ctxflow_otel.usage.processor import UsageProcessor
 
 __all__ = [
@@ -117,6 +118,8 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
                 "your own TracerProvider and call ctxflow_otel.attach(provider)."
             )
         apply_env_defaults()
+        if native_propagation():
+            instrument_mcp()  # the MCP SDK propagates; this adds the baggage (see ctxflow_otel.mcp)
         explicit = kwargs.pop("ctxflow_config", None)  # passed by `configure_sdk`
         if explicit is not None and not isinstance(explicit, Config):
             raise TypeError(f"ctxflow_config must be a Config, got {type(explicit).__name__}")
@@ -149,6 +152,13 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
 
 class CtxflowDistro(BaseDistro):
     """Distro: exporter defaults for `opentelemetry-instrument` (the configurator does the rest)."""
+
+    def load_instrumentor(self, entry_point: EntryPoint, **kwargs: object) -> None:
+        """Skip the openinference MCP instrumentation when the SDK propagates natively (2.x)."""
+        if entry_point.name == "mcp" and native_propagation():
+            _log.debug("MCP SDK 2.x propagates natively: not loading %s", entry_point.value)
+            return
+        super().load_instrumentor(entry_point, **kwargs)
 
     def _configure(self, **kwargs: object) -> None:
         apply_env_defaults()

@@ -17,11 +17,8 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
-from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
-from mcp import ClientSession, StdioServerParameters
-from mcp.client import stdio, streamable_http
-from mcp.shared.message import SessionMessage
-from mcp.types import TextContent
+from mcp import Client, StdioServerParameters
+from mcp_types import TextContent
 from opentelemetry import baggage, context
 from turn import run_turn
 
@@ -50,24 +47,16 @@ def baggage_identity(conversation_id: str) -> Iterator[None]:
         context.detach(token)
 
 
-async def run_session(
-    read: MemoryObjectReceiveStream[SessionMessage | Exception],
-    write: MemoryObjectSendStream[SessionMessage],
-) -> str:
-    """Open a session over the given streams and run one turn."""
-    async with ClientSession(read, write) as session:
-        await session.initialize()
+async def run_session(server: StdioServerParameters | str) -> str:
+    """Connect to the server (stdio parameters or a streamable HTTP URL) and run one turn."""
+    async with Client(server) as client:
 
         async def call_tool(query: str) -> str:
-            result = await session.call_tool("lookup", {"query": query})
+            result = await client.call_tool("lookup", {"query": query})
             block = result.content[0]
             return block.text if isinstance(block, TextContent) else ""
 
         return await run_turn(call_tool)
-
-
-# Access the transports as module attributes (not `from ... import stdio_client`): the
-# instrumentation replaces them in their module, so a name imported before init is stale.
 
 
 async def run(
@@ -84,11 +73,9 @@ async def run(
                 args=[str(server), "--init"] if use_init else [sys.executable, str(server)],
                 env=child_env("agent-mcp-server"),
             )
-            async with stdio.stdio_client(params) as (read, write):
-                print(await run_session(read, write))
+            print(await run_session(params))
         else:
-            async with streamable_http.streamablehttp_client(url) as (read, write, _):
-                print(await run_session(read, write))
+            print(await run_session(url))
 
 
 def main() -> None:

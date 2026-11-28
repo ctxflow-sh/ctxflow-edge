@@ -61,7 +61,7 @@ Adds identity (from baggage), usage analytics and the read-side item identity to
 The step-by-step guide with a copy-paste agent is [docs/quickstart.md](docs/quickstart.md). Summary:
 
 ```sh
-pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP
+pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP (mcp 1.x and 2.x)
 export OTEL_SERVICE_NAME=my-agent
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # a ctxflow collector, or ctxflow-core's OTLP endpoint
 ```
@@ -116,12 +116,12 @@ String values longer than 256 characters are skipped with one warning. Trust bou
 
 ### Example and measured overhead
 
-In the repository (not in the packages or images), `examples/agent-mcp/` has an agent and an MCP server at the 0-line and 2-line levels, `run_check.py` (identity and content, 8 scenarios: SDK alone, collector; stdio and HTTP) and `bench.py` (per-turn overhead). Per-turn overhead of `ctxflow_otel.init()` on a 5-span turn with a fake LLM (i7-12650H, Python 3.12, 600 turns per mode):
+In the repository (not in the packages or images), `examples/agent-mcp/` has an agent and an MCP server at the 0-line and 2-line levels, `run_check.py` (identity and content, 8 scenarios: SDK alone, collector; stdio and HTTP) and `bench.py` (per-turn overhead). Per-turn overhead of `ctxflow_otel.init()` on a 9-span turn (5 turn spans and 4 spans of the mcp 2.x SDK) with a fake LLM (i7-12650H, Python 3.12, 600 turns per mode):
 
 | metric | no OTel | ctxflow | delta |
 |---|---|---|---|
-| p50 | 3.074 ms | 3.395 ms | +0.321 ms (+10.4 %) |
-| p95 | 4.616 ms | 4.845 ms | +0.230 ms (+5.0 %) |
+| p50 | 0.463 ms | 1.114 ms | +0.651 ms (+140.7 %) |
+| p95 | 0.913 ms | 1.918 ms | +1.005 ms (+110.1 %) |
 
 Details, the check table and limits are in `examples/agent-mcp/RESULTS.md` (repository only).
 
@@ -136,9 +136,14 @@ with conversation("conv-42", user_id="u1", session_id="s1", turn=3):  # also `as
 
 `conversation()` validates its values (non-empty, trimmed, at most 256 characters, `turn` an int64 >= 0) and can be shared between concurrent tasks.
 
-Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `params._meta` (stdio and streamable HTTP), through `openinference-instrumentation-mcp`. `ctxflow-instrument` and `init()` enable it (`ctxflow_otel.mcp.instrument_mcp()`); `attach()` does not, so call `instrument_mcp()` yourself if you own the provider. Needs `baggage` in `OTEL_PROPAGATORS` (the default; the configurator warns otherwise). The instrumentation creates no spans: the server needs its own (see `examples/agent-mcp/`).
+Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `params._meta` (stdio and streamable HTTP), with the MCP Python SDK 1.24 or later, 1.x or 2.x (`mcp>=1.24,<3`). `ctxflow-instrument` and `init()` enable it (`ctxflow_otel.mcp.instrument_mcp()`); `attach()` does not, so call `instrument_mcp()` yourself if you own the provider. Needs `baggage` in `OTEL_PROPAGATORS` (the default; the configurator warns otherwise). Trace context and baggage travel exactly once with either major version:
 
-- With `init()`, call the MCP client transports as module attributes (`from mcp.client import stdio; stdio.stdio_client(...)`) or call `init()` before importing them: the instrumentation replaces the function in its module, so `from mcp.client.stdio import stdio_client` done earlier keeps the uninstrumented one and the client sends no context. The same goes for servers: FastMCP binds `stdio_server` when it is imported, so with `init()` import `mcp.server.fastmcp` after calling it. `ctxflow-instrument` has no such limit (it instruments before the app starts).
+- **mcp 2.x** propagates trace context natively (`params._meta`, W3C `traceparent` through the global propagator) and creates its own spans: a client span `MCP send <method>` and a server span per request, parent and child. The server keeps the incoming context only as the span's parent, so the handler would lose the baggage (and with it the conversation identity). `instrument_mcp()` detects native propagation (`ctxflow_otel.mcp.native_propagation()`, by feature, not by version) and, instead of `openinference-instrumentation-mcp` (which would inject a second time), adds a small middleware, to every server connection, that attaches the incoming baggage. There is no import-order rule. Do not call `MCPInstrumentor().instrument()` yourself.
+- **mcp 1.x** does not propagate: `openinference-instrumentation-mcp` does, and it creates no spans, so the server needs its own (see `examples/agent-mcp/`).
+
+The notes about transports below are for mcp 1.x. With mcp 1.24-1.30 use `streamable_http_client`: the deprecated `streamablehttp_client` is not instrumented.
+
+- With mcp 1.x and `init()`, call the MCP client transports as module attributes (`from mcp.client import stdio; stdio.stdio_client(...)`) or call `init()` before importing them: the instrumentation replaces the function in its module, so `from mcp.client.stdio import stdio_client` done earlier keeps the uninstrumented one and the client sends no context. The same goes for servers: FastMCP binds `stdio_server` when it is imported, so with `init()` import `mcp.server.fastmcp` after calling it. `ctxflow-instrument` has no such limit (it instruments before the app starts).
 - Baggage, `user.id` included, travels in `_meta` to every MCP server you call, third-party ones too. Do not put in `conversation()` what those servers must not see.
 - Stdio servers get a minimal environment from the MCP SDK. `ctxflow_otel.mcp.child_env("my-server")` builds one that forwards `OTEL_*` and `CTXFLOW_*` (secrets included: only for trusted servers). The SDK closes the server's stdin, waits 2 s and then sends SIGTERM, so for stdio servers set `OTEL_EXPORTER_OTLP_TIMEOUT` below 2000 and a low `OTEL_BSP_SCHEDULE_DELAY` (`child_env` defaults to 1500 and 200) or the last spans are lost.
 
@@ -198,15 +203,15 @@ docker build -f collector/Dockerfile -t ghcr.io/oscarrollo/ctxflow-collector:0.2
 
 ### Compatibility and releases
 
-Tested on 2026-11-21: install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, and `ctxflow_otel.init()`. Every row had the `[mcp]` extra installed; versions are the ones the resolver picked, except the last row, which pins every minimum.
+Tested on 2026-11-27: install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, and `ctxflow_otel.init()`. The matrix checks the install, not the propagation: MCP propagation is checked by `examples/agent-mcp/run_check.py` (repository only). Every row had the `[mcp]` extra installed; versions are the ones the resolver picked, except the last row, which pins every minimum.
 
 | Python | opentelemetry-sdk | opentelemetry-instrumentation | mcp | openinference-instrumentation-mcp | Result |
 |---|---|---|---|---|---|
-| 3.12 | 1.40.0 | 0.61b0 | 1.30.0 | 1.3.3 | pass |
-| 3.12 | 1.45.2 | 0.66b2 | 1.30.0 | 1.3.3 | pass |
-| 3.13 | 1.40.0 | 0.61b0 | 1.30.0 | 1.3.3 | pass |
-| 3.13 | 1.45.2 | 0.66b2 | 1.30.0 | 1.3.3 | pass |
-| 3.13 | 1.40.0 | 0.61b0 | 1.9.0 | 1.3.0 | pass (all minimums) |
+| 3.12 | 1.40.0 | 0.61b0 | 2.3.0 | 2.1.8 | pass |
+| 3.12 | 1.45.2 | 0.66b2 | 2.3.0 | 2.1.8 | pass |
+| 3.13 | 1.40.0 | 0.61b0 | 2.3.0 | 2.1.8 | pass |
+| 3.13 | 1.45.2 | 0.66b2 | 2.3.0 | 2.1.8 | pass |
+| 3.13 | 1.40.0 | 0.61b0 | 1.24.0 | 2.0.0 | pass (all minimums) |
 
 Ingestion extras, tested on 2026-11-22 the same way (built wheels, clean `uv` venv, `ctxflow_otel.init()`, then the `examples/ingest` scenario (repository only): v1, v1 again, v2, v3, in default and deterministic id mode, with the `ctxflow_semconv` and `ctxflow-otel` 0.2.0 wheels; `opentelemetry-sdk` 1.45.2, `opentelemetry-instrumentation` 0.66b2). Pass means: C1 (`source_id` and `source_version`) on 100 % of the chunks, 100 % of the re-ingested chunks keep their id in deterministic mode, no content in any span (content check) and no ingest span from another tracer.
 

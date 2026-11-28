@@ -7,7 +7,7 @@ ctxflow OpenTelemetry distribution for Python: identity from baggage, usage anal
 Requires Python 3.12 or later.
 
 ```sh
-pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP
+pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP (mcp 1.x and 2.x)
 export OTEL_SERVICE_NAME=my-agent
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # a ctxflow collector, or ctxflow-core's OTLP endpoint
 ```

@@ -19,9 +19,8 @@ import ctxflow_otel
 import ctxflow_semconv as sc
 from corpus import retrieval_span
 from ctxflow_otel.mcp import child_env
-from mcp import ClientSession, StdioServerParameters
-from mcp.client import stdio
-from mcp.types import TextContent
+from mcp import Client, StdioServerParameters
+from mcp_types import TextContent
 from opentelemetry import trace
 
 QUESTION = "What is the refund policy and how long does shipping take?"
@@ -73,8 +72,7 @@ async def run_mcp() -> str:
         args=[str(server)],
         env={**child_env("usage-rag-server"), "PYTHONPATH": str(server.parent)},
     )
-    async with stdio.stdio_client(params) as (read, write), ClientSession(read, write) as session:
-        await session.initialize()
+    async with Client(params) as session:
 
         async def search(query: str) -> str:
             result = await session.call_tool("search", {"query": query})
