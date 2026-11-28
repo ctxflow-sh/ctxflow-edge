@@ -1,0 +1,52 @@
+{
+  "$schema": "schema.json",
+  "name": "rag-turn",
+  "description": "One RAG turn: an agent.turn span with a retrieval of three documents and an LLM answer that quotes the first. Text is on, so the Python SDK adds its ctxflow.usage span (document 1 used, the others not).",
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-rag"
+  },
+  "steps": [
+    {
+      "op": "conversation",
+      "id": "conv-rag-1",
+      "user_id": "user-42",
+      "turn": 0,
+      "steps": [
+        {
+          "op": "span",
+          "name": "agent.turn",
+          "attributes": { "openinference.span.kind": "AGENT" },
+          "steps": [
+            {
+              "op": "retrieval",
+              "query": "How long is the warranty on the Aurora kettle?",
+              "documents": [
+                {
+                  "id": "doc-warranty",
+                  "text": "The Aurora kettle comes with a two year limited warranty that covers the heating element and the base.",
+                  "score": 0.91
+                },
+                {
+                  "id": "doc-descale",
+                  "text": "To descale the kettle fill it with water and white vinegar, boil it once and rinse it twice.",
+                  "score": 0.62
+                },
+                {
+                  "id": "doc-returns",
+                  "text": "Unused products can be returned within thirty days with the original receipt for a full refund.",
+                  "score": 0.44
+                }
+              ]
+            },
+            {
+              "op": "llm",
+              "model": "conformance-model",
+              "prompt": "Answer using the documents. Question: How long is the warranty on the Aurora kettle?",
+              "output": "The Aurora kettle comes with a two year limited warranty that covers the heating element and the base."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
