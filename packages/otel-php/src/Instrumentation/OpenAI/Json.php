@@ -32,7 +32,9 @@ final class Json
     /** Stable text for a span attribute (no escaping of Unicode or slashes). */
     public static function encode(mixed $value): string
     {
-        return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR) ?: '[]';
+        $text = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
+
+        return $text === false ? '[]' : $text;
     }
 
     /** @return array<mixed> */
