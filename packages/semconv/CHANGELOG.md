@@ -12,6 +12,7 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 - `identity.json`: cases whose valid turn needs more than 53 bits carry `int64_only: true` (an SDK without int64 attributes expects the drop and the warning, or skips them).
 - PHP constants: `generated/php/Semconv.php`, one `final class Ctxflow\Semconv\Semconv` with the constants, the dialect maps and `contentKind()` / `isContentKey()`.
 - npm package `@ctxflow/semconv` (`packages/semconv-js`), built from `generated/ts/semconv.ts`. Not published yet.
+- `composer.json` (`ctxflow/semconv`) so the generated PHP class installs with Composer (classmap of `generated/php/`). The PHP SDK `ctxflow/otel` uses it through a path repository; the Packagist split is a release task.
 
 ## [0.2.0] - 2026-11-26
 
