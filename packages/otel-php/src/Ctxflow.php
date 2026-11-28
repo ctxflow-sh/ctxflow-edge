@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ctxflow\Otel;
 
 use Composer\InstalledVersions;
+use Ctxflow\Semconv\Semconv;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\API\Globals;
@@ -152,6 +153,7 @@ final class Ctxflow
 
         return $base->merge(ResourceInfo::create(Attributes::create([
             'telemetry.distro.name' => self::DISTRO_NAME,
+            Semconv::RESOURCE_SEMCONV_VERSION => Semconv::SEMCONV_VERSION,
             'telemetry.distro.version' => InstalledVersions::getPrettyVersion(self::DISTRO_NAME) ?? 'unknown',
         ])));
     }
