@@ -1,0 +1,9 @@
+# Changelog
+
+All notable changes to `ctxflow/otel`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- First version of the PHP SDK, to the SDK specification (`docs/sdk-spec.md`): `Config::fromEnv()` (the four `CTXFLOW_*` variables, Unicode trim and digits), `Ctxflow::init()`, `conversation()` and `Conversation::start()`, the identity span processor (baggage to span attributes), `telemetry.distro.*` in the resource (no resource detectors), OTLP/HTTP protobuf export in batches that is flushed when the process ends, and zero-code start with `OTEL_PHP_AUTOLOAD_ENABLED=true`. No usage scoring, no read-side item identity (the core computes them). `ctxflow/semconv` is the generated `Semconv` class.

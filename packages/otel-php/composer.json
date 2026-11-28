@@ -1,0 +1,47 @@
+{
+    "name": "ctxflow/otel",
+    "description": "ctxflow for PHP: OpenTelemetry distribution that puts the conversation and the user on every span and exports them to ctxflow.",
+    "type": "library",
+    "license": "Apache-2.0",
+    "homepage": "https://ctxflow.sh",
+    "keywords": ["opentelemetry", "tracing", "llm", "ctxflow"],
+    "require": {
+        "php": ">=8.2",
+        "ext-mbstring": "*",
+        "ctxflow/semconv": "^0.2",
+        "guzzlehttp/guzzle": "^7.8",
+        "open-telemetry/exporter-otlp": "^1.0",
+        "open-telemetry/sdk": "^1.0"
+    },
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.95",
+        "phpstan/phpstan": "^2.1"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../semconv",
+            "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.2.0"}}
+        }
+    ],
+    "autoload": {
+        "psr-4": {
+            "Ctxflow\\Otel\\": "src/"
+        },
+        "files": ["src/autoload.php"]
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "php-http/discovery": true
+        },
+        "platform": {
+            "php": "8.2.0"
+        }
+    },
+    "suggest": {
+        "ext-protobuf": "Faster OTLP encoding than the pure PHP protobuf library"
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

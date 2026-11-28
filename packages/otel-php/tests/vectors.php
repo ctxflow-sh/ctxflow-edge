@@ -1,0 +1,166 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Tier 1: runs the language-neutral vectors `config.json` and `identity.json` against the SDK.
+ * Usage: `php tests/vectors.php`. Exits with 1 and lists the failed cases when any case fails.
+ */
+
+namespace Ctxflow\Otel\Tests;
+
+use Ctxflow\Otel\Config;
+use Ctxflow\Otel\Conversation;
+use Ctxflow\Otel\IdentityProcessor;
+use InvalidArgumentException;
+use OpenTelemetry\API\Baggage\Baggage;
+use OpenTelemetry\API\Baggage\Entry;
+use OpenTelemetry\API\LoggerHolder;
+use OpenTelemetry\Context\Context;
+use OpenTelemetry\SDK\Trace\SpanDataInterface;
+use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
+use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
+use OpenTelemetry\SDK\Trace\TracerProvider;
+use Psr\Log\AbstractLogger;
+use RuntimeException;
+
+require __DIR__ . '/../vendor/autoload.php';
+
+/**
+ * Narrow a decoded JSON value to an object (or list): the vectors are data, so a wrong shape is a failure.
+ *
+ * @return array<mixed>
+ */
+function obj(mixed $value): array
+{
+    return is_array($value) ? $value : throw new RuntimeException('vector: expected an object or list');
+}
+
+function str(mixed $value): string
+{
+    return is_string($value) ? $value : throw new RuntimeException('vector: expected a string');
+}
+
+/** @return array<mixed> */
+function vectors(string $name): array
+{
+    $text = file_get_contents(__DIR__ . "/../../semconv/src/ctxflow_semconv/conformance/$name.json");
+
+    return obj(json_decode((string) $text, true, 512, JSON_BIGINT_AS_STRING | JSON_THROW_ON_ERROR));
+}
+
+/** Snake case argument name to the camel case name the SDK uses in its messages. */
+function camel(string $name): string
+{
+    return lcfirst(str_replace('_', '', ucwords($name, '_')));
+}
+
+$failures = [];
+$check = static function (string $case, mixed $expected, mixed $actual) use (&$failures): void {
+    if ($expected !== $actual) {
+        $failures[] = "$case: expected " . json_encode($expected) . ', got ' . json_encode($actual);
+    }
+};
+$run = 0;
+
+$config = vectors('config');
+$check('otel_env_defaults', $config['otel_env_defaults'], Config::OTEL_ENV_DEFAULTS);
+foreach (obj($config['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $env = [];
+    foreach (obj($case['env']) as $name => $value) {
+        $env[(string) $name] = str($value);
+    }
+    try {
+        $c = Config::fromEnv($env);
+        $actual = ['config' => [
+            'deterministic_ids' => $c->deterministicIds,
+            'usage' => $c->usage,
+            'usage_threshold' => $c->usageThreshold,
+            'usage_retrieval_tools' => $c->usageRetrievalTools,
+        ]];
+    } catch (InvalidArgumentException $e) {
+        $actual = ['error' => explode('=', $e->getMessage())[0]];
+    }
+    $check('config: ' . str($case['name']), $case['expected'], $actual);
+}
+
+/** Collects the warnings of the SDK log (PSR-3). */
+$logger = new class extends AbstractLogger {
+    /** @var list<string> */
+    private array $lines = [];
+
+    /** @return list<string> The lines logged since the last call. */
+    public function drain(): array
+    {
+        [$lines, $this->lines] = [$this->lines, []];
+
+        return $lines;
+    }
+
+    public function log($level, string|\Stringable $message, array $context = []): void
+    {
+        $this->lines[] = (string) $message;
+    }
+};
+LoggerHolder::set($logger);
+
+$identity = vectors('identity');
+foreach (obj($identity['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $logger->drain();
+    $exporter = new InMemoryExporter();
+    $provider = new TracerProvider([new IdentityProcessor(), new SimpleSpanProcessor($exporter)]);
+    $builder = Baggage::getEmpty()->toBuilder();
+    foreach (obj($case['baggage']) as $key => $value) {
+        $builder->set((string) $key, $value);
+    }
+    $parent = $builder->build()->storeInContext(Context::getRoot());
+    $provider->getTracer('vectors')->spanBuilder('s')->setParent($parent)->startSpan()->end();
+    $span = $exporter->getSpans()[0] ?? null;
+    $attributes = $span instanceof SpanDataInterface ? $span->getAttributes()->toArray() : ['no span' => true];
+    ksort($attributes);
+    $warnings = [];
+    foreach ($logger->drain() as $line) {
+        if (preg_match('/^Ignoring baggage (\S+)=/', $line, $m) === 1) {
+            $warnings[] = $m[1];
+        }
+    }
+    $check('identity: ' . str($case['name']), $case['expected'], ['attributes' => $attributes, 'warnings' => $warnings]);
+}
+
+foreach (obj($identity['conversation']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $args = obj($case['args']);
+    try {
+        $scope = Conversation::start(
+            str($args['conversation_id']),
+            isset($args['user_id']) ? str($args['user_id']) : null,
+            isset($args['session_id']) ? str($args['session_id']) : null,
+            $args['turn'] ?? null,
+        );
+        $entries = [];
+        foreach (Baggage::getCurrent()->getAll() as $key => $entry) {
+            if ($entry instanceof Entry && is_string($key)) {
+                $entries[$key] = $entry->getValue();
+            }
+        }
+        $scope->detach();
+        ksort($entries);
+        $actual = ['baggage' => $entries];
+    } catch (InvalidArgumentException $e) {
+        $actual = ['error' => explode(' ', $e->getMessage())[0]];
+    }
+    $expected = obj($case['expected']);
+    if (isset($expected['error'])) {
+        $expected['error'] = camel(str($expected['error']));
+    }
+    $check('conversation: ' . str($case['name']), $expected, $actual);
+}
+$check('baggage is restored after the scope', 0, iterator_count(Baggage::getCurrent()->getAll()));
+
+echo $failures === [] ? "ok: $run vector cases\n" : implode("\n", $failures) . "\n" . count($failures) . " failed of $run\n";
+exit($failures === [] ? 0 : 1);
