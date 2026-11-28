@@ -23,12 +23,12 @@ final class Run
     /** The `invoke_agent` span of the run; null when `agentTurn()` made it. */
     public ?OpenSpan $root = null;
 
-    /** @var list<OpenSpan> */
+    /** @var list<OpenSpan> the current spans, innermost last */
     public array $open = [];
 
     public ?OpenSpan $chat = null;
 
-    /** @var array<string, OpenSpan> by call id (else tool name) */
+    /** @var list<OpenSpan> the tool spans in flight (current ones are also in `$open`) */
     public array $tools = [];
 
     public ?Throwable $error = null;

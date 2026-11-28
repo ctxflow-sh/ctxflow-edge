@@ -37,7 +37,8 @@ final class NeuronInstrumentation
     /**
      * Trace `$agent`; returns it. `$name` is `gen_ai.agent.name` (default: the short class name of the
      * agent). If the hook cannot be set (an unsupported version of the library) a warning is logged and
-     * the agent runs as it was. Spans of the parallel tool branches of Neuron are not made.
+     * the agent runs as it was. Calling it twice on an agent (or a copy) is safe: the first listener to see a run
+     * makes its spans. The tool calls of a parallel batch get overlapping spans that are not current.
      *
      * @template T of object
      * @param T $agent

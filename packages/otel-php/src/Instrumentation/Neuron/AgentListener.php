@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Ctxflow\Otel\Instrumentation\Neuron;
 
+use Ctxflow\Otel\Ctxflow;
 use Ctxflow\Otel\Instrumentation\OpenAI\GenAi;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Agent\AgentState;
-use NeuronAI\Agent\Nodes\ChatNode;
 use NeuronAI\Agent\Observability\InferenceStart;
 use NeuronAI\Agent\Observability\InferenceStop;
 use NeuronAI\Agent\Observability\ToolCalled;
@@ -28,7 +28,6 @@ use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
-use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
 use Throwable;
 use UnexpectedValueException;
@@ -54,6 +53,9 @@ final class AgentListener
     /** @var array<string, true> */
     private static array $warned = [];
 
+    /** @var array<int, self> by object id of the `ExecutionContext` of a run: the listener that makes its spans (the first one that sees it), until the run ends */
+    private static array $owners = [];
+
     public function __construct(private readonly Agent $agent, private readonly string $agentName) {}
 
     public function __invoke(object $event): void
@@ -64,6 +66,23 @@ final class AgentListener
             }
         } catch (Throwable $e) {
             $this->warnOnce('failed', 'failed, the agent goes on without spans: ' . $e->getMessage());
+            $this->abandon($event);
+        }
+    }
+
+    /** After a failure of the listener: end every span of the run, so that no scope stays attached. */
+    private function abandon(object $event): void
+    {
+        try {
+            $execution = $event instanceof ObservabilityEvent ? $event->execution : null;
+            $key = $execution === null ? null : $execution->runId . ':' . $execution->executionAttempt;
+            $run = $key === null ? null : ($this->runs[$key] ?? null);
+            if ($key !== null && $run !== null) {
+                unset($this->runs[$key]);
+                $this->closeAll($run, keepRoot: false, error: null);
+            }
+        } catch (Throwable) {
+            // nothing more can be done
         }
     }
 
@@ -72,6 +91,17 @@ final class AgentListener
         $execution = $event->execution;
         if ($execution === null || $event->branchId !== null) { // events of a parallel branch are not traced
             return;
+        }
+        // The same agent instrumented twice (or a copy of it) has two listeners: the first one to see a run owns it.
+        $id = spl_object_id($execution);
+        if (!isset(self::$owners[$id]) && $event instanceof WorkflowStart) {
+            self::$owners[$id] = $this;
+        }
+        if ((self::$owners[$id] ?? null) !== $this) {
+            return;
+        }
+        if ($event instanceof WorkflowEnd) {
+            unset(self::$owners[$id]);
         }
         $key = $execution->runId . ':' . $execution->executionAttempt;
         if ($event instanceof WorkflowStart) {
@@ -85,7 +115,7 @@ final class AgentListener
         }
         match (true) {
             $event instanceof WorkflowNodeStart => $this->rememberState($run, $event),
-            $event instanceof InferenceStart => $this->startChat($run),
+            $event instanceof InferenceStart => $this->startChat($run, $event),
             $event instanceof InferenceStop => $this->finishChat($run, $event),
             $event instanceof ToolCalling => $this->startTool($run, $event),
             $event instanceof ToolCalled => $this->finishTool($run, $event),
@@ -101,11 +131,15 @@ final class AgentListener
     {
         $run = new Run($agent);
         $current = Span::getCurrent();
-        // Inside `agentTurn()` the turn already has its `invoke_agent` span: do not nest a second one.
-        if ($current instanceof ReadableSpanInterface && $current->getAttribute('gen_ai.operation.name') === 'invoke_agent') {
+        // Inside `agentTurn()` the turn already has its `invoke_agent` span (made by the ctxflow tracer): do not nest a second one.
+        if (
+            $current instanceof ReadableSpanInterface
+            && $current->getInstrumentationScope()->getName() === Ctxflow::DISTRO_NAME
+            && $current->getAttribute('gen_ai.operation.name') === 'invoke_agent'
+        ) {
             return $run;
         }
-        $provider = $this->agent->getProvider();
+        $provider = $agent->getProvider();
         $run->root = $this->open($run, "invoke_agent {$this->agentName}", SpanKind::KIND_INTERNAL, [
             'gen_ai.operation.name' => 'invoke_agent',
             'gen_ai.agent.name' => $this->agentName,
@@ -124,12 +158,15 @@ final class AgentListener
         }
     }
 
-    private function startChat(Run $run): void
+    private function startChat(Run $run, InferenceStart $event): void
     {
         $provider = $run->agent->getProvider();
         $request = $run->state !== null && isset($run->state->request) ? $run->state->request : null;
         $instructions = $request?->instructions->getContent();
         $input = array_values([...$this->history($run->agent), ...($request->messages ?? [])]);
+        if ($input !== []) { // the last message as the model got it (Neuron 4.1 adds the context of the turn to the question)
+            $input = [...array_slice($input, 0, -1), $event->message];
+        }
         $model = $provider->getModel();
         $run->chat = $this->open($run, "chat $model", SpanKind::KIND_CLIENT, NeuronGenAi::requestAttributes(NeuronGenAi::providerName($provider), $model, $input, $instructions));
     }
@@ -148,27 +185,39 @@ final class AgentListener
     private function startTool(Run $run, ToolCalling $event): void
     {
         $call = $event->tool;
-        $run->tools[$call->getCallId() ?? $call->getName()] = $this->open($run, 'execute_tool ' . $call->getName(), SpanKind::KIND_INTERNAL, NeuronGenAi::toolAttributes($call));
+        // The calls of a parallel batch overlap (all start, then all end): they are not current, each ends on its own.
+        $run->tools[] = $this->open($run, 'execute_tool ' . $call->getName(), SpanKind::KIND_INTERNAL, NeuronGenAi::toolAttributes($call), current: !$event->fork, toolId: $call->getCallId(), toolName: $call->getName());
     }
 
     private function finishTool(Run $run, ToolCalled $event): void
     {
         $call = $event->tool;
-        $key = $call->getCallId() ?? $call->getName();
-        $tool = $run->tools[$key] ?? null;
-        if ($tool === null) { // the call began in an earlier run (a deferred tool)
+        $found = null;
+        foreach ($run->tools as $tool) { // by call id; a call with no id pairs with the oldest open call of its name
+            if ($call->getCallId() !== null ? $tool->toolId === $call->getCallId() : ($tool->toolId === null && $tool->toolName === $call->getName())) {
+                $found = $tool;
+                break;
+            }
+        }
+        if ($found === null) { // the call began in an earlier run (a deferred tool), or was rejected before it ran
             return;
         }
-        unset($run->tools[$key]);
+        $tool = $found;
+        $run->tools = array_values(array_filter($run->tools, static fn(OpenSpan $t): bool => $t !== $tool));
         $result = NeuronGenAi::toolResult($call);
         if ($result !== null) {
             $tool->span->setAttribute('gen_ai.tool.call.result', $result);
         }
-        if (NeuronGenAi::toolFailed($call)) {
+        if ($result === null || NeuronGenAi::toolFailed($call)) {
             $tool->span->setAttribute('error.type', 'tool_error');
-            $tool->span->setStatus(StatusCode::STATUS_ERROR, $result ?? 'the tool failed');
+            $tool->span->setStatus(StatusCode::STATUS_ERROR, $result ?? 'the tool threw');
         }
-        $this->close($run, $tool);
+        if ($result === null && $tool->scope !== null) {
+            // The tool threw (Neuron sends ToolCalled from a `finally`): the run fails next. Keep the span open, so
+            // that the end of the run gives it the class of the exception as `error.type`.
+            return;
+        }
+        $tool->scope === null ? $this->end($tool) : $this->close($run, $tool);
     }
 
     /** A node that suspended the run (an approval, a deferred tool) leaves no call open: close what it began. */
@@ -194,7 +243,14 @@ final class AgentListener
     private function closeAll(Run $run, bool $keepRoot, ?Throwable $error): void
     {
         $run->chat = null;
+        $detached = array_values(array_filter($run->tools, static fn(OpenSpan $t): bool => $t->scope === null));
         $run->tools = [];
+        foreach ($detached as $item) {
+            if ($error !== null) {
+                $this->fail($item->span, $this->errorType($error), $error);
+            }
+            $this->end($item);
+        }
         while (($item = end($run->open)) !== false) {
             if ($keepRoot && $item === $run->root) {
                 return;
@@ -271,24 +327,37 @@ final class AgentListener
      * @param SpanKind::KIND_* $kind
      * @param array<non-empty-string, bool|int|string|list<string>> $attributes
      */
-    private function open(Run $run, string $name, int $kind, array $attributes): OpenSpan
+    private function open(Run $run, string $name, int $kind, array $attributes, bool $current = true, ?string $toolId = null, ?string $toolName = null): OpenSpan
     {
         $span = Globals::tracerProvider()->getTracer(self::SCOPE_NAME)->spanBuilder($name)->setSpanKind($kind)->setAttributes($attributes)->startSpan();
-        $item = new OpenSpan($span, $span->activate());
-        $run->open[] = $item;
+        $item = new OpenSpan($span, $current ? $span->activate() : null, $toolId, $toolName);
+        if ($current) {
+            $run->open[] = $item;
+        }
 
         return $item;
     }
 
-    /** Detach and end one span; the spans opened after it, if any are left, are ended first. */
+    /** Detach and end one current span; the spans opened after it, if any are left, are ended first. A span that is not open is left alone. */
     private function close(Run $run, OpenSpan $item): void
     {
+        if (!in_array($item, $run->open, true)) {
+            return;
+        }
         while (($last = array_pop($run->open)) !== null) {
-            $last->scope->detach();
-            $last->span->end();
+            $this->end($last);
             if ($last === $item) {
                 return;
             }
+        }
+    }
+
+    private function end(OpenSpan $item): void
+    {
+        try {
+            $item->scope?->detach();
+        } finally {
+            $item->span->end();
         }
     }
 
