@@ -16,7 +16,14 @@ use Throwable;
  */
 final class Run
 {
-    public function __construct(public readonly Agent $agent) {}
+    public function __construct(
+        public readonly Agent $agent,
+        public readonly string $key,
+        public readonly string $workflowId,
+    ) {}
+
+    /** Span id of the `agentTurn()` span this run stands in for (it has no root span of its own). */
+    public ?string $turnSpanId = null;
 
     public ?AgentState $state = null;
 

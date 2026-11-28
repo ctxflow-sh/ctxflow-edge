@@ -15,6 +15,7 @@ use NeuronAI\Agent\Observability\ToolCalling;
 use NeuronAI\Chat\Messages\Message;
 use NeuronAI\Exceptions\HttpException;
 use NeuronAI\Observability\ObservabilityEvent;
+use NeuronAI\Workflow\ExecutionContext;
 use NeuronAI\Workflow\Observability\NodeOutcome;
 use NeuronAI\Workflow\Observability\WorkflowEnd;
 use NeuronAI\Workflow\Observability\WorkflowError;
@@ -53,8 +54,11 @@ final class AgentListener
     /** @var array<string, true> */
     private static array $warned = [];
 
-    /** @var array<int, self> by object id of the `ExecutionContext` of a run: the listener that makes its spans (the first one that sees it), until the run ends */
+    /** @var array<string, self> by `workflowId:runId:attempt`: the listener that makes the spans of a run (the first one that sees it), until the run ends */
     private static array $owners = [];
+
+    /** @var array<string, true> span ids of the `agentTurn()` spans that a run stands in for (one run each) */
+    private static array $claimed = [];
 
     public function __construct(private readonly Agent $agent, private readonly string $agentName) {}
 
@@ -75,15 +79,28 @@ final class AgentListener
     {
         try {
             $execution = $event instanceof ObservabilityEvent ? $event->execution : null;
-            $key = $execution === null ? null : $execution->runId . ':' . $execution->executionAttempt;
-            $run = $key === null ? null : ($this->runs[$key] ?? null);
-            if ($key !== null && $run !== null) {
-                unset($this->runs[$key]);
-                $this->closeAll($run, keepRoot: false, error: null);
+            $run = $execution === null ? null : ($this->runs[self::keyOf($execution)] ?? null);
+            if ($run !== null) {
+                $this->finish($run, null);
             }
         } catch (Throwable) {
             // nothing more can be done
         }
+    }
+
+    private static function keyOf(ExecutionContext $execution): string
+    {
+        return $execution->workflowId . ':' . $execution->runId . ':' . $execution->executionAttempt;
+    }
+
+    /** The run is over (or can no longer be followed): end its spans, forget it and release what it held. */
+    private function finish(Run $run, ?Throwable $error): void
+    {
+        unset($this->runs[$run->key], self::$owners[$run->key]);
+        if ($run->turnSpanId !== null) {
+            unset(self::$claimed[$run->turnSpanId]);
+        }
+        $this->closeAll($run, keepRoot: false, error: $error);
     }
 
     private function handle(ObservabilityEvent $event): void
@@ -93,19 +110,21 @@ final class AgentListener
             return;
         }
         // The same agent instrumented twice (or a copy of it) has two listeners: the first one to see a run owns it.
-        $id = spl_object_id($execution);
-        if (!isset(self::$owners[$id]) && $event instanceof WorkflowStart) {
-            self::$owners[$id] = $this;
+        $key = self::keyOf($execution);
+        if (!isset(self::$owners[$key]) && $event instanceof WorkflowStart) {
+            self::$owners[$key] = $this;
         }
-        if ((self::$owners[$id] ?? null) !== $this) {
+        if ((self::$owners[$key] ?? null) !== $this) {
             return;
         }
-        if ($event instanceof WorkflowEnd) {
-            unset(self::$owners[$id]);
-        }
-        $key = $execution->runId . ':' . $execution->executionAttempt;
         if ($event instanceof WorkflowStart) {
-            $this->runs[$key] = $this->startRun($event->source instanceof Agent ? $event->source : $this->agent);
+            // One run at a time for a workflow: an earlier one of it that is still here lost its end.
+            foreach ($this->runs as $stale) {
+                if ($stale->workflowId === $execution->workflowId) {
+                    $this->finish($stale, null);
+                }
+            }
+            $this->runs[$key] = $this->startRun($event->source instanceof Agent ? $event->source : $this->agent, $key, $execution->workflowId);
 
             return;
         }
@@ -120,23 +139,30 @@ final class AgentListener
             $event instanceof ToolCalling => $this->startTool($run, $event),
             $event instanceof ToolCalled => $this->finishTool($run, $event),
             $event instanceof WorkflowNodeEnd => $this->endNode($run, $event),
-            $event instanceof WorkflowError => $run->error = $event->exception,
-            $event instanceof WorkflowEnd => $this->endRun($run, $key, $event),
+            $event instanceof WorkflowError => $this->noteError($run, $event),
+            $event instanceof WorkflowEnd => $this->endRun($run, $event),
             default => null,
         };
     }
 
     /** `$agent` is the agent that runs: a copy made by `for()` is not the one that was instrumented. */
-    private function startRun(Agent $agent): Run
+    private function startRun(Agent $agent, string $key, string $workflowId): Run
     {
-        $run = new Run($agent);
+        $run = new Run($agent, $key, $workflowId);
         $current = Span::getCurrent();
-        // Inside `agentTurn()` the turn already has its `invoke_agent` span (made by the ctxflow tracer): do not nest a second one.
+        // Inside `agentTurn()` the turn already has its `invoke_agent` span (made by the ctxflow tracer): the first run under it
+        // stands in for the agent of the turn and makes no second one. A run inside that run (an agent called from a middleware or
+        // a node) is another agent and makes its own span.
+        $turnId = $current->getContext()->getSpanId();
         if (
             $current instanceof ReadableSpanInterface
             && $current->getInstrumentationScope()->getName() === Ctxflow::DISTRO_NAME
             && $current->getAttribute('gen_ai.operation.name') === 'invoke_agent'
+            && !isset(self::$claimed[$turnId])
         ) {
+            self::$claimed[$turnId] = true;
+            $run->turnSpanId = $turnId;
+
             return $run;
         }
         $provider = $agent->getProvider();
@@ -228,11 +254,22 @@ final class AgentListener
         }
     }
 
-    private function endRun(Run $run, string $key, WorkflowEnd $event): void
+    private function endRun(Run $run, WorkflowEnd $event): void
     {
-        unset($this->runs[$key]);
-        $error = $event->state->getStatus() === WorkflowStatus::Failed ? ($run->error ?? new \RuntimeException('the agent run failed')) : null;
-        $this->closeAll($run, keepRoot: false, error: $error);
+        $this->finish($run, $event->state->getStatus() === WorkflowStatus::Failed ? ($run->error ?? new \RuntimeException('the agent run failed')) : null);
+    }
+
+    /**
+     * Another listener of the app may throw on `WorkflowEnd`, which Neuron reports as a `WorkflowError` and which keeps
+     * the end from the listeners after it. So a `WorkflowError` for a run whose state is no longer running ends the run.
+     */
+    private function noteError(Run $run, WorkflowError $event): void
+    {
+        $run->error = $event->exception;
+        $status = $run->state?->getStatus();
+        if ($status !== null && $status !== WorkflowStatus::Running) {
+            $this->finish($run, $status === WorkflowStatus::Failed ? $event->exception : null);
+        }
     }
 
     /**
@@ -245,10 +282,7 @@ final class AgentListener
         $run->chat = null;
         $detached = array_values(array_filter($run->tools, static fn(OpenSpan $t): bool => $t->scope === null));
         $run->tools = [];
-        foreach ($detached as $item) {
-            if ($error !== null) {
-                $this->fail($item->span, $this->errorType($error), $error);
-            }
+        foreach ($detached as $item) { // calls of a parallel batch still open: which one failed is not known, so none is marked
             $this->end($item);
         }
         while (($item = end($run->open)) !== false) {
