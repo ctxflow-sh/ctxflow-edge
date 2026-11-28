@@ -24,10 +24,12 @@ fmt:
 gen:
 	uv run python tools/semconv_gen.py
 	uv run python tools/usage_vectors_gen.py
+	uv run python conformance/harness.py gen
 
 gen-check:
 	uv run python tools/semconv_gen.py --check
 	uv run python tools/usage_vectors_gen.py --check
+	uv run python conformance/harness.py gen --check
 
 # TS: strict tsc on the generated constants, ESLint and Prettier. PHP: PHPStan level max and PHP-CS-Fixer.
 check-js:

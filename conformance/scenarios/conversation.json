@@ -1,0 +1,32 @@
+{
+  "$schema": "schema.json",
+  "name": "conversation",
+  "description": "conversation() scopes: a span outside any scope has no identity; an inner scope overrides the keys it sets and keeps the others; after the scopes end the identity is gone again.",
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-conversation"
+  },
+  "steps": [
+    { "op": "span", "name": "before" },
+    {
+      "op": "conversation",
+      "id": "conv-outer",
+      "user_id": "user-outer",
+      "steps": [
+        {
+          "op": "span",
+          "name": "outer",
+          "steps": [
+            {
+              "op": "conversation",
+              "id": "conv-inner",
+              "turn": 3,
+              "steps": [{ "op": "span", "name": "inner" }]
+            },
+            { "op": "span", "name": "outer-after-inner" }
+          ]
+        }
+      ]
+    },
+    { "op": "span", "name": "after" }
+  ]
+}

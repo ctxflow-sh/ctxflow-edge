@@ -482,6 +482,62 @@
       }
     },
     {
+      "name": "threshold: Arabic-Indic digits are digits (Python float() accepts every Unicode Nd digit)",
+      "env": {
+        "CTXFLOW_USAGE_THRESHOLD": "٠.٥"
+      },
+      "expected": {
+        "config": {
+          "deterministic_ids": false,
+          "usage": true,
+          "usage_threshold": 0.5,
+          "usage_retrieval_tools": []
+        }
+      }
+    },
+    {
+      "name": "threshold: full-width digits",
+      "env": {
+        "CTXFLOW_USAGE_THRESHOLD": "０.５"
+      },
+      "expected": {
+        "config": {
+          "deterministic_ids": false,
+          "usage": true,
+          "usage_threshold": 0.5,
+          "usage_retrieval_tools": []
+        }
+      }
+    },
+    {
+      "name": "threshold: scripts may be mixed",
+      "env": {
+        "CTXFLOW_USAGE_THRESHOLD": "٠.5"
+      },
+      "expected": {
+        "config": {
+          "deterministic_ids": false,
+          "usage": true,
+          "usage_threshold": 0.5,
+          "usage_retrieval_tools": []
+        }
+      }
+    },
+    {
+      "name": "threshold: non-ASCII digits in the exponent",
+      "env": {
+        "CTXFLOW_USAGE_THRESHOLD": "٥E-١"
+      },
+      "expected": {
+        "config": {
+          "deterministic_ids": false,
+          "usage": true,
+          "usage_threshold": 0.5,
+          "usage_retrieval_tools": []
+        }
+      }
+    },
+    {
       "name": "threshold: trailing text is an error",
       "env": {
         "CTXFLOW_USAGE_THRESHOLD": "0.5abc"

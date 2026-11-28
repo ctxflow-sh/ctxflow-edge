@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ctxflow.dev/schemas/conformance-scenario.json",
+  "title": "ctxflow SDK conformance scenario",
+  "description": "A language-neutral script: environment variables plus steps that a driver plays with the public API of its SDK and the OpenTelemetry API. See docs/sdk-spec.md, section 7.",
+  "type": "object",
+  "required": ["name", "description", "env", "steps"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": {
+      "description": "Equals the file name without `.json`. The golden is `<name>.golden.json`.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "description": { "type": "string", "minLength": 1 },
+    "env": {
+      "description": "Environment variables of the driver process, on top of the harness environment (which has no CTXFLOW_* or OTEL_* variable). `OTEL_EXPORTER_OTLP_ENDPOINT` is set by the harness and cannot be set here.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(CTXFLOW|OTEL)_[A-Z0-9_]+$",
+        "not": { "const": "OTEL_EXPORTER_OTLP_ENDPOINT" }
+      },
+      "additionalProperties": { "type": "string" }
+    },
+    "steps": { "$ref": "#/$defs/steps", "minItems": 1 }
+  },
+  "$defs": {
+    "steps": {
+      "description": "Steps run in order. A step with children (`steps`) runs them inside its scope.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/conversation" },
+          { "$ref": "#/$defs/span" },
+          { "$ref": "#/$defs/retrieval" },
+          { "$ref": "#/$defs/llm" }
+        ]
+      }
+    },
+    "double": {
+      "description": "A double. A JSON number with an integral value (1, 1.0) is an integer to a reader such as JavaScript, so it is not accepted here: use a value with a fraction.",
+      "type": "number",
+      "not": { "type": "integer" }
+    },
+    "attributeValue": {
+      "description": "A span attribute: a scalar or a homogeneous array of scalars. The type follows the JSON value: an integral number is an int64, any other number a double.",
+      "anyOf": [
+        { "type": "string" },
+        { "type": "integer" },
+        { "$ref": "#/$defs/double" },
+        { "type": "boolean" },
+        { "type": "array", "items": { "type": "string" } },
+        { "type": "array", "items": { "type": "integer" } },
+        { "type": "array", "items": { "$ref": "#/$defs/double" } },
+        { "type": "array", "items": { "type": "boolean" } }
+      ]
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/attributeValue" }
+    },
+    "conversation": {
+      "description": "`conversation(id, user_id, session_id, turn)` around the child steps. A field that is absent is not passed. The values are the ones of identity.json: `turn` may be above 2^53.",
+      "type": "object",
+      "required": ["op", "id", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "conversation" },
+        "id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "session_id": { "type": "string" },
+        "turn": { "type": "integer", "minimum": 0, "maximum": 9223372036854775807 },
+        "steps": { "$ref": "#/$defs/steps" }
+      }
+    },
+    "span": {
+      "description": "A span with the given name and attributes (kind INTERNAL), made current while the child steps run, ended after them.",
+      "type": "object",
+      "required": ["op", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "span" },
+        "name": { "type": "string", "minLength": 1 },
+        "attributes": { "$ref": "#/$defs/attributes" },
+        "steps": { "$ref": "#/$defs/steps" }
+      }
+    },
+    "retrieval": {
+      "description": "A retriever span in the OpenInference convention: `openinference.span.kind=RETRIEVER`, `input.value` = query and, for the document at index i, `retrieval.documents.<i>.document.id`, `.document.content` and (when present) `.document.score`. No child steps.",
+      "type": "object",
+      "required": ["op", "documents"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "retrieval" },
+        "name": { "type": "string", "minLength": 1, "default": "retrieve" },
+        "query": { "type": "string" },
+        "documents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "text"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string" },
+              "text": { "type": "string" },
+              "score": { "$ref": "#/$defs/double" }
+            }
+          }
+        }
+      }
+    },
+    "llm": {
+      "description": "An LLM span in the OpenInference convention: `openinference.span.kind=LLM`, `llm.model_name`, `input.value` = prompt and `llm.output_messages.0.message.role=assistant` with `llm.output_messages.0.message.content` = output. No child steps.",
+      "type": "object",
+      "required": ["op", "output"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "llm" },
+        "name": { "type": "string", "minLength": 1, "default": "generate" },
+        "model": { "type": "string" },
+        "prompt": { "type": "string" },
+        "output": { "type": "string" }
+      }
+    }
+  }
+}
