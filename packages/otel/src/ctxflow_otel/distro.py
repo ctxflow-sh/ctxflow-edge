@@ -12,6 +12,7 @@ from collections.abc import Callable
 from importlib.metadata import EntryPoint, version
 from typing import Final
 
+from ctxflow_semconv import RESOURCE_SEMCONV_VERSION
 from opentelemetry import trace
 from opentelemetry.instrumentation.distro import BaseDistro
 from opentelemetry.sdk._configuration import _OTelSDKConfigurator
@@ -139,6 +140,7 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
         if isinstance(resource_attributes, dict):
             resource_attributes.setdefault("telemetry.distro.name", DISTRO_NAME)
             resource_attributes.setdefault("telemetry.distro.version", version(DISTRO_NAME))
+            resource_attributes.setdefault(RESOURCE_SEMCONV_VERSION, version("ctxflow-semconv"))
         # Identity first, so the exporter processors see its attributes.
         kwargs["span_processors"] = [IdentityProcessor(), *usage_processors(config)]
         kwargs["export_span_processor"] = export_processor_factory()

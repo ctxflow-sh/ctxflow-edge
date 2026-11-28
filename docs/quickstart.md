@@ -1,6 +1,6 @@
 # ctxflow quickstart
 
-From zero to a first trace in ctxflow-core. You do not need a checkout of this repository, only Python 3.12+ and, for the collector, Docker or the release binary.
+From zero to a first trace in ctxflow-core. You do not need a checkout of this repository, only Python 3.12+ (or Node.js 22.15+, section 3J) and, for the collector, Docker or the release binary.
 
 You need two values from ctxflow-core (see the core onboarding guide): the **core URL** (for example `https://core.example.com`) and a **project API key**. The examples call them `CORE_URL` and `API_KEY`.
 
@@ -168,6 +168,33 @@ Each retrieved item has to say which document it comes from and which state of i
 Without `ctxflow.source_hash` every retrieved item shows C6 as `unknown` with reason `no_item_hash`. Put it in the retriever span metadata, as above: the SDK ingestion extras of `ctxflow-otel` for LlamaIndex, Docling and Unstructured already stamp it in the chunk metadata when they parse the original file.
 
 Using LangChain or LlamaIndex? With the OpenInference instrumentation (`openinference-instrumentation-langchain` or `-llama-index`, calling its `Instrumentor().instrument()` after `ctxflow_otel.init()`) these spans, with these attributes, are created for you. You only add the identity (`ctxflow_otel.conversation(...)`) and, for the catalog and C6, the `ctxflow.source_id`, `ctxflow.source_version` and `ctxflow.source_hash` keys in the document metadata.
+
+## 3J. JavaScript and TypeScript
+
+The Node.js SDK `@ctxflow/otel` (Node 22.15+) does what the Python SDK does for configuration, identity, the resource and export. It does no usage scoring: the core computes usage from the text it receives. Until it is on npm, build the two tarballs in a checkout (`make pack-js` writes `dist/ctxflow-semconv-0.2.0.tgz` and `dist/ctxflow-otel-0.2.0.tgz`) and install both.
+
+```sh
+npm install ./ctxflow-semconv-0.2.0.tgz ./ctxflow-otel-0.2.0.tgz
+export OTEL_SERVICE_NAME=my-agent
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318      # topology A (collector); or the core URL with the key header (topology B)
+node --import @ctxflow/otel/register agent.mjs                # no code to add
+```
+
+In the agent, group the calls in a conversation. Spans started inside, also after an `await`, carry the identity:
+
+```js
+import { conversation } from "@ctxflow/otel";
+
+await conversation("conv-1", { userId: "u1", turn: 0 }, () => answer("How long does shipping take?"));
+```
+
+`init()` (from `@ctxflow/otel`) replaces `--import` when you prefer code; call `await sdk.shutdown()` before exit. LLM calls are traced by the instrumentation of your library, started after the SDK:
+
+- **OpenInference** (`@arizeai/openinference-instrumentation-openai` and the others). In ES modules patch the class by hand with `manuallyInstrument(OpenAI)`. The turn is a span of kind `AGENT` or `CHAIN` around the calls, with the answer in `output.value`; retriever spans follow the attributes of section 3.
+- **Vercel AI SDK.** With AI SDK 7 (tested), install `@ai-sdk/otel` and call `registerTelemetry(new OpenTelemetry())` once. With AI SDK 6 and older, pass `experimental_telemetry: { isEnabled: true }` to each call (not tested).
+- **OpenLLMetry (Traceloop)** (not tested). Register the instrumentation packages (for example `@traceloop/instrumentation-openai`) with `registerInstrumentations` after the SDK starts; do not call `traceloop.initialize()`, which installs its own provider.
+
+A complete app with a stub of the OpenAI API (no key needed): `examples/js` (`npm install`, then `npm start -w ctxflow-example-js` with the variables above). Details, limits and the turn limit of 2^53 - 1: `packages/otel-js/README.md`.
 
 ## 4A. Topology A: SDK → collector → core
 

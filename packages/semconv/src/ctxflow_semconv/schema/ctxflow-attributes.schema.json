@@ -84,6 +84,10 @@
       "description": "Index of the turn in the conversation.",
       "type": "integer"
     },
+    "ctxflow.semconv.version": {
+      "description": "Resource attribute. The SEMCONV_VERSION of the contract the SDK was built with.",
+      "type": "string"
+    },
     "tool.name": {
       "description": "Name of the tool called.",
       "type": "string"
@@ -439,6 +443,7 @@
           "ctxflow.retrieval.item_ids",
           "ctxflow.retrieval.item_verifiable",
           "ctxflow.retrieval.tool",
+          "ctxflow.semconv.version",
           "ctxflow.source_hash",
           "ctxflow.source_id",
           "ctxflow.source_version",

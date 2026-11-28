@@ -1,0 +1,85 @@
+/** Identity keys: baggage to span attributes (docs/sdk-spec.md, section 4). */
+import { propagation, type Attributes, type Context } from "@opentelemetry/api";
+import type { Span, SpanProcessor } from "@opentelemetry/sdk-trace";
+import { GEN_AI_CONVERSATION_ID, SESSION_ID, TURN, USER_ID } from "@ctxflow/semconv";
+
+export const STRING_KEYS = [SESSION_ID, GEN_AI_CONVERSATION_ID, USER_ID] as const;
+export const MAX_VALUE_LENGTH = 256;
+/** Largest turn the SDK can put in a span attribute: an OpenTelemetry JS number is exact up to 2^53 - 1. */
+export const MAX_ATTRIBUTE_TURN = BigInt(Number.MAX_SAFE_INTEGER);
+const INT64_MAX = 2n ** 63n - 1n;
+const DIGITS = /^[0-9]+$/;
+
+/** Length in Unicode code points, as the spec counts it (`.length` counts UTF-16 units). */
+export function codePointLength(text: string): number {
+  if (text.length <= MAX_VALUE_LENGTH) return text.length; // never more code points than units
+  return Array.from(text).length;
+}
+
+/** `value` as an int64 turn (>= 0), or `undefined`. Accepts ASCII digit strings and integers (not booleans). */
+export function parseTurn(value: unknown): bigint | undefined {
+  let turn: bigint;
+  if (typeof value === "string" && value.length <= MAX_VALUE_LENGTH && DIGITS.test(value)) {
+    turn = BigInt(value);
+  } else if (typeof value === "bigint") {
+    turn = value;
+  } else if (typeof value === "number" && Number.isSafeInteger(value)) {
+    turn = BigInt(value);
+  } else {
+    return undefined;
+  }
+  return turn >= 0n && turn <= INT64_MAX ? turn : undefined;
+}
+
+/** On span start, copies the identity keys from the baggage to the span. Never throws. */
+export class IdentityProcessor implements SpanProcessor {
+  private readonly warned = new Set<string>();
+
+  /** `warn` receives one message per key and processor (default: `console.warn`). */
+  constructor(private readonly warn: (message: string) => void = console.warn) {}
+
+  private reject(key: string, value: string, reason: string): void {
+    if (this.warned.has(key)) return;
+    this.warned.add(key);
+    this.warn(
+      `ctxflow: ignoring baggage ${key}=${JSON.stringify(Array.from(value).slice(0, 64).join(""))}: ${reason}`,
+    );
+  }
+
+  onStart(span: Span, parentContext: Context): void {
+    const baggage = propagation.getBaggage(parentContext);
+    if (baggage === undefined) return;
+    const attributes: Attributes = {};
+    for (const key of STRING_KEYS) {
+      const value = baggage.getEntry(key)?.value;
+      if (value === undefined) continue;
+      if (codePointLength(value) > MAX_VALUE_LENGTH) {
+        this.reject(key, value, `longer than ${String(MAX_VALUE_LENGTH)} characters`);
+      } else {
+        attributes[key] = value;
+      }
+    }
+    const raw = baggage.getEntry(TURN)?.value;
+    if (raw !== undefined) {
+      const turn = parseTurn(raw);
+      if (turn === undefined) {
+        this.reject(TURN, raw, "not an integer in [0, 2**63-1]");
+      } else if (turn > MAX_ATTRIBUTE_TURN) {
+        this.reject(TURN, raw, "above 2**53-1, which an OpenTelemetry JS attribute cannot hold");
+      } else {
+        attributes[TURN] = Number(turn);
+      }
+    }
+    span.setAttributes(attributes);
+  }
+
+  onEnd(): void {}
+
+  forceFlush(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  shutdown(): Promise<void> {
+    return Promise.resolve();
+  }
+}

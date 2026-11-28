@@ -37,6 +37,27 @@ jobs:
       - run: make check
       - run: uv run pytest tests --ignore=tests/test_collector_usage.py
 
+  # Tier 1 (JS vectors) and tier 3: every scenario with every driver in conformance/drivers/*/
+  # against its golden. A new SDK driver is picked up by its driver.json; a difference prints a diff.
+  conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      UV_LINK_MODE: copy
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: uv sync --all-packages --locked
+      - run: npm ci
+      - run: make test-js
+      - run: make conformance-compare
+
   collector:
     runs-on: ubuntu-latest
     steps:

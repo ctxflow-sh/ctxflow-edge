@@ -4,6 +4,12 @@
       "resource": {
         "attributes": [
           {
+            "key": "ctxflow.semconv.version",
+            "value": {
+              "stringValue": "0.2.0"
+            }
+          },
+          {
             "key": "deployment.environment.name",
             "value": {
               "stringValue": "conformance"
