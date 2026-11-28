@@ -15,7 +15,7 @@ attributes:
     key: user.id
     type: string
     external: openinference
-    brief: End user of the agent (pseudonymized).
+    brief: End user of the agent, as sent by the app.
   - name: TURN
     key: ctxflow.turn
     type: int
@@ -32,7 +32,7 @@ attributes:
   - name: ACTION_PARAMS_HASH
     key: ctxflow.action.params_hash
     type: string
-    brief: sha256 of the canonical action parameters.
+    brief: "Hash of the action parameters as recorded on the span (`gen_ai.tool.call.arguments` or `input.value`), same rule as ctxflow.data.result_hash."
   - name: ACTION_STATUS
     key: ctxflow.action.status
     type: string
@@ -83,7 +83,7 @@ templates:
     key: retrieval.documents.{i}.document.id
     type: string
     external: openinference
-    brief: Chunk id of the i-th retrieved document.
+    brief: "Id of the i-th retrieved document, as the vector store holds it."
   - name: RETRIEVAL_DOC_SCORE_FMT
     key: retrieval.documents.{i}.document.score
     type: double

@@ -9,7 +9,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable
-from importlib.metadata import version
+from importlib.metadata import EntryPoint, version
 from typing import Final
 
 from opentelemetry import trace
@@ -18,9 +18,11 @@ from opentelemetry.sdk._configuration import _OTelSDKConfigurator
 from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 
-from ctxflow_otel.config import Config
-from ctxflow_otel.custody import CustodySpanExporter
+from ctxflow_otel.config import Config, ignored_custody_variables
+from ctxflow_otel.export import ItemIdentityExporter
 from ctxflow_otel.identity import IdentityProcessor
+from ctxflow_otel.mcp import instrument_mcp, native_propagation
+from ctxflow_otel.usage.processor import UsageProcessor
 
 __all__ = [
     "DISTRO_NAME",
@@ -28,8 +30,10 @@ __all__ = [
     "CtxflowDistro",
     "apply_env_defaults",
     "configure_sdk",
-    "custody_processor_factory",
+    "export_processor_factory",
     "installed",
+    "usage_processors",
+    "warn_ignored_custody",
 ]
 
 DISTRO_NAME: Final = "ctxflow-otel"
@@ -41,6 +45,7 @@ _OTEL_CONFIG_FILE: Final = "OTEL_CONFIG_FILE"
 _log = logging.getLogger(__name__)
 _state_lock = threading.Lock()
 _installed: tuple[TracerProvider, Config] | None = None
+_custody_warned = threading.Event()
 
 # Only traces are shipped for now: metrics and logs exporters stay off unless the user sets them.
 # The exporter is `otlp_proto_http` (the only OTLP exporter in our dependencies).
@@ -72,23 +77,36 @@ def configure_sdk(config: Config) -> None:
     CtxflowConfigurator().configure(ctxflow_config=config)
 
 
-def custody_processor_factory(config: Config) -> Callable[[SpanExporter], SpanProcessor]:
-    """Build the `export_span_processor` factory: a batch processor over the custody exporter.
+def warn_ignored_custody() -> None:
+    """Warn once per process if `CTXFLOW_CUSTODY` or `CTXFLOW_HMAC_KEY` is still set (ADR-016)."""
+    names = ignored_custody_variables()
+    if not names or _custody_warned.is_set():
+        return
+    _custody_warned.set()
+    _log.warning(
+        "%s ignored (ADR-016: no custody; use self-hosting)",
+        " and ".join(names),
+    )
 
-    With custody off it is a plain `BatchSpanProcessor`.
-    """
+
+def usage_processors(config: Config, provider: TracerProvider | None = None) -> list[SpanProcessor]:
+    """The usage processor, or none if usage is off."""
+    if not config.usage:
+        return []
+    return [UsageProcessor(config.usage_threshold, provider, config.usage_retrieval_tools)]
+
+
+def export_processor_factory() -> Callable[[SpanExporter], SpanProcessor]:
+    """Build the `export_span_processor` factory: a batch processor over `ItemIdentityExporter`."""
 
     def factory(exporter: SpanExporter) -> SpanProcessor:
-        if config.custody:
-            key = config.hmac_key.encode("utf-8") if config.hmac_key else None
-            exporter = CustodySpanExporter(exporter, key)
-        return BatchSpanProcessor(exporter)
+        return BatchSpanProcessor(ItemIdentityExporter(exporter))
 
     return factory
 
 
 class CtxflowConfigurator(_OTelSDKConfigurator):
-    """SDK configurator that adds identity and wraps every span exporter with the custody."""
+    """SDK configurator that adds identity and wraps every span exporter with the item identity."""
 
     def _configure(self, **kwargs: object) -> None:
         if os.environ.get("OTEL_SDK_DISABLED", "").strip().lower() == "true":
@@ -96,14 +114,17 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
         if os.environ.get(_OTEL_CONFIG_FILE):
             raise RuntimeError(
                 f"{_OTEL_CONFIG_FILE} is set, but declarative configuration ignores the ctxflow "
-                "processors, so spans would leave without custody. Unset it, or build your "
-                "own TracerProvider and call ctxflow_otel.attach(provider)."
+                "processors, so spans would leave without identity or usage. Unset it, or build "
+                "your own TracerProvider and call ctxflow_otel.attach(provider)."
             )
         apply_env_defaults()
+        if native_propagation():
+            instrument_mcp()  # the MCP SDK propagates; this adds the baggage (see ctxflow_otel.mcp)
         explicit = kwargs.pop("ctxflow_config", None)  # passed by `configure_sdk`
         if explicit is not None and not isinstance(explicit, Config):
             raise TypeError(f"ctxflow_config must be a Config, got {type(explicit).__name__}")
         config = explicit or Config.from_env()
+        warn_ignored_custody()
         propagators = os.environ.get("OTEL_PROPAGATORS")
         if propagators is not None and "baggage" not in {
             p.strip().lower() for p in propagators.split(",")
@@ -113,22 +134,14 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
                 "service boundaries",
                 propagators,
             )
-        for signal in ("METRICS", "LOGS"):
-            name = f"OTEL_{signal}_EXPORTER"
-            if os.environ.get(name, "none").strip().lower() != "none":
-                _log.warning(
-                    "%s=%s: ctxflow custody covers traces only; this signal is not redacted",
-                    name,
-                    os.environ[name],
-                )
         kwargs.setdefault("resource_attributes", {})
         resource_attributes = kwargs["resource_attributes"]
         if isinstance(resource_attributes, dict):
             resource_attributes.setdefault("telemetry.distro.name", DISTRO_NAME)
             resource_attributes.setdefault("telemetry.distro.version", version(DISTRO_NAME))
         # Identity first, so the exporter processors see its attributes.
-        kwargs["span_processors"] = [IdentityProcessor()]
-        kwargs["export_span_processor"] = custody_processor_factory(config)
+        kwargs["span_processors"] = [IdentityProcessor(), *usage_processors(config)]
+        kwargs["export_span_processor"] = export_processor_factory()
         super()._configure(**kwargs)
         provider = trace.get_tracer_provider()
         if isinstance(provider, TracerProvider):
@@ -139,6 +152,13 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
 
 class CtxflowDistro(BaseDistro):
     """Distro: exporter defaults for `opentelemetry-instrument` (the configurator does the rest)."""
+
+    def load_instrumentor(self, entry_point: EntryPoint, **kwargs: object) -> None:
+        """Skip the openinference MCP instrumentation when the SDK propagates natively (2.x)."""
+        if entry_point.name == "mcp" and native_propagation():
+            _log.debug("MCP SDK 2.x propagates natively: not loading %s", entry_point.value)
+            return
+        super().load_instrumentor(entry_point, **kwargs)
 
     def _configure(self, **kwargs: object) -> None:
         apply_env_defaults()

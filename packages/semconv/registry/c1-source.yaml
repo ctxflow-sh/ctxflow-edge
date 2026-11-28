@@ -8,11 +8,11 @@ attributes:
   - name: SOURCE_VERSION
     key: ctxflow.source_version
     type: string
-    brief: Version in which the current content of the document first appeared.
+    brief: "Version in which the current content of the document first appeared. Without an explicit version, a content-derived label: `h:<12 hex>` of a plain sha256."
   - name: SOURCE_HASH
     key: ctxflow.source_hash
     type: string
-    brief: sha256 of the original document.
+    brief: "sha256 (64 hex) of the original document bytes as they are (no normalization)."
   - name: CHUNKER_VERSION
     key: ctxflow.chunker_version
     type: string
@@ -44,7 +44,11 @@ attributes:
   - name: CHUNKS_IDS
     key: ctxflow.chunks.ids
     type: string[]
-    brief: Ids of the chunks a step produced or wrote.
+    brief: "Ids of the chunks a step produced or wrote, as the vector store holds them (the same ones the read side emits)."
+  - name: CHUNKS_TEXT_HASHES
+    key: ctxflow.chunks.text_hashes
+    type: string[]
+    brief: "Write-side chunk identity (ADR-013): sha256 (64 hex) of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text."
 values:
   - name: SKIP_REASON_UNCHANGED_HASH
     value: unchanged_hash

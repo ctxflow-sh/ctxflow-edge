@@ -17,7 +17,6 @@ from opentelemetry.proto.trace.v1.trace_pb2 import Span
 ROOT = Path(__file__).resolve().parents[1]
 COLLECTOR = ROOT / "collector" / "build" / "ctxflow-collector"
 STUB = ROOT / "examples" / "agent-mcp" / "stub.py"
-HMAC_KEY = "tests-custody-hmac-key-0123456789abcdef"
 MARKER = "SECRET-MARKER-7c1d9e"
 
 
@@ -82,11 +81,16 @@ class Received:
 
 
 class Collector:
-    """A running collector (gateway config + generated custody) that forwards to the stub."""
+    """A running collector (default gateway config) that forwards to the stub."""
 
     def __init__(self, http_port: int, raw_path: Path) -> None:
         self._url = f"http://127.0.0.1:{http_port}/v1/traces"
         self._raw_path = raw_path
+
+    @property
+    def endpoint(self) -> str:
+        """OTLP/HTTP traces URL of the collector."""
+        return self._url
 
     def all_raw(self) -> bytes:
         """Everything the stub core has received so far (all request bodies, decompressed)."""
@@ -100,10 +104,10 @@ class Collector:
                 {
                     "resource": {
                         "attributes": [
-                            {"key": "service.name", "value": {"stringValue": "custody-test"}}
+                            {"key": "service.name", "value": {"stringValue": "usage-test"}}
                         ]
                     },
-                    "scopeSpans": [{"scope": {"name": "custody-test"}, "spans": spans}],
+                    "scopeSpans": [{"scope": {"name": "usage-test"}, "spans": spans}],
                 }
             ]
         }

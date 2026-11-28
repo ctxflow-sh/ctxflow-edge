@@ -1,6 +1,6 @@
 [project]
 name = "ctxflow-semconv"
-version = "0.1.0"
+version = "0.2.0"
 description = "ctxflow semantic conventions: C1-C7 constants, JSON Schema and dialect maps."
 readme = "README.md"
 license = "Apache-2.0"
@@ -9,19 +9,26 @@ authors = [{ name = "ctxflow" }]
 keywords = ["opentelemetry", "semantic-conventions", "ctxflow"]
 classifiers = [
     "Development Status :: 4 - Beta",
+    "Framework :: OpenTelemetry",
     "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Monitoring",
     "Typing :: Typed",
 ]
 requires-python = ">=3.12"
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/OscarRoLlo/ctxflow-edge"
-Source = "https://github.com/OscarRoLlo/ctxflow-edge/tree/main/packages/semconv"
-Issues = "https://github.com/OscarRoLlo/ctxflow-edge/issues"
+Homepage = "https://ctxflow.sh"
+Documentation = "https://docs.ctxflow.sh"
+Changelog = "https://docs.ctxflow.sh/reference/changelogs/"
+
+[tool.uv.build-backend]
+source-include = ["CHANGELOG.md"]
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]

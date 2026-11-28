@@ -18,7 +18,9 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 title: ctxflow observer adapter
 description: >-
-  How an observer reads one observed system. Declarative only; never credentials or code.
+  Deprecated (ADR-013): the observers that read adapters were retired with the edge worker; kept
+  so that adapters of pre-release builds can be read. How an observer reads one observed system.
+  Declarative only; never credentials or code.
   Digest of an adapter (the `+<digest>` of `config_version`): first 16 hex chars of the sha256 of the
   adapter document canonicalized with RFC 8785 (JCS), UTF-8.
 type: object

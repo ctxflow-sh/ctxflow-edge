@@ -15,13 +15,27 @@ from opentelemetry.trace import ProxyTracerProvider
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.conversation import conversation
-from ctxflow_otel.custody import CustodySpanExporter
-from ctxflow_otel.distro import configure_sdk, custody_processor_factory, installed
+from ctxflow_otel.distro import (
+    configure_sdk,
+    export_processor_factory,
+    installed,
+    usage_processors,
+    warn_ignored_custody,
+)
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
+from ctxflow_otel.ingest.common import content_hash, source_hash
 from ctxflow_otel.mcp import instrument_mcp
 
-__all__ = ["Config", "CustodySpanExporter", "IdentityProcessor", "attach", "conversation", "init"]
+__all__ = [
+    "Config",
+    "IdentityProcessor",
+    "attach",
+    "content_hash",
+    "conversation",
+    "init",
+    "source_hash",
+]
 
 _log = logging.getLogger(__name__)
 _lock = threading.RLock()
@@ -33,9 +47,10 @@ _attached: weakref.WeakSet[TracerProvider] = weakref.WeakSet()
 def attach(provider: TracerProvider, config: Config | None = None) -> None:
     """Add ctxflow to an existing `TracerProvider` ("processors only"). Idempotent per provider.
 
-    Adds `IdentityProcessor` and a `BatchSpanProcessor` over the custody exporter
-    (an `OTLPSpanExporter` that reads `OTEL_EXPORTER_OTLP_*`).
-    Everything that reaches ctxflow passed the custody.
+    Adds `IdentityProcessor`, `UsageProcessor` (unless `CTXFLOW_USAGE=off`: it scores each turn
+    from the text the spans hold) and a `BatchSpanProcessor` over an `OTLPSpanExporter` (it reads
+    `OTEL_EXPORTER_OTLP_*`): content, ids and hashes leave as they are, and retrieval spans get
+    their item identity.
     The other exporters of the same provider are not altered and still see the raw spans.
     """
     cfg = config or Config.from_env()
@@ -43,8 +58,11 @@ def attach(provider: TracerProvider, config: Config | None = None) -> None:
         if provider in _attached:
             return
         _attached.add(provider)
+    warn_ignored_custody()
     provider.add_span_processor(IdentityProcessor())
-    provider.add_span_processor(custody_processor_factory(cfg)(OTLPSpanExporter()))
+    for processor in usage_processors(cfg, provider):
+        provider.add_span_processor(processor)
+    provider.add_span_processor(export_processor_factory()(OTLPSpanExporter()))
 
 
 def init(config: Config | None = None) -> TracerProvider:

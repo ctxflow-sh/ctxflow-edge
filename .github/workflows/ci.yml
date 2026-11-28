@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       UV_PYTHON: ${{ matrix.python-version }}
+      # nltk (via llama-index) refuses hard-linked data files; uv hard-links from its cache.
+      UV_LINK_MODE: copy
     strategy:
       fail-fast: false
       matrix:
@@ -21,7 +23,7 @@ jobs:
           enable-cache: true
       - run: uv sync --all-packages --locked
       - run: make check
-      - run: uv run pytest tests/test_sdk_custody.py
+      - run: uv run pytest tests --ignore=tests/test_collector_usage.py
 
   collector:
     runs-on: ubuntu-latest
@@ -30,13 +32,16 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: '1.26.x'
-          cache-dependency-path: collector/builder-config.yaml
+          cache-dependency-path: |
+            collector/builder-config.yaml
+            collector/processors/usageprocessor/go.sum
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
       - run: uv sync --all-packages --locked
+      - run: make collector-test
       - run: make collector-validate
-      - run: uv run pytest tests/test_collector_custody.py
+      - run: uv run pytest tests/test_collector_usage.py
 
   quality:
     runs-on: ubuntu-latest

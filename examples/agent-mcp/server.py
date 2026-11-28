@@ -22,11 +22,9 @@ def main() -> None:
         import ctxflow_otel  # ctxflow (import)
 
         ctxflow_otel.init()  # ctxflow
-    # Imported after `init()` on purpose: FastMCP binds `stdio_server` by name when imported, and
-    # the instrumentation can only replace it if that happens before.
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server.mcpserver import MCPServer
 
-    mcp = FastMCP("ctxflow-example", host="127.0.0.1", port=args.port, stateless_http=True)
+    mcp = MCPServer("ctxflow-example")
 
     @mcp.tool()
     def lookup(query: str) -> str:
@@ -37,7 +35,10 @@ def main() -> None:
             span.set_attribute("output.value", result)
             return result
 
-    mcp.run(transport="streamable-http" if args.http else "stdio")
+    if args.http:
+        mcp.run(transport="streamable-http", host="127.0.0.1", port=args.port, stateless_http=True)
+    else:
+        mcp.run(transport="stdio")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Run the migrated spike scenario in every mode and print M1, M2, span counts and custody.
+"""Run the migrated spike scenario in every mode: M1, M2, span counts and the content check.
 
 From the repo root: `uv run python examples/ingest/measure.py [--no-docling]`. Each run is its own
 process because the id mode is read once, when `init()` runs. The Docling run is skipped (with a
@@ -59,7 +59,7 @@ def manual_span_lines() -> list[str]:
 
 
 def check_targets(rows: list[tuple[str, dict[str, Any]]]) -> list[str]:
-    """Failures of the M10 targets: M1 full, deterministic M2 full, LlamaIndex = spike, custody."""
+    """Failures of the M10 targets: M1 full, deterministic M2 full, LlamaIndex = spike, content."""
     problems: list[str] = []
     for name, result in rows:
         label = f"{name} / {result['ids']}"
@@ -74,8 +74,8 @@ def check_targets(rows: list[tuple[str, dict[str, Any]]]) -> list[str]:
             got = (f"{m1_hits}/{m1_total}", f"{m2_hits}/{m2_total}")
             if got != (spike["m1"], spike["m2"]):
                 problems.append(f"{label}: {got} differs from the spike {tuple(spike.values())}")
-        if result["custody_leaks"]:
-            problems.append(f"{label}: custody leaks {result['custody_leaks'][:3]}")
+        if result["content_leaks"]:
+            problems.append(f"{label}: content leaks {result['content_leaks'][:3]}")
         if result["span_scopes"] != [INGEST_SCOPE]:
             problems.append(f"{label}: ingest spans from other tracers {result['span_scopes']}")
     return problems
@@ -112,14 +112,14 @@ def main() -> None:
     for ids in ("default", "deterministic"):
         rows.append(("Unstructured pipeline (md)", run("run_unstructured.py", "--ids", ids)))
 
-    print("| path | ids | M1 | M2 | spike M1 / M2 | custody leaks |")
+    print("| path | ids | M1 | M2 | spike M1 / M2 | content leaks |")
     print("|---|---|---|---|---|---|")
     for name, result in rows:
         spike = SPIKE[result["ids"]]
         shown = f"{spike['m1']} / {spike['m2']}" if name.startswith("LlamaIndex") else "n/a"
         print(
             f"| {name} | {result['ids']} | {ratio(result['m1'])} | {ratio(result['m2'])} "
-            f"| {shown} | {len(result['custody_leaks'])} |"
+            f"| {shown} | {len(result['content_leaks'])} |"
         )
     print("\nSpans per kind (the whole scenario):")
     for name, result in rows:

@@ -1,8 +1,8 @@
 """Framework for the ingestion extras: C1 chunk metadata, C2 chunk ids and `ingest.*` spans.
 
 Library-agnostic. The extras (`llamaindex`, ...) call these helpers from the extension points of
-their library. Spans carry ids, hashes and lengths only: chunk text is never an attribute (and the
-custody filters content keys anyway).
+their library. Spans carry ids, hashes and lengths only: chunk text is never an attribute. Ids
+leave as stored and hashes are plain sha256 (ADR-016).
 """
 
 import hashlib
@@ -10,7 +10,7 @@ import logging
 import os
 import threading
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -22,6 +22,7 @@ from ctxflow_semconv import (
     CHUNKER_VERSION,
     CHUNKS_COUNT,
     CHUNKS_IDS,
+    CHUNKS_TEXT_HASHES,
     EMBED_MODEL,
     ID_MODE,
     NAMESPACE_NAME,
@@ -35,6 +36,8 @@ from opentelemetry import trace
 from opentelemetry.trace import Span, Tracer
 from opentelemetry.util.types import AttributeValue
 
+from ctxflow_otel.text import text_hash
+
 __all__ = [
     "NAMESPACE",
     "SOURCE_ROOT_ENV",
@@ -42,13 +45,20 @@ __all__ = [
     "ChunkSource",
     "chunk_id",
     "fallback_source_version",
+    "CHUNK_OWNED_KEYS",
     "chunk_metadata",
     "current_source_version",
     "is_random_id",
     "ingest_span",
     "ingest_tracer",
     "relative_source",
+    "chunk_text_hashes",
     "set_chunks",
+    "content_hash",
+    "source_hash",
+    "nonempty",
+    "source_read_attributes",
+    "unversioned_label",
     "set_parse_chars",
     "sha256_file",
     "sha256_hex",
@@ -80,6 +90,21 @@ def sha256_hex(data: bytes | str | memoryview) -> str:
     """sha256 of the original document (text is hashed as UTF-8)."""
     raw = data.encode("utf-8") if isinstance(data, str) else data
     return hashlib.sha256(raw).hexdigest()
+
+
+def source_hash(data: bytes | str) -> str:
+    """`ctxflow.source_hash` of a document's bytes, a str as UTF-8: plain sha256 (hex)."""
+    return sha256_hex(data)
+
+
+def content_hash(text: str) -> str | None:
+    """Hash of a text for the data and action hashes: sha256 of the normalized text."""
+    return text_hash(text)
+
+
+def nonempty(value: object) -> str | None:
+    """`value` if it is a non-empty string (a label or hash read from metadata), else None."""
+    return value if isinstance(value, str) and value else None
 
 
 def sha256_file(path: str | Path) -> str:
@@ -140,8 +165,18 @@ def chunk_id(source_id: str, source_version: str, chunker_version: str, ordinal:
 
 
 def fallback_source_version(content_hash: str) -> str:
-    """Version label `h:<12 hex>` derived from a content hash (used when no version is known)."""
+    """Version label derived from a content hash (used when no version is known): `h:<12 hex>`."""
     return f"h:{content_hash[:12]}"
+
+
+UNVERSIONED: Final = "unversioned"
+
+
+def unversioned_label(page_hashes: Sequence[str]) -> str:
+    """`h:<12 hex>` of the page hashes, or `unversioned` without them."""
+    if not page_hashes or not all(page_hashes):
+        return UNVERSIONED
+    return fallback_source_version(sha256_hex("|".join(page_hashes)))
 
 
 def warn_once(key: str, message: str, *args: object) -> None:
@@ -164,6 +199,11 @@ def warn_unversioned(source_id: str) -> None:
     )
 
 
+# Keys `chunk_metadata` owns: a stamp clears them when it does not set them (an inherited hash
+# must not stay on the chunk).
+CHUNK_OWNED_KEYS: Final = (SOURCE_HASH,)
+
+
 def chunk_metadata(
     source: ChunkSource,
     chunker_version: str,
@@ -175,10 +215,11 @@ def chunk_metadata(
     meta = {
         SOURCE_ID: source.source_id,
         SOURCE_VERSION: source.source_version,
-        SOURCE_HASH: source.source_hash,
         CHUNKER_VERSION: chunker_version,
         ID_MODE: id_mode.value,
     }
+    if source.source_hash:
+        meta[SOURCE_HASH] = source.source_hash
     if embed_model is not None:
         meta[EMBED_MODEL] = embed_model
     return meta
@@ -199,17 +240,19 @@ def ingest_span(
     id_mode: IdMode | None = None,
     attributes: dict[str, AttributeValue] | None = None,
     start_time: int | None = None,
+    parent: Span | None = None,
 ) -> Iterator[Span]:
     """Current span `name` (one of the `ingest.*` spans) with the C1/C2 attributes that are given.
 
-    `start_time` (ns) backdates the span. An exception inside the block marks the span as an
-    error and propagates.
+    `parent` is the span to hang from (default: the current one); `start_time` (ns) backdates the
+    span. An exception inside the block marks the span as an error and propagates.
     """
     attrs: dict[str, AttributeValue] = {}
     if source is not None:
         attrs[SOURCE_ID] = source.source_id
         attrs[SOURCE_VERSION] = source.source_version
-        attrs[SOURCE_HASH] = source.source_hash
+        if source.source_hash:
+            attrs[SOURCE_HASH] = source.source_hash
     if chunker_version is not None:
         attrs[CHUNKER_VERSION] = chunker_version
     if embed_model is not None:
@@ -218,15 +261,45 @@ def ingest_span(
         attrs[ID_MODE] = id_mode.value
     attrs.update(attributes or {})
     with ingest_tracer().start_as_current_span(
-        name, attributes=attrs, start_time=start_time
+        name,
+        attributes=attrs,
+        start_time=start_time,
+        context=trace.set_span_in_context(parent) if parent is not None else None,
     ) as span:
         yield span
 
 
-def set_chunks(span: Span, ids: Sequence[str]) -> None:
-    """Record how many chunks a step produced or wrote, and their ids (never their text)."""
+def chunk_text_hashes(texts: Iterable[str | None]) -> list[str]:
+    """`text_hash` of each chunk text as stored; `""` where there is none."""
+    return [text_hash(t or "") or "" for t in texts]
+
+
+def set_chunks(span: Span, ids: Sequence[str], hashes: Sequence[str] | None = None) -> None:
+    """Record the count, the ids and the text hashes of chunks; never the text.
+
+    The ids leave as stored. `hashes` is from `chunk_text_hashes`, same order as `ids`.
+    """
     span.set_attribute(CHUNKS_COUNT, len(ids))
     span.set_attribute(CHUNKS_IDS, list(ids))
+    if hashes is not None and len(hashes) == len(ids) and any(hashes):
+        span.set_attribute(CHUNKS_TEXT_HASHES, list(hashes))
+
+
+def source_read_attributes(
+    source_id: str, source_hash: str, version: str | None = None
+) -> dict[str, AttributeValue]:
+    """C1 of a document the pipeline just read: its version is the one in force now (ADR-013).
+
+    The version is `version`, else `source_version()` / `CTXFLOW_SOURCE_VERSION`, else
+    `unversioned_label` of the one page `source_hash`. Emitted on every read, changed or not.
+    """
+    attrs: dict[str, AttributeValue] = {
+        SOURCE_ID: source_id,
+        SOURCE_VERSION: version or current_source_version() or unversioned_label([source_hash]),
+    }
+    if source_hash:
+        attrs[SOURCE_HASH] = source_hash
+    return attrs
 
 
 def set_parse_chars(span: Span, chars: int) -> None:

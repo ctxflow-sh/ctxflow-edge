@@ -9,15 +9,19 @@ authors = [{ name = "ctxflow" }]
 keywords = ["opentelemetry", "llm", "mcp", "ctxflow"]
 classifiers = [
     "Development Status :: 4 - Beta",
+    "Framework :: OpenTelemetry",
     "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Monitoring",
     "Typing :: Typed",
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "ctxflow-semconv>=0.1,<0.2",
+    "ctxflow-semconv>=0.2,<0.3",
     "opentelemetry-sdk>=1.40,<2",
     "opentelemetry-exporter-otlp-proto-http>=1.40,<2",
     "opentelemetry-instrumentation>=0.61b0,<1",
@@ -25,6 +29,7 @@ dependencies = [
 
 [project.scripts]
 ctxflow-instrument = "ctxflow_otel.cli:main"
+ctxflow-otel = "ctxflow_otel.cli:otel_main"
 
 [project.entry-points.opentelemetry_distro]
 ctxflow = "ctxflow_otel.distro:CtxflowDistro"
@@ -39,8 +44,8 @@ ctxflow = "ctxflow_otel.distro:CtxflowConfigurator"
 
 [project.optional-dependencies]
 mcp = [
-    "mcp>=1.9,<2",
-    "openinference-instrumentation-mcp>=1.3,<2",
+    "mcp>=1.24,<3",
+    "openinference-instrumentation-mcp>=2,<3",
 ]
 
 llamaindex = [
@@ -57,9 +62,12 @@ unstructured = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/OscarRoLlo/ctxflow-edge"
-Source = "https://github.com/OscarRoLlo/ctxflow-edge/tree/main/packages/otel"
-Issues = "https://github.com/OscarRoLlo/ctxflow-edge/issues"
+Homepage = "https://ctxflow.sh"
+Documentation = "https://docs.ctxflow.sh"
+Changelog = "https://docs.ctxflow.sh/reference/changelogs/"
+
+[tool.uv.build-backend]
+source-include = ["CHANGELOG.md"]
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]

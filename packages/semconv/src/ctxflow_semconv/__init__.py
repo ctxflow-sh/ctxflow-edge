@@ -14,6 +14,7 @@ __all__ = [
     *_generated_all,
     "adapter_schema",
     "attributes_schema",
+    "conformance_vectors",
     "content_kind",
     "is_content_key",
 ]
@@ -31,6 +32,11 @@ def attributes_schema() -> Traversable:
 def adapter_schema() -> Traversable:
     """Path to the JSON Schema of a declarative index adapter."""
     return files(__package__).joinpath("schema", "adapter.schema.json")
+
+
+def conformance_vectors(name: str) -> Traversable:
+    """Path to a conformance vector file (usage score, usage turns, text hash)."""
+    return files(__package__).joinpath("conformance", name)
 
 
 @lru_cache(maxsize=4096)

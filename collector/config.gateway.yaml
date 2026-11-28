@@ -1,6 +1,9 @@
 # ctxflow collector, gateway mode: receives OTLP and forwards traces to ctxflow-core.
-# Env: CTXFLOW_CORE_ENDPOINT (e.g. https://core.example.com), CTXFLOW_API_KEY (project key),
-# CTXFLOW_HMAC_KEY (custody HMAC key, at least 32 bytes; the collector does not start without it).
+#
+# Default config (ADR-016): text passes through. Prompts, answers, chunk text, tool results and
+# exceptions reach ctxflow-core as the app sent them; chunk ids leave as stored. No key is needed.
+#
+# Env: CTXFLOW_CORE_ENDPOINT (e.g. https://core.example.com), CTXFLOW_API_KEY (project key).
 extensions:
   health_check:
     endpoint: 0.0.0.0:13133
@@ -19,18 +22,20 @@ processors:
     limit_percentage: 80
     spike_limit_percentage: 25
   batch: {}
-  # transform/custody_pre and transform/custody are defined in generated/custody.yaml (load it with
-  # a second --config).
-  # redaction/custody only turns the values of `ctxflow.custody.hmac.*` into hex HMAC-SHA256 (keyed).
-  # allow_all_keys keeps every key; no blocked_values or sanitizers are set, so no other value is
-  # touched. A value that is already 64 hex chars (an HMAC from the SDK custody) is left as is.
-  redaction/custody:
-    allow_all_keys: true
-    blocked_key_patterns: ['^ctxflow\.custody\.hmac\.']
-    allowed_values: ['^[0-9a-f]{64}$']
-    hash_function: hmac-sha256
-    hmac_key: ${env:CTXFLOW_HMAC_KEY}
-    summary: silent
+  # usage scores, per trace, how much of the retrieved context the answer used (S7) for third-party
+  # instrumentation (OpenInference, OTel GenAI) and emits the `ctxflow.usage` span. It forwards
+  # every span as it came; its own span holds ids, scores and flags only. A trace that already
+  # carries a `ctxflow.usage` span (the ctxflow SDK scored it) is skipped. Memory is bounded; an
+  # evicted trace is never scored.
+  usage:
+    enabled: true
+    threshold: 0.2          # score at or above which an item counts as used
+    settle: 8s              # quiet time after the root span before the trace is scored
+    idle_timeout: 30s       # a trace without a root is scored (incomplete) after this long
+    ttl: 300s               # a trace without a root is dropped after this long, never scored
+    max_traces: 1000
+    max_bytes: 67108864     # 64 MiB in total
+    max_trace_bytes: 8388608  # 8 MiB per trace; past it the turn is incomplete
 
 exporters:
   otlp_http/core:
@@ -45,11 +50,6 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      # Order matters: pre copies the values, redaction HMACs the copies, custody deletes content.
-      processors: [memory_limiter, transform/custody_pre, redaction/custody, transform/custody, batch]
+      processors: [memory_limiter, usage, batch]
       exporters: [otlp_http/core]
-    # There is no logs or metrics pipeline. Any pipeline added here MUST list the custody chain
-    # (transform/custody_pre, redaction/custody, transform/custody) before batch. Log bodies and log
-    # attributes are not covered yet: the generated statements are for traces only.
-    # The only allowed exception is `traces/worker` in config.worker.yaml (the content copy for the
-    # local edge worker, ADR-006): it must never export to otlp_http/core.
+    # There is no logs or metrics pipeline.

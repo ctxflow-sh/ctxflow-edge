@@ -2,7 +2,7 @@
 
 The turn is `turn.run_turn` (agent span, 2 LLM-like spans with content, 2 MCP tool calls over an
 in-memory MCP transport, server tool spans included). "off": OTel API only (no-op tracer, no SDK,
-no instrumentation, no identity). "on": `init()` (identity, custody with HMAC, MCP propagation,
+no instrumentation, no identity). "on": `init()` (identity, MCP propagation,
 BatchSpanProcessor exporting to a local stub) and `conversation()` per turn.
 
 Run from the repo root: `uv run python examples/agent-mcp/bench.py [--turns 200]`.
@@ -14,7 +14,6 @@ import asyncio
 import json
 import os
 import platform
-import secrets
 import socket
 import statistics
 import subprocess
@@ -67,15 +66,14 @@ async def measure(mode: str, turns: int) -> Round:
 
         setattr(trace_exporter.OTLPSpanExporter, "export", counting)  # noqa: B010
         ctxflow_otel.init()
-    # Imported after `init()`: FastMCP/MCP transports must be bound after the instrumentation.
-    from mcp.server.fastmcp import FastMCP
-    from mcp.shared.memory import create_connected_server_and_client_session
-    from mcp.types import TextContent
+    from mcp import Client
+    from mcp.server.mcpserver import MCPServer
+    from mcp_types import TextContent
     from opentelemetry import trace
     from turn import run_turn, tool_result
 
     tool_tracer = trace.get_tracer("ctxflow.example.server")
-    mcp = FastMCP("bench")
+    mcp = MCPServer("bench")
 
     @mcp.tool()
     def lookup(query: str) -> str:
@@ -89,7 +87,7 @@ async def measure(mode: str, turns: int) -> Round:
     times: list[float] = []
     cpu_start = 0.0
     exports_start = 0
-    async with create_connected_server_and_client_session(mcp._mcp_server) as session:
+    async with Client(mcp) as session:
 
         async def call_tool(query: str) -> str:
             result = await session.call_tool("lookup", {"query": query})
@@ -158,7 +156,6 @@ def main() -> None:
         **os.environ,
         "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{port}",
         "OTEL_SERVICE_NAME": "agent-bench",
-        "CTXFLOW_HMAC_KEY": secrets.token_hex(24),
     }
     rounds: dict[str, list[Round]] = {"off": [], "on": []}
     try:

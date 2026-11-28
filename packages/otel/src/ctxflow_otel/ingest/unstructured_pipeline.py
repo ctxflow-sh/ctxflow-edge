@@ -6,8 +6,9 @@ Hooks the public pipeline classes (wrapt, installed when `unstructured_ingest` i
 - `PipelineStep.run_async` (every sync `run` goes through it), step `partition`: labels the file
   with its C1 identity: `source_id`
   is the connector's `rel_path` (relative to the source root, extension kept; the bare file name if
-  the connector gives none; never the absolute path) and `source_hash` the sha256 of the
-  downloaded file's bytes. The `partition()` call inside emits `ingest.parse` and writes the
+  the connector gives none; never the absolute path) and `source_hash` the `source_hash` (plain
+  sha256) of the downloaded file's bytes. The
+  `partition()` call inside emits `ingest.parse` and writes the
   origin keys into the elements, which travel through the pipeline's ndjson files to the chunk step.
 - `Chunker.run` -> `ingest.chunk` (see `ctxflow_otel.ingest.unstructured`). With deterministic ids
   on, the ids are redone after the library's own re-hash (`assign_and_map_hash_ids`) and the span
@@ -51,9 +52,13 @@ from unstructured_ingest.utils.data_prep import get_json_data
 
 from ctxflow_otel.ingest.common import (
     ChunkSource,
+    chunk_text_hashes,
     ingest_span,
+    nonempty,
     set_chunks,
     sha256_file,
+    source_hash,
+    unversioned_label,
 )
 from ctxflow_otel.ingest.unstructured import (
     Identity,
@@ -102,26 +107,32 @@ def _stamped_from_dicts(items: Sequence[Mapping[str, Any]]) -> list[Stamped]:
     out: list[Stamped] = []
     for source_id, rows in groups.items():
         meta = _c1(rows[0])
-        source = ChunkSource(source_id, meta.get(SOURCE_VERSION, ""), meta.get(SOURCE_HASH, ""))
-        ids = [str(r["element_id"]) for r in rows if r.get("element_id")]
-        out.append(Stamped(source, meta.get(CHUNKER_VERSION, ""), ids))
+        stored = [r for r in rows if r.get("element_id")]
+        digest = nonempty(meta.get(SOURCE_HASH)) or source_hash(
+            "\n".join(str(r.get("text") or "") for r in rows)
+        )
+        version = nonempty(meta.get(SOURCE_VERSION)) or unversioned_label([digest])
+        source = ChunkSource(source_id, version, digest)
+        ids = [str(r["element_id"]) for r in stored]
+        hashes = chunk_text_hashes(r.get("text") for r in stored)
+        out.append(Stamped(source, meta.get(CHUNKER_VERSION, ""), ids, hashes))
     return out
 
 
-def _staged_ids(path: str | Path | None) -> tuple[list[str], IdMode | None]:
-    """Chunk ids in a staged file and the id mode stamped on them (None if not C1-stamped).
-
-    Empty if the file is not JSON/ndjson.
+def _staged_ids(path: str | Path | None) -> tuple[list[str], list[str], IdMode | None]:
+    """Chunk ids and text hashes in a staged file, and the id mode stamped on them (None if not
+    C1-stamped). Empty if the file is not JSON/ndjson.
     """
     if not path:
-        return [], None
+        return [], [], None
     try:
         rows = get_json_data(Path(path))
         stamped = _stamped_from_dicts(rows)
         mode = next((_c1(r).get(ID_MODE) for r in rows if _c1(r).get(SOURCE_ID)), None)
     except Exception:  # noqa: BLE001 - staged file in another format: no chunk ids
-        return [], None
-    return [i for s in stamped for i in s.ids], IdMode(mode) if mode else None
+        return [], [], None
+    ids = [i for s in stamped for i in s.ids]
+    return ids, [h for s in stamped for h in s.hashes], IdMode(mode) if mode else None
 
 
 def make_pipeline_wrappers(deterministic: bool) -> dict[str, Callable[..., Any]]:
@@ -157,12 +168,12 @@ def make_pipeline_wrappers(deterministic: bool) -> dict[str, Callable[..., Any]]
             file_data_path = kwargs.get("file_data_path")
             source = _file_identity(None, file_data_path).source_id
             attributes: dict[str, Any] = {SOURCE_ID: source} if source else {}
-            ids, staged_mode = _staged_ids(kwargs.get("path"))
+            ids, hashes, staged_mode = _staged_ids(kwargs.get("path"))
             with ingest_span(
                 INGEST_UPSERT_SPAN, id_mode=staged_mode, attributes=attributes
             ) as span:
                 if ids:
-                    set_chunks(span, ids)
+                    set_chunks(span, ids, hashes)
                 result = await wrapped(*args, **kwargs)
                 if _step_failed(instance, file_data_path):
                     _mark_failed(span)
@@ -174,13 +185,13 @@ def make_pipeline_wrappers(deterministic: bool) -> dict[str, Callable[..., Any]]
             return wrapped(*args, **kwargs)
         contents = kwargs.get("contents") or (args[0] if args else [])
         staged = [_staged_ids(c.get("path")) for c in contents]
-        modes = {m for _, m in staged if m is not None}
+        modes = {m for _, _, m in staged if m is not None}
         with ingest_span(
             INGEST_UPSERT_SPAN, id_mode=modes.pop() if len(modes) == 1 else None
         ) as span:
-            ids = [i for found, _ in staged for i in found]
+            ids = [i for found, _, _ in staged for i in found]
             if ids:
-                set_chunks(span, ids)
+                set_chunks(span, ids, [h for _, found, _ in staged for h in found])
             result = wrapped(*args, **kwargs)
             if _step_failed(instance, None):
                 _mark_failed(span)
@@ -208,7 +219,7 @@ def make_pipeline_wrappers(deterministic: bool) -> dict[str, Callable[..., Any]]
                 id_mode=mode,
                 start_time=start,
             ) as span:
-                set_chunks(span, stamped.ids)
+                set_chunks(span, stamped.ids, stamped.hashes)
         return items
 
     return {

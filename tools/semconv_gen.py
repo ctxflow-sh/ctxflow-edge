@@ -63,6 +63,7 @@ JSON_TYPES: dict[str, dict[str, object]] = {
     "bool": {"type": "boolean"},
     "string[]": {"type": "array", "items": {"type": "string"}},
     "double[]": {"type": "array", "items": {"type": "number"}},
+    "bool[]": {"type": "array", "items": {"type": "boolean"}},
 }
 
 
@@ -181,7 +182,18 @@ def _opt_str(obj: dict[str, object], field: str, where: str) -> str | None:
 
 
 def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribute:
-    _fields(obj, {"name", "key", "type", "brief", "enum", "external"}, where)
+    _fields(
+        obj,
+        {
+            "name",
+            "key",
+            "type",
+            "brief",
+            "enum",
+            "external",
+        },
+        where,
+    )
     attr = Attribute(
         name=_str(obj, "name", where),
         key=_str(obj, "key", where),
@@ -364,33 +376,16 @@ def check_content_clash(sections: list[Section], dialects: list[Dialect]) -> Non
                     )
 
 
-def custody_prefixes(sections: list[Section]) -> tuple[str, str]:
-    """The `(hmac, len)` key prefixes of the custody convention, read from the registry."""
-    values = {v.name: v.value for s in sections for v in s.values}
-    try:
-        return values["CUSTODY_HMAC_PREFIX"], values["CUSTODY_LEN_PREFIX"]
-    except KeyError as exc:
-        raise RegistryError(f"missing custody value {exc}") from exc
-
-
-def check_custody_prefixes(sections: list[Section], dialects: list[Dialect]) -> None:
-    """A derived key (`prefix + original key`) must never be a content key itself.
-
-    A suffix such as `.hmac` would not do: a pattern also matches the keys that continue it, so
-    `input.value.hmac` would count as content and be dropped again.
-    """
-    for prefix in custody_prefixes(sections):
-        if not prefix.startswith(PREFIX):
-            raise RegistryError(f"custody prefix {prefix} must start with {PREFIX}")
-        for dialect in dialects:
-            for item in dialect.content:
-                instance = item.pattern.replace("*", "0")
-                for probe in (prefix + "x", prefix + instance):
-                    if re.fullmatch(item.regex, probe):
-                        raise RegistryError(
-                            f"custody prefix {prefix} matches content pattern {item.pattern} "
-                            f"of dialect {dialect.name}"
-                        )
+# Attributes that hold chunk ids: never in the metadata allow-list.
+FILTER_EXCLUDED_NAMES = frozenset(
+    {
+        "CHUNKS_IDS",
+        "OBSERVE_CHUNK_ID",
+        "RETRIEVAL_ITEM_IDS",
+        "USAGE_CHUNK_IDS",
+        "USAGE_USED_CHUNK_IDS",
+    }
+)
 
 
 def filter_allowed(sections: list[Section]) -> tuple[list[str], list[str]]:
@@ -399,7 +394,9 @@ def filter_allowed(sections: list[Section]) -> tuple[list[str], list[str]]:
     patterns: list[str] = []
     for section in sections:
         for attr in section.attributes:
-            if attr.external is not None and section.contract != "C1":
+            if (
+                attr.external is not None and section.contract != "C1"
+            ) or attr.name in FILTER_EXCLUDED_NAMES:
                 continue
             if attr.template:
                 head, tail = attr.key.split(TEMPLATE_INDEX)
@@ -519,12 +516,7 @@ def render_python(sections: list[Section], dialects: list[Dialect]) -> str:
 
 
 def render_schema(sections: list[Section], dialects: list[Dialect], version: str) -> str:
-    """JSON Schema of a span's `attributes`: unknown `ctxflow.*` keys are errors.
-
-    Custody keys (`<hmac prefix><drop key>` string of 64 hex chars, `<len prefix><drop key>` integer
-    >= 0) are allowed for any key that matches a content pattern (a `filter` value that is not a
-    JSON object falls back to `drop`).
-    """
+    """JSON Schema of a span's `attributes`: unknown `ctxflow.*` keys are errors."""
     enums = {e.name: [m.value for m in e.members] for s in sections for e in s.enums}
     properties: dict[str, object] = {}
     patterns: dict[str, object] = {}
@@ -544,21 +536,6 @@ def render_schema(sections: list[Section], dialects: list[Dialect], version: str
             properties[attr.key] = schema
             if attr.external is None:
                 own_keys.append(attr.key)
-    hmac_prefix, len_prefix = custody_prefixes(sections)
-    drop_keys = "|".join(
-        c.regex.removeprefix("^").removesuffix("$") for d in dialects for c in d.content
-    )
-    custody_types: list[tuple[str, dict[str, object]]] = [
-        (hmac_prefix, {"type": "string", "pattern": "^[0-9a-f]{64}$"}),
-        (len_prefix, {"type": "integer", "minimum": 0}),
-    ]
-    for prefix, schema in custody_types:
-        pattern = f"^{re.escape(prefix)}(?:{drop_keys})$"
-        patterns[pattern] = {
-            "description": f"Custody key: replaces the dropped content key after {prefix}",
-            **schema,
-        }
-        own_patterns.append(pattern)
     allowed: list[object] = [
         {"not": {"pattern": f"^{re.escape(PREFIX)}"}},
         {"enum": sorted(own_keys)},
@@ -723,7 +700,6 @@ def render_all() -> dict[Path, str]:
     sections = load_registry()
     dialects = load_dialects()
     check_content_clash(sections, dialects)
-    check_custody_prefixes(sections, dialects)
     pyproject = tomllib.loads((SEMCONV / "pyproject.toml").read_text(encoding="utf-8"))
     version = str(pyproject["project"]["version"])
     return {

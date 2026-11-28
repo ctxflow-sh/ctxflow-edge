@@ -44,8 +44,9 @@ metadata) is consulted when the chunk has no metadata of its own (`include_metad
 `source_version` lives on the chunk only: `ctxflow.source_version` metadata, else
 `source_version()` (context manager), else `CTXFLOW_SOURCE_VERSION`, else `h:<12 hex>` of the
 content hash (one-time warning; content-derived, not a corpus version, and it can differ between
-levels). `source_hash`: metadata, else sha256 of the document text (level 0) or of the chunk
-texts (level 1). C1 keys are hidden from embedding models and LLMs through the chunk's own
+levels). `source_hash`: metadata, else the sha256 of the document text (level 0) or of the chunk
+texts (level 1).
+C1 keys are hidden from embedding models and LLMs through the chunk's own
 `excluded_embed_metadata_keys` / `excluded_llm_metadata_keys` (copies; the user's Document is
 never mutated).
 
@@ -105,27 +106,32 @@ from llama_index.core.instrumentation import get_dispatcher  # type: ignore[attr
 from llama_index.core.instrumentation.span import BaseSpan
 from llama_index.core.instrumentation.span_handlers import BaseSpanHandler
 from llama_index.core.node_parser import NodeParser
-from llama_index.core.schema import BaseNode, RelatedNodeInfo, TransformComponent
-from opentelemetry import context, trace
+from llama_index.core.schema import BaseNode, MetadataMode, RelatedNodeInfo, TransformComponent
+from opentelemetry import trace
 from opentelemetry.trace import Span
 from pydantic import BaseModel, PrivateAttr
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.ingest.common import (
+    CHUNK_OWNED_KEYS,
     SOURCE_ROOT_ENV,
     ChunkSource,
     chunk_id,
     chunk_metadata,
+    chunk_text_hashes,
     current_source_version,
-    fallback_source_version,
     ingest_span,
     ingest_tracer,
     is_random_id,
+    nonempty,
     relative_source,
     set_chunks,
     set_parse_chars,
     sha256_hex,
+    source_hash,
+    source_read_attributes,
     source_version,
+    unversioned_label,
     warn_once,
     warn_unversioned,
 )
@@ -153,6 +159,7 @@ class Stamped:
     source: ChunkSource
     chunker_version: str
     ids: list[str] = field(default_factory=list)
+    hashes: list[str] = field(default_factory=list)  # text hash of each chunk, same order as ids
 
 
 _DROPPED_CONFIG_KEYS: Final = frozenset({"id_func", "callback_manager", "callbacks", "class_name"})
@@ -299,8 +306,8 @@ def _doc_meta(node: BaseNode, parent: BaseNode | None) -> Mapping[str, Any]:
 def _source_id(node: BaseNode, doc_meta: Mapping[str, Any], ref: str) -> str:
     """The C1 `source_id` of a chunk (see the module docstring for the precedence)."""
     for meta in (node.metadata, doc_meta):
-        if value := meta.get(SOURCE_ID):
-            return str(value)
+        if value := nonempty(meta.get(SOURCE_ID)):
+            return value
     for meta in (node.metadata, doc_meta):
         if relative := relative_source(meta.get("file_path")):
             return relative
@@ -375,7 +382,7 @@ def stamp_chunks(
     occurrence: dict[str, int] = {}
     seen_pages: dict[tuple[str, str], int] = defaultdict(int)  # per source, not per batch
     for ref, group in all_by_ref.items():
-        page_hash[ref] = digest = sha256_hex("\n".join(n.get_content() for n in group))
+        page_hash[ref] = digest = source_hash("\n".join(n.get_content() for n in group))
         page_sid = _source_id(group[0], _doc_meta(group[0], parents.get(ref)), ref)
         occurrence[ref] = seen_pages[(page_sid, digest)]
         seen_pages[(page_sid, digest)] += 1
@@ -388,7 +395,7 @@ def stamp_chunks(
             todo.append(node)
             continue
         ref = node.ref_doc_id or node.node_id
-        expected = _doc_meta(node, parents.get(ref)).get(SOURCE_VERSION) or version
+        expected = nonempty(_doc_meta(node, parents.get(ref)).get(SOURCE_VERSION)) or version
         upgrade = deterministic and node.metadata.get(ID_MODE) != mode.value
         if upgrade or (expected and node.metadata.get(SOURCE_VERSION) != expected):
             todo.append(node)
@@ -416,14 +423,14 @@ def stamp_chunks(
             )
         # the chunk's own value is the one stamped before (restamp): kept, so it stays the same
         given = (
-            group[0].metadata.get(SOURCE_HASH)
-            or prior.get(ref, {}).get(SOURCE_HASH)
-            or dmeta.get(SOURCE_HASH)
+            nonempty(group[0].metadata.get(SOURCE_HASH))
+            or nonempty(prior.get(ref, {}).get(SOURCE_HASH))
+            or nonempty(dmeta.get(SOURCE_HASH))
         )
         text = parent.get_content() if parent else "\n".join(n.get_content() for n in group)
-        source_ids[ref], hashes[ref] = sid, str(given or sha256_hex(text))
+        source_ids[ref], hashes[ref] = sid, str(given or source_hash(text))
         pages[sid].append(hashes[ref])
-    fallback = {sid: fallback_source_version(sha256_hex("|".join(h))) for sid, h in pages.items()}
+    fallback = {sid: unversioned_label(h) for sid, h in pages.items()}
 
     renamed: dict[str, str] = {}
     summary: dict[str, Stamped] = {}
@@ -437,8 +444,8 @@ def stamp_chunks(
                 fresh and node.metadata.get(ID_MODE) == IdMode.DETERMINISTIC.value
             )
             node_mode = IdMode.DETERMINISTIC if det else IdMode.DEFAULT
-            carried = None if fresh else known.get(SOURCE_VERSION)
-            explicit = carried or metas[ref].get(SOURCE_VERSION) or version
+            carried = None if fresh else nonempty(known.get(SOURCE_VERSION))
+            explicit = carried or nonempty(metas[ref].get(SOURCE_VERSION)) or version
             if not explicit:
                 warn_unversioned(sid)
             ver = str(explicit or fallback[sid])
@@ -453,15 +460,23 @@ def stamp_chunks(
                 new = chunk_id(sid, ver, chunker, ordinal)
                 renamed[node.node_id] = new
             plans.append((node, chunk_metadata(source, chunker, id_mode=node_mode), new))
-            summary.setdefault(sid, Stamped(source, chunker)).ids.append(new or node.node_id)
+            item = summary.setdefault(sid, Stamped(source, chunker))
+            item.ids.append(new or node.node_id)
+            item.hashes.extend(chunk_text_hashes([_stored_text(node)]))
 
     _rewrite_links(todo, renamed)
     for node, meta, new in plans:
-        node.metadata = {**node.metadata, **meta}
+        kept = {k: v for k, v in node.metadata.items() if k not in CHUNK_OWNED_KEYS}
+        node.metadata = {**kept, **meta}
         _hide(node, meta)
         if new is not None:
             node.id_ = new
     return list(summary.values())
+
+
+def _stored_text(node: BaseNode) -> str:
+    """The text a vector store keeps for `node` (its content without the metadata)."""
+    return node.get_content(metadata_mode=MetadataMode.NONE)
 
 
 def _emit_chunk_spans(
@@ -469,15 +484,17 @@ def _emit_chunk_spans(
 ) -> None:
     """One `ingest.chunk` span per source, with C1/C2 attributes and the chunk ids."""
     mode = IdMode.DETERMINISTIC if deterministic else IdMode.DEFAULT
+    run = _current_run.get()
     for item in stamped:
         with ingest_span(
             INGEST_CHUNK_SPAN,
             item.source,
+            parent=run.span if run is not None else None,
             chunker_version=item.chunker_version,
             id_mode=mode,
             start_time=start_ns,
         ) as span:
-            set_chunks(span, item.ids)
+            set_chunks(span, item.ids, item.hashes)
 
 
 # --- Level 1: explicit stage ----------------------------------------------------------------------
@@ -549,29 +566,34 @@ def ctxflow_transformations(
 
 @dataclass(slots=True)
 class _RunState:
-    """One open `IngestionPipeline.run/arun`: its span, activation tokens and the pipeline."""
+    """One open `IngestionPipeline.run/arun`: its span and the pipeline.
+
+    Our spans are never made the current span across handler callbacks: LlamaIndex calls the
+    handlers in the same order on enter and on exit, so another handler (OpenInference) detaching
+    after ours would restore ours as the current context for good. They are parented explicitly.
+    """
 
     pipeline: IngestionPipeline
     span: Span
-    token: object
     run_token: Token[Any] | None = None
     upsert: Span | None = None
-    upsert_token: object | None = None
 
     def open_upsert(self, nodes: Sequence[BaseNode]) -> None:
         """Start `ingest.upsert` for the nodes the vector store receives (those with embeddings)."""
-        span = ingest_tracer().start_span(INGEST_UPSERT_SPAN)
-        set_chunks(span, [n.node_id for n in nodes if n.embedding is not None])
+        span = ingest_tracer().start_span(
+            INGEST_UPSERT_SPAN, context=trace.set_span_in_context(self.span)
+        )
+        written = [n for n in nodes if n.embedding is not None]
+        set_chunks(
+            span, [n.node_id for n in written], chunk_text_hashes(_stored_text(n) for n in written)
+        )
         self.upsert = span
-        self.upsert_token = context.attach(trace.set_span_in_context(span))
 
     def end(self, error: BaseException | None) -> None:
         """End `ingest.upsert` (if open) and `ingest.run`; an error marks both."""
-        for span, token in ((self.upsert, self.upsert_token), (self.span, self.token)):
+        for span in (self.upsert, self.span):
             if span is None:
                 continue
-            if token is not None:
-                context.detach(token)  # type: ignore[arg-type]
             if error is not None:
                 span.record_exception(error)
                 span.set_status(trace.Status(trace.StatusCode.ERROR))
@@ -586,7 +608,6 @@ class _OpenSpan:
     start_ns: int = 0
     run: _RunState | None = None
     span: Span | None = None
-    token: object | None = None
 
 
 _EMBED_CALLERS: Final = frozenset({"embed_nodes", "async_embed_nodes"})
@@ -682,7 +703,7 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
         if isinstance(instance, IngestionPipeline) and name.endswith((".run", ".arun")):
             mode = IdMode.DETERMINISTIC if self._deterministic else IdMode.DEFAULT
             span = ingest_tracer().start_span(INGEST_RUN_SPAN, attributes={ID_MODE: mode.value})
-            state = _RunState(instance, span, context.attach(trace.set_span_in_context(span)))
+            state = _RunState(instance, span)
             state.run_token = _current_run.set(state)
             record = _OpenSpan("run", run=state)
         elif isinstance(instance, NodeParser) and name.endswith(".__call__"):
@@ -692,11 +713,13 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
             and name.endswith((".get_text_embedding_batch", ".aget_text_embedding_batch"))
             and _in_ingest_scope()
         ):
+            run = _current_run.get()
             span = ingest_tracer().start_span(
-                INGEST_EMBED_SPAN, attributes={EMBED_MODEL: instance.model_name}
+                INGEST_EMBED_SPAN,
+                context=trace.set_span_in_context(run.span) if run is not None else None,
+                attributes={EMBED_MODEL: instance.model_name},
             )
-            token = context.attach(trace.set_span_in_context(span))
-            record = _OpenSpan("embed", span=span, token=token)
+            record = _OpenSpan("embed", span=span)
         if record is not None:
             with self._guard:
                 self._open[id_] = record
@@ -714,8 +737,6 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
         if record is not None and record.kind == "run" and record.run is not None:
             self._end_run(record.run, error)
         elif record is not None and record.kind == "embed" and record.span is not None:
-            if record.token is not None:
-                context.detach(record.token)  # type: ignore[arg-type]
             if error is not None:
                 record.span.record_exception(error)
                 record.span.set_status(trace.Status(trace.StatusCode.ERROR))
@@ -794,7 +815,8 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
     """Read the files under `root` with `SimpleDirectoryReader`, ready for an ingestion pipeline.
 
     Each document gets `ctxflow.source_id` (path relative to `root`, POSIX separators, extension
-    kept) and `ctxflow.source_hash` (sha256 of the file bytes) in its metadata. The source version
+    kept) and `ctxflow.source_hash` (`source_hash` of the file bytes) in its metadata.
+    The source version
     is not put on the document (it would change `Document.hash` and re-embed on upserts):
     set it with `source_version()` or `CTXFLOW_SOURCE_VERSION`. The document id is the relative
     path WITH its extension (one document per file) or `<path>#i` (several, e.g. PDF pages), so
@@ -809,7 +831,8 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
     for file in _visible_files(base):
         relative = file.relative_to(base).as_posix()
         source_id = relative
-        meta = {SOURCE_ID: source_id, SOURCE_HASH: sha256_hex(file.read_bytes())}
+        file_hash = source_hash(file.read_bytes())
+        meta = {SOURCE_ID: source_id, SOURCE_HASH: file_hash}
 
         def file_metadata(path: str, extra: dict[str, str] = meta) -> dict[str, Any]:
             return {**(user_metadata(path) if user_metadata else {}), **extra}
@@ -830,6 +853,12 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
                     *meta,
                 ]
             set_parse_chars(span, sum(len(d.text) for d in loaded))
+            # The read of the original: its version in force now, changed or not (ADR-013). The
+            # unversioned label is the one `stamp_chunks` gives the pages of this file.
+            label = unversioned_label([file_hash] * len(loaded))
+            span.set_attributes(
+                source_read_attributes(source_id, file_hash, current_source_version() or label)
+            )
         documents.extend(loaded)
     return documents
 

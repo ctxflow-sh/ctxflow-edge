@@ -5,7 +5,7 @@
 BEFORE `init()` (`from unstructured.partition.auto import partition`) keeps the unwrapped one:
 call `init()` first.
 
-Parse. `partition` and `partition_md/text/html/...` -> `ingest.parse` (source id, sha256 of the
+Parse. `partition` and `partition_md/text/html/...` -> `ingest.parse` (source id, source hash of the
 ORIGINAL bytes, text length). Only the outermost call emits: `partition()` calling `partition_md`
 is one span. Each returned element gets the C1 keys `ctxflow.source_id` and `ctxflow.source_hash`
 in its metadata so a later, separate chunk step (the `unstructured-ingest` pipeline serializes
@@ -24,8 +24,8 @@ element relative to `CTXFLOW_SOURCE_ROOT` (extension kept); else its bare `filen
 directory is lost: set `CTXFLOW_SOURCE_ROOT`); else `h:<12 hex>` of the texts. Never an absolute
 path. `source_version` (on the chunk only): `ctxflow.source_version` element metadata, else
 `source_version()` / `CTXFLOW_SOURCE_VERSION`, else the connector's `data_source.version`, else
-`h:<12 hex>` of the source hash (warned once). `source_hash`: the one the parse step recorded
-(original bytes), else sha256 of the element texts. A chunk call that receives elements of several
+`h:<12 hex>` of the source hash. `source_hash`: the one the parse step recorded (original
+bytes), else the sha256 of the element texts. A chunk call that receives elements of several
 sources is split per source (each chunked on its own, so no chunk mixes documents; this changes
 the output even with ids off).
 
@@ -74,18 +74,24 @@ from ctxflow_semconv import (
 from unstructured.documents.elements import Element
 
 from ctxflow_otel.ingest.common import (
+    CHUNK_OWNED_KEYS,
     ChunkSource,
     chunk_id,
     chunk_metadata,
+    chunk_text_hashes,
     current_source_version,
     fallback_source_version,
     ingest_span,
     is_random_id,
+    nonempty,
     relative_source,
     set_chunks,
     set_parse_chars,
     sha256_file,
     sha256_hex,
+    source_hash,
+    source_read_attributes,
+    unversioned_label,
     warn_once,
     warn_unversioned,
 )
@@ -138,6 +144,7 @@ class Stamped:
     source: ChunkSource
     chunker_version: str
     ids: list[str] = field(default_factory=list)
+    hashes: list[str] = field(default_factory=list)  # text hash of each chunk, same order as ids
 
 
 @dataclass(slots=True)
@@ -238,10 +245,10 @@ def _parse_identity(
             file.seek(position)
             name = named or getattr(file, "name", None)
             return Identity(
-                _named_source(name) if isinstance(name, str | Path) else None, sha256_hex(raw)
+                _named_source(name) if isinstance(name, str | Path) else None, source_hash(raw)
             )
         if isinstance(text, str):
-            return Identity(_named_source(named) if named else None, sha256_hex(text))
+            return Identity(_named_source(named) if named else None, source_hash(text))
     except (OSError, ValueError):
         pass
     return Identity(None, None)
@@ -269,6 +276,11 @@ def wrap_parse(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: An
                     if value and getattr(element.metadata, key, None) is None:
                         setattr(element.metadata, key, value)
             set_parse_chars(span, sum(len(e.text) for e in elements))
+            if identity.source_id:
+                # The version in force now, by the same rule `stamp_chunks` uses for its chunks.
+                found_hash = identity.source_hash or ""
+                version = _version_for(elements, identity.source_id, found_hash)
+                span.set_attributes(source_read_attributes(identity.source_id, found_hash, version))
             if scope is not outer and scope.groups:
                 finish_chunk_scope(scope, [e.id for e in elements], _rename_elements(elements))
             return elements
@@ -347,8 +359,8 @@ def _split_by_source(
 
 def _version_for(inputs: Sequence[Element], source_id: str, source_hash: str) -> str:
     for element in inputs:
-        if value := getattr(element.metadata, SOURCE_VERSION, None):
-            return str(value)
+        if value := nonempty(getattr(element.metadata, SOURCE_VERSION, None)):
+            return value
     explicit = current_source_version()
     if explicit:
         return explicit
@@ -357,15 +369,17 @@ def _version_for(inputs: Sequence[Element], source_id: str, source_hash: str) ->
         if data_source is not None and data_source.version:
             return str(data_source.version)
     warn_unversioned(source_id)
-    return fallback_source_version(source_hash)
+    return unversioned_label([source_hash])
 
 
 def _ordinal_base(inputs: Sequence[Element]) -> str:
-    """The C2 `base` of a chunk call: first input id if content-derived, else a text hash."""
-    first = str(inputs[0].id)
-    if not is_random_id(first):
-        return first
-    return f"h:{sha256_hex(chr(0).join(e.text for e in inputs))[:16]}"
+    """C2 `base` of a chunk call: `h:<16 hex>` of the id of the first element if content-derived,
+    else of the input texts."""
+    first = inputs[0]
+    derived = not is_random_id(str(first.id))
+    return (
+        f"h:{source_hash(str(first.id) if derived else chr(0).join(e.text for e in inputs))[:16]}"
+    )
 
 
 def stamp_chunks(
@@ -378,22 +392,30 @@ def stamp_chunks(
 ) -> Stamped:
     """Write C1 (and, if `deterministic`, C2 ids) into the chunks of ONE source, in place."""
     parsing = _parsing.get()
-    texts = sha256_hex("\n".join(e.text for e in inputs))
+    fallback_hash = source_hash("\n".join(e.text for e in inputs))
     if source_id is None:
-        source_id = f"h:{texts[:12]}"
-        warn_once("unstructured-no-source", "Chunks without a filename: source id is %s", source_id)
-    source_hash = next(
-        (str(h) for e in inputs if (h := getattr(e.metadata, SOURCE_HASH, None))),
-        parsing.source_hash if parsing and parsing.source_hash else texts,
+        source_id = fallback_source_version(fallback_hash)
+        warn_once(
+            "unstructured-no-source",
+            "Chunks without a filename: source id is %s (a hash of the texts, so it changes with "
+            "the content; pass a filename)",
+            source_id,
+        )
+    document_hash = next(
+        (h for e in inputs if (h := nonempty(getattr(e.metadata, SOURCE_HASH, None)))),
+        parsing.source_hash if parsing and parsing.source_hash else fallback_hash,
     )
-    version = _version_for(inputs, source_id, source_hash)
-    source = ChunkSource(source_id, version, source_hash)
+    version = _version_for(inputs, source_id, document_hash)
+    source = ChunkSource(source_id, version, document_hash)
     chunker_ver = chunker_version(kind, requested)
     mode = IdMode.DETERMINISTIC if deterministic else IdMode.DEFAULT
     meta = chunk_metadata(source, chunker_ver, id_mode=mode)
     base = _ordinal_base(inputs) if deterministic else ""
     renamed: dict[str, str] = {}
     for i, chunk in enumerate(chunks):
+        for key in CHUNK_OWNED_KEYS:
+            if key not in meta and getattr(chunk.metadata, key, None) is not None:
+                setattr(chunk.metadata, key, None)  # inherited: never left on the chunk
         for key, value in meta.items():
             setattr(chunk.metadata, key, value)
         if deterministic:
@@ -404,7 +426,9 @@ def stamp_chunks(
         for chunk in chunks:
             if chunk.metadata.parent_id in renamed:
                 chunk.metadata.parent_id = renamed[chunk.metadata.parent_id]
-    return Stamped(source, chunker_ver, [c.id for c in chunks])
+    return Stamped(
+        source, chunker_ver, [c.id for c in chunks], chunk_text_hashes(c.text for c in chunks)
+    )
 
 
 def emit_chunk_spans(stamped: Sequence[Stamped], deterministic: bool, start_ns: int) -> None:
@@ -418,7 +442,7 @@ def emit_chunk_spans(stamped: Sequence[Stamped], deterministic: bool, start_ns: 
             id_mode=mode,
             start_time=start_ns,
         ) as span:
-            set_chunks(span, item.ids)
+            set_chunks(span, item.ids, item.hashes)
 
 
 def finish_chunk_scope(

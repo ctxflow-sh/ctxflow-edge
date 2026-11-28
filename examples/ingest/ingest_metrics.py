@@ -70,7 +70,7 @@ def format_ratio(hits: int, total: int) -> str:
 
 
 class SpanCapture:
-    """An in-memory exporter on the provider ctxflow installed (raw spans, before any custody)."""
+    """An in-memory exporter on the provider ctxflow installed (the spans as the SDK made them)."""
 
     def __init__(self, provider: TracerProvider) -> None:
         self.exporter = InMemorySpanExporter()
@@ -95,7 +95,7 @@ class SpanCapture:
         return sorted(names)
 
     def leaks(self, chunk_texts: Iterable[str]) -> list[str]:
-        """Custody check over span, event and link attributes.
+        """Content check over span, event and link attributes.
 
         Reports content keys, and any value that shares a 32-character window (whitespace
         normalized, windows overlap) with the text of any chunk.
