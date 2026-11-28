@@ -57,10 +57,10 @@ conformance-compare: build-js
 		uv run python conformance/harness.py compare $$(basename $$dir) || status=1; \
 	done; exit $$status
 
-# The npm package @ctxflow/semconv as a tarball in dist/ (never published from here).
+# The npm packages @ctxflow/semconv and @ctxflow/otel as tarballs in dist/ (never published from here).
 pack-js:
 	mkdir -p dist
-	npm pack --workspace @ctxflow/semconv --pack-destination dist
+	npm pack --workspace @ctxflow/semconv --workspace @ctxflow/otel --pack-destination dist
 
 # Tests. The collector tests reuse collector/build or build it (they skip without Go).
 test:
