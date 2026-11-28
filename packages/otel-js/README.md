@@ -2,7 +2,7 @@
 
 ctxflow for Node.js and TypeScript: a thin OpenTelemetry distribution. It reads `CTXFLOW_*`, puts the conversation and the user on every span, declares itself in the resource and exports the spans to ctxflow over OTLP/HTTP protobuf. It does no usage scoring, hashing or masking: text and ids leave as the app wrote them, and the core computes the rest. The behaviour is the one of the [SDK specification](../../docs/sdk-spec.md), the same as the Python SDK `ctxflow-otel`.
 
-Requires Node.js 20+. Apache-2.0.
+Requires Node.js 22.15 or later (the OpenTelemetry JS 2.x packages need it) and `@opentelemetry/api` 1.10 (a peer dependency). Apache-2.0.
 
 ## Use it
 
@@ -33,6 +33,10 @@ await sdk.shutdown(); // flush the batch before the process exits
 
 `conversation(id, options?, fn)` returns what `fn` returns. Values must be non-empty, without surrounding white space, at most 256 characters; `turn` is an integer in [0, 2^63 - 1] (a `number` up to 2^53 - 1, or a `bigint` or digit string beyond). A bad value throws a `TypeError` that names the argument. `init()` throws on `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`, and warns when `OTEL_PROPAGATORS` has no `baggage`. Export errors (core down, wrong key) are logged, never thrown into your code; `shutdown()` rejects when the last export fails.
 
+`init()` also throws `ProviderConflictError` when another tracer provider is already registered: an OpenTelemetry JS provider takes no processors after it is built, so call `init()` first, or add `new IdentityProcessor()` as the first span processor of your own provider. The zero-code entry (`--import`) logs one warning and lets the app run without ctxflow in that case, and does nothing at all with `OTEL_SDK_DISABLED=true`. Only an invalid `CTXFLOW_*` value stops the app at start-up.
+
+Flush: `--import` flushes when the event loop drains and on `SIGTERM` or `SIGINT` (when the app has no handler of its own; the signal then takes its default effect). `process.exit()` and an uncaught crash lose the last batch: `await shutdown()` (exported) or `sdk.shutdown()` before calling it. Export errors are shown as warnings of the OpenTelemetry diagnostics logger (set `OTEL_LOG_LEVEL` or your own logger to change that). `OTEL_BSP_*` and `OTEL_TRACES_EXPORTER` (`none`, `console`) are honoured.
+
 A `ctxflow.turn` above 2^53 - 1 is not copied to a span (an OpenTelemetry JS attribute cannot hold an int64): it is dropped with one warning, like an invalid turn.
 
 ## Wire your LLM library
@@ -40,15 +44,15 @@ A `ctxflow.turn` above 2^53 - 1 is not copied to a span (an OpenTelemetry JS att
 The SDK does not wrap LLM libraries: it installs the OpenTelemetry pipeline, and the instrumentation of your library sends its spans through it. Call `init()` (or use `--import`) first.
 
 - **OpenInference.** Install the instrumentation of your library, for example `@arizeai/openinference-instrumentation-openai`. In ES modules, patch the class by hand: `new OpenAIInstrumentation().manuallyInstrument(OpenAI)`. A turn is the span of kind `AGENT` or `CHAIN` that holds the calls (`@arizeai/openinference-core` or the OpenTelemetry API, with `openinference.span.kind`). See `examples/js`.
-- **Vercel AI SDK.** AI SDK 7: install `@ai-sdk/otel` and call `registerTelemetry(new OpenTelemetry())` once at start-up; calls then emit OTel GenAI spans. AI SDK 6 and older: pass `experimental_telemetry: { isEnabled: true }` to each call.
-- **OpenLLMetry (Traceloop).** Do not call `traceloop.initialize()`: it installs its own provider. Use the instrumentation packages (for example `@traceloop/instrumentation-openai`) and register them with `registerInstrumentations` from `@opentelemetry/instrumentation` after `init()`.
+- **Vercel AI SDK.** AI SDK 7 (tested): install `@ai-sdk/otel` and call `registerTelemetry(new OpenTelemetry())` once at start-up; calls then emit OTel GenAI spans. AI SDK 6 and older: pass `experimental_telemetry: { isEnabled: true }` to each call (not tested).
+- **OpenLLMetry (Traceloop)** (not tested). Do not call `traceloop.initialize()`: it installs its own provider. Use the instrumentation packages (for example `@traceloop/instrumentation-openai`) and register them with `registerInstrumentations` from `@opentelemetry/instrumentation` after `init()`.
 - **MCP.** `@arizeai/openinference-instrumentation-mcp` propagates the trace context and the baggage (so the identity) in MCP calls.
 
 ## Settings
 
 The SDK reads `CTXFLOW_*` only to fail at start-up on a typo (`CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD`); it has no scorer. `OTEL_*` variables are read by the OpenTelemetry SDK. The SDK sets `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none` when you did not. See section 2 of the specification.
 
-The resource has `service.name`, your `OTEL_RESOURCE_ATTRIBUTES`, `telemetry.sdk.*`, `telemetry.distro.name` (`@ctxflow/otel`), `telemetry.distro.version` and `ctxflow.semconv.version`, and nothing else.
+The resource has `service.name` (`unknown_service` when you set none, as in Python), your `OTEL_RESOURCE_ATTRIBUTES`, `telemetry.sdk.*`, `telemetry.distro.name` (`@ctxflow/otel`), `telemetry.distro.version` and `ctxflow.semconv.version`, and nothing else.
 
 ## Tests
 

@@ -1,6 +1,6 @@
-@ctxflow/semconv
+@ctxflow/otel
 Copyright 2026 ctxflow
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
-It includes no third-party code. Names of attributes of OpenInference, OpenTelemetry GenAI
-and OpenLLMetry appear as data (the content-key maps); no source code of those projects is copied.
+It depends on the OpenTelemetry JavaScript packages (Apache-2.0) as npm dependencies; no source code of
+OpenTelemetry, OpenInference or OpenLLMetry is copied. Names of attributes of those conventions appear as data.

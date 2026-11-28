@@ -10,7 +10,14 @@ import {
   SimpleSpanProcessor,
   TracerProvider,
 } from "@opentelemetry/sdk-trace";
-import { Config, ConfigError, IdentityProcessor, conversationContext } from "@ctxflow/otel";
+import {
+  Config,
+  ConfigError,
+  IdentityProcessor,
+  OTEL_ENV_DEFAULTS,
+  VERSION,
+  conversationContext,
+} from "@ctxflow/otel";
 
 /** Parse JSON keeping every integer beyond 2**53 as a `BigInt` (no loss). */
 function readVectors(name) {
@@ -26,6 +33,15 @@ function readVectors(name) {
 }
 
 context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+
+test("config: otel_env_defaults", () => {
+  assert.deepEqual(OTEL_ENV_DEFAULTS, readVectors("config").otel_env_defaults);
+});
+
+test("the embedded VERSION is the package version", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(VERSION, manifest.version);
+});
 
 for (const vector of readVectors("config").cases) {
   test(`config: ${vector.name}`, () => {
