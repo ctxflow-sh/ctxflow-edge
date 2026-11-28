@@ -182,6 +182,21 @@ function prismCall(array $step, ?string $baseUri): void
     $call($step, $baseUri ?? throw new InvalidArgumentException('scenario: prism_text needs `stub`'));
 }
 
+/**
+ * Play a `neuron_agent` step (the code is in `neuron.php`, loaded for a scenario that has the step).
+ *
+ * @param array<mixed> $step
+ */
+function neuronAgentRun(array $step, ?string $baseUri): void
+{
+    static $run = null;
+    $run ??= require __DIR__ . '/neuron.php';
+    if (!is_callable($run)) {
+        throw new RuntimeException('neuron.php must return a callable');
+    }
+    $run($step, $baseUri ?? throw new InvalidArgumentException('scenario: neuron_agent needs `stub`'));
+}
+
 /** The tools of a `llphant_chat` step: any method name answers with the canned result of that tool. */
 final class ScenarioTools
 {
@@ -267,6 +282,12 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     if ($op === 'prism_text') {
         usleep(CLOCK_STEP_US);
         prismCall($step, $openAiUri); // the spans are made by the instrumentation
+
+        return;
+    }
+    if ($op === 'neuron_agent') {
+        usleep(CLOCK_STEP_US);
+        neuronAgentRun($step, $openAiUri); // the spans are made by the instrumentation
 
         return;
     }

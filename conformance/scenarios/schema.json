@@ -31,7 +31,7 @@
       "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
     },
     "stub": {
-      "description": "Canned answers of the local HTTP stub of a provider, for the steps that call a library (`openai_chat`, `llphant_chat`, `prism_text`). The stub is started by the driver, not by the harness.",
+      "description": "Canned answers of the local HTTP stub of a provider, for the steps that call a library (`openai_chat`, `llphant_chat`, `prism_text`, `neuron_agent`). The stub is started by the driver, not by the harness.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -65,7 +65,8 @@
           { "$ref": "#/$defs/agent_turn" },
           { "$ref": "#/$defs/openai_chat" },
           { "$ref": "#/$defs/llphant_chat" },
-          { "$ref": "#/$defs/prism_text" }
+          { "$ref": "#/$defs/prism_text" },
+          { "$ref": "#/$defs/neuron_agent" }
         ]
       }
     },
@@ -215,6 +216,30 @@
               },
               "result": { "type": "string" }
             }
+          }
+        },
+        "expect_error": { "type": "boolean", "default": false }
+      }
+    },
+    "neuron_agent": {
+      "description": "One run (`chat()`) of a real Neuron AI agent (`neuron-core/neuron-ai` 4.x, instrumented by the SDK) whose provider is OpenAI-compatible and points at the stub of the scenario (`stub.openai[model]`; when the run uses the `tool`, the answer to the tool result is `stub.openai[\"<model>+tool_result\"]`). The agent has the `system` instructions (optional) and answers `prompt`. The `tool` (optional) is a tool with one string argument that returns `result`. The spans (`invoke_agent`, `chat`, `execute_tool`) are made by the instrumentation, not by the driver. With `expect_error` the run MUST fail with the library's HTTP exception (the stub answers an error status), and the driver swallows it after checking. Needs `drivers` and `stub`. No child steps.",
+      "type": "object",
+      "required": ["op", "model", "prompt"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "neuron_agent" },
+        "agent": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "minLength": 1 },
+        "system": { "type": "string" },
+        "prompt": { "type": "string" },
+        "tool": {
+          "type": "object",
+          "required": ["name", "description", "result"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "description": { "type": "string", "minLength": 1 },
+            "result": { "type": "string" }
           }
         },
         "expect_error": { "type": "boolean", "default": false }
