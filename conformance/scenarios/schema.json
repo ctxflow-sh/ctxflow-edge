@@ -31,7 +31,7 @@
       "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
     },
     "stub": {
-      "description": "Canned answers of the local HTTP stub of a provider, for the steps that call a library (`openai_chat`). The stub is started by the driver, not by the harness.",
+      "description": "Canned answers of the local HTTP stub of a provider, for the steps that call a library (`openai_chat`, `prism_text`). The stub is started by the driver, not by the harness.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -63,7 +63,8 @@
           { "$ref": "#/$defs/retrieval" },
           { "$ref": "#/$defs/llm" },
           { "$ref": "#/$defs/agent_turn" },
-          { "$ref": "#/$defs/openai_chat" }
+          { "$ref": "#/$defs/openai_chat" },
+          { "$ref": "#/$defs/prism_text" }
         ]
       }
     },
@@ -158,6 +159,20 @@
       "properties": {
         "op": { "const": "openai_chat" },
         "api": { "enum": ["chat", "responses"], "default": "chat" },
+        "model": { "type": "string", "minLength": 1 },
+        "system": { "type": "string" },
+        "prompt": { "type": "string" },
+        "expect_error": { "type": "boolean", "default": false }
+      }
+    },
+    "prism_text": {
+      "description": "A call with the real Laravel Prism (`prism-php/prism`, OpenAI provider, instrumented by the SDK) to the OpenAI stub of the scenario (`stub.openai[model]`, Responses API): `Prism::text()` or, with `structured`, `Prism::structured()` (schema: an object with a string `answer`) with `model` and the messages `system` (optional) and `prompt`. The span of the call is made by the instrumentation, not by the driver. With `expect_error` the call MUST throw a Prism exception (the stub answers an error status), and the driver swallows it after checking it. Needs `drivers` and `stub`. No child steps.",
+      "type": "object",
+      "required": ["op", "model", "prompt"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "prism_text" },
+        "structured": { "type": "boolean", "default": false },
         "model": { "type": "string", "minLength": 1 },
         "system": { "type": "string" },
         "prompt": { "type": "string" },

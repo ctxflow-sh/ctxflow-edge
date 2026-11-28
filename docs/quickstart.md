@@ -458,6 +458,37 @@ OPENAI_BASE_URI=http://127.0.0.1:8089/v1 OTEL_EXPORTER_OTLP_ENDPOINT=http://loca
   OTEL_SERVICE_NAME=php-openai php examples/php/openai/app.php
 ```
 
+### Laravel Prism
+
+If the app calls LLMs with [Laravel Prism](https://github.com/prism-php/prism) (`prism-php/prism`, 0.103.x), install `ctxflow/otel` next to it and call `Ctxflow::init()` once (for example in `AppServiceProvider::boot()`). That is all: Laravel's package discovery registers `CtxflowPrismServiceProvider`, and every `Prism::text()` and `Prism::structured()` call, with any Prism provider (OpenAI, Anthropic, Gemini and the others), gets a GenAI span (`chat <model>`, kind CLIENT): `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model` and `gen_ai.response.id`, token usage (`gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`), `gen_ai.system_instructions`, `gen_ai.input.messages` and `gen_ai.output.messages` (text, tool calls), `gen_ai.response.finish_reasons`, and, on a failure, `error.type` and the error status. The package is called ctxflow for Laravel/Prism. Prism is optional: `ctxflow/otel` does not require it, and `ctxflow/otel` needs no `illuminate/*` package, because only Laravel loads the service provider (an app without Prism: it does nothing).
+
+```php
+use Prism\Prism\Facades\Prism;
+
+use function Ctxflow\Otel\agentTurn;
+use function Ctxflow\Otel\conversation;
+
+conversation(fn() => agentTurn(function (): void {
+    $reply = Prism::text()->using('openai', 'gpt-4o-mini')->withPrompt('Hi')->asText();
+}, 'support-bot'), 'conv-1', userId: 'u1', turn: 0);
+```
+
+Wrap the calls of one agent turn in `agentTurn($block, $agent)` inside `conversation()`, as in the OpenAI PHP section: the core makes the agent turn from its `invoke_agent` span (Prism has no agent concept of its own, so ctxflow does not make one; without `agentTurn()` each LLM call is its own synthesized turn). See `examples/php/prism/app.php`. No PHP extension is needed. Notes:
+
+- Hook: Prism has no events or middleware for its calls, and its HTTP calls differ by provider. ctxflow decorates the one seam they all share: the `PrismManager` in the container makes each request's `Provider` (through `Application::extend()`), and the provider it returns reads model, messages, usage and errors from Prism's own request and response objects. One call is one span, also when Prism loops over tool calls inside it: the usage is the sum of the steps, and spans made by your tool code nest under it.
+- Only `text()` and `structured()` are traced. Streams (`asStream()` and the adapters), embeddings, images, audio and moderation work as before and are not traced. `Prism::fake()` bypasses the container, so a faked test makes no spans.
+- A call that the provider refuses (HTTP 4xx or 5xx) leaves a span with the error status, `error.type` set to the provider's error code (`error.code` of the body, else its `error.type`, else the HTTP status code) and the provider's message. Any other exception (a connection error, a Prism exception) is recorded and `error.type` is its class. The app always gets Prism's own exception, unchanged.
+- The decorator extends Prism's `Provider` class, so it is tied to the minor version it was tested with: `ctxflow/otel` conflicts with `prism-php/prism` below 0.103, and with 0.104 or later the instrumentation is not installed (one warning goes to the OpenTelemetry log, the app goes on untraced). An app that turned package discovery off for `ctxflow/otel` calls `PrismInstrumentation::install($app)` from its own service provider's `register()`.
+
+Run the example without an OpenAI key, against the local stub of the OpenAI example (the script builds the smallest Laravel container itself, a real app does not):
+
+```sh
+composer install --working-dir=examples/php
+php -S 127.0.0.1:8089 examples/php/openai/stub.php &
+OPENAI_BASE_URI=http://127.0.0.1:8089/v1 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 \
+  OTEL_SERVICE_NAME=php-prism php examples/php/prism/app.php
+```
+
 ## Distribution
 
 - **SDK**: `ctxflow-otel` 0.2.0 and `ctxflow-semconv` 0.2.0 on PyPI (install line in section 2). Local wheels: `make build`.

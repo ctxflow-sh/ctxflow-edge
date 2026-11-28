@@ -28,7 +28,14 @@ if (str_ends_with($path, '/chat/completions')) {
         'usage' => ['prompt_tokens' => 12, 'completion_tokens' => 8, 'total_tokens' => 20],
     ], JSON_THROW_ON_ERROR);
 } elseif (str_ends_with($path, '/responses')) {
-    $asked = is_string($request['input'] ?? null) ? $request['input'] : '';
+    $input = $request['input'] ?? null;
+    if (is_array($input)) { // a list of messages (Laravel Prism): the last one, as text or as a list of text parts
+        $last = end($input);
+        $content = is_array($last) ? ($last['content'] ?? null) : null;
+        $first = is_array($content) ? reset($content) : null;
+        $input = is_string($content) ? $content : (is_array($first) ? ($first['text'] ?? null) : null);
+    }
+    $asked = is_string($input) ? $input : '';
     echo json_encode([
         'id' => 'resp_stub', 'object' => 'response', 'created_at' => 1767225600, 'status' => 'completed', 'error' => null,
         'incomplete_details' => null, 'instructions' => null, 'max_output_tokens' => null, 'model' => $model,
