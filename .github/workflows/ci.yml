@@ -67,8 +67,9 @@ jobs:
       - run: make test-js
       - run: make test-php
       - run: make conformance-compare
-      # Last: it rewrites vendor/ to the lowest versions composer.json allows and then restores it.
+      # Last two: each rewrites vendor/ (the lowest versions composer.json allows; openai-php/client at the latest, without LLPhant) and then restores it.
       - run: make test-php-lowest
+      - run: make test-php-latest
 
   collector:
     runs-on: ubuntu-latest

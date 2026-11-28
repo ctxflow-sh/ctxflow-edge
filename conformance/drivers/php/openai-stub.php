@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Router of a local stub of the OpenAI API, for `php -S` (the PHP driver starts it). It answers
  * `POST .../chat/completions` and `.../responses` with the canned answer of the scenario
  * (`stub.openai[<model of the request>]`, scenario path in `CTXFLOW_STUB_SCENARIO`) and refuses the rest.
- * A Responses request whose last input item is a tool result (`function_call_output`) gets `stub.openai["<model>+tool_result"]`
+ * A request whose last message (chat) or input item (Responses) is a tool result gets `stub.openai["<model>+tool_result"]`
  * when the scenario has it, so a tool round trip needs no state in the stub.
  */
 
@@ -28,9 +28,12 @@ $request = json_decode((string) file_get_contents('php://input'), true);
 $scenario = json_decode((string) file_get_contents((string) getenv('CTXFLOW_STUB_SCENARIO')), true);
 $model = is_array($request) ? ($request['model'] ?? null) : null;
 $openai = is_array($scenario) && is_array($scenario['stub'] ?? null) && is_array($scenario['stub']['openai'] ?? null) ? $scenario['stub']['openai'] : [];
+$messages = is_array($request) && is_array($request['messages'] ?? null) ? $request['messages'] : [];
+$last = end($messages);
+$afterTool = is_array($last) && ($last['role'] ?? null) === 'tool';
 $input = is_array($request) && is_array($request['input'] ?? null) ? $request['input'] : [];
 $lastInput = end($input);
-$afterTool = is_array($lastInput) && ($lastInput['type'] ?? null) === 'function_call_output';
+$afterTool = $afterTool || (is_array($lastInput) && ($lastInput['type'] ?? null) === 'function_call_output');
 $afterToolAnswer = $afterTool && is_string($model) ? ($openai["$model+tool_result"] ?? null) : null;
 $canned = is_string($model) ? ($afterToolAnswer ?? $openai[$model] ?? null) : null;
 

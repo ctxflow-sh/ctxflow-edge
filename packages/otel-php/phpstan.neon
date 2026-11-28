@@ -10,3 +10,4 @@ parameters:
         - ../../examples/php/vendor (?)
         - ../../conformance/drivers/php/prism.php
         - ../../examples/php/prism
+        - ../../examples/php/llphant/vendor (?)

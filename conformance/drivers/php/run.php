@@ -8,11 +8,16 @@ declare(strict_types=1);
  * Usage: `php run.php <scenario.json>`. The harness sets the environment (the scenario `env` and
  * `OTEL_EXPORTER_OTLP_ENDPOINT`); this script only reads the scenario. See `docs/sdk-spec.md`,
  * section 7. Needs `composer install` in `packages/otel-php`. A scenario with a `stub` also starts
- * a local stub of the OpenAI API (`openai-stub.php`) for its `openai_chat` and `prism_text` steps (`prism.php` plays the latter).
+ * a local stub of the OpenAI API (`openai-stub.php`) for its `openai_chat`, `llphant_chat` and `prism_text` steps (`prism.php` plays the latter).
  */
 
 use Ctxflow\Otel\Ctxflow;
+use Ctxflow\Otel\Instrumentation\LLPhant\LlphantInstrumentation;
 use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
+use LLPhant\Chat\FunctionInfo\FunctionInfo;
+use LLPhant\Chat\FunctionInfo\Parameter;
+use LLPhant\Chat\OpenAIChat;
+use LLPhant\Exception\HttpException;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\TracerInterface;
 
@@ -177,6 +182,54 @@ function prismCall(array $step, ?string $baseUri): void
     $call($step, $baseUri ?? throw new InvalidArgumentException('scenario: prism_text needs `stub`'));
 }
 
+/** The tools of a `llphant_chat` step: any method name answers with the canned result of that tool. */
+final class ScenarioTools
+{
+    /** @param array<string, string> $results */
+    public function __construct(private readonly array $results) {}
+
+    /** @param array<mixed> $arguments */
+    public function __call(string $name, array $arguments): string
+    {
+        return $this->results[$name] ?? throw new BadMethodCallException("scenario: no tool $name");
+    }
+}
+
+/**
+ * Call the real LLPhant OpenAI chat, built by the instrumentation, against the stub. LLPhant runs the tool
+ * calls of the model itself; the driver gives it the tools of the step.
+ *
+ * @param array<mixed> $step
+ */
+function llphantCall(array $step, ?string $baseUri): void
+{
+    $config = LlphantInstrumentation::openAiConfig('sk-conformance', $baseUri ?? throw new InvalidArgumentException('scenario: llphant_chat needs `stub`'), text($step['model']));
+    $chat = new OpenAIChat($config);
+    $system = optionalText($step, 'system');
+    if ($system !== null) {
+        $chat->setSystemMessage($system);
+    }
+    $tools = array_map(arr(...), arr($step['tools'] ?? []));
+    $instance = new ScenarioTools(array_combine(array_map(static fn(array $t): string => text($t['name']), $tools), array_map(static fn(array $t): string => text($t['result']), $tools)));
+    foreach ($tools as $tool) {
+        $parameters = array_map(static fn(mixed $p): Parameter => new Parameter(text(arr($p)['name']), text(arr($p)['type']), text(arr($p)['description'])), arr($tool['parameters'] ?? []));
+        $chat->addTool(LlphantInstrumentation::tool(new FunctionInfo(text($tool['name']), $instance, text($tool['description']), $parameters, $parameters)));
+    }
+    try {
+        $chat->generateText(text($step['prompt']));
+    } catch (Throwable $e) {
+        // The exception the app sees is LLPhant's own, untouched by the instrumentation.
+        if (($step['expect_error'] ?? false) !== true || !$e instanceof HttpException) {
+            throw $e;
+        }
+
+        return;
+    }
+    if (($step['expect_error'] ?? false) === true) {
+        throw new RuntimeException('scenario: the call had to fail');
+    }
+}
+
 /** @param array<mixed> $steps */
 function runSteps(TracerInterface $tracer, array $steps, ?string $openAiUri = null): void
 {
@@ -214,6 +267,12 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     if ($op === 'prism_text') {
         usleep(CLOCK_STEP_US);
         prismCall($step, $openAiUri); // the spans are made by the instrumentation
+
+        return;
+    }
+    if ($op === 'llphant_chat') {
+        usleep(CLOCK_STEP_US);
+        llphantCall($step, $openAiUri); // the spans are made by the instrumentation
 
         return;
     }

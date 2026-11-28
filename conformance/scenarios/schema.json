@@ -31,7 +31,7 @@
       "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
     },
     "stub": {
-      "description": "Canned answers of the local HTTP stub of a provider, for the steps that call a library (`openai_chat`, `prism_text`). The stub is started by the driver, not by the harness.",
+      "description": "Canned answers of the local HTTP stub of a provider, for the steps that call a library (`openai_chat`, `llphant_chat`, `prism_text`). The stub is started by the driver, not by the harness.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -64,6 +64,7 @@
           { "$ref": "#/$defs/llm" },
           { "$ref": "#/$defs/agent_turn" },
           { "$ref": "#/$defs/openai_chat" },
+          { "$ref": "#/$defs/llphant_chat" },
           { "$ref": "#/$defs/prism_text" }
         ]
       }
@@ -177,6 +178,45 @@
         "model": { "type": "string", "minLength": 1 },
         "system": { "type": "string" },
         "prompt": { "type": "string" },
+        "expect_error": { "type": "boolean", "default": false }
+      }
+    },
+    "llphant_chat": {
+      "description": "A call with the real LLPhant `OpenAIChat` (instrumented by the SDK) to the stub of the scenario: `generateText(prompt)` with the optional `system` message and `tools`. LLPhant sends the chat completion to the stub (`stub.openai[model]`) and runs the tool calls of the answer itself; a request whose last message is a tool result gets `stub.openai[\"<model>+tool_result\"]` when it exists. A tool answers with its canned `result`. The spans (one `chat` per request, one `execute_tool` per tool call) are made by the instrumentation, not by the driver. With `expect_error` the call MUST throw LLPhant's `HttpException` (the stub answers an error status). Needs `drivers` and `stub`. No child steps.",
+      "type": "object",
+      "required": ["op", "model", "prompt"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "llphant_chat" },
+        "model": { "type": "string", "minLength": 1 },
+        "system": { "type": "string" },
+        "prompt": { "type": "string" },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "description", "result"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "description": { "type": "string" },
+              "parameters": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "type", "description"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": { "type": "string", "minLength": 1 },
+                    "type": { "type": "string", "minLength": 1 },
+                    "description": { "type": "string" }
+                  }
+                }
+              },
+              "result": { "type": "string" }
+            }
+          }
+        },
         "expect_error": { "type": "boolean", "default": false }
       }
     },

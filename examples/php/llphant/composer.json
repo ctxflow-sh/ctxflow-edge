@@ -1,0 +1,16 @@
+{
+    "name": "ctxflow/example-php-llphant",
+    "description": "LLPhant example app for ctxflow/otel (not published). Its own project: LLPhant pins openai-php/client to 0.19.x, which the other examples do not.",
+    "type": "project",
+    "license": "Apache-2.0",
+    "require": {
+        "ctxflow/otel": "*@dev",
+        "theodo-group/llphant": "^1.10.11"
+    },
+    "repositories": [
+        {"type": "path", "url": "../../../packages/otel-php", "options": {"symlink": true}},
+        {"type": "path", "url": "../../../packages/semconv", "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.2.0"}}}
+    ],
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}
