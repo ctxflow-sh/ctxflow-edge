@@ -1,7 +1,14 @@
-.PHONY: test build publish-test install lint typecheck fmt gen gen-check check validate-spike collector collector-test collector-validate collector-run quality quality-ci quality-update
+.PHONY: test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check check validate-spike collector collector-test collector-validate collector-run quality quality-ci quality-update
 
-install:
+install: install-js install-php
 	uv sync --all-packages
+
+# TS and PHP tooling (needs Node 22+ and PHP 8.2+ with Composer; the lockfiles pin the tools).
+install-js:
+	npm ci
+
+install-php:
+	composer install --no-interaction --prefer-dist
 
 lint:
 	uv run ruff check .
@@ -22,7 +29,21 @@ gen-check:
 	uv run python tools/semconv_gen.py --check
 	uv run python tools/usage_vectors_gen.py --check
 
-check: lint typecheck gen-check
+# TS: strict tsc on the generated constants, ESLint and Prettier. PHP: PHPStan level max and PHP-CS-Fixer.
+check-js:
+	npm run typecheck
+	npm run lint
+
+check-php:
+	vendor/bin/phpstan analyse --no-progress
+	vendor/bin/php-cs-fixer fix --dry-run --diff
+
+check: lint typecheck gen-check check-js check-php
+
+# The npm package @ctxflow/semconv as a tarball in dist/ (never published from here).
+pack-js:
+	mkdir -p dist
+	npm pack --workspace @ctxflow/semconv --pack-destination dist
 
 # Tests. The collector tests reuse collector/build or build it (they skip without Go).
 test:

@@ -1,0 +1,25 @@
+{
+  "name": "ctxflow-edge",
+  "private": true,
+  "description": "Tooling of the ctxflow-edge TypeScript packages (the Python packages use uv).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "workspaces": [
+    "packages/semconv-js"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint . && prettier --check .",
+    "fmt": "eslint --fix . && prettier --write ."
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "prettier": "3.10.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

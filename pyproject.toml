@@ -10,6 +10,7 @@ package = false
 
 [tool.uv.workspace]
 members = ["packages/*"]
+exclude = ["packages/semconv-js"]
 
 [tool.uv.sources]
 ctxflow-semconv = { workspace = true }

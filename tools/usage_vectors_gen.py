@@ -1,4 +1,4 @@
-"""Generate the usage conformance vectors shipped in `ctxflow-semconv`.
+"""Generate the conformance vectors shipped in `ctxflow-semconv`.
 
 Usage: `python tools/usage_vectors_gen.py` writes the files to `conformance/` of the
 `ctxflow_semconv` package; `--check` fails if the committed files differ from what the reference
@@ -16,6 +16,9 @@ Files:
 - `source-hash.json`: document bytes -> sha256 (`ctxflow.source_hash`).
 - `chunk-id.json`: coordinates of a chunk -> its deterministic id (C2).
 - `text-hash.json`: text -> normalized text and sha256 (chunk identity, both sides of the index).
+- `config.json`: environment (`CTXFLOW_*`) -> the config, or the variable that is invalid.
+- `identity.json`: baggage -> span attributes (and the keys that warn); `conversation()` arguments
+  -> baggage, or the argument that is invalid.
 """
 
 from __future__ import annotations
@@ -23,15 +26,22 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import sys
 from pathlib import Path
 from typing import Any
 
+from ctxflow_otel.config import Config
+from ctxflow_otel.conversation import conversation
+from ctxflow_otel.distro import _ENV_DEFAULTS
+from ctxflow_otel.identity import MAX_VALUE_LENGTH, IdentityProcessor
 from ctxflow_otel.ingest.common import chunk_id
 from ctxflow_otel.text import normalize_text, text_hash
 from ctxflow_otel.usage.evaluate import evaluate_records, find_root
 from ctxflow_otel.usage.extract import RawSpan, extract
 from ctxflow_otel.usage.score import DEFAULT_THRESHOLD, METHOD, score_items
+from opentelemetry import baggage, context
+from opentelemetry.sdk.trace import TracerProvider
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "packages" / "semconv" / "src" / "ctxflow_semconv" / "conformance"
@@ -802,8 +812,298 @@ def chunk_id_vectors() -> Json:
     }
 
 
+# --- config.json ------------------------------------------------------------------------------
+
+CONFIG_VARIABLES = (
+    "CTXFLOW_DETERMINISTIC_IDS",
+    "CTXFLOW_USAGE",
+    "CTXFLOW_USAGE_THRESHOLD",
+    "CTXFLOW_USAGE_RETRIEVAL_TOOLS",
+)
+CONFIG_CASES: list[tuple[str, dict[str, str]]] = [
+    ("empty environment: defaults", {}),
+    ("unrelated variables are ignored", {"HOME": "/root", "CTXFLOW_OTHER": "x"}),
+    ("deterministic ids: on", {"CTXFLOW_DETERMINISTIC_IDS": "on"}),
+    ("deterministic ids: any case, trimmed", {"CTXFLOW_DETERMINISTIC_IDS": " TRUE "}),
+    ("deterministic ids: 1", {"CTXFLOW_DETERMINISTIC_IDS": "1"}),
+    ("deterministic ids: yes", {"CTXFLOW_DETERMINISTIC_IDS": "yes"}),
+    ("deterministic ids: off", {"CTXFLOW_DETERMINISTIC_IDS": "off"}),
+    (
+        "deterministic ids: another value is off, not an error",
+        {"CTXFLOW_DETERMINISTIC_IDS": "maybe"},
+    ),
+    ("usage: empty means on", {"CTXFLOW_USAGE": ""}),
+    ("usage: off", {"CTXFLOW_USAGE": "off"}),
+    ("usage: false, any case, trimmed", {"CTXFLOW_USAGE": " False "}),
+    ("usage: 0", {"CTXFLOW_USAGE": "0"}),
+    ("usage: no", {"CTXFLOW_USAGE": "no"}),
+    ("usage: on", {"CTXFLOW_USAGE": "on"}),
+    ("usage: 1", {"CTXFLOW_USAGE": "1"}),
+    ("usage: yes, any case", {"CTXFLOW_USAGE": "YES"}),
+    ("usage: whitespace only means on", {"CTXFLOW_USAGE": "   "}),
+    ("usage: an unknown value is an error", {"CTXFLOW_USAGE": "maybe"}),
+    ("usage: disabled is an error (not a synonym)", {"CTXFLOW_USAGE": "disabled"}),
+    ("threshold: a number", {"CTXFLOW_USAGE_THRESHOLD": "0.5"}),
+    ("threshold: 1 is the upper bound, inclusive", {"CTXFLOW_USAGE_THRESHOLD": "1"}),
+    ("threshold: trimmed", {"CTXFLOW_USAGE_THRESHOLD": " 0.35 "}),
+    ("threshold: empty means the default", {"CTXFLOW_USAGE_THRESHOLD": ""}),
+    ("threshold: whitespace only means the default", {"CTXFLOW_USAGE_THRESHOLD": "  "}),
+    ("threshold: tiny but positive", {"CTXFLOW_USAGE_THRESHOLD": "0.001"}),
+    ("threshold: exponent notation", {"CTXFLOW_USAGE_THRESHOLD": "5e-1"}),
+    ("threshold: zero is an error (open at 0)", {"CTXFLOW_USAGE_THRESHOLD": "0"}),
+    ("threshold: above 1 is an error", {"CTXFLOW_USAGE_THRESHOLD": "1.01"}),
+    ("threshold: negative is an error", {"CTXFLOW_USAGE_THRESHOLD": "-0.2"}),
+    ("threshold: not a number is an error", {"CTXFLOW_USAGE_THRESHOLD": "high"}),
+    ("threshold: NaN is an error", {"CTXFLOW_USAGE_THRESHOLD": "nan"}),
+    ("threshold: infinity is an error", {"CTXFLOW_USAGE_THRESHOLD": "inf"}),
+    ("threshold: hexadecimal is an error", {"CTXFLOW_USAGE_THRESHOLD": "0x1"}),
+    ("threshold: 1_0 is 10, out of range", {"CTXFLOW_USAGE_THRESHOLD": "1_0"}),
+    ("threshold: an underscore between digits is accepted", {"CTXFLOW_USAGE_THRESHOLD": "0.5_0"}),
+    ("threshold: a plus sign is accepted", {"CTXFLOW_USAGE_THRESHOLD": "+0.5"}),
+    ("threshold: no integer part is accepted", {"CTXFLOW_USAGE_THRESHOLD": ".5"}),
+    ("threshold: trailing text is an error", {"CTXFLOW_USAGE_THRESHOLD": "0.5abc"}),
+    ("threshold: Infinity is an error", {"CTXFLOW_USAGE_THRESHOLD": "Infinity"}),
+    (
+        "threshold: no-break spaces around the number are trimmed",
+        {"CTXFLOW_USAGE_THRESHOLD": "\u00a00.5\u00a0"},
+    ),
+    ("usage: no-break spaces around the value are trimmed", {"CTXFLOW_USAGE": "\u00a0off\u00a0"}),
+    ("tools: one name", {"CTXFLOW_USAGE_RETRIEVAL_TOOLS": "search_docs"}),
+    (
+        "tools: a list, trimmed, empty items dropped, duplicates once",
+        {"CTXFLOW_USAGE_RETRIEVAL_TOOLS": " search_docs , ,kb_lookup,search_docs,"},
+    ),
+    ("tools: empty", {"CTXFLOW_USAGE_RETRIEVAL_TOOLS": ""}),
+    ("tools: names keep their case", {"CTXFLOW_USAGE_RETRIEVAL_TOOLS": "Search,search"}),
+    (
+        "everything at once",
+        {
+            "CTXFLOW_DETERMINISTIC_IDS": "on",
+            "CTXFLOW_USAGE": "off",
+            "CTXFLOW_USAGE_THRESHOLD": "0.9",
+            "CTXFLOW_USAGE_RETRIEVAL_TOOLS": "a,b",
+        },
+    ),
+    (
+        "an invalid variable fails even when the others are valid",
+        {"CTXFLOW_USAGE": "on", "CTXFLOW_USAGE_THRESHOLD": "2"},
+    ),
+]
+
+
+def _config_expected(env: dict[str, str]) -> Json:
+    try:
+        config = Config.from_env(env)
+    except ValueError as exc:
+        names = [v for v in CONFIG_VARIABLES if f"{v}=" in str(exc)]
+        return {"error": names[0]}
+    return {
+        "config": {
+            "deterministic_ids": config.deterministic_ids,
+            "usage": config.usage,
+            "usage_threshold": config.usage_threshold,
+            "usage_retrieval_tools": sorted(config.usage_retrieval_tools),
+        }
+    }
+
+
+def config_vectors() -> Json:
+    """The config of every environment case, or the variable that makes it fail."""
+    return {
+        "notes": [
+            "`env` is the environment of the process (only the `CTXFLOW_*` variables matter); "
+            "`expected.config` is the result, `expected.error` the variable that is invalid "
+            "(the SDK fails at start-up and names it).",
+            "`usage_retrieval_tools` is a set: the vector lists it sorted.",
+            "`otel_env_defaults`: the `OTEL_*` variables the SDK sets when the user did not (a "
+            "value the user set wins).",
+            "Values are trimmed of Unicode white space (Python `str.strip()`: U+00A0 and the "
+            "other White_Space characters too; PHP `trim()` and JavaScript `trim()` differ: use a "
+            "Unicode-aware trim).",
+            "`CTXFLOW_USAGE_THRESHOLD` grammar: after the trim, a decimal literal as Python "
+            "`float()` reads it: optional sign, digits with an optional point (`.5` and `5.` "
+            "are valid), optional exponent, underscores between digits; the whole text must "
+            "match. Hexadecimal, trailing text and `inf`/`nan` spellings are errors (`inf` and "
+            "`nan` fail the range check). JavaScript `Number()` and `parseFloat()` and PHP "
+            "`(float)` read other forms: parse with the grammar, then check the range.",
+            "Fields an SDK does not implement (for example `usage*` in an SDK that leaves usage "
+            "to the core) are not checked.",
+        ],
+        "otel_env_defaults": dict(_ENV_DEFAULTS),
+        "cases": [
+            {"name": name, "env": env, "expected": _config_expected(env)}
+            for name, env in CONFIG_CASES
+        ],
+    }
+
+
+# --- identity.json ----------------------------------------------------------------------------
+
+_MAX = MAX_VALUE_LENGTH
+INT64_MAX = 2**63 - 1
+# Four UTF-8 bytes and two UTF-16 units each: the length is in code points, in every language.
+_ASTRAL = "\U0001f600"
+IDENTITY_CASES: list[tuple[str, dict[str, str]]] = [
+    ("no baggage: no attributes", {}),
+    ("conversation id only", {"gen_ai.conversation.id": "conv-1"}),
+    (
+        "all four keys",
+        {
+            "gen_ai.conversation.id": "conv-1",
+            "user.id": "user-7",
+            "session.id": "sess-3",
+            "ctxflow.turn": "4",
+        },
+    ),
+    ("other baggage keys are not copied", {"tenant": "acme", "gen_ai.conversation.id": "c"}),
+    ("values are kept as they are: no trim", {"user.id": "  padded  "}),
+    ("an empty string is kept", {"session.id": ""}),
+    ("unicode values", {"user.id": "usuario-ñ-你好"}),
+    ("a value of exactly 256 characters is kept", {"user.id": "u" * _MAX}),
+    ("a value of 257 characters is dropped, with a warning", {"user.id": "u" * (_MAX + 1)}),
+    (
+        "length counts characters, not bytes or UTF-16 units (256 astral characters are kept)",
+        {"gen_ai.conversation.id": _ASTRAL * _MAX},
+    ),
+    (
+        "257 astral characters are dropped",
+        {"gen_ai.conversation.id": _ASTRAL * (_MAX + 1)},
+    ),
+    (
+        "one long value does not drop the others",
+        {"session.id": "s" * (_MAX + 1), "user.id": "u", "ctxflow.turn": "1"},
+    ),
+    ("turn: zero", {"ctxflow.turn": "0"}),
+    ("turn: leading zeros", {"ctxflow.turn": "007"}),
+    ("turn: int64 maximum", {"ctxflow.turn": str(INT64_MAX)}),
+    ("turn: above int64 is dropped, with a warning", {"ctxflow.turn": str(INT64_MAX + 1)}),
+    ("turn: negative is dropped, with a warning", {"ctxflow.turn": "-1"}),
+    ("turn: a decimal is dropped, with a warning", {"ctxflow.turn": "1.5"}),
+    ("turn: surrounding space is dropped, with a warning", {"ctxflow.turn": " 1"}),
+    ("turn: a plus sign is dropped, with a warning", {"ctxflow.turn": "+1"}),
+    ("turn: not a number is dropped, with a warning", {"ctxflow.turn": "first"}),
+    ("turn: empty is dropped, with a warning", {"ctxflow.turn": ""}),
+    (
+        "turn: only ASCII digits count (Arabic-Indic digits are dropped)",
+        {"ctxflow.turn": "١٢"},
+    ),
+    (
+        "a bad turn does not drop the other keys",
+        {"gen_ai.conversation.id": "c", "ctxflow.turn": "x"},
+    ),
+]
+
+# Arguments of `conversation(...)`; an absent key is not passed.
+CONVERSATION_CASES: list[tuple[str, Json]] = [
+    ("conversation id only", {"conversation_id": "c1"}),
+    (
+        "all arguments",
+        {"conversation_id": "c1", "user_id": "u1", "session_id": "s1", "turn": 3},
+    ),
+    ("turn zero", {"conversation_id": "c1", "turn": 0}),
+    ("turn as a digit string is accepted", {"conversation_id": "c1", "turn": "3"}),
+    ("turn as a negative string is an error", {"conversation_id": "c1", "turn": "-1"}),
+    ("turn as text is an error", {"conversation_id": "c1", "turn": "x"}),
+    ("turn as a boolean is an error", {"conversation_id": "c1", "turn": True}),
+    ("turn as a decimal number is an error", {"conversation_id": "c1", "turn": 1.5}),
+    ("turn int64 maximum", {"conversation_id": "c1", "turn": INT64_MAX}),
+    ("a value of exactly 256 characters", {"conversation_id": "c" * _MAX}),
+    ("256 astral characters", {"conversation_id": _ASTRAL * _MAX}),
+    ("empty conversation id is an error", {"conversation_id": ""}),
+    ("leading space is an error", {"conversation_id": " c1"}),
+    ("trailing space is an error", {"conversation_id": "c1 "}),
+    ("whitespace only is an error", {"conversation_id": "  "}),
+    ("257 characters is an error", {"conversation_id": "c" * (_MAX + 1)}),
+    ("257 astral characters is an error", {"conversation_id": _ASTRAL * (_MAX + 1)}),
+    ("empty user id is an error", {"conversation_id": "c1", "user_id": ""}),
+    ("user id with a trailing newline is an error", {"conversation_id": "c1", "user_id": "u\n"}),
+    (
+        "session id of 257 characters is an error",
+        {"conversation_id": "c1", "session_id": "s" * (_MAX + 1)},
+    ),
+    ("negative turn is an error", {"conversation_id": "c1", "turn": -1}),
+    ("turn above int64 is an error", {"conversation_id": "c1", "turn": INT64_MAX + 1}),
+]
+
+
+class _Warnings(logging.Handler):
+    """Collects the baggage keys the identity processor warned about."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.keys: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if isinstance(record.args, tuple):
+            self.keys.append(str(record.args[0]))
+
+
+def _identity_expected(entries: dict[str, str]) -> Json:
+    """Run the real processor: start a span under this baggage and read its attributes."""
+    handler = _Warnings()
+    logger = logging.getLogger("ctxflow_otel.identity")
+    logger.addHandler(handler)
+    provider = TracerProvider()
+    provider.add_span_processor(IdentityProcessor())
+    ctx = context.get_current()
+    for key, value in entries.items():
+        ctx = baggage.set_baggage(key, value, ctx)
+    token = context.attach(ctx)
+    try:
+        span = provider.get_tracer("vectors").start_span("probe")
+    finally:
+        context.detach(token)
+        logger.removeHandler(handler)
+    attributes = dict(sorted((getattr(span, "attributes", None) or {}).items()))
+    return {"attributes": attributes, "warnings": sorted(handler.keys)}
+
+
+def _conversation_expected(args: Json) -> Json:
+    try:
+        block = conversation(**args)
+    except ValueError as exc:
+        # The message starts with the name of the argument that is invalid.
+        return {"error": str(exc).split(" ", 1)[0]}
+    with block:
+        entries = baggage.get_all()
+    return {"baggage": {k: str(v) for k, v in sorted(entries.items())}}
+
+
+def identity_vectors() -> Json:
+    """Span attributes of every baggage case, and the baggage `conversation()` sets."""
+    return {
+        "notes": [
+            "`cases`: the baggage entries in the context a span starts in (all values are "
+            "strings, as on the wire) -> the identity attributes of the span. `warnings` lists "
+            "the baggage keys the SDK warns about (one warning per key and process: the "
+            "vector has one span per case). A dropped value never drops the other keys.",
+            "Length is in Unicode code points, not bytes or UTF-16 units.",
+            "`ctxflow.turn` is an integer attribute in [0, 2**63-1] (beyond 2**53 a JSON reader "
+            "must keep the digits: JavaScript needs `BigInt`); the other three are strings.",
+            "A JSON reader MUST decode integers beyond 2**53 without loss, both in "
+            "`expected.attributes` (`ctxflow.turn`) and in `conversation[].args.turn` "
+            "(JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`).",
+            "`conversation`: the arguments of the `conversation()` helper -> the baggage it sets "
+            "(values as strings), or `error`: the argument that is invalid. `turn` may be an "
+            "integer or a string of ASCII digits (a boolean is not an integer; the baggage keeps "
+            "the text). Unlike the span side, the helper rejects bad values (it fails where the "
+            "app writes them).",
+        ],
+        "cases": [
+            {"name": name, "baggage": entries, "expected": _identity_expected(entries)}
+            for name, entries in IDENTITY_CASES
+        ],
+        "conversation": [
+            {"name": name, "args": args, "expected": _conversation_expected(args)}
+            for name, args in CONVERSATION_CASES
+        ],
+    }
+
+
 FILES: dict[str, Any] = {
     "chunk-id.json": chunk_id_vectors,
+    "config.json": config_vectors,
+    "identity.json": identity_vectors,
     "source-hash.json": source_vectors,
     "usage-score.json": score_vectors,
     "usage-turns.json": turn_vectors,

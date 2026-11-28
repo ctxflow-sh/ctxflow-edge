@@ -21,7 +21,19 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: iconv, mbstring
+          tools: composer
+          coverage: none
       - run: uv sync --all-packages --locked
+      - run: npm ci
+      - run: composer install --no-interaction --prefer-dist
       - run: make check
       - run: uv run pytest tests --ignore=tests/test_collector_usage.py
 

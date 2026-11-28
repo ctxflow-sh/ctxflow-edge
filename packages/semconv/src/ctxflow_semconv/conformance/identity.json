@@ -1,0 +1,545 @@
+{
+  "notes": [
+    "`cases`: the baggage entries in the context a span starts in (all values are strings, as on the wire) -> the identity attributes of the span. `warnings` lists the baggage keys the SDK warns about (one warning per key and process: the vector has one span per case). A dropped value never drops the other keys.",
+    "Length is in Unicode code points, not bytes or UTF-16 units.",
+    "`ctxflow.turn` is an integer attribute in [0, 2**63-1] (beyond 2**53 a JSON reader must keep the digits: JavaScript needs `BigInt`); the other three are strings.",
+    "A JSON reader MUST decode integers beyond 2**53 without loss, both in `expected.attributes` (`ctxflow.turn`) and in `conversation[].args.turn` (JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`).",
+    "`conversation`: the arguments of the `conversation()` helper -> the baggage it sets (values as strings), or `error`: the argument that is invalid. `turn` may be an integer or a string of ASCII digits (a boolean is not an integer; the baggage keeps the text). Unlike the span side, the helper rejects bad values (it fails where the app writes them)."
+  ],
+  "cases": [
+    {
+      "name": "no baggage: no attributes",
+      "baggage": {},
+      "expected": {
+        "attributes": {},
+        "warnings": []
+      }
+    },
+    {
+      "name": "conversation id only",
+      "baggage": {
+        "gen_ai.conversation.id": "conv-1"
+      },
+      "expected": {
+        "attributes": {
+          "gen_ai.conversation.id": "conv-1"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "all four keys",
+      "baggage": {
+        "gen_ai.conversation.id": "conv-1",
+        "user.id": "user-7",
+        "session.id": "sess-3",
+        "ctxflow.turn": "4"
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.turn": 4,
+          "gen_ai.conversation.id": "conv-1",
+          "session.id": "sess-3",
+          "user.id": "user-7"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "other baggage keys are not copied",
+      "baggage": {
+        "tenant": "acme",
+        "gen_ai.conversation.id": "c"
+      },
+      "expected": {
+        "attributes": {
+          "gen_ai.conversation.id": "c"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "values are kept as they are: no trim",
+      "baggage": {
+        "user.id": "  padded  "
+      },
+      "expected": {
+        "attributes": {
+          "user.id": "  padded  "
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "an empty string is kept",
+      "baggage": {
+        "session.id": ""
+      },
+      "expected": {
+        "attributes": {
+          "session.id": ""
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "unicode values",
+      "baggage": {
+        "user.id": "usuario-ñ-你好"
+      },
+      "expected": {
+        "attributes": {
+          "user.id": "usuario-ñ-你好"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "a value of exactly 256 characters is kept",
+      "baggage": {
+        "user.id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+      },
+      "expected": {
+        "attributes": {
+          "user.id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "a value of 257 characters is dropped, with a warning",
+      "baggage": {
+        "user.id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+      },
+      "expected": {
+        "attributes": {},
+        "warnings": [
+          "user.id"
+        ]
+      }
+    },
+    {
+      "name": "length counts characters, not bytes or UTF-16 units (256 astral characters are kept)",
+      "baggage": {
+        "gen_ai.conversation.id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "expected": {
+        "attributes": {
+          "gen_ai.conversation.id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "257 astral characters are dropped",
+      "baggage": {
+        "gen_ai.conversation.id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "expected": {
+        "attributes": {},
+        "warnings": [
+          "gen_ai.conversation.id"
+        ]
+      }
+    },
+    {
+      "name": "one long value does not drop the others",
+      "baggage": {
+        "session.id": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+        "user.id": "u",
+        "ctxflow.turn": "1"
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.turn": 1,
+          "user.id": "u"
+        },
+        "warnings": [
+          "session.id"
+        ]
+      }
+    },
+    {
+      "name": "turn: zero",
+      "baggage": {
+        "ctxflow.turn": "0"
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.turn": 0
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "turn: leading zeros",
+      "baggage": {
+        "ctxflow.turn": "007"
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.turn": 7
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "turn: int64 maximum",
+      "baggage": {
+        "ctxflow.turn": "9223372036854775807"
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.turn": 9223372036854775807
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "turn: above int64 is dropped, with a warning",
+      "baggage": {
+        "ctxflow.turn": "9223372036854775808"
+      },
+      "expected": {
+        "attributes": {},
+        "warnings": [
+          "ctxflow.turn"
+        ]
+      }
+    },
+    {
+      "name": "turn: negative is dropped, with a warning",
+      "baggage": {
+        "ctxflow.turn": "-1"
+      },
+      "expected": {
+        "attributes": {},
+        "warnings": [
+          "ctxflow.turn"
+        ]
+      }
+    },
+    {
+      "name": "turn: a decimal is dropped, with a warning",
+      "baggage": {
+        "ctxflow.turn": "1.5"
+      },
+      "expected": {
+        "attributes": {},
+        "warnings": [
+          "ctxflow.turn"
+        ]
+      }
+    },
+    {
+      "name": "turn: surrounding space is dropped, with a warning",
+      "baggage": {
+        "ctxflow.turn": " 1"
+      },
+      "expected": {
+        "attributes": {},
+        "warnings": [
+          "ctxflow.turn"
+        ]
+      }
+    },
+    {
+      "name": "turn: a plus sign is dropped, with a warning",
+      "baggage": {
+        "ctxflow.turn": "+1"
+      },
+      "expected": {
+        "attributes": {},
+        "warnings": [
+          "ctxflow.turn"
+        ]
+      }
+    },
+    {
+      "name": "turn: not a number is dropped, with a warning",
+      "baggage": {
+        "ctxflow.turn": "first"
+      },
+      "expected": {
+        "attributes": {},
+        "warnings": [
+          "ctxflow.turn"
+        ]
+      }
+    },
+    {
+      "name": "turn: empty is dropped, with a warning",
+      "baggage": {
+        "ctxflow.turn": ""
+      },
+      "expected": {
+        "attributes": {},
+        "warnings": [
+          "ctxflow.turn"
+        ]
+      }
+    },
+    {
+      "name": "turn: only ASCII digits count (Arabic-Indic digits are dropped)",
+      "baggage": {
+        "ctxflow.turn": "١٢"
+      },
+      "expected": {
+        "attributes": {},
+        "warnings": [
+          "ctxflow.turn"
+        ]
+      }
+    },
+    {
+      "name": "a bad turn does not drop the other keys",
+      "baggage": {
+        "gen_ai.conversation.id": "c",
+        "ctxflow.turn": "x"
+      },
+      "expected": {
+        "attributes": {
+          "gen_ai.conversation.id": "c"
+        },
+        "warnings": [
+          "ctxflow.turn"
+        ]
+      }
+    }
+  ],
+  "conversation": [
+    {
+      "name": "conversation id only",
+      "args": {
+        "conversation_id": "c1"
+      },
+      "expected": {
+        "baggage": {
+          "gen_ai.conversation.id": "c1"
+        }
+      }
+    },
+    {
+      "name": "all arguments",
+      "args": {
+        "conversation_id": "c1",
+        "user_id": "u1",
+        "session_id": "s1",
+        "turn": 3
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.turn": "3",
+          "gen_ai.conversation.id": "c1",
+          "session.id": "s1",
+          "user.id": "u1"
+        }
+      }
+    },
+    {
+      "name": "turn zero",
+      "args": {
+        "conversation_id": "c1",
+        "turn": 0
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.turn": "0",
+          "gen_ai.conversation.id": "c1"
+        }
+      }
+    },
+    {
+      "name": "turn as a digit string is accepted",
+      "args": {
+        "conversation_id": "c1",
+        "turn": "3"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.turn": "3",
+          "gen_ai.conversation.id": "c1"
+        }
+      }
+    },
+    {
+      "name": "turn as a negative string is an error",
+      "args": {
+        "conversation_id": "c1",
+        "turn": "-1"
+      },
+      "expected": {
+        "error": "turn"
+      }
+    },
+    {
+      "name": "turn as text is an error",
+      "args": {
+        "conversation_id": "c1",
+        "turn": "x"
+      },
+      "expected": {
+        "error": "turn"
+      }
+    },
+    {
+      "name": "turn as a boolean is an error",
+      "args": {
+        "conversation_id": "c1",
+        "turn": true
+      },
+      "expected": {
+        "error": "turn"
+      }
+    },
+    {
+      "name": "turn as a decimal number is an error",
+      "args": {
+        "conversation_id": "c1",
+        "turn": 1.5
+      },
+      "expected": {
+        "error": "turn"
+      }
+    },
+    {
+      "name": "turn int64 maximum",
+      "args": {
+        "conversation_id": "c1",
+        "turn": 9223372036854775807
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.turn": "9223372036854775807",
+          "gen_ai.conversation.id": "c1"
+        }
+      }
+    },
+    {
+      "name": "a value of exactly 256 characters",
+      "args": {
+        "conversation_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": {
+        "baggage": {
+          "gen_ai.conversation.id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      }
+    },
+    {
+      "name": "256 astral characters",
+      "args": {
+        "conversation_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "expected": {
+        "baggage": {
+          "gen_ai.conversation.id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        }
+      }
+    },
+    {
+      "name": "empty conversation id is an error",
+      "args": {
+        "conversation_id": ""
+      },
+      "expected": {
+        "error": "conversation_id"
+      }
+    },
+    {
+      "name": "leading space is an error",
+      "args": {
+        "conversation_id": " c1"
+      },
+      "expected": {
+        "error": "conversation_id"
+      }
+    },
+    {
+      "name": "trailing space is an error",
+      "args": {
+        "conversation_id": "c1 "
+      },
+      "expected": {
+        "error": "conversation_id"
+      }
+    },
+    {
+      "name": "whitespace only is an error",
+      "args": {
+        "conversation_id": "  "
+      },
+      "expected": {
+        "error": "conversation_id"
+      }
+    },
+    {
+      "name": "257 characters is an error",
+      "args": {
+        "conversation_id": "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "expected": {
+        "error": "conversation_id"
+      }
+    },
+    {
+      "name": "257 astral characters is an error",
+      "args": {
+        "conversation_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "expected": {
+        "error": "conversation_id"
+      }
+    },
+    {
+      "name": "empty user id is an error",
+      "args": {
+        "conversation_id": "c1",
+        "user_id": ""
+      },
+      "expected": {
+        "error": "user_id"
+      }
+    },
+    {
+      "name": "user id with a trailing newline is an error",
+      "args": {
+        "conversation_id": "c1",
+        "user_id": "u\n"
+      },
+      "expected": {
+        "error": "user_id"
+      }
+    },
+    {
+      "name": "session id of 257 characters is an error",
+      "args": {
+        "conversation_id": "c1",
+        "session_id": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+      },
+      "expected": {
+        "error": "session_id"
+      }
+    },
+    {
+      "name": "negative turn is an error",
+      "args": {
+        "conversation_id": "c1",
+        "turn": -1
+      },
+      "expected": {
+        "error": "turn"
+      }
+    },
+    {
+      "name": "turn above int64 is an error",
+      "args": {
+        "conversation_id": "c1",
+        "turn": 9223372036854775808
+      },
+      "expected": {
+        "error": "turn"
+      }
+    }
+  ]
+}
