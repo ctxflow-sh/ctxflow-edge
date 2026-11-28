@@ -1,0 +1,8 @@
+{
+  "extends": "../semconv-js/tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "paths": { "@ctxflow/semconv": ["../semconv/generated/ts/semconv.ts"] }
+  },
+  "include": ["src/**/*.ts"]
+}

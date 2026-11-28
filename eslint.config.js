@@ -10,10 +10,14 @@ export default tseslint.config(
     languageOptions: {
       parserOptions: {
         projectService: false,
-        project: ["./packages/semconv-js/tsconfig.json"],
+        project: ["./packages/semconv-js/tsconfig.json", "./packages/otel-js/tsconfig.json"],
         tsconfigRootDir: import.meta.dirname,
       },
     },
   },
-  { files: ["**/*.js"], ...tseslint.configs.disableTypeChecked },
+  { files: ["**/*.js", "**/*.mjs"], ...tseslint.configs.disableTypeChecked },
+  {
+    files: ["**/*.mjs"],
+    languageOptions: { globals: { process: "readonly", console: "readonly", URL: "readonly" } },
+  },
 );

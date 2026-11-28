@@ -1,0 +1,99 @@
+// Tier 1: the language-neutral vectors of `config.json` and `identity.json` (docs/sdk-spec.md, section 6).
+// Runs against the built package: `npm run build --workspaces && npm test -w @ctxflow/otel`.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { context, propagation, ROOT_CONTEXT } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import {
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  TracerProvider,
+} from "@opentelemetry/sdk-trace";
+import { Config, ConfigError, IdentityProcessor, conversationContext } from "@ctxflow/otel";
+
+/** Parse JSON keeping every integer beyond 2**53 as a `BigInt` (no loss). */
+function readVectors(name) {
+  const url = new URL(
+    `../../semconv/src/ctxflow_semconv/conformance/${name}.json`,
+    import.meta.url,
+  );
+  return JSON.parse(readFileSync(url, "utf8"), (_key, value, { source }) =>
+    typeof value === "number" && /^-?\d+$/.test(source) && !Number.isSafeInteger(value)
+      ? BigInt(source)
+      : value,
+  );
+}
+
+context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+
+for (const vector of readVectors("config").cases) {
+  test(`config: ${vector.name}`, () => {
+    if (vector.expected.error !== undefined) {
+      assert.throws(
+        () => Config.fromEnv(vector.env),
+        (error) => error instanceof ConfigError && error.variable === vector.expected.error,
+      );
+      return;
+    }
+    const expected = vector.expected.config;
+    const config = Config.fromEnv(vector.env);
+    assert.equal(config.deterministicIds, expected.deterministic_ids);
+    assert.equal(config.usage, expected.usage);
+    assert.equal(config.usageThreshold, expected.usage_threshold);
+    assert.deepEqual(config.usageRetrievalTools, expected.usage_retrieval_tools);
+  });
+}
+
+/** Start one span under a context whose baggage is `entries`; return its attributes and the warned keys. */
+function spanAttributes(entries) {
+  const warnings = [];
+  const exporter = new InMemorySpanExporter();
+  const provider = new TracerProvider({
+    spanProcessors: [
+      new IdentityProcessor((message) => warnings.push(message)),
+      new SimpleSpanProcessor({ exporter }),
+    ],
+  });
+  const baggage = propagation.createBaggage(
+    Object.fromEntries(Object.entries(entries).map(([k, value]) => [k, { value }])),
+  );
+  const ctx = propagation.setBaggage(ROOT_CONTEXT, baggage);
+  provider.getTracer("t").startSpan("s", {}, ctx).end();
+  const [span] = exporter.getFinishedSpans();
+  return { attributes: { ...span.attributes }, warnings };
+}
+
+for (const vector of readVectors("identity").cases) {
+  test(`identity: ${vector.name}`, () => {
+    const { attributes, warnings } = spanAttributes(vector.baggage);
+    // An SDK without int64 attributes drops a turn above 2**53-1 with the warning of an invalid turn.
+    const expected = vector.int64_only
+      ? { attributes: {}, warnings: ["ctxflow.turn"] }
+      : vector.expected;
+    assert.deepEqual(attributes, expected.attributes);
+    assert.equal(warnings.length, expected.warnings.length);
+    expected.warnings.forEach((key, i) => assert.ok(warnings[i].includes(key)));
+  });
+}
+
+for (const vector of readVectors("identity").conversation) {
+  test(`conversation: ${vector.name}`, () => {
+    const { conversation_id: id, user_id: userId, session_id: sessionId, turn } = vector.args;
+    const build = () => conversationContext(id, { userId, sessionId, turn }, ROOT_CONTEXT);
+    if (vector.expected.error !== undefined) {
+      assert.throws(
+        build,
+        (error) => error instanceof TypeError && error.message.includes(vector.expected.error),
+      );
+      return;
+    }
+    const entries = Object.fromEntries(
+      propagation
+        .getBaggage(build())
+        .getAllEntries()
+        .map(([key, entry]) => [key, entry.value]),
+    );
+    assert.deepEqual(entries, vector.expected.baggage);
+  });
+}
