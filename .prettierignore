@@ -1,0 +1,15 @@
+# Generated files are kept current by `make gen-check`.
+packages/semconv/generated/
+packages/semconv/src/
+# Other languages and lockfiles.
+*.md
+*.yaml
+*.yml
+package-lock.json
+composer.lock
+.venv/
+collector/
+vendor/
+dist/
+node_modules/
+composer.json

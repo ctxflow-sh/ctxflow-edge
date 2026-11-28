@@ -1,0 +1,16 @@
+{
+    "name": "ctxflow/edge-tooling",
+    "description": "PHP quality tooling of the ctxflow-edge monorepo (not published).",
+    "type": "project",
+    "license": "Apache-2.0",
+    "require": {
+        "php": ">=8.2"
+    },
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.95",
+        "phpstan/phpstan": "^2.1"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

@@ -1,0 +1,35 @@
+{
+  "name": "@ctxflow/semconv",
+  "version": "0.2.0",
+  "description": "ctxflow semantic conventions (C1-C7): attribute constants and the content-key maps of OpenInference, OTel GenAI and OpenLLMetry.",
+  "keywords": [
+    "opentelemetry",
+    "semantic-conventions",
+    "ctxflow"
+  ],
+  "license": "Apache-2.0",
+  "homepage": "https://ctxflow.sh",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/semconv.js",
+  "types": "./dist/semconv.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/semconv.d.ts",
+      "default": "./dist/semconv.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "prepack": "npm run build"
+  }
+}
