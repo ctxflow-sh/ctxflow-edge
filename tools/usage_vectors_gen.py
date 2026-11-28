@@ -951,6 +951,7 @@ def config_vectors() -> Json:
 
 _MAX = MAX_VALUE_LENGTH
 INT64_MAX = 2**63 - 1
+SAFE_INT_MAX = 2**53 - 1  # the largest integer a JavaScript number holds exactly
 # Four UTF-8 bytes and two UTF-16 units each: the length is in code points, in every language.
 _ASTRAL = "\U0001f600"
 IDENTITY_CASES: list[tuple[str, dict[str, str]]] = [
@@ -1036,6 +1037,18 @@ CONVERSATION_CASES: list[tuple[str, Json]] = [
 ]
 
 
+def _int64_only(turn: object) -> bool:
+    """A valid turn that needs more than 53 bits."""
+    try:
+        return SAFE_INT_MAX < int(str(turn)) <= INT64_MAX
+    except ValueError:
+        return False
+
+
+def _flag(turn: object) -> Json:
+    return {"int64_only": True} if _int64_only(turn) else {}
+
+
 class _Warnings(logging.Handler):
     """Collects the baggage keys the identity processor warned about."""
 
@@ -1093,6 +1106,10 @@ def identity_vectors() -> Json:
             "A JSON reader MUST decode integers beyond 2**53 without loss, both in "
             "`expected.attributes` (`ctxflow.turn`) and in `conversation[].args.turn` "
             "(JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`).",
+            "A case with `int64_only: true` has a valid turn above 2**53-1. An SDK whose "
+            "OpenTelemetry attribute API cannot hold an int64 (JavaScript) does not copy it: "
+            "the attribute is absent and the SDK warns about the key, as for an invalid turn; "
+            "it may also skip the case. The scenarios (tier 2) never use such a turn.",
             "`conversation`: the arguments of the `conversation()` helper -> the baggage it sets "
             "(values as strings), or `error`: the argument that is invalid. `turn` may be an "
             "integer or a string of ASCII digits (a boolean is not an integer; the baggage keeps "
@@ -1100,11 +1117,21 @@ def identity_vectors() -> Json:
             "app writes them).",
         ],
         "cases": [
-            {"name": name, "baggage": entries, "expected": _identity_expected(entries)}
+            {
+                "name": name,
+                **_flag(entries.get("ctxflow.turn")),
+                "baggage": entries,
+                "expected": _identity_expected(entries),
+            }
             for name, entries in IDENTITY_CASES
         ],
         "conversation": [
-            {"name": name, "args": args, "expected": _conversation_expected(args)}
+            {
+                "name": name,
+                **_flag(args.get("turn")),
+                "args": args,
+                "expected": _conversation_expected(args),
+            }
             for name, args in CONVERSATION_CASES
         ],
     }

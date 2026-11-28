@@ -4,6 +4,7 @@
     "Length is in Unicode code points, not bytes or UTF-16 units.",
     "`ctxflow.turn` is an integer attribute in [0, 2**63-1] (beyond 2**53 a JSON reader must keep the digits: JavaScript needs `BigInt`); the other three are strings.",
     "A JSON reader MUST decode integers beyond 2**53 without loss, both in `expected.attributes` (`ctxflow.turn`) and in `conversation[].args.turn` (JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`).",
+    "A case with `int64_only: true` has a valid turn above 2**53-1. An SDK whose OpenTelemetry attribute API cannot hold an int64 (JavaScript) does not copy it: the attribute is absent and the SDK warns about the key, as for an invalid turn; it may also skip the case. The scenarios (tier 2) never use such a turn.",
     "`conversation`: the arguments of the `conversation()` helper -> the baggage it sets (values as strings), or `error`: the argument that is invalid. `turn` may be an integer or a string of ASCII digits (a boolean is not an integer; the baggage keeps the text). Unlike the span side, the helper rejects bad values (it fails where the app writes them)."
   ],
   "cases": [
@@ -185,6 +186,7 @@
     },
     {
       "name": "turn: int64 maximum",
+      "int64_only": true,
       "baggage": {
         "ctxflow.turn": "9223372036854775807"
       },
@@ -404,6 +406,7 @@
     },
     {
       "name": "turn int64 maximum",
+      "int64_only": true,
       "args": {
         "conversation_id": "c1",
         "turn": 9223372036854775807
