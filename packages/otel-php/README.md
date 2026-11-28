@@ -38,6 +38,12 @@ conversation(function () use ($tracer) {
 
 One request is one process: the spans are batched and sent when the process ends (shutdown function), also in php-fpm. Export errors are logged by the SDK and never thrown.
 
+## Library instrumentation
+
+Optional, and only active when the library is installed (`openai-php/client` is in `suggest` and `require-dev`, never in `require`).
+
+**`openai-php/client`** (0.19.2 or later): `Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation::factory()` returns an `OpenAI\Factory` that sends through a PSR-18 decorator, which gives each chat completion and Responses API call a GenAI span (model, token usage, input and output text, error status and type). Why the HTTP layer: the library has no event or middleware API, a PSR-18 client is its public extension point (`withHttpClient()`), and this needs no PHP extension and no patching. The bodies of the HTTP calls are the contract, so it does not depend on the classes of a library version. Streamed calls are not traced. See `docs/quickstart.md` (section "OpenAI PHP") and `examples/php/openai/`.
+
 ## Notes
 
 - `OTEL_TRACES_EXPORTER` defaults to `otlp_proto_http` (an alias of `otlp` that the SDK registers), `OTEL_EXPORTER_OTLP_PROTOCOL` to `http/protobuf`, metrics and logs to `none`. A value you set wins.
@@ -57,4 +63,4 @@ php tests/vectors.php     # tier 1: the vectors of packages/semconv/src/ctxflow_
 vendor/bin/phpstan analyse && vendor/bin/php-cs-fixer fix --dry-run --diff
 ```
 
-Tier 2 (scenarios): `uv run python conformance/harness.py compare php` from the repository root. Apache-2.0.
+Tier 2 (scenarios, `openai-php-chat` with the real library against a local stub of the OpenAI API): `uv run python conformance/harness.py compare php` from the repository root. Apache-2.0.

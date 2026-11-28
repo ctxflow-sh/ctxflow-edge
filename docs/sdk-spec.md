@@ -202,7 +202,7 @@ A golden changes only for a reason in the behaviour of the Python SDK, never to 
 
 ### 7.2 Scenario
 
-A UTF-8 JSON file that follows `schema.json`. Top level: `name` (the file name without `.json`), `description`, `env` and `steps` (at least one step, and the scenario MUST export at least one span). The `turn` of a `conversation` step is at most 2^53 - 1 in a scenario (section 4.2).
+A UTF-8 JSON file that follows `schema.json`. Top level: `name` (the file name without `.json`), `description`, `env` and `steps` (at least one step, and the scenario MUST export at least one span), and optionally `drivers` and `stub` (below). The `turn` of a `conversation` step is at most 2^53 - 1 in a scenario (section 4.2).
 
 `env` maps variable names to strings. Only `CTXFLOW_*` and `OTEL_*` names are allowed, and not `OTEL_EXPORTER_OTLP_ENDPOINT` (the harness sets it).
 
@@ -214,6 +214,10 @@ A UTF-8 JSON file that follows `schema.json`. Top level: `name` (the file name w
 | `span` | `name`, `attributes` (object, optional), `steps` (optional) | Starts a span (kind INTERNAL) with these attributes, makes it the current span while the child steps run, ends it after them. |
 | `retrieval` | `name` (default `retrieve`), `query` (optional), `documents`: list of `{id, text, score?}` | A span that is a leaf: attributes `openinference.span.kind` = `RETRIEVER`, `input.value` = `query`, and for the document at index `i` (from 0) `retrieval.documents.<i>.document.id`, `.document.content` and, if `score` is there, `.document.score` (a double). |
 | `llm` | `name` (default `generate`), `model`, `prompt` (optional), `output` | A leaf span: `openinference.span.kind` = `LLM`, `llm.model_name` = `model` (optional), `input.value` = `prompt` (optional), `llm.output_messages.0.message.role` = `assistant` and `llm.output_messages.0.message.content` = `output`. An absent optional field gives no attribute. |
+
+| `openai_chat` | `api` (`chat`, default, or `responses`), `model`, `system` (optional), `prompt`, `expect_error` (optional) | A call with the real `openai-php/client`, built by the SDK instrumentation, to the stub of the scenario: `chat()->create()` or `responses()->create()` with the messages `system` and `prompt`. The span is made by the instrumentation, not by the driver. With `expect_error` the call MUST throw an exception of the library, which the driver swallows. Only for a scenario with `drivers` and `stub`. |
+
+`drivers` (optional) lists the drivers that play the scenario; without it every driver plays it. A scenario that needs a library of one language (tier 2 of the instrumentations, T5-T8 of M14b) names its driver, for example `["php"]`: the other drivers, the Python one included, skip it (`compare` prints `skip`), `make gen` writes no golden for it, and `make gen-check` accepts the golden of the named driver profile (`<name>.common.golden.json` for PHP), which is written by hand from the GenAI attributes (OpenTelemetry GenAI semantic conventions: `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens`/`output_tokens`, `gen_ai.input.messages`, `gen_ai.output.messages`, `error.type`), not generated. `stub.openai` maps a request `model` to the `status` and `body` that the local stub of the OpenAI API answers; the driver starts that stub, no mock of an internal module is involved.
 
 A `span` attribute value is a string, an integer, a double, a boolean or an array of one of these. The type comes from the JSON value, and a driver cannot rely on the text `1.0` (JavaScript reads it as the integer 1 and OpenTelemetry JS exports it as `intValue`): a number with an integral value is an integer, and a double MUST have a fraction (`0.5`, not `1.0`). The schema enforces this for `score`; the attribute value `1.0` is simply the integer 1. A `retrieval` or `llm` step is a span made with the attributes above and nothing else: the driver does not call an LLM library. Spans started by a step are children of the span that is current when the step runs, so nesting follows the nesting of the steps. The driver makes spans with a tracer named `ctxflow-conformance`.
 
@@ -266,6 +270,7 @@ Two runs of one driver give identical output. The output of the `full` profile i
 | `conversation` | Scopes: no identity outside, inner overrides outer and keeps the rest, identity gone after |
 | `identity` | All four identity keys, the turn 2^53 - 1, a non-ASCII user id, children inherit |
 | `resource` | `telemetry.distro.name` wins over `OTEL_RESOURCE_ATTRIBUTES`; service name and other attributes are the user's |
+| `openai-php-chat` | PHP only. The real `openai-php/client` against a local stub: a chat completion, a Responses API call and a call refused with HTTP 429, each with its GenAI span under an `invoke_agent` span |
 
 ### 7.6 Replaying a golden (for the core)
 

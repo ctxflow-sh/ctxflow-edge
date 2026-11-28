@@ -7,10 +7,12 @@ declare(strict_types=1);
  *
  * Usage: `php run.php <scenario.json>`. The harness sets the environment (the scenario `env` and
  * `OTEL_EXPORTER_OTLP_ENDPOINT`); this script only reads the scenario. See `docs/sdk-spec.md`,
- * section 7. Needs `composer install` in `packages/otel-php`.
+ * section 7. Needs `composer install` in `packages/otel-php`. A scenario with a `stub` also starts
+ * a local stub of the OpenAI API (`openai-stub.php`) for its `openai_chat` steps.
  */
 
 use Ctxflow\Otel\Ctxflow;
+use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\TracerInterface;
 
@@ -87,26 +89,96 @@ function llmAttributes(array $step): array
     return $attributes;
 }
 
+/**
+ * Start the stub of the OpenAI API (`php -S` with openai-stub.php) on a free local port.
+ *
+ * @return array{resource, string} the process and the base URI of the API
+ */
+function startOpenAiStub(string $scenarioPath): array
+{
+    $probe = stream_socket_server('tcp://127.0.0.1:0') ?: throw new RuntimeException('no free port');
+    $port = (int) substr((string) stream_socket_get_name($probe, false), strlen('127.0.0.1:'));
+    fclose($probe);
+    $process = proc_open(
+        [PHP_BINARY, '-S', "127.0.0.1:$port", __DIR__ . '/openai-stub.php'],
+        [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+        null,
+        [...getenv(), 'CTXFLOW_STUB_SCENARIO' => $scenarioPath],
+    );
+    if (!is_resource($process)) {
+        throw new RuntimeException('cannot start the OpenAI stub');
+    }
+    for ($try = 0; $try < 100; $try++) {
+        $socket = @fsockopen('127.0.0.1', $port);
+        if ($socket !== false) {
+            fclose($socket);
+
+            return [$process, "http://127.0.0.1:$port/v1"];
+        }
+        usleep(50_000);
+    }
+    proc_terminate($process);
+    throw new RuntimeException('the OpenAI stub did not start');
+}
+
+/**
+ * Call the real openai-php/client, built by the instrumentation, against the stub.
+ *
+ * @param array<mixed> $step
+ */
+function openAiCall(array $step, ?string $baseUri): void
+{
+    $client = OpenAiInstrumentation::factory()->withApiKey('sk-conformance')->withBaseUri($baseUri ?? throw new InvalidArgumentException('scenario: openai_chat needs `stub`'))->make();
+    $model = text($step['model']);
+    $system = optionalText($step, 'system');
+    $prompt = text($step['prompt']);
+    try {
+        if (($step['api'] ?? 'chat') === 'responses') {
+            $client->responses()->create(['model' => $model, 'input' => $prompt] + ($system === null ? [] : ['instructions' => $system]));
+        } else {
+            $messages = $system === null ? [] : [['role' => 'system', 'content' => $system]];
+            $client->chat()->create(['model' => $model, 'messages' => [...$messages, ['role' => 'user', 'content' => $prompt]]]);
+        }
+    } catch (Throwable $e) {
+        // The exception the app sees is the library's own, untouched by the instrumentation.
+        if (($step['expect_error'] ?? false) !== true || !str_starts_with($e::class, 'OpenAI\\Exceptions\\')) {
+            throw $e;
+        }
+
+        return;
+    }
+    if (($step['expect_error'] ?? false) === true) {
+        throw new RuntimeException('scenario: the call had to fail');
+    }
+}
+
 /** @param array<mixed> $steps */
-function runSteps(TracerInterface $tracer, array $steps): void
+function runSteps(TracerInterface $tracer, array $steps, ?string $openAiUri = null): void
 {
     foreach ($steps as $step) {
-        runStep($tracer, arr($step));
+        runStep($tracer, arr($step), $openAiUri);
     }
 }
 
 /** @param array<mixed> $step */
-function runStep(TracerInterface $tracer, array $step): void
+function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
 {
     $op = text($step['op']);
     if ($op === 'conversation') {
         conversation(
-            static fn() => runSteps($tracer, arr($step['steps'])),
+            static fn() => runSteps($tracer, arr($step['steps']), $openAiUri),
             text($step['id']),
             optionalText($step, 'user_id'),
             optionalText($step, 'session_id'),
             $step['turn'] ?? null,
         );
+
+        return;
+    }
+    if ($op === 'openai_chat') {
+        usleep(CLOCK_STEP_US);
+        openAiCall($step, $openAiUri); // the span is made by the instrumentation
 
         return;
     }
@@ -130,7 +202,7 @@ function runStep(TracerInterface $tracer, array $step): void
     }
     $scope = $span->activate();
     try {
-        runSteps($tracer, arr($step['steps'] ?? []));
+        runSteps($tracer, arr($step['steps'] ?? []), $openAiUri);
     } finally {
         $scope->detach();
         $span->end();
@@ -139,5 +211,13 @@ function runStep(TracerInterface $tracer, array $step): void
 
 $scenario = arr(json_decode((string) file_get_contents($argv[1] ?? ''), true, 512, JSON_THROW_ON_ERROR));
 $provider = Ctxflow::init();
-runSteps(Globals::tracerProvider()->getTracer('ctxflow-conformance'), arr($scenario['steps']));
+$stub = isset($scenario['stub']) ? startOpenAiStub((string) realpath($argv[1] ?? '')) : null;
+try {
+    runSteps(Globals::tracerProvider()->getTracer('ctxflow-conformance'), arr($scenario['steps']), $stub[1] ?? null);
+} finally {
+    if ($stub !== null) {
+        proc_terminate($stub[0]);
+        proc_close($stub[0]);
+    }
+}
 $provider->shutdown();
