@@ -618,6 +618,7 @@
     "ctxflow.retrieval.item_hashes",
     "ctxflow.retrieval.item_verifiable",
     "ctxflow.retrieval.tool",
+    "ctxflow.semconv.version",
     "ctxflow.source_hash",
     "ctxflow.source_id",
     "ctxflow.source_version",

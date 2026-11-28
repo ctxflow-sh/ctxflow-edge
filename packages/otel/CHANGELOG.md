@@ -2,6 +2,12 @@
 
 All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The resource carries `ctxflow.semconv.version` (the version of `ctxflow-semconv`, the contract the SDK writes) next to `telemetry.distro.*`, with the same precedence: it wins over `OTEL_RESOURCE_ATTRIBUTES` and is set only when the SDK creates the provider.
+
 ## [0.2.0] - 2026-11-26
 
 First release. Requires Python 3.12+ and `ctxflow-semconv>=0.2,<0.3`.

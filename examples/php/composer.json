@@ -1,0 +1,19 @@
+{
+    "name": "ctxflow/example-php",
+    "description": "Example app for ctxflow/otel (not published).",
+    "type": "project",
+    "license": "Apache-2.0",
+    "require": {
+        "ctxflow/otel": "*@dev",
+        "neuron-core/neuron-ai": "^4.0",
+        "openai-php/client": "^0.22",
+        "ctxflow/otel-prism": "*@dev"
+    },
+    "repositories": [
+        {"type": "path", "url": "../../packages/otel-php", "options": {"symlink": true, "versions": {"ctxflow/otel": "0.2.0"}}},
+        {"type": "path", "url": "../../packages/otel-prism", "options": {"symlink": true}},
+        {"type": "path", "url": "../../packages/semconv", "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.2.0"}}}
+    ],
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}

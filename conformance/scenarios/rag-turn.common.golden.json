@@ -1,0 +1,220 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "ctxflow.semconv.version",
+            "value": {
+              "stringValue": "0.2.0"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "conformance-rag"
+            }
+          },
+          {
+            "key": "telemetry.distro.name",
+            "value": {
+              "stringValue": "<distro>"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "ctxflow-conformance"
+          },
+          "spans": [
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000001",
+              "parentSpanId": "",
+              "name": "agent.turn",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.turn",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "conv-rag-1"
+                  }
+                },
+                {
+                  "key": "openinference.span.kind",
+                  "value": {
+                    "stringValue": "AGENT"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000002",
+              "parentSpanId": "0000000000000001",
+              "name": "retrieve",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.turn",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "conv-rag-1"
+                  }
+                },
+                {
+                  "key": "input.value",
+                  "value": {
+                    "stringValue": "How long is the warranty on the Aurora kettle?"
+                  }
+                },
+                {
+                  "key": "openinference.span.kind",
+                  "value": {
+                    "stringValue": "RETRIEVER"
+                  }
+                },
+                {
+                  "key": "retrieval.documents.0.document.content",
+                  "value": {
+                    "stringValue": "The Aurora kettle comes with a two year limited warranty that covers the heating element and the base."
+                  }
+                },
+                {
+                  "key": "retrieval.documents.0.document.id",
+                  "value": {
+                    "stringValue": "doc-warranty"
+                  }
+                },
+                {
+                  "key": "retrieval.documents.0.document.score",
+                  "value": {
+                    "doubleValue": 0.91
+                  }
+                },
+                {
+                  "key": "retrieval.documents.1.document.content",
+                  "value": {
+                    "stringValue": "To descale the kettle fill it with water and white vinegar, boil it once and rinse it twice."
+                  }
+                },
+                {
+                  "key": "retrieval.documents.1.document.id",
+                  "value": {
+                    "stringValue": "doc-descale"
+                  }
+                },
+                {
+                  "key": "retrieval.documents.1.document.score",
+                  "value": {
+                    "doubleValue": 0.62
+                  }
+                },
+                {
+                  "key": "retrieval.documents.2.document.content",
+                  "value": {
+                    "stringValue": "Unused products can be returned within thirty days with the original receipt for a full refund."
+                  }
+                },
+                {
+                  "key": "retrieval.documents.2.document.id",
+                  "value": {
+                    "stringValue": "doc-returns"
+                  }
+                },
+                {
+                  "key": "retrieval.documents.2.document.score",
+                  "value": {
+                    "doubleValue": 0.44
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000003",
+              "parentSpanId": "0000000000000001",
+              "name": "generate",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.turn",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "conv-rag-1"
+                  }
+                },
+                {
+                  "key": "input.value",
+                  "value": {
+                    "stringValue": "Answer using the documents. Question: How long is the warranty on the Aurora kettle?"
+                  }
+                },
+                {
+                  "key": "llm.model_name",
+                  "value": {
+                    "stringValue": "conformance-model"
+                  }
+                },
+                {
+                  "key": "llm.output_messages.0.message.content",
+                  "value": {
+                    "stringValue": "The Aurora kettle comes with a two year limited warranty that covers the heating element and the base."
+                  }
+                },
+                {
+                  "key": "llm.output_messages.0.message.role",
+                  "value": {
+                    "stringValue": "assistant"
+                  }
+                },
+                {
+                  "key": "openinference.span.kind",
+                  "value": {
+                    "stringValue": "LLM"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

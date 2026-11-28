@@ -1,0 +1,118 @@
+{
+  "$schema": "schema.json",
+  "name": "llphant-chat",
+  "description": "PHP only. An agent turn that uses the real LLPhant OpenAIChat against a local stub of the OpenAI API: a chat whose model calls a tool (LLPhant runs it and sends a second request with the result), and a chat that fails with HTTP 429. LLPhant sends through the openai-php/client client of the instrumentation, so each request is a GenAI chat span, and each tool call is an execute_tool span; agentTurn() adds the invoke_agent span (LLPhant has no agent of its own). The golden is fixed by hand from the GenAI attributes.",
+  "drivers": ["php"],
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-llphant"
+  },
+  "stub": {
+    "openai": {
+      "gpt-conformance-tools": {
+        "status": 200,
+        "body": {
+          "id": "chatcmpl-conformance-tool-1",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "gpt-conformance-tools-2026-01-01",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "call_conformance_1",
+                    "type": "function",
+                    "function": {
+                      "name": "lookup_warranty",
+                      "arguments": "{\"product\":\"Aurora kettle\"}"
+                    }
+                  }
+                ]
+              },
+              "logprobs": null,
+              "finish_reason": "tool_calls"
+            }
+          ],
+          "usage": { "prompt_tokens": 40, "completion_tokens": 12, "total_tokens": 52 }
+        }
+      },
+      "gpt-conformance-tools+tool_result": {
+        "status": 200,
+        "body": {
+          "id": "chatcmpl-conformance-tool-2",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "gpt-conformance-tools-2026-01-01",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "The Aurora kettle has a two year limited warranty."
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": { "prompt_tokens": 71, "completion_tokens": 14, "total_tokens": 85 }
+        }
+      },
+      "gpt-conformance-error": {
+        "status": 429,
+        "body": {
+          "error": {
+            "message": "Rate limit reached for gpt-conformance-error in organization org-conformance on requests per min (RPM): Limit 3, Used 3, Requested 1.",
+            "type": "requests",
+            "param": null,
+            "code": "rate_limit_exceeded"
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "conversation",
+      "id": "conv-llphant-1",
+      "user_id": "user-42",
+      "turn": 0,
+      "steps": [
+        {
+          "op": "agent_turn",
+          "agent": "support-bot",
+          "steps": [
+            {
+              "op": "llphant_chat",
+              "model": "gpt-conformance-tools",
+              "system": "You answer questions about the Aurora kettle.",
+              "prompt": "How long is the warranty on the Aurora kettle?",
+              "tools": [
+                {
+                  "name": "lookup_warranty",
+                  "description": "Gives the warranty terms of a product.",
+                  "parameters": [
+                    {
+                      "name": "product",
+                      "type": "string",
+                      "description": "The name of the product."
+                    }
+                  ],
+                  "result": "Two year limited warranty."
+                }
+              ]
+            },
+            {
+              "op": "llphant_chat",
+              "model": "gpt-conformance-error",
+              "prompt": "Does the kettle have an auto shut-off?",
+              "expect_error": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

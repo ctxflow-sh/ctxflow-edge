@@ -1,0 +1,262 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ctxflow.dev/schemas/conformance-scenario.json",
+  "title": "ctxflow SDK conformance scenario",
+  "description": "A language-neutral script: environment variables plus steps that a driver plays with the public API of its SDK and the OpenTelemetry API. See docs/sdk-spec.md, section 7.",
+  "type": "object",
+  "required": ["name", "description", "env", "steps"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": {
+      "description": "Equals the file name without `.json`. The golden is `<name>.golden.json`.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "description": { "type": "string", "minLength": 1 },
+    "env": {
+      "description": "Environment variables of the driver process, on top of the harness environment (which has no CTXFLOW_* or OTEL_* variable). `OTEL_EXPORTER_OTLP_ENDPOINT` is set by the harness and cannot be set here.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(CTXFLOW|OTEL)_[A-Z0-9_]+$",
+        "not": { "const": "OTEL_EXPORTER_OTLP_ENDPOINT" }
+      },
+      "additionalProperties": { "type": "string" }
+    },
+    "drivers": {
+      "description": "The drivers that play this scenario (names of the directories in conformance/drivers). Absent: every driver. Use it for a scenario that needs a library of one language: the Python driver does not play it, so its golden is written by hand (profile of the driver, e.g. `<name>.common.golden.json`) and the other drivers skip it.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
+    },
+    "stub": {
+      "description": "Canned answers of the local HTTP stub of a provider, for the steps that call a library (`openai_chat`, `llphant_chat`, `prism_text`, `neuron_agent`). The stub is started by the driver, not by the harness.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "openai": {
+          "description": "Answers of the OpenAI API stub by `model` of the request.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["status", "body"],
+            "additionalProperties": false,
+            "properties": {
+              "status": { "type": "integer", "minimum": 200, "maximum": 599 },
+              "body": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+    "steps": { "$ref": "#/$defs/steps", "minItems": 1 }
+  },
+  "$defs": {
+    "steps": {
+      "description": "Steps run in order. A step with children (`steps`) runs them inside its scope.",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/conversation" },
+          { "$ref": "#/$defs/span" },
+          { "$ref": "#/$defs/retrieval" },
+          { "$ref": "#/$defs/llm" },
+          { "$ref": "#/$defs/agent_turn" },
+          { "$ref": "#/$defs/openai_chat" },
+          { "$ref": "#/$defs/llphant_chat" },
+          { "$ref": "#/$defs/prism_text" },
+          { "$ref": "#/$defs/neuron_agent" }
+        ]
+      }
+    },
+    "double": {
+      "description": "A double. A JSON number with an integral value (1, 1.0) is an integer to a reader such as JavaScript, so it is not accepted here: use a value with a fraction.",
+      "type": "number",
+      "not": { "type": "integer" }
+    },
+    "attributeValue": {
+      "description": "A span attribute: a scalar or a homogeneous array of scalars. The type follows the JSON value: an integral number is an int64, any other number a double.",
+      "anyOf": [
+        { "type": "string" },
+        { "type": "integer" },
+        { "$ref": "#/$defs/double" },
+        { "type": "boolean" },
+        { "type": "array", "items": { "type": "string" } },
+        { "type": "array", "items": { "type": "integer" } },
+        { "type": "array", "items": { "$ref": "#/$defs/double" } },
+        { "type": "array", "items": { "type": "boolean" } }
+      ]
+    },
+    "attributes": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/attributeValue" }
+    },
+    "conversation": {
+      "description": "`conversation(id, user_id, session_id, turn)` around the child steps. A field that is absent is not passed. The values are the ones of identity.json: `turn` may be above 2^53.",
+      "type": "object",
+      "required": ["op", "id", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "conversation" },
+        "id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "session_id": { "type": "string" },
+        "turn": { "type": "integer", "minimum": 0, "maximum": 9223372036854775807 },
+        "steps": { "$ref": "#/$defs/steps" }
+      }
+    },
+    "span": {
+      "description": "A span with the given name and attributes (kind INTERNAL), made current while the child steps run, ended after them.",
+      "type": "object",
+      "required": ["op", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "span" },
+        "name": { "type": "string", "minLength": 1 },
+        "attributes": { "$ref": "#/$defs/attributes" },
+        "steps": { "$ref": "#/$defs/steps" }
+      }
+    },
+    "retrieval": {
+      "description": "A retriever span in the OpenInference convention: `openinference.span.kind=RETRIEVER`, `input.value` = query and, for the document at index i, `retrieval.documents.<i>.document.id`, `.document.content` and (when present) `.document.score`. No child steps.",
+      "type": "object",
+      "required": ["op", "documents"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "retrieval" },
+        "name": { "type": "string", "minLength": 1, "default": "retrieve" },
+        "query": { "type": "string" },
+        "documents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "text"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string" },
+              "text": { "type": "string" },
+              "score": { "$ref": "#/$defs/double" }
+            }
+          }
+        }
+      }
+    },
+    "agent_turn": {
+      "description": "`agentTurn(block, agent)` of the SDK (only a driver that has it plays a scenario with this step; name it in `drivers`): an `invoke_agent <agent>` span, current while the child steps run.",
+      "type": "object",
+      "required": ["op", "agent", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "agent_turn" },
+        "agent": { "type": "string", "minLength": 1 },
+        "steps": { "$ref": "#/$defs/steps" }
+      }
+    },
+    "openai_chat": {
+      "description": "A call with the real `openai-php/client` (instrumented by the SDK) to the stub of the scenario: `chat()->create()` or `responses()->create()` with `model` and the messages `system` (optional) and `prompt`. The stub answers with `stub.openai[model]`. The span of the call is made by the instrumentation, not by the driver. With `expect_error` the call MUST throw (the stub answers an error status), and the driver swallows the exception after checking it. Needs `drivers` and `stub`. No child steps.",
+      "type": "object",
+      "required": ["op", "model", "prompt"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "openai_chat" },
+        "api": { "enum": ["chat", "responses"], "default": "chat" },
+        "model": { "type": "string", "minLength": 1 },
+        "system": { "type": "string" },
+        "prompt": { "type": "string" },
+        "expect_error": { "type": "boolean", "default": false }
+      }
+    },
+    "prism_text": {
+      "description": "A call with the real Laravel Prism (`prism-php/prism`, OpenAI provider, instrumented by the SDK) to the OpenAI stub of the scenario (`stub.openai[model]`, Responses API): `Prism::text()` or, with `structured`, `Prism::structured()` (schema: an object with a string `answer`) with `model` and the messages `system` (optional) and `prompt`. With `with_tool` the call has a tool `warranty_lookup(sku)` and Prism may loop (`maxSteps` 3): the stub answers the tool result round with `stub.openai[\"<model>+tool_result\"]`. The spans (one `chat` span per LLM call) are made by the instrumentation, not by the driver. With `expect_error` the call MUST throw a Prism exception (the stub answers an error status), and the driver swallows it after checking it. Needs `drivers` and `stub`. No child steps.",
+      "type": "object",
+      "required": ["op", "model", "prompt"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "prism_text" },
+        "structured": { "type": "boolean", "default": false },
+        "with_tool": { "type": "boolean", "default": false },
+        "model": { "type": "string", "minLength": 1 },
+        "system": { "type": "string" },
+        "prompt": { "type": "string" },
+        "expect_error": { "type": "boolean", "default": false }
+      }
+    },
+    "llphant_chat": {
+      "description": "A call with the real LLPhant `OpenAIChat` (instrumented by the SDK) to the stub of the scenario: `generateText(prompt)` with the optional `system` message and `tools`. LLPhant sends the chat completion to the stub (`stub.openai[model]`) and runs the tool calls of the answer itself; a request whose last message is a tool result gets `stub.openai[\"<model>+tool_result\"]` when it exists. A tool answers with its canned `result`. The spans (one `chat` per request, one `execute_tool` per tool call) are made by the instrumentation, not by the driver. With `expect_error` the call MUST throw LLPhant's `HttpException` (the stub answers an error status). Needs `drivers` and `stub`. No child steps.",
+      "type": "object",
+      "required": ["op", "model", "prompt"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "llphant_chat" },
+        "model": { "type": "string", "minLength": 1 },
+        "system": { "type": "string" },
+        "prompt": { "type": "string" },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "description", "result"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "description": { "type": "string" },
+              "parameters": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "type", "description"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": { "type": "string", "minLength": 1 },
+                    "type": { "type": "string", "minLength": 1 },
+                    "description": { "type": "string" }
+                  }
+                }
+              },
+              "result": { "type": "string" }
+            }
+          }
+        },
+        "expect_error": { "type": "boolean", "default": false }
+      }
+    },
+    "neuron_agent": {
+      "description": "One run (`chat()`) of a real Neuron AI agent (`neuron-core/neuron-ai` 4.x, instrumented by the SDK) whose provider is OpenAI-compatible and points at the stub of the scenario (`stub.openai[model]`; when the run uses the `tool`, the answer to the tool result is `stub.openai[\"<model>+tool_result\"]`). The agent has the `system` instructions (optional) and answers `prompt`. The `tool` (optional) is a tool with one string argument that returns `result`. The spans (`invoke_agent`, `chat`, `execute_tool`) are made by the instrumentation, not by the driver. With `expect_error` the run MUST fail with the library's HTTP exception (the stub answers an error status), and the driver swallows it after checking. Needs `drivers` and `stub`. No child steps.",
+      "type": "object",
+      "required": ["op", "model", "prompt"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "neuron_agent" },
+        "agent": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "minLength": 1 },
+        "system": { "type": "string" },
+        "prompt": { "type": "string" },
+        "tool": {
+          "type": "object",
+          "required": ["name", "description", "result"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "description": { "type": "string", "minLength": 1 },
+            "result": { "type": "string" }
+          }
+        },
+        "expect_error": { "type": "boolean", "default": false }
+      }
+    },
+    "llm": {
+      "description": "An LLM span in the OpenInference convention: `openinference.span.kind=LLM`, `llm.model_name`, `input.value` = prompt and `llm.output_messages.0.message.role=assistant` with `llm.output_messages.0.message.content` = output. No child steps.",
+      "type": "object",
+      "required": ["op", "output"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "llm" },
+        "name": { "type": "string", "minLength": 1, "default": "generate" },
+        "model": { "type": "string" },
+        "prompt": { "type": "string" },
+        "output": { "type": "string" }
+      }
+    }
+  }
+}

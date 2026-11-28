@@ -1,0 +1,14 @@
+{
+    "name": "ctxflow/semconv",
+    "description": "ctxflow semantic conventions (C1-C7): attribute name constants, generated from the registry.",
+    "type": "library",
+    "license": "Apache-2.0",
+    "homepage": "https://ctxflow.sh",
+    "keywords": ["opentelemetry", "semantic-conventions", "ctxflow"],
+    "require": {
+        "php": ">=8.2"
+    },
+    "autoload": {
+        "classmap": ["generated/php/"]
+    }
+}

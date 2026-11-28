@@ -1,0 +1,10 @@
+{
+  "$schema": "schema.json",
+  "name": "resource",
+  "description": "The resource: telemetry.distro.name is the SDK's and wins over OTEL_RESOURCE_ATTRIBUTES; other resource attributes and the service name are the user's.",
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-resource",
+    "OTEL_RESOURCE_ATTRIBUTES": "telemetry.distro.name=mine,deployment.environment.name=conformance"
+  },
+  "steps": [{ "op": "span", "name": "one" }]
+}

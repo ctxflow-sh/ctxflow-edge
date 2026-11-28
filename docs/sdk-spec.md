@@ -1,0 +1,285 @@
+# ctxflow SDK specification
+
+What every ctxflow SDK does, whatever the language. The Python SDK (`ctxflow-otel`) is the reference: when this document and the Python code disagree, the code is the truth and this document is the bug. The executable part of the specification is the set of conformance vectors in `packages/semconv/src/ctxflow_semconv/conformance/`, generated from the Python code (`make gen`). An SDK in another language passes the same vectors.
+
+An SDK is thin. It is an OpenTelemetry distribution: it reads its configuration, declares itself in the resource, puts the conversation and the user on every span, and exports the spans to ctxflow over OTLP. It does not hash, score or hide data. Prompts, answers, chunk text, tool results, ids and metadata leave as the app wrote them (ADR-016); the core or the collector compute what depends on them (usage: ADR-013, ADR-014).
+
+Words: MUST, SHOULD and MAY are used as in RFC 2119.
+
+## 1. Parts
+
+| Part | What it does | New SDKs (JS, PHP) | Python |
+|---|---|---|---|
+| Config | Reads `CTXFLOW_*` from the environment and fails at start-up on an invalid value (section 2) | MUST | `Config.from_env` |
+| Exporter defaults | Sets the `OTEL_*` exporter defaults that the user did not set (section 2.2) | MUST | `apply_env_defaults` |
+| Resource | Adds `telemetry.distro.name`, `telemetry.distro.version` and `ctxflow.semconv.version` (section 3) | MUST | `CtxflowConfigurator` |
+| Identity processor | Copies the identity keys from the baggage to every span at start (section 4.2) | MUST | `IdentityProcessor` |
+| `conversation()` | Puts the identity keys in the baggage for a block of code (section 4.3) | MUST | `conversation` |
+| Exporter | Sends the spans by OTLP/HTTP protobuf, batched (section 5) | MUST | `init`, `attach`, `ctxflow-instrument` |
+| Baggage propagation | The W3C `baggage` propagator is on, so the identity crosses service boundaries (section 4.4) | MUST | `OTEL_PROPAGATORS` warning |
+| MCP propagation | Trace context and baggage travel in MCP `params._meta` | MAY | `[mcp]` extra |
+| Usage scoring | A `ctxflow.usage` span per turn | MUST NOT (the core computes it) | `UsageProcessor` |
+| Item identity | `ctxflow.retrieval.item_ids`, `item_hashes`, `item_verifiable` on retrieval spans | MUST NOT (left to the core) | `ItemIdentityExporter` |
+| Ingestion extras | `ingest.*` spans, chunk metadata, deterministic chunk ids | Python only | `[llamaindex]`, `[docling]`, `[unstructured]` |
+
+Instrumentation of third-party libraries (an LLM client, a vector store, a framework) is outside this document: each SDK decides which libraries it covers. It MUST emit the attributes of `packages/semconv/registry` and MUST NOT invent attribute names.
+
+An SDK reads a value of the wire (a baggage entry, an environment variable) with the rules of this document. It never throws from inside a span start or an export: a bad value there is dropped with a warning (section 4.2). Only start-up (config) and the `conversation()` helper fail loudly, because the developer wrote those values.
+
+## 2. Configuration
+
+### 2.1 `CTXFLOW_*` variables
+
+The SDK reads the variables once, when it starts. A value is trimmed of surrounding Unicode white space (Python `str.strip()`, so U+00A0 is trimmed too; ASCII-only trims such as PHP `trim()` are not enough) before it is read. Any other `CTXFLOW_*` variable is ignored.
+
+| Variable | Type | Default | Rule |
+|---|---|---|---|
+| `CTXFLOW_DETERMINISTIC_IDS` | flag | off | `1`, `true`, `on`, `yes` (any case) turn it on; every other value, empty or not, is off. Never an error. Used by the ingestion extras only. |
+| `CTXFLOW_USAGE` | flag | on | `1`, `true`, `on`, `yes` are on; `0`, `false`, `off`, `no` are off; empty is on; any other value is an error that names the variable. |
+| `CTXFLOW_USAGE_THRESHOLD` | number | `0.2` | A number in (0, 1], so 1 is valid and 0 is not. Empty is the default. Grammar after the trim, matching the whole text: `sign? ( digits ( "." digits? )? | "." digits ) ( ("e" | "E") sign? digits )?`, with `sign` = `+` or `-`, and `digits` = one or more digits with at most one underscore between two digits (`1_0` is 10; `1__0`, `_1`, `1_` and `1._5` are errors). A digit is any character of the Unicode category Nd, not only `0`-`9`, because that is what Python `float()` reads: `"٠.٥"` (Arabic-Indic) and `"０.５"` (full-width) are 0.5, and scripts may be mixed. (The Nd digits come in contiguous runs of ten that start at zero, so the value of a digit is its code point minus the code point of the first of its run; the standard library of most languages has a function for it.) Hexadecimal (`0x1`), trailing text (`0.5abc`), `inf`, `Infinity` and `nan` are errors, as are numbers out of range. JavaScript `Number()` / `parseFloat()` and PHP `(float)` accept other forms and read only ASCII digits: check the text against the grammar first (in PHP a regular expression with `\p{Nd}` and the `u` flag; the set of Nd digits then follows the Unicode version of the PCRE library inside PHP, so a digit added to Unicode after that version is an error in that PHP while Python accepts it), map every digit to its value (`0`-`9`), then parse and check the range. The vectors in `config.json` include non-ASCII digits. An error names the variable. |
+| `CTXFLOW_USAGE_RETRIEVAL_TOOLS` | set of names | empty | Comma-separated tool names. Each name is trimmed, empty items are dropped, case is kept, duplicates count once. |
+
+The usage variables configure the Python usage scorer. An SDK without a scorer reads them for validation only (a typo in `CTXFLOW_USAGE` fails the same way in every language) or ignores them, as it documents. The vectors in `config.json` cover all four variables; an SDK checks the fields it implements.
+
+These four are the only `CTXFLOW_*` variables an SDK reads. The collector and `ctxflow-otel check` read `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`; they are not SDK configuration (the SDK sends the key as an OTLP header, section 5).
+
+### 2.2 `OTEL_*` variables
+
+The standard OpenTelemetry SDK variables (service name, endpoint, headers, TLS files, propagators, resource attributes) are read by the OpenTelemetry SDK of the language, not by ctxflow. The ctxflow SDK sets these defaults when the variable is not set; a value the user set always wins:
+
+| Variable | Default |
+|---|---|
+| `OTEL_TRACES_EXPORTER` | `otlp_proto_http` |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` |
+| `OTEL_METRICS_EXPORTER` | `none` |
+| `OTEL_LOGS_EXPORTER` | `none` |
+
+Only traces are shipped. The defaults are in `config.json` (`otel_env_defaults`). A value the user set for `OTEL_TRACES_EXPORTER` (`none`, `console`) wins in every language. `otlp_proto_http` is a Python name: an SDK whose OpenTelemetry SDK does not accept it (JavaScript) does not write it to the environment, and exports OTLP/HTTP protobuf when the variable is unset. Likewise the `OTEL_BSP_*` batch settings are honoured when the SDK builds the batch processor itself. The SDK shows the exporter's warnings (a `401`, an unreachable core) unless the app set its own diagnostics logger or `OTEL_LOG_LEVEL`.
+
+Three more `OTEL_*` variables change what the SDK does:
+
+- `OTEL_SDK_DISABLED=true` (any case): the configurator installs nothing. In Python, `ctxflow-instrument` then runs without ctxflow, and `init()` raises `RuntimeError` (it cannot return a provider it did not install). An SDK MUST fail in `init()` the same way instead of returning a no-op silently, and its zero-code entry (`ctxflow-instrument`, `--import @ctxflow/otel/register`, the PHP autoload) MUST do nothing and let the app run.
+- `OTEL_PROPAGATORS` set without `baggage`: the SDK logs a warning, because the identity will not cross service boundaries. It does not change the value.
+- `OTEL_CONFIG_FILE` set (declarative configuration): in Python this is an error, because declarative configuration builds its own processors and the spans would leave without identity. An SDK that cannot support it SHOULD fail the same way.
+
+## 3. Resource
+
+Besides the `telemetry.sdk.*` attributes of the OpenTelemetry SDK, the SDK sets these resource attributes:
+
+| Attribute | Value |
+|---|---|
+| `telemetry.distro.name` | The name of the SDK package, for example `ctxflow-otel`. Each SDK keeps the name of its own package (decision: user, 2026-11-28); the goldens do not depend on it (section 7.4) |
+| `telemetry.distro.version` | The version of the SDK package |
+| `ctxflow.semconv.version` | The `SEMCONV_VERSION` of the generated semconv the SDK was built with: the version of the contract it writes. Every SDK MUST set it (decision: user, 2026-11-28). The goldens keep it: a new `SEMCONV_VERSION` needs `make gen` |
+
+The SDK sets these when it installs the provider itself (`init()` on a process with no SDK provider, and auto-instrumentation). They are given as explicit resource attributes, so they win over the same keys in `OTEL_RESOURCE_ATTRIBUTES`: `OTEL_RESOURCE_ATTRIBUTES="telemetry.distro.name=mine"` still gives `ctxflow-otel`. The user has no ctxflow setting to change them. When the app owns the provider (`attach(provider)`, or `init()` finding an SDK provider already installed), the SDK does not touch the resource: no `telemetry.distro.*` or `ctxflow.semconv.version` is added and the provider keeps the resource it has. The service name is the user's (`OTEL_SERVICE_NAME`); the SDK does not invent one.
+
+The SDK adds no resource detector (host, process, OS, container, cloud). The resource of an SDK that installs the provider is `service.name`, the attributes of `OTEL_RESOURCE_ATTRIBUTES`, `telemetry.sdk.*`, `telemetry.distro.*` and `ctxflow.semconv.version`, and nothing else (the Python SDK also sets a random `service.instance.id`, which the conformance harness drops). An SDK whose OpenTelemetry distribution turns detectors on by default (the Node.js `NodeSDK` host, OS, process and service-instance detectors, with only the `OTEL_RESOURCE_ATTRIBUTES` and `OTEL_SERVICE_NAME` readers kept; the PHP SDK resource detectors) MUST turn them off.
+
+## 4. Conversation and identity
+
+### 4.1 Keys
+
+| Baggage key and span attribute | Constant | Type | Meaning |
+|---|---|---|---|
+| `gen_ai.conversation.id` | `GEN_AI_CONVERSATION_ID` | string | Conversation id (OTel GenAI name) |
+| `session.id` | `SESSION_ID` | string | Conversation id (OpenInference name) |
+| `user.id` | `USER_ID` | string | End user of the agent, as the app sends it |
+| `ctxflow.turn` | `TURN` | int | Index of the turn in the conversation, 0 or more |
+
+The baggage key and the span attribute have the same name. The constants come from the generated semconv of the language.
+
+### 4.2 Identity processor
+
+A span processor. On the provider the SDK creates it is installed before every other processor, so that the processors and the exporter see the identity; on a provider the app owns (`attach()`, or `init()` finding an SDK provider) it is added after the processors that are already there (section 5). On span start, it reads the four keys from the baggage of the parent context and sets them as attributes of the span:
+
+- A string key is copied as it is: no trim, empty strings are kept. A value longer than 256 characters is not copied.
+- The length is counted in Unicode code points, not in bytes or in UTF-16 units. A value of 256 emoji is valid in every language.
+- `ctxflow.turn` is copied as an integer attribute when the baggage value is a string of ASCII digits (`[0-9]+`, at most 256 characters, leading zeros allowed) whose value is in [0, 2^63 - 1]. Any other value (sign, space, decimal point, non-ASCII digits, empty, too large) is not copied.
+- Other baggage keys are never copied.
+- A rejected value does not affect the other keys.
+- A rejected value logs one warning per key and per identity processor instance (not one per span) that names the key and the reason, and shows the value cut to 64 characters.
+
+The range is a limit per language (decision: user, 2026-11-28). The reference accepts the whole [0, 2^63 - 1]. An SDK whose OpenTelemetry attribute API cannot hold an int64 (JavaScript: a number is exact up to 2^53 - 1) does not copy a turn above its maximum: it treats it as an invalid turn (not copied, the same warning). The cases of `identity.json` that need more than 53 bits carry `"int64_only": true`, so such an SDK expects the drop and the warning for them, or skips them. A JSON reader of the vectors MUST still decode integers beyond 2^53 without loss, in the expected attributes and in the `conversation` arguments (JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`). `conversation()` is not limited the same way (decision: user, 2026-11-28): the baggage is a string that may travel to a service with int64 attributes, so a `bigint` or a digit string up to 2^63 - 1 is accepted and written to the baggage as it is. The local identity processor then drops the turn from the span attributes with the warning above, once per processor. A JavaScript `number` above 2^53 - 1 has already lost its digits, so `conversation()` rejects it like any non-integer. The `int64_only` case of `conversation` therefore passes in JavaScript with a `BigInt` argument and expects the baggage of the vector. The scenarios of section 7 only use turns up to 2^53 - 1. The values come from incoming baggage, so they are only as trustworthy as the caller that sent them.
+
+### 4.3 `conversation()`
+
+A helper that puts the identity in the baggage for the duration of a block (a `with` block, a callback or a scope: whatever the language offers), and restores the previous context on exit. The arguments are the conversation id (required), the user id, the session id and the turn (optional).
+
+- The inner block overrides the keys it sets and keeps the rest of the outer one.
+- A key that is not passed is not touched.
+- The values are validated when the helper is called, not when a span starts: a string must be non-empty, equal to its trimmed form and at most 256 characters; `turn` must be an integer in [0, 2^63 - 1] or a string of ASCII digits with a value in that range (`"3"` is accepted and the baggage keeps the text as passed; a boolean, a decimal number and other text are not). A bad value is an error that names the argument.
+- The turn is written to the baggage as a decimal string.
+- Concurrent tasks each see their own scope. In an async runtime, the helper uses the context mechanism of the runtime, not a global.
+
+`identity.json` has the cases of both sides: `cases` (baggage to span attributes and warnings) and `conversation` (arguments to baggage, or the invalid argument).
+
+### 4.4 Propagation
+
+The baggage propagator MUST be active, so that an HTTP call (the `baggage` header) or an MCP call carries the identity to the next service, which copies it with its own identity processor. If `OTEL_PROPAGATORS` is set without `baggage`, the SDK warns (section 2.2).
+
+The baggage decoders differ in a detail: Python decodes a value with `unquote_plus().strip()`, so the header `baggage: user.id=John+Smith` gives `John Smith`; the OpenTelemetry PHP propagator uses `rawurldecode` and does not strip, so the same header gives `John+Smith` (a `+` stays a plus, and spaces at the ends stay). The vectors start from the decoded baggage, so they do not cover this; it is a platform difference of the OpenTelemetry propagators, not something the SDK changes.
+
+## 5. Export
+
+The SDK offers three levels of integration. A language offers the ones that fit it; all share one code path.
+
+| Level | What the user writes | What the SDK does |
+|---|---|---|
+| Auto-instrumentation | Nothing in code (`ctxflow-instrument python app.py`) | A distro and configurator install the provider and the processors |
+| `init()` | One line | Installs the tracer provider (idempotent, returns the provider) |
+| `attach(provider)` | One line, for a provider the app owns | Adds the processors and an exporter to that provider (idempotent per provider) |
+
+What `init()` installs when it creates the provider, in this order: the identity processor; (Python only) the usage processor; a batch span processor over an OTLP/HTTP protobuf exporter that reads the `OTEL_EXPORTER_OTLP_*` variables. Rules:
+
+- `init()` called again returns the first provider. A different config in the second call is ignored, with a warning.
+- If the global provider is already an SDK provider, the SDK adds its processors to it instead of replacing it, and warns (Python). If it is another kind of provider, `init()` fails.
+- A language whose provider takes no processors after it is built (JavaScript, PHP) cannot attach. The rule (decision: user, 2026-11-28): `init()` fails with an error that says so and names the fix (call `init()` first, or put the identity processor first in your own provider), and the zero-code entry logs one warning and lets the app run without ctxflow. The rule for every SDK (the reference, `ctxflow-instrument`, logs the error and runs the app): the zero-code entry never stops the app. Any failure, also an invalid `CTXFLOW_*` value, is one warning and ctxflow installs nothing; `init()` throws. In PHP the provider is the one in the OpenTelemetry global context: `init()` throws `RuntimeException` when a global tracer provider that is not a no-op exists (also one the app installed), and the app calls it outside any active scope, because the provider is registered in the current context. The zero-code entry sees only a provider that exists when the autoloader runs; in the usual order (autoloader first, the app provider after) it cannot warn, and a later `init()` throws.
+- `attach(provider)` leaves the other exporters of the provider as they are; they see the raw spans. It adds its processors after the ones the provider already has, so the identity attributes are set after those processors ran: they do not see the identity. The same holds for `init()` over an existing SDK provider.
+- Spans are batched. Export errors are logged by the exporter, never thrown to the app (a `401` from a wrong key shows in the log only).
+
+### 5.1 Topologies
+
+The same SDK serves two topologies; only the environment changes.
+
+| | A. SDK to collector to core | B. SDK to core |
+|---|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://<collector>:4318` | The core URL |
+| `OTEL_EXPORTER_OTLP_HEADERS` | none | `Authorization=Bearer%20<api key>` |
+| API key in | the collector | every app that exports |
+
+The SDK adds `/v1/traces` to the endpoint as every OTLP exporter does. The transport is OTLP/HTTP with protobuf bodies. gRPC and JSON bodies are not required.
+
+### 5.2 Data
+
+The SDK exports what the app and the instrumentation produced. It does not drop, hash, mask or sign content. If data must not leave the network, the user runs ctxflow self-hosted; there is no SDK switch for it. The attribute keys that carry content in other conventions (OpenInference, OTel GenAI, OpenLLMetry) are listed in the `DIALECTS` map of the generated semconv, for the components that need them (the core and the collector).
+
+## 6. Conformance
+
+An SDK is conformant when it passes:
+
+1. **Vectors (tier 1).** The JSON files in `packages/semconv/src/ctxflow_semconv/conformance/`, language-neutral and generated from the Python reference (`tools/usage_vectors_gen.py`, run by `make gen`; `make gen-check` fails when a file is stale):
+
+   | File | Cases | SDK part |
+   |---|---|---|
+   | `config.json` | Environment to config, or the variable that is invalid; `otel_env_defaults` | Config, exporter defaults |
+   | `identity.json` | Baggage to span attributes and warnings; `conversation()` arguments to baggage or error | Identity processor, `conversation()` |
+   | `text-hash.json`, `source-hash.json`, `chunk-id.json` | Hashes and ids | Ingestion extras, collector |
+   | `usage-score.json`, `usage-turns.json` | Usage | Python SDK, collector, core |
+
+   JSON readers MUST decode integers beyond 2^53 without loss (`ctxflow.turn` in `identity.json`, and `args.turn` of the `conversation` cases): JavaScript with a `BigInt` reviver or the source text, PHP with `JSON_BIGINT_AS_STRING`. Cases marked `int64_only` are the ones an SDK without int64 attributes drops (section 4.2). The `notes` of each file say what is not obvious.
+
+   A vector file changes only for a reason in the behaviour of the reference, never to make an implementation pass.
+
+2. **Scenarios (tier 2).** The scenarios and goldens in `conformance/scenarios/`: the SDK, driven by a small program (a driver), exports the same normalized spans as the golden. Section 7.
+
+3. **Generated semconv.** The constants of the language come from `packages/semconv/registry` through `tools/semconv_gen.py`, never typed by hand: Python (`ctxflow_semconv`), TypeScript (`@ctxflow/semconv`, built from `packages/semconv/generated/ts/semconv.ts`) and PHP (`packages/semconv/generated/php/Semconv.php`, class `Ctxflow\Semconv\Semconv`). In PHP an enum member is the constant `<ENUM>_<MEMBER>` (for example `ID_MODE_DETERMINISTIC`).
+
+The generated files and the vectors are the contract between languages. Everything else in an SDK (naming, packaging, the way to open a scope) follows the habits of its language.
+
+## 7. Scenarios and goldens (tier 2)
+
+The vectors test pure functions. The scenarios test the whole SDK: a driver calls `init()` like a user, plays a script with the public API and the OpenTelemetry API, and exports by OTLP/HTTP to a stub. The stub normalizes what it received, and the result is compared with a golden file. The Python driver makes the goldens; a driver in another language gives the same JSON, or the SDK is wrong.
+
+### 7.1 Layout
+
+```
+conformance/
+  harness.py                    stub, normalization, driver runner (Python; `make gen` and tests use it)
+  scenarios/
+    schema.json                 JSON Schema (2020-12) of a scenario
+    <name>.json                 a scenario
+    <name>.golden.json          its golden: the normalized output of the Python driver, profile `full`
+    <name>.common.golden.json   the same run in profile `common` (section 7.4), the reference of the SDKs that are not Python
+  drivers/<language>/
+    driver.json                 how to run the driver
+    ...                         the driver itself
+```
+
+`make gen` rewrites every golden with the Python driver (`python conformance/harness.py gen`). `make gen-check` plays every scenario again and fails, naming the file, when a committed golden differs or when a golden has no scenario. `python conformance/harness.py compare <driver> [scenario ...]` plays the scenarios (all by default) with `conformance/drivers/<driver>`, normalizes the output in the profile of its `driver.json` and compares it with the golden of that profile (`full`: `<name>.golden.json`; `common`: `<name>.common.golden.json`). It prints a unified diff and exits with 1 on any difference, and prints `ok` per scenario otherwise. This is the check of the other SDKs (and the tier 3 job).
+
+A golden changes only for a reason in the behaviour of the Python SDK, never to make another SDK pass.
+
+### 7.2 Scenario
+
+A UTF-8 JSON file that follows `schema.json`. Top level: `name` (the file name without `.json`), `description`, `env` and `steps` (at least one step, and the scenario MUST export at least one span), and optionally `drivers` and `stub` (below). The `turn` of a `conversation` step is at most 2^53 - 1 in a scenario (section 4.2).
+
+`env` maps variable names to strings. Only `CTXFLOW_*` and `OTEL_*` names are allowed, and not `OTEL_EXPORTER_OTLP_ENDPOINT` (the harness sets it).
+
+`steps` is a list of steps, played in order. Each step is an object with an `op`:
+
+| `op` | Fields | What the driver does |
+|---|---|---|
+| `conversation` | `id` (string), `user_id`, `session_id` (strings, optional), `turn` (integer, optional), `steps` | Runs the child steps inside `conversation(id, user_id, session_id, turn)` (section 4.3). A field that is absent is not passed. |
+| `span` | `name`, `attributes` (object, optional), `steps` (optional) | Starts a span (kind INTERNAL) with these attributes, makes it the current span while the child steps run, ends it after them. |
+| `retrieval` | `name` (default `retrieve`), `query` (optional), `documents`: list of `{id, text, score?}` | A span that is a leaf: attributes `openinference.span.kind` = `RETRIEVER`, `input.value` = `query`, and for the document at index `i` (from 0) `retrieval.documents.<i>.document.id`, `.document.content` and, if `score` is there, `.document.score` (a double). |
+| `llm` | `name` (default `generate`), `model`, `prompt` (optional), `output` | A leaf span: `openinference.span.kind` = `LLM`, `llm.model_name` = `model` (optional), `input.value` = `prompt` (optional), `llm.output_messages.0.message.role` = `assistant` and `llm.output_messages.0.message.content` = `output`. An absent optional field gives no attribute. |
+
+| `openai_chat` | `api` (`chat`, default, or `responses`), `model`, `system` (optional), `prompt`, `expect_error` (optional) | A call with the real `openai-php/client`, built by the SDK instrumentation, to the stub of the scenario: `chat()->create()` or `responses()->create()` with the messages `system` and `prompt`. The span is made by the instrumentation, not by the driver. With `expect_error` the call MUST throw an exception of the library, which the driver swallows. Only for a scenario with `drivers` and `stub`. |
+| `llphant_chat` | `model`, `system` (optional), `prompt`, `tools` (optional list of `{name, description, parameters: [{name, type, description}], result}`), `expect_error` (optional) | A call with the real LLPhant `OpenAIChat`, built by the SDK instrumentation, to the stub of the scenario: `generateText(prompt)`. LLPhant runs the tool calls of the answer itself (a tool answers with its canned `result`); the stub answers a request whose last message is a tool result with `stub.openai["<model>+tool_result"]` when it exists. The spans (a chat per request, an `execute_tool` per tool call) are made by the instrumentation. With `expect_error` the call MUST throw LLPhant's `HttpException`. Only for a scenario with `drivers` and `stub`. |
+
+`drivers` (optional) lists the drivers that play the scenario; without it every driver plays it. A scenario that needs a library of one language (tier 2 of the instrumentations, T5-T8 of M14b) names its driver, for example `["php"]`: the other drivers, the Python one included, skip it (`compare` prints `skip`), `make gen` writes no golden for it, and `make gen-check` accepts the golden of the named driver profile (`<name>.common.golden.json` for PHP), which is written by hand from the GenAI attributes (OpenTelemetry GenAI semantic conventions: `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens`/`output_tokens`, `gen_ai.input.messages`, `gen_ai.output.messages`, `error.type`), not generated. `stub.openai` maps a request `model` to the `status` and `body` that the local stub of the OpenAI API answers; the driver starts that stub, no mock of an internal module is involved.
+
+A `span` attribute value is a string, an integer, a double, a boolean or an array of one of these. The type comes from the JSON value, and a driver cannot rely on the text `1.0` (JavaScript reads it as the integer 1 and OpenTelemetry JS exports it as `intValue`): a number with an integral value is an integer, and a double MUST have a fraction (`0.5`, not `1.0`). The schema enforces this for `score`; the attribute value `1.0` is simply the integer 1. A `retrieval` or `llm` step is a span made with the attributes above and nothing else: the driver does not call an LLM library. Spans started by a step are children of the span that is current when the step runs, so nesting follows the nesting of the steps. The driver makes spans with a tracer named `ctxflow-conformance`.
+
+### 7.3 Driver
+
+A driver is a program in `conformance/drivers/<language>/` described by `driver.json`:
+
+```json
+{ "command": ["{python}", "run.py"], "distro": "ctxflow-otel", "profile": "full" }
+```
+
+- `command`: the program and its arguments. The harness appends the absolute path of the scenario as the last argument and runs the command with the driver directory as the working directory. The token `{python}` is the interpreter of the harness.
+- `distro`: the `telemetry.distro.name` the SDK emits (Python: `ctxflow-otel`). The harness fails the run when the resource has another value or none, and writes the placeholder `<distro>` in its place, so goldens are the same for every SDK (decision: user, 2026-11-28).
+- `profile`: the normalization profile (section 7.4) the output of this driver is compared in: `full` for the reference (Python), `common` for an SDK that does not do what section 1 marks as Python only.
+
+What the harness does for one run: it starts the stub on a free `127.0.0.1` port; it builds the environment of the driver as the environment of the harness without every variable whose name starts with `CTXFLOW_` or `OTEL_` and without the proxy variables (`http_proxy`, `https_proxy`, `all_proxy`, any case), sets `NO_PROXY` and `no_proxy` to `127.0.0.1,localhost`, then adds the scenario `env`, then sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the stub (`http://127.0.0.1:<port>`, without `/v1/traces`); it runs the driver (60 s limit); it normalizes the spans the stub received. A driver that exits with a code other than 0 fails the run and its standard error is shown. A run in which the stub received no span fails too (an exporter that cannot reach the stub is an error, not an empty golden).
+
+What the driver does:
+
+1. Reads the scenario file. It does not set environment variables: it runs with the one it was given, so the SDK reads it like in production (section 2).
+2. Calls the SDK start-up as a user does (`init()` or the zero-code entry), with no arguments. It MUST NOT add exporters, processors, resource detectors (host, process) or resource attributes of its own.
+3. Plays the steps. Before it starts each span it waits 2 ms, so that the start times of spans are distinct even on a clock of 1 ms and the order of section 7.4 does not depend on the clock of the language.
+4. Ends all spans, flushes and shuts the provider down (so that the batch of spans, and in Python the usage span, are exported), then exits with 0. It MUST NOT export more than the spans of the steps and the spans the SDK makes itself.
+
+The stub accepts `POST /v1/traces` with an OTLP protobuf body (`Content-Type: application/x-protobuf`), plain or `gzip`/`deflate`, with a `Content-Length` or `Transfer-Encoding: chunked` (OpenTelemetry JS sends chunked bodies; a body with neither is refused); it answers 200 with an empty `ExportTraceServiceResponse`. Any other path, content type or encoding is an error response, so a driver that exports JSON or to the wrong path fails visibly. It keeps every request; the order of requests does not matter.
+
+Standalone: `python conformance/harness.py run conformance/scenarios/rag-turn.json --driver python [--profile common] [--out file]` runs one scenario and prints (or writes) the normalized JSON.
+
+### 7.4 Normalization
+
+The output is the OTLP/JSON `ExportTraceServiceRequest` (protobuf JSON mapping; field names in lowerCamelCase, 64-bit integers as decimal strings, enums as numbers) of all requests merged, with these rules, applied in this order:
+
+1. **Resource.** Requests are merged by identical resource. Dropped from the resource attributes: every `telemetry.sdk.*`, `telemetry.distro.version` (it changes with each release) and `service.instance.id` (random). `ctxflow.semconv.version` stays. `telemetry.distro.name` stays, but its value is checked against `distro` of `driver.json` and written as `<distro>`.
+2. **Scope.** Only the scope `name` is kept (no version, no attributes). Scopes of a resource are sorted by name. A scope with no span left (see 3) is removed, and so is a resource with no scope.
+3. **Profile `common`** drops every span named `ctxflow.usage` and the attributes `ctxflow.retrieval.item_ids`, `ctxflow.retrieval.item_hashes` and `ctxflow.retrieval.item_verifiable` (section 1: Python only). `full` drops nothing.
+4. **Span order.** Within a scope, structural: a parent comes before its children (depth first), and siblings (and the spans whose parent is in another scope or absent) are ordered by start time, then name. The start times are used only for this, then dropped; because drivers wait 2 ms between spans (section 7.3) the order is the same on a clock of 1 ms.
+5. **Time and noise.** Dropped everywhere: `startTimeUnixNano`, `endTimeUnixNano`, event `timeUnixNano`, every `dropped*Count`, `flags` and `traceState`.
+6. **Ids.** Walking `resourceSpans`, `scopeSpans` and `spans` in the order of the output (after 1 to 4): each span's `traceId` is replaced by the order of first appearance as 32 lowercase hex digits (`00000000000000000000000000000001`, `...02`), and each `spanId` by its position as 16 hex digits (`0000000000000001`, `...02`). `parentSpanId` and the `traceId` and `spanId` of links are mapped with the same tables (an id that is not the id of an exported span gets the next number when first seen); a span with no parent has `"parentSpanId": ""`.
+7. **Attributes** of every span, event and link are sorted by key (byte order of the UTF-8 key). Values keep their OTLP type: `intValue` and `doubleValue` are different, arrays keep their order.
+8. **Fields.** A span has, in this order: `traceId`, `spanId`, `parentSpanId`, `name`, `kind` (number), `attributes`, `events`, `links`, `status` (the last three only when there is something to say; `status` is absent for UNSET).
+9. **Text.** The reference writes it with two spaces of indent, no ASCII escaping, a final newline (`json.dumps(indent=2, ensure_ascii=False)`). The comparison between drivers is of the decoded JSON; only `make gen-check` compares text.
+
+Two runs of one driver give identical output. The output of the `full` profile is the golden `<name>.golden.json`; the `common` one is `<name>.common.golden.json`. Anything the driver or the SDK adds that is not in the golden is a difference, including a new resource attribute or span. A new attribute of the Python SDK therefore needs a new golden (`make gen`) and a new look at the other drivers.
+
+### 7.5 Scenarios
+
+| Scenario | Checks |
+|---|---|
+| `rag-turn` | A turn with a retrieval of three documents and an LLM answer; text attributes and the Python `ctxflow.usage` span |
+| `conversation` | Scopes: no identity outside, inner overrides outer and keeps the rest, identity gone after |
+| `identity` | All four identity keys, the turn 2^53 - 1, a non-ASCII user id, children inherit |
+| `resource` | `telemetry.distro.name` wins over `OTEL_RESOURCE_ATTRIBUTES`; service name and other attributes are the user's |
+| `openai-php-chat` | PHP only. The real `openai-php/client` against a local stub: a chat completion, a Responses API call and a call refused with HTTP 429, each with its GenAI span under an `invoke_agent` span |
+| `llphant-chat` | PHP only. The real LLPhant `OpenAIChat` against a local stub: a chat whose model calls a tool (two chat spans and an `execute_tool` span) and a call refused with HTTP 429, under an `invoke_agent` span |
+
+### 7.6 Replaying a golden (for the core)
+
+A golden keeps the OTLP/JSON structure, so the core turns it back into an OTLP request by sending it as `POST /v1/traces` with `Content-Type: application/json`, after three changes:
+
+1. **Ids.** The goldens share the same ids (`...01` is the first trace of every file). A replayer MUST replace every `traceId` and `spanId` (also `parentSpanId` and the ids in `links`) by fresh random ones, the same value for the same golden id, on every replay, so two replays or two goldens never collide.
+2. **Times.** The goldens have none. A replayer adds them from the tree that `parentSpanId` defines, with a counter `t` that starts at 0 and a fixed instant `T0`: walk the spans depth first, the children of a span in file order; on entering a span set `startTimeUnixNano = T0 + t ms` and add 1 to `t`; on leaving it (after its children) set `endTimeUnixNano = T0 + t ms` and add 1 to `t`. Times are decimal strings. A parent so encloses its children, and siblings do not overlap: a later sibling starts and ends later, so the span with the latest end among the siblings is the last in file order, as in the run that made the golden (the usage scorers pick the root and the answer by the latest end). The numbering counts the spans that are sent, so removing the `ctxflow.usage` span (below) before numbering changes nothing for the others.
+3. **The usage span** (only when the core must compute usage itself): remove the span named `ctxflow.usage` and keep its attributes as the expected value.
+
+To check usage in the core, send `rag-turn.golden.json` without the span named `ctxflow.usage`, then compare the verdicts the core computes with the attributes of that span: `ctxflow.usage.chunk_ids`, `scores` and `used_chunk_ids`, `method` and `threshold`. The `ctxflow.retrieval.item_*` attributes may stay or go: the core does not need them. The resource carries `<distro>` as `telemetry.distro.name`; a replayer MAY keep it.

@@ -1,0 +1,52 @@
+{
+    "name": "ctxflow/otel-prism",
+    "description": "ctxflow for Laravel/Prism: GenAI spans for the text and structured calls of Laravel Prism, exported to ctxflow by ctxflow/otel.",
+    "type": "library",
+    "license": "Apache-2.0",
+    "homepage": "https://ctxflow.sh",
+    "keywords": ["opentelemetry", "tracing", "llm", "ctxflow", "laravel", "prism"],
+    "require": {
+        "php": ">=8.2",
+        "ctxflow/otel": "^0.2",
+        "illuminate/support": "^12.61.1 || ^13.12.0",
+        "prism-php/prism": "^0.103"
+    },
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.95",
+        "laravel/framework": "^12.61.1 || ^13.12.0",
+        "phpstan/phpstan": "^2.1"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../otel-php",
+            "options": {"symlink": true, "versions": {"ctxflow/otel": "0.2.0"}}
+        },
+        {
+            "type": "path",
+            "url": "../semconv",
+            "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.2.0"}}
+        }
+    ],
+    "autoload": {
+        "psr-4": {
+            "Ctxflow\\Otel\\Instrumentation\\Prism\\": "src/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": ["Ctxflow\\Otel\\Instrumentation\\Prism\\CtxflowPrismServiceProvider"]
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "php-http/discovery": true
+        },
+        "platform": {
+            "php": "8.2.0"
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

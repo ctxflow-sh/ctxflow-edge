@@ -1,0 +1,62 @@
+{
+    "name": "ctxflow/otel",
+    "description": "ctxflow for PHP: OpenTelemetry distribution that puts the conversation and the user on every span and exports them to ctxflow.",
+    "type": "library",
+    "license": "Apache-2.0",
+    "homepage": "https://ctxflow.sh",
+    "keywords": ["opentelemetry", "tracing", "llm", "ctxflow"],
+    "require": {
+        "php": ">=8.2",
+        "ext-mbstring": "*",
+        "ctxflow/semconv": "^0.2",
+        "guzzlehttp/guzzle": "^7.8",
+        "open-telemetry/api": "^1.3",
+        "open-telemetry/context": "^1.3",
+        "open-telemetry/exporter-otlp": "^1.3",
+        "open-telemetry/sdk": "^1.3",
+        "php-http/discovery": "^1.14"
+    },
+    "conflict": {
+        "neuron-core/neuron-ai": "<4.0 || >=5.0",
+        "openai-php/client": "<0.19.2",
+        "theodo-group/llphant": "<1.10.11 || >=2.0"
+    },
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.95",
+        "neuron-core/neuron-ai": "^4.0",
+        "openai-php/client": "^0.19.2 || ^0.20 || ^0.21 || ^0.22",
+        "phpstan/phpstan": "^2.1",
+        "theodo-group/llphant": "^1.10.11"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../semconv",
+            "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.2.0"}}
+        }
+    ],
+    "autoload": {
+        "psr-4": {
+            "Ctxflow\\Otel\\": "src/"
+        },
+        "files": ["src/autoload.php"]
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "php-http/discovery": true
+        },
+        "platform": {
+            "php": "8.2.0"
+        }
+    },
+    "suggest": {
+        "ext-protobuf": "Faster OTLP encoding than the pure PHP protobuf library",
+        "ctxflow/otel-prism": "Traced text and structured calls of Laravel Prism (ctxflow for Laravel/Prism)",
+        "neuron-core/neuron-ai": "Traced Neuron AI 4.x agents: agent runs, model calls and tool calls (Ctxflow\\Otel\\Instrumentation\\Neuron\\NeuronInstrumentation)",
+        "openai-php/client": "Traced chat completions and Responses API calls (Ctxflow\\Otel\\Instrumentation\\OpenAI\\OpenAiInstrumentation)",
+        "theodo-group/llphant": "Traced LLPhant chats (OpenAI) and tool calls (Ctxflow\\Otel\\Instrumentation\\LLPhant\\LlphantInstrumentation); needs openai-php/client too"
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

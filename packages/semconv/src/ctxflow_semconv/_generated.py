@@ -87,6 +87,7 @@ __all__ = [
     "OmissionKind",
     "PARSE_CHARS",
     "REINGEST",
+    "RESOURCE_SEMCONV_VERSION",
     "RETRIEVAL_DOC_ID_FMT",
     "RETRIEVAL_DOC_METADATA_FMT",
     "RETRIEVAL_DOC_SCORE_FMT",
@@ -187,6 +188,8 @@ GEN_AI_CONVERSATION_ID: Final[str] = "gen_ai.conversation.id"
 USER_ID: Final[str] = "user.id"
 # Index of the turn in the conversation.
 TURN: Final[str] = "ctxflow.turn"
+# Resource attribute. The SEMCONV_VERSION of the contract the SDK was built with.
+RESOURCE_SEMCONV_VERSION: Final[str] = "ctxflow.semconv.version"
 # Name of the tool called.
 TOOL_NAME: Final[str] = "tool.name"
 # Destination of an action without content (collection name or recipient domain, never an
@@ -1032,6 +1035,7 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.retrieval.item_hashes",
     "ctxflow.retrieval.item_verifiable",
     "ctxflow.retrieval.tool",
+    "ctxflow.semconv.version",
     "ctxflow.source_hash",
     "ctxflow.source_id",
     "ctxflow.source_version",

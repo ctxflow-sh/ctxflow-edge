@@ -10,6 +10,7 @@ package = false
 
 [tool.uv.workspace]
 members = ["packages/*"]
+exclude = ["packages/semconv-js", "packages/otel-js", "packages/otel-php", "packages/otel-prism"]
 
 [tool.uv.sources]
 ctxflow-semconv = { workspace = true }
@@ -42,7 +43,10 @@ docling = [
 [tool.mypy]
 strict = true
 python_version = "3.12"
-files = ["packages", "tools", "examples", "tests"]
+files = ["packages", "tools", "examples", "tests", "conformance"]
+mypy_path = "conformance"
+# Composer installs (symlinks to the PHP packages, which hold Python code) are not ours to check.
+exclude = ["/vendor/"]
 
 # opentelemetry-instrumentation ships no type information (its modules carry a blanket
 # `# type: ignore`) and the private `_OTelSDKConfigurator` is unannotated. Relax only where we
@@ -71,3 +75,6 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+pythonpath = ["conformance"]

@@ -1,0 +1,14 @@
+# Changelog
+
+All notable changes to `ctxflow/otel`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- First version of the PHP SDK, to the SDK specification (`docs/sdk-spec.md`): `Config::fromEnv()` (the four `CTXFLOW_*` variables, Unicode trim and digits), `Ctxflow::init()`, `conversation()` and `Conversation::start()`, the identity span processor (baggage to span attributes), `telemetry.distro.*` in the resource (no resource detectors), OTLP/HTTP protobuf export in batches that is flushed when the process ends, and zero-code start with `OTEL_PHP_AUTOLOAD_ENABLED=true`. No usage scoring, no read-side item identity (the core computes them). `ctxflow/semconv` is the generated `Semconv` class.
+- Instrumentation of `openai-php/client` (optional, `suggest` only): `OpenAiInstrumentation::factory()` and `httpClient()` give chat completions and Responses API calls a GenAI span (`gen_ai.*`: model, token usage, input and output messages, `error.type`). A PSR-18 decorator, no PHP extension. Streamed calls are not traced.
+- Laravel Prism is instrumented by the sibling package `ctxflow/otel-prism` (`suggest` only): it needs `illuminate/support`, which this package must not require.
+- `agentTurn($block, $agent)`: runs a block as one `invoke_agent <agent>` span (agent turn), recording and rethrowing exceptions. The openai-php error span uses the provider error code as `error.type`.
+- Instrumentation of LLPhant (optional, `suggest` only): `LlphantInstrumentation::openAiConfig()` gives an `OpenAIConfig` whose client is an `openai-php/client` client with the traced HTTP client (each chat request is a GenAI span), and `LlphantInstrumentation::tool()` gives each tool call an `execute_tool` span. OpenAI chat only; streamed chats are not traced. Conflicts with `theodo-group/llphant` below 1.10.11.
+- Instrumentation of Neuron AI 4.x (`neuron-core/neuron-ai`, optional, `suggest` only; conflicts below 4.0 and from 5.0): `NeuronInstrumentation::instrument($agent)` subscribes to the observability events of the agent and gives each run an `invoke_agent` span, each model call a GenAI `chat` span (model, token usage, input and output messages, `error.type`) and each tool call an `execute_tool` span. Works with every Neuron provider. `agentTurn()` is not needed around a run (and adds no second `invoke_agent` if used).

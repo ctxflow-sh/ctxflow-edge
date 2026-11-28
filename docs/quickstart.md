@@ -1,6 +1,6 @@
 # ctxflow quickstart
 
-From zero to a first trace in ctxflow-core. You do not need a checkout of this repository, only Python 3.12+ and, for the collector, Docker or the release binary.
+From zero to a first trace in ctxflow-core. You do not need a checkout of this repository, only Python 3.12+ (or Node.js 22.15+, section 3J) and, for the collector, Docker or the release binary.
 
 You need two values from ctxflow-core (see the core onboarding guide): the **core URL** (for example `https://core.example.com`) and a **project API key**. The examples call them `CORE_URL` and `API_KEY`.
 
@@ -168,6 +168,33 @@ Each retrieved item has to say which document it comes from and which state of i
 Without `ctxflow.source_hash` every retrieved item shows C6 as `unknown` with reason `no_item_hash`. Put it in the retriever span metadata, as above: the SDK ingestion extras of `ctxflow-otel` for LlamaIndex, Docling and Unstructured already stamp it in the chunk metadata when they parse the original file.
 
 Using LangChain or LlamaIndex? With the OpenInference instrumentation (`openinference-instrumentation-langchain` or `-llama-index`, calling its `Instrumentor().instrument()` after `ctxflow_otel.init()`) these spans, with these attributes, are created for you. You only add the identity (`ctxflow_otel.conversation(...)`) and, for the catalog and C6, the `ctxflow.source_id`, `ctxflow.source_version` and `ctxflow.source_hash` keys in the document metadata.
+
+## 3J. JavaScript and TypeScript
+
+The Node.js SDK `@ctxflow/otel` (Node 22.15+) does what the Python SDK does for configuration, identity, the resource and export. It does no usage scoring: the core computes usage from the text it receives. Until it is on npm, build the two tarballs in a checkout (`make pack-js` writes `dist/ctxflow-semconv-0.2.0.tgz` and `dist/ctxflow-otel-0.2.0.tgz`) and install both.
+
+```sh
+npm install ./ctxflow-semconv-0.2.0.tgz ./ctxflow-otel-0.2.0.tgz
+export OTEL_SERVICE_NAME=my-agent
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318      # topology A (collector); or the core URL with the key header (topology B)
+node --import @ctxflow/otel/register agent.mjs                # no code to add
+```
+
+In the agent, group the calls in a conversation. Spans started inside, also after an `await`, carry the identity:
+
+```js
+import { conversation } from "@ctxflow/otel";
+
+await conversation("conv-1", { userId: "u1", turn: 0 }, () => answer("How long does shipping take?"));
+```
+
+`init()` (from `@ctxflow/otel`) replaces `--import` when you prefer code; call `await sdk.shutdown()` before exit. LLM calls are traced by the instrumentation of your library, started after the SDK:
+
+- **OpenInference** (`@arizeai/openinference-instrumentation-openai` and the others). In ES modules patch the class by hand with `manuallyInstrument(OpenAI)`. The turn is a span of kind `AGENT` or `CHAIN` around the calls, with the answer in `output.value`; retriever spans follow the attributes of section 3.
+- **Vercel AI SDK.** With AI SDK 7 (tested), install `@ai-sdk/otel` and call `registerTelemetry(new OpenTelemetry())` once. With AI SDK 6 and older, pass `experimental_telemetry: { isEnabled: true }` to each call (not tested).
+- **OpenLLMetry (Traceloop)** (not tested). Register the instrumentation packages (for example `@traceloop/instrumentation-openai`) with `registerInstrumentations` after the SDK starts; do not call `traceloop.initialize()`, which installs its own provider.
+
+A complete app with a stub of the OpenAI API (no key needed): `examples/js` (`npm install`, then `npm start -w ctxflow-example-js` with the variables above). Details, limits and the turn limit of 2^53 - 1: `packages/otel-js/README.md`.
 
 ## 4A. Topology A: SDK → collector → core
 
@@ -368,6 +395,166 @@ Troubleshooting:
 | Collector log: `context deadline exceeded` when exporting | The collector cannot reach the core: wrong address or network (see "Networking"). The `13133` health check stays green; `ctxflow-otel check` with the collector's settings fails |
 | Collector log: `Permanent error` / `401` when exporting, or `ctxflow-otel check` prints `CTXFLOW_CORE_ENDPOINT rejected the key (401)` | Revoked or wrong key in `CTXFLOW_API_KEY`. The core key list shows "Rejected ... revoked" or "wrong secret"; a key the core does not know leaves no trace there |
 | No spans after the script ends | Call `provider.shutdown()` (or `force_flush()`) before exit |
+
+## PHP
+
+The PHP SDK (`ctxflow/otel`, in `packages/otel-php/`; not on Packagist yet) is the same thing with the same variables: it puts the conversation and the user on every span and exports them by OTLP/HTTP, batched, when the process ends (one request is one process). It needs PHP 8.2+ and Composer. The usage score and the read-side item identity are computed by the core, not by this SDK.
+
+```sh
+composer require ctxflow/otel
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://<collector-host>:4318   # topology A (B: the core URL and the key header)
+export OTEL_SERVICE_NAME=my-agent
+```
+
+Zero code: add `OTEL_PHP_AUTOLOAD_ENABLED=true` to the environment of the PHP process (php-fpm: `env[...]` in the pool or `clear_env = no`). Or one line, `Ctxflow::init()`. Save as `agent.php` (`examples/php/agent.php` in the repository):
+
+```php
+<?php
+require __DIR__ . '/vendor/autoload.php';
+
+use Ctxflow\Otel\Ctxflow;
+use OpenTelemetry\API\Globals;
+
+use function Ctxflow\Otel\conversation;
+
+Ctxflow::init();
+$tracer = Globals::tracerProvider()->getTracer('my-agent');
+
+conversation(function () use ($tracer): void {
+    $span = $tracer->spanBuilder('chat fake-model')->startSpan();
+    $span->setAttribute('gen_ai.operation.name', 'chat');
+    $span->setAttribute('gen_ai.prompt', 'Hi, who are you?');
+    $span->end();
+}, 'conv-1', userId: 'u1', turn: 0);
+// no shutdown call: the spans are flushed when the script ends
+```
+
+`conversation($block, $conversationId, $userId, $sessionId, $turn)` has the same rules as the Python helper (non-empty, trimmed values of at most 256 characters; `turn` from 0 to 2^63 - 1) and throws `InvalidArgumentException` on a bad value. `CTXFLOW_*` variables are validated when the SDK starts. More in the package README.
+
+### OpenAI PHP
+
+If the app calls OpenAI with [`openai-php/client`](https://github.com/openai-php/client) (0.19.2 or later), build the client through ctxflow and every chat completion and Responses API call gets a GenAI span (`chat <model>`, kind CLIENT): `gen_ai.request.model`, `gen_ai.response.model`, token usage (`gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`), `gen_ai.input.messages` and `gen_ai.output.messages` (text), and, on a failure, `error.type` and the error status. The library is optional: `ctxflow/otel` does not require it, so install it yourself (`composer require openai-php/client`).
+
+```php
+use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
+
+$client = OpenAiInstrumentation::factory()->withApiKey(getenv('OPENAI_API_KEY'))->make();
+$client->chat()->create(['model' => 'gpt-4o-mini', 'messages' => [['role' => 'user', 'content' => 'Hi']]]);
+```
+
+`factory()` returns the library's own `OpenAI\Factory` (chain `withBaseUri()`, `withOrganization()` and the rest), already set to send through a traced PSR-18 client; pass your own client to `factory($http)`. For a factory you build yourself, use `OpenAiInstrumentation::instrument($factory)`: it sets the traced client and the stream handler (Guzzle and Symfony `Psr18Client` clients; with another client set your own `withStreamHandler()`). If you only give `OpenAiInstrumentation::httpClient()` to `withHttpClient()`, `createStreamed()` fails with the library's "you must provide an stream handler" error until you add one. Wrap the calls of one agent turn in `agentTurn($block, $agent)` inside `conversation()`: it makes an `invoke_agent <agent>` span (`gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name`, current while the block runs, so the LLM spans nest under it), returns what the block returns, and on an exception records it (ERROR status, `error.type`) and rethrows it unchanged. The core makes the agent turn from that span; without it each LLM call is its own synthesized turn, with no agent and no error status. See `examples/php/openai/app.php`. No PHP extension is needed. Notes:
+
+- The span is made at the HTTP layer, so it needs the app to build its client this way. Streamed calls (`createStreamed()`) work as before and are not traced.
+- A call that the API refuses (HTTP 4xx or 5xx) leaves a span with the error status, `error.type` set to the API's error code (`error.code` of the body, for example `rate_limit_exceeded`, else its `error.type`, else the HTTP status code) and the message of the API. A call that fails before an answer (network error) records the exception and `error.type` is its class. The app always gets the library's own exception, unchanged.
+- If the instrumentation itself fails (for example an unsupported version of the library), one warning goes to the OpenTelemetry log and the call goes on with no span; `factory()` and `instrument()` then return the plain factory. A response or request body that cannot be rewound (a non-seekable stream) gives a span without text and token usage, or no span for a request, and one warning.
+- `ctxflow/otel` conflicts with `openai-php/client` below 0.19.2.
+
+Run the example without an OpenAI key, against a local stub of the API:
+
+```sh
+composer install --working-dir=examples/php
+php -S 127.0.0.1:8089 examples/php/openai/stub.php &
+OPENAI_BASE_URI=http://127.0.0.1:8089/v1 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 \
+  OTEL_SERVICE_NAME=php-openai php examples/php/openai/app.php
+```
+
+### Laravel Prism
+
+If the app calls LLMs with [Laravel Prism](https://github.com/prism-php/prism) (`prism-php/prism` 0.103.x), install ctxflow for Laravel/Prism, `ctxflow/otel-prism` (it requires `ctxflow/otel`), and call `Ctxflow::init()` once (for example in `AppServiceProvider::boot()`):
+
+```sh
+composer require ctxflow/otel-prism
+```
+
+That is all: Laravel's package discovery registers `CtxflowPrismServiceProvider`, and every `Prism::text()` and `Prism::structured()` call, with any Prism provider (OpenAI, Anthropic, Gemini and the others), gets GenAI spans (`chat <model>`, kind CLIENT), one per LLM call: `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model` and `gen_ai.response.id`, token usage (`gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`), `gen_ai.system_instructions`, `gen_ai.input.messages` and `gen_ai.output.messages` (text, tool calls), `gen_ai.response.finish_reasons`, and, on a failure, `error.type` and the error status. Only `ctxflow/otel-prism` needs `illuminate/support`; `ctxflow/otel` stays free of Laravel.
+
+```php
+use Prism\Prism\Facades\Prism;
+
+use function Ctxflow\Otel\agentTurn;
+use function Ctxflow\Otel\conversation;
+
+conversation(fn() => agentTurn(function (): void {
+    $reply = Prism::text()->using('openai', 'gpt-4o-mini')->withPrompt('Hi')->asText();
+}, 'support-bot'), 'conv-1', userId: 'u1', turn: 0);
+```
+
+Wrap the calls of one agent turn in `agentTurn($block, $agent)` inside `conversation()`, as in the OpenAI PHP section: the core makes the agent turn from its `invoke_agent` span (Prism has no agent concept of its own, so ctxflow does not make one; without `agentTurn()` each LLM call is its own synthesized turn). See `examples/php/prism/app.php`. No PHP extension is needed. Notes:
+
+- Hook: Prism has no events or middleware for its calls, and its HTTP calls differ by provider. ctxflow decorates the one seam they all share: the `PrismManager` in the container makes each request's `Provider` (through `Application::extend()`), and the provider it returns reads model, messages, usage and errors from Prism's own request and response objects. The container then holds a `TracedPrismManager` (a `PrismManager` that forwards the methods of a subclass of yours) and the providers are `TracedProvider` objects that forward the properties and methods of the real provider; `instanceof OpenAI` and `method_exists()` on a provider see the decorator.
+- Tool loops: Prism runs the whole loop inside one `asText()` call and its response has one step per LLM call. Each step becomes its own `chat` span with its model, response id, tokens, messages (the assistant message with the tool calls, then the tool results) and finish reason (`tool_calls`, then `stop`). The spans are siblings under the current span (the `invoke_agent` span of `agentTurn()`), made when the call ends: while Prism runs your tool code no ctxflow span is active, so what the tool traces (for example an `execute_tool` span) is a sibling of the `chat` spans and never a child of a CLIENT span, as in GenAI semconv. Prism gives no timing per step, so the wall time of the call is split equally between the steps. A call that fails leaves one `chat` span with the error; the steps that had succeeded before it are lost with the exception.
+- Cached input: Prism reports its prompt tokens without cache reads and writes. `gen_ai.usage.input_tokens` adds them back (GenAI semconv says it includes cached tokens), and `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_write.input_tokens` carry them when the provider reports them. The core does not read the two cache attributes yet.
+- Only `text()` and `structured()` are traced. Streams (`asStream()` and the adapters), embeddings, images, audio and moderation work as before and are not traced. `Prism::fake()` bypasses the container, so a faked test makes no spans.
+- A call that the provider refuses (HTTP 4xx or 5xx) leaves a span with the error status, `error.type` set to the provider's error code (`error.code` of the body, else its `error.type`, else the HTTP status code) and the provider's message. Any other exception (a connection error, a Prism exception) is recorded and `error.type` is its class. The app always gets Prism's own exception, unchanged.
+- `ctxflow/otel-prism` requires `prism-php/prism` `^0.103`: the decorator extends Prism's `Provider` class, so it is tied to the minor version it was tested with. If the hook cannot be set, one warning goes to the OpenTelemetry log and the app goes on untraced. An app that turned package discovery off for `ctxflow/otel-prism` calls `PrismInstrumentation::install($app)` from its own service provider's `register()`.
+- In a long-running worker (Horizon, Octane) the spans are not flushed per request: they leave with the batch timing or when the worker exits.
+
+Run the example without an OpenAI key, against the local stub of the OpenAI example (the script builds the smallest Laravel container itself, a real app does not):
+
+```sh
+composer install --working-dir=examples/php
+php -S 127.0.0.1:8089 examples/php/openai/stub.php &
+OPENAI_BASE_URI=http://127.0.0.1:8089/v1 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 \
+  OTEL_SERVICE_NAME=php-prism php examples/php/prism/app.php
+```
+
+### LLPhant
+
+If the app uses [LLPhant](https://github.com/LLPhant/LLPhant) (`theodo-group/llphant`, 1.10.11 or later) with its OpenAI chat, make the chat from a ctxflow config and wrap its tools: each chat request gets the same GenAI span as in "OpenAI PHP" (`chat <model>`: model, tokens, input and output messages, `error.type`), and each tool call the model makes gets an `execute_tool <name>` span (`gen_ai.tool.name`, `gen_ai.tool.description`, `gen_ai.tool.call.arguments` as JSON, `gen_ai.tool.call.result`; on an exception, the error status and `error.type` = its class). The library is optional (`composer require theodo-group/llphant`).
+
+```php
+use Ctxflow\Otel\Instrumentation\LLPhant\LlphantInstrumentation;
+use LLPhant\Chat\OpenAIChat;
+
+$chat = new OpenAIChat(LlphantInstrumentation::openAiConfig(model: 'gpt-4o-mini')); // key and URL from OPENAI_API_KEY, OPENAI_BASE_URL
+$chat->addTool(LlphantInstrumentation::tool($functionInfo));
+
+conversation(fn() => agentTurn(fn() => $chat->generateText('How long is the warranty?'), 'support-bot'), 'conv-1', userId: 'u1', turn: 0);
+```
+
+`openAiConfig()` takes the arguments of `OpenAIConfig` (`apiKey`, `url`, `model`, `modelOptions`) and `timeout`. How it hooks: LLPhant lets the app inject the `openai-php/client` client (`OpenAIConfig::$client`), so the config carries a client that sends through the traced PSR-18 client of the OpenAI instrumentation; LLPhant's own HTTP error handling (`HttpException` on a non-2xx answer) is kept, and the trace sits under it, so the span of a refused call has the API's error code as `error.type`. LLPhant has no agent concept, so wrap the calls of a turn in `agentTurn()` as in the OpenAI section. Notes:
+
+- Only the OpenAI chat is covered. LLPhant's Anthropic, Mistral, Gemini and Ollama chats, its embeddings and its vector stores are not traced. Streamed chats (`generateChatStream()`) work as before and are not traced; the tool calls of a streamed chat still get their span.
+- The tool span has no `gen_ai.tool.call.id`: LLPhant does not pass it to the tool. The tool runs through LLPhant's own `callWithArguments()`, so argument coercion does not change. `$functionInfo->instance` of a traced tool (and `definition->instance` in `$chat->functionsCalled`) holds a wrapper, not your object: use `LlphantInstrumentation::instanceOf($functionInfo)` to get the object.
+- LLPhant requires `openai-php/client` `^0.19.2`, so a project with LLPhant runs the library on 0.19.x. `ctxflow/otel` conflicts with `theodo-group/llphant` below 1.10.11 and from 2.0.
+- A failure of the instrumentation (for example an unsupported version) logs one warning and the chat runs without a span.
+
+Run the example without an OpenAI key, against a local stub of the API (it has its own `composer.json`, because of the `openai-php/client` pin):
+
+```sh
+composer install --working-dir=examples/php/llphant
+php -S 127.0.0.1:8090 examples/php/llphant/stub.php &
+OPENAI_BASE_URL=http://127.0.0.1:8090/v1 OPENAI_API_KEY=sk-stub OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 \
+  OTEL_SERVICE_NAME=php-llphant php examples/php/llphant/app.php
+
+### Neuron AI (PHP)
+
+If the app uses [Neuron AI](https://github.com/neuron-core/neuron-ai) agents (`neuron-core/neuron-ai`, MIT, **4.x only**, any release from 4.0.0), call `NeuronInstrumentation::instrument()` once on each agent and every run gets spans: `invoke_agent <name>` for the run, `chat <model>` (kind CLIENT) for each model call and `execute_tool <tool>` for each tool call, nested as they happen. A chat span has `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model` and `gen_ai.response.id` (when the provider answer has them), token usage, `gen_ai.system_instructions`, `gen_ai.input.messages` (the conversation sent) and `gen_ai.output.messages` (text and tool calls, with the finish reason); a tool span has the name, the call id, `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`. It works with every provider of Neuron (OpenAI, Anthropic, Gemini, Mistral, Ollama and the rest), because it reads Neuron's own messages and token usage, not the HTTP bodies. The library is optional: `ctxflow/otel` does not require it, so install it yourself (`composer require neuron-core/neuron-ai`).
+
+```php
+use Ctxflow\Otel\Instrumentation\Neuron\NeuronInstrumentation;
+use NeuronAI\Chat\Messages\UserMessage;
+
+$agent = NeuronInstrumentation::instrument(SupportAgent::make()->setThreadId($threadId), 'support-bot');
+conversation(fn() => $agent->chat(new UserMessage($question)), 'conv-1', userId: 'u1', turn: 0);
+```
+
+`instrument($agent, $name)` subscribes one listener to the agent and returns the agent (`$name` is `gen_ai.agent.name`, default the short class name). Call it on the agent you build; a copy made with `for($threadId)` keeps the listener. The run makes its own `invoke_agent` span, so `agentTurn()` is **not** needed around `chat()`, `stream()` or `structured()`; if you wrap the run in `agentTurn()` anyway, that span is the turn and the run adds no second `invoke_agent` (the model and tool spans nest under it). The core makes the agent turn from the run span: agent, model and tokens (the sum of the model calls), and no context item, because a call that is only an LLM call has no retrieval documents. See `examples/php/neuron/app.php`. No PHP extension is needed. Notes:
+
+- Hook: Neuron emits typed observability events (PSR-14, one dispatcher for each agent) and `Agent::subscribe()` is its public way to listen. It needs no patching and no `ext-opentelemetry`. A run that is interrupted (an approval) or resumed is one `invoke_agent` span for each segment.
+- A failed model call leaves a `chat` span with the error status and `error.type`: the provider error code of the body (`error.code`, else `error.type`, else the HTTP status) for an HTTP error, else the class of the exception. The `invoke_agent` span gets the error status and the class of the exception. The app always gets Neuron's own exception, unchanged. The exception is not recorded as a span event (its trace and message carry the URL of the call).
+- A tool that returns `ToolOutput::error()` has the error status (`error.type=tool_error`). A tool that throws (Neuron's default: no tool error handler) fails the run: its span gets the error status and, when the run ends, `error.type` is the class of the exception. If you set a tool error handler, Neuron turns the exception into a result: the span shows that text and no error status. The calls of a parallel batch (`parallelToolCalls()`) get `execute_tool` spans that overlap, as siblings under the run; they are not current while they run, so spans made inside a tool of the batch do not nest under it.
+- The chat span reads the stored conversation of the agent (`getChatHistory()`) to show the whole input, one more read of its message store for each model call; an agent without a thread id shows only the new messages. The last message is the one the model got (Neuron 4.1 adds the `setContext()` context to the question of the turn); on a later model call of the same turn (after a tool call) that context is not shown, because Neuron does not expose it there. The correction messages of `structured()` are not shown: structured output makes no `chat` span yet. Image, audio, file and reasoning content are not copied. Streamed runs get the same spans, ended when the stream ends, with no `gen_ai.response.id` or model of the answer; while you iterate the stream, the `chat` and `invoke_agent` spans are current in your loop, and a stream you keep half-read keeps them attached until it ends or is destroyed.
+- If the hook cannot be set (an unsupported version of the library) one warning goes to the OpenTelemetry log and the agent runs with no spans. `ctxflow/otel` conflicts with `neuron-core/neuron-ai` below 4.0 and from 5.0. Not supported: `inspector-apm/neuron-ai` and earlier majors (some of their releases had other licence terms). Instrumenting the same agent twice, or a copy of it, is safe: the first listener that sees a run makes its spans. The name given to the first `instrument()` wins for the copies made by `for()`. Two `stream()` generators of agents that you iterate interleaved nest under each other (each keeps its spans current while you hold it); finish one before you start the next.
+
+Run the example without an OpenAI key, against a local stub of the API (an agent with a tool: two model calls and one tool call for each question):
+
+```sh
+composer install --working-dir=examples/php
+php -S 127.0.0.1:8090 examples/php/neuron/stub.php &
+OPENAI_BASE_URI=http://127.0.0.1:8090/v1 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 \
+  OTEL_SERVICE_NAME=php-neuron php examples/php/neuron/app.php
+```
 
 ## Distribution
 
