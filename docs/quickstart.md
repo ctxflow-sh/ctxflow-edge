@@ -458,6 +458,36 @@ OPENAI_BASE_URI=http://127.0.0.1:8089/v1 OTEL_EXPORTER_OTLP_ENDPOINT=http://loca
   OTEL_SERVICE_NAME=php-openai php examples/php/openai/app.php
 ```
 
+### LLPhant
+
+If the app uses [LLPhant](https://github.com/LLPhant/LLPhant) (`theodo-group/llphant`, 1.10.11 or later) with its OpenAI chat, make the chat from a ctxflow config and wrap its tools: each chat request gets the same GenAI span as in "OpenAI PHP" (`chat <model>`: model, tokens, input and output messages, `error.type`), and each tool call the model makes gets an `execute_tool <name>` span (`gen_ai.tool.name`, `gen_ai.tool.description`, `gen_ai.tool.call.arguments` as JSON, `gen_ai.tool.call.result`; on an exception, the error status and `error.type` = its class). The library is optional (`composer require theodo-group/llphant`).
+
+```php
+use Ctxflow\Otel\Instrumentation\LLPhant\LlphantInstrumentation;
+use LLPhant\Chat\OpenAIChat;
+
+$chat = new OpenAIChat(LlphantInstrumentation::openAiConfig(model: 'gpt-4o-mini')); // key and URL from OPENAI_API_KEY, OPENAI_BASE_URL
+$chat->addTool(LlphantInstrumentation::tool($functionInfo));
+
+conversation(fn() => agentTurn(fn() => $chat->generateText('How long is the warranty?'), 'support-bot'), 'conv-1', userId: 'u1', turn: 0);
+```
+
+`openAiConfig()` takes the arguments of `OpenAIConfig` (`apiKey`, `url`, `model`, `modelOptions`) and `timeout`. How it hooks: LLPhant lets the app inject the `openai-php/client` client (`OpenAIConfig::$client`), so the config carries a client that sends through the traced PSR-18 client of the OpenAI instrumentation; LLPhant's own HTTP error handling (`HttpException` on a non-2xx answer) is kept, and the trace sits under it, so the span of a refused call has the API's error code as `error.type`. LLPhant has no agent concept, so wrap the calls of a turn in `agentTurn()` as in the OpenAI section. Notes:
+
+- Only the OpenAI chat is covered. LLPhant's Anthropic, Mistral, Gemini and Ollama chats, its embeddings and its vector stores are not traced. Streamed chats (`generateChatStream()`) work as before and are not traced; the tool calls of a streamed chat still get their span.
+- The tool span has no `gen_ai.tool.call.id`: LLPhant does not pass it to the tool.
+- LLPhant requires `openai-php/client` `^0.19.2`, so a project with LLPhant runs the library on 0.19.x. `ctxflow/otel` conflicts with `theodo-group/llphant` below 1.10.11.
+- A failure of the instrumentation (for example an unsupported version) logs one warning and the chat runs without a span.
+
+Run the example without an OpenAI key, against a local stub of the API (it has its own `composer.json`, because of the `openai-php/client` pin):
+
+```sh
+composer install --working-dir=examples/php/llphant
+php -S 127.0.0.1:8090 examples/php/llphant/stub.php &
+OPENAI_BASE_URL=http://127.0.0.1:8090/v1 OPENAI_API_KEY=sk-stub OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 \
+  OTEL_SERVICE_NAME=php-llphant php examples/php/llphant/app.php
+```
+
 ## Distribution
 
 - **SDK**: `ctxflow-otel` 0.2.0 and `ctxflow-semconv` 0.2.0 on PyPI (install line in section 2). Local wheels: `make build`.

@@ -8,3 +8,4 @@ parameters:
         - ../../examples/php
     excludePaths:
         - ../../examples/php/vendor (?)
+        - ../../examples/php/llphant/vendor (?)
