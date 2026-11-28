@@ -31,7 +31,7 @@
       "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
     },
     "stub": {
-      "description": "Canned answers of the local HTTP stub of a provider, for the steps that call a library (`openai_chat`, `neuron_agent`). The stub is started by the driver, not by the harness.",
+      "description": "Canned answers of the local HTTP stub of a provider, for the steps that call a library (`openai_chat`, `llphant_chat`, `prism_text`, `neuron_agent`). The stub is started by the driver, not by the harness.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -64,6 +64,8 @@
           { "$ref": "#/$defs/llm" },
           { "$ref": "#/$defs/agent_turn" },
           { "$ref": "#/$defs/openai_chat" },
+          { "$ref": "#/$defs/llphant_chat" },
+          { "$ref": "#/$defs/prism_text" },
           { "$ref": "#/$defs/neuron_agent" }
         ]
       }
@@ -165,8 +167,62 @@
         "expect_error": { "type": "boolean", "default": false }
       }
     },
+    "prism_text": {
+      "description": "A call with the real Laravel Prism (`prism-php/prism`, OpenAI provider, instrumented by the SDK) to the OpenAI stub of the scenario (`stub.openai[model]`, Responses API): `Prism::text()` or, with `structured`, `Prism::structured()` (schema: an object with a string `answer`) with `model` and the messages `system` (optional) and `prompt`. With `with_tool` the call has a tool `warranty_lookup(sku)` and Prism may loop (`maxSteps` 3): the stub answers the tool result round with `stub.openai[\"<model>+tool_result\"]`. The spans (one `chat` span per LLM call) are made by the instrumentation, not by the driver. With `expect_error` the call MUST throw a Prism exception (the stub answers an error status), and the driver swallows it after checking it. Needs `drivers` and `stub`. No child steps.",
+      "type": "object",
+      "required": ["op", "model", "prompt"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "prism_text" },
+        "structured": { "type": "boolean", "default": false },
+        "with_tool": { "type": "boolean", "default": false },
+        "model": { "type": "string", "minLength": 1 },
+        "system": { "type": "string" },
+        "prompt": { "type": "string" },
+        "expect_error": { "type": "boolean", "default": false }
+      }
+    },
+    "llphant_chat": {
+      "description": "A call with the real LLPhant `OpenAIChat` (instrumented by the SDK) to the stub of the scenario: `generateText(prompt)` with the optional `system` message and `tools`. LLPhant sends the chat completion to the stub (`stub.openai[model]`) and runs the tool calls of the answer itself; a request whose last message is a tool result gets `stub.openai[\"<model>+tool_result\"]` when it exists. A tool answers with its canned `result`. The spans (one `chat` per request, one `execute_tool` per tool call) are made by the instrumentation, not by the driver. With `expect_error` the call MUST throw LLPhant's `HttpException` (the stub answers an error status). Needs `drivers` and `stub`. No child steps.",
+      "type": "object",
+      "required": ["op", "model", "prompt"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "llphant_chat" },
+        "model": { "type": "string", "minLength": 1 },
+        "system": { "type": "string" },
+        "prompt": { "type": "string" },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "description", "result"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "description": { "type": "string" },
+              "parameters": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "type", "description"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": { "type": "string", "minLength": 1 },
+                    "type": { "type": "string", "minLength": 1 },
+                    "description": { "type": "string" }
+                  }
+                }
+              },
+              "result": { "type": "string" }
+            }
+          }
+        },
+        "expect_error": { "type": "boolean", "default": false }
+      }
+    },
     "neuron_agent": {
-      "description": "One run (`chat()`) of a real Neuron AI agent (`neuron-core/neuron-ai` 4.x, instrumented by the SDK) whose provider is OpenAI-compatible and points at the stub of the scenario (`stub.openai[model]`; when the run uses the `tool`, the answer to the tool result is `stub.openai[\"<model>#after-tool\"]`). The agent has the `system` instructions (optional) and answers `prompt`. The `tool` (optional) is a tool with one string argument that returns `result`. The spans (`invoke_agent`, `chat`, `execute_tool`) are made by the instrumentation, not by the driver. With `expect_error` the run MUST fail with the library's HTTP exception (the stub answers an error status), and the driver swallows it after checking. Needs `drivers` and `stub`. No child steps.",
+      "description": "One run (`chat()`) of a real Neuron AI agent (`neuron-core/neuron-ai` 4.x, instrumented by the SDK) whose provider is OpenAI-compatible and points at the stub of the scenario (`stub.openai[model]`; when the run uses the `tool`, the answer to the tool result is `stub.openai[\"<model>+tool_result\"]`). The agent has the `system` instructions (optional) and answers `prompt`. The `tool` (optional) is a tool with one string argument that returns `result`. The spans (`invoke_agent`, `chat`, `execute_tool`) are made by the instrumentation, not by the driver. With `expect_error` the run MUST fail with the library's HTTP exception (the stub answers an error status), and the driver swallows it after checking. Needs `drivers` and `stub`. No child steps.",
       "type": "object",
       "required": ["op", "model", "prompt"],
       "additionalProperties": false,

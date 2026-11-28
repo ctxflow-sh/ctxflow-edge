@@ -10,7 +10,7 @@ package = false
 
 [tool.uv.workspace]
 members = ["packages/*"]
-exclude = ["packages/semconv-js", "packages/otel-js", "packages/otel-php"]
+exclude = ["packages/semconv-js", "packages/otel-js", "packages/otel-php", "packages/otel-prism"]
 
 [tool.uv.sources]
 ctxflow-semconv = { workspace = true }

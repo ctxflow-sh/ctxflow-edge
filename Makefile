@@ -1,16 +1,19 @@
-.PHONY: test-php test-php-lowest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check check validate-spike collector collector-test collector-validate collector-run quality quality-ci quality-update
+.PHONY: test-php test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check check validate-spike collector collector-test collector-validate collector-run quality quality-ci quality-update
 
 install: install-js install-php
 	uv sync --all-packages
 
 # TS and PHP tooling (needs Node 22+ and PHP 8.2+ with Composer; the lockfiles pin the tools).
-# PHP has two Composer projects: the root (tooling for the generated code) and packages/otel-php (the SDK).
+# PHP has three Composer projects: the root (tooling for the generated code), packages/otel-php (the SDK)
+# and packages/otel-prism (ctxflow for Laravel/Prism, which requires the SDK).
+# The dev tree of packages/otel-php needs ext-gd, ext-dom, ext-zip and ext-xml (LLPhant -> phpoffice/phpword).
 install-js:
 	npm ci
 
 install-php:
 	composer install --no-interaction --prefer-dist
 	composer install --no-interaction --prefer-dist --working-dir=packages/otel-php
+	composer install --no-interaction --prefer-dist --working-dir=packages/otel-prism
 
 lint:
 	uv run ruff check .
@@ -42,6 +45,7 @@ check-php:
 	vendor/bin/phpstan analyse --no-progress
 	vendor/bin/php-cs-fixer fix --dry-run --diff
 	cd packages/otel-php && composer install --no-interaction --quiet && composer validate --strict && vendor/bin/phpstan analyse --no-progress && vendor/bin/php-cs-fixer fix --dry-run --diff
+	cd packages/otel-prism && composer install --no-interaction --quiet && composer validate --strict && vendor/bin/phpstan analyse --no-progress && vendor/bin/php-cs-fixer fix --dry-run --diff
 
 check: lint typecheck gen-check check-js check-php
 
@@ -72,16 +76,33 @@ test: test-php
 # PHP SDK: tier 1 (vectors) and tier 2 (the PHP driver against the goldens). Needs `make install-php`.
 test-php:
 	cd packages/otel-php && composer install --no-interaction --quiet
+	cd packages/otel-prism && composer install --no-interaction --quiet
 	php packages/otel-php/tests/vectors.php
 	uv run python conformance/harness.py compare php
 
 # The same PHP checks against the lowest versions that composer.json allows (the floors must be true).
 # It rewrites vendor/ and then restores the locked versions; composer.lock is put back untouched.
 test-php-lowest:
-	cd packages/otel-php && cp composer.lock composer.lock.bak && \
-		{ composer update --prefer-lowest --no-interaction --quiet && php tests/vectors.php && \
+	cd packages/otel-php && cp composer.lock composer.lock.bak && cd ../otel-prism && cp composer.lock composer.lock.bak && \
+		{ cd ../otel-php && composer update --prefer-lowest --no-interaction --quiet && php tests/vectors.php && \
+		vendor/bin/phpstan analyse --no-progress && cd ../otel-prism && composer update --prefer-lowest --no-interaction --quiet && \
 		vendor/bin/phpstan analyse --no-progress && cd ../.. && uv run python conformance/harness.py compare php; }; \
-		status=$$?; cd $(CURDIR)/packages/otel-php && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet; exit $$status
+		status=$$?; cd $(CURDIR)/packages/otel-php && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet; \
+		cd $(CURDIR)/packages/otel-prism && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet; exit $$status
+
+# The same PHP checks with openai-php/client at the latest version that composer.json allows. LLPhant pins that
+# library to 0.19.x, so it is removed from the dev tree for this run and the scenarios that need it are skipped.
+# composer.json and composer.lock are put back, and vendor/ is reinstalled from them.
+NEEDS_LLPHANT := conformance/scenarios/llphant-chat.json
+LATEST_SCENARIOS := $(filter-out $(NEEDS_LLPHANT) conformance/scenarios/schema.json %.golden.json,$(wildcard conformance/scenarios/*.json))
+test-php-latest:
+	cd packages/otel-php && cp composer.json composer.json.bak && cp composer.lock composer.lock.bak && \
+		{ composer remove --dev theodo-group/llphant --no-interaction --quiet && \
+		composer update openai-php/client --with-all-dependencies --no-interaction --quiet && \
+		composer show openai-php/client | grep -E '^versions' && php tests/vectors.php && \
+		printf 'includes:\n\t- phpstan.neon\nparameters:\n\texcludePaths:\n\t\t- src/Instrumentation/LLPhant\n\t\t- ../../examples/php/llphant\n\t\t- ../../conformance/drivers/php/run.php\n' > phpstan.latest.neon && \
+		vendor/bin/phpstan analyse --no-progress -c phpstan.latest.neon && cd ../.. && uv run python conformance/harness.py compare php $(LATEST_SCENARIOS); }; \
+		status=$$?; cd $(CURDIR)/packages/otel-php && rm -f phpstan.latest.neon && mv composer.json.bak composer.json && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet; exit $$status
 
 # Collector version: change together in this file, collector/builder-config.yaml
 # (every gomod; dist.version is the ctxflow distribution version, not the OCB one) and the OCB_VERSION ARG in collector/Dockerfile.

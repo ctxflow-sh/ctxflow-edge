@@ -39,7 +39,7 @@
           "usage": { "prompt_tokens": 42, "completion_tokens": 14, "total_tokens": 56 }
         }
       },
-      "gpt-conformance-agent#after-tool": {
+      "gpt-conformance-agent+tool_result": {
         "status": 200,
         "body": {
           "id": "chatcmpl-neuron-2",
