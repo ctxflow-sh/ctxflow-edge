@@ -1,5 +1,5 @@
 /** `init()`: install the OpenTelemetry Node SDK with the ctxflow pipeline (docs/sdk-spec.md, sections 2, 3 and 5). */
-import { DiagConsoleLogger, DiagLogLevel, diag, trace } from "@opentelemetry/api";
+import { DiagConsoleLogger, DiagLogLevel, diag } from "@opentelemetry/api";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import {
   resourceAttributesEnvDetector,
@@ -47,18 +47,19 @@ const detector = (resource: ReturnType<typeof resourceFromAttributes>): Resource
 
 let started: NodeSDK | undefined;
 
-/** A registered SDK provider makes recording spans; the default no-op provider does not. */
-function hasForeignProvider(): boolean {
-  const probe = trace.getTracer("ctxflow-probe").startSpan("probe");
-  const recording = probe.isRecording();
-  probe.end();
-  return recording;
+/** The entry of the API global that `trace.setGlobalTracerProvider` fills; set whatever the sampler is. */
+function apiGlobal(key: string): unknown {
+  const api: unknown = Reflect.get(globalThis, Symbol.for("opentelemetry.js.api.1"));
+  return typeof api === "object" && api !== null ? Reflect.get(api, key) : undefined;
 }
 
-/** True when the app (or `OTEL_LOG_LEVEL`) already set a diagnostics logger: the API keeps it in its global. */
+function hasForeignProvider(): boolean {
+  return apiGlobal("trace") !== undefined;
+}
+
+/** True when the app (or `OTEL_LOG_LEVEL`) already set a diagnostics logger. */
 function hasDiagLogger(): boolean {
-  const api: unknown = Reflect.get(globalThis, Symbol.for("opentelemetry.js.api.1"));
-  return typeof api === "object" && api !== null && Reflect.get(api, "diag") !== undefined;
+  return apiGlobal("diag") !== undefined;
 }
 
 function number(name: string): number | undefined {
@@ -130,13 +131,14 @@ export function init(): NodeSDK {
   if (env["OTEL_LOG_LEVEL"] === undefined && !hasDiagLogger()) {
     diag.setLogger(new DiagConsoleLogger(), DiagLogLevel.WARN);
   }
-  const propagators = env["OTEL_PROPAGATORS"];
-  if (
-    propagators !== undefined &&
-    !propagators.split(",").some((name) => pyTrim(name).toLowerCase() === "baggage")
-  ) {
+  const propagators = env["OTEL_PROPAGATORS"]?.split(",").map(pyTrim);
+  if (propagators !== undefined && !propagators.some((name) => name.toLowerCase() === "baggage")) {
     console.warn(
       "ctxflow: OTEL_PROPAGATORS has no `baggage`: the identity will not cross service boundaries",
+    );
+  } else if (propagators?.some((name) => name !== "baggage" && name.toLowerCase() === "baggage")) {
+    console.warn(
+      "ctxflow: OTEL_PROPAGATORS must spell `baggage` in lower case: the OpenTelemetry SDK ignores other spellings",
     );
   }
   const sdk = new NodeSDK({
