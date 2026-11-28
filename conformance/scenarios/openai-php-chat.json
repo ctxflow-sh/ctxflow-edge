@@ -1,0 +1,128 @@
+{
+  "$schema": "schema.json",
+  "name": "openai-php-chat",
+  "description": "PHP only. An agent turn that calls the real openai-php/client three times against a local stub of the OpenAI API: a chat completion, a Responses API call, and a chat completion that fails with HTTP 429. The instrumentation makes one GenAI span per call (model, tokens, input and output messages, error type); the SDK helper agentTurn() adds the invoke_agent span around them. The golden is fixed by hand from the GenAI attributes.",
+  "drivers": ["php"],
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-openai-php"
+  },
+  "stub": {
+    "openai": {
+      "gpt-conformance-chat": {
+        "status": 200,
+        "body": {
+          "id": "chatcmpl-conformance-1",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "gpt-conformance-chat-2026-01-01",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "The Aurora kettle comes with a two year limited warranty."
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": { "prompt_tokens": 31, "completion_tokens": 11, "total_tokens": 42 }
+        }
+      },
+      "gpt-conformance-resp": {
+        "status": 200,
+        "body": {
+          "id": "resp_conformance_1",
+          "object": "response",
+          "created_at": 1767225600,
+          "status": "completed",
+          "error": null,
+          "incomplete_details": null,
+          "instructions": "Answer in one short sentence.",
+          "max_output_tokens": null,
+          "model": "gpt-conformance-resp-2026-01-01",
+          "output": [
+            {
+              "type": "message",
+              "id": "msg_conformance_1",
+              "status": "completed",
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "output_text",
+                  "text": "Unused products can be returned within thirty days.",
+                  "annotations": []
+                }
+              ]
+            }
+          ],
+          "parallel_tool_calls": true,
+          "previous_response_id": null,
+          "reasoning": { "effort": null, "generate_summary": null },
+          "store": true,
+          "temperature": 0.7,
+          "text": { "format": { "type": "text" } },
+          "tool_choice": "auto",
+          "tools": [],
+          "top_p": 0.9,
+          "truncation": "disabled",
+          "usage": {
+            "input_tokens": 17,
+            "input_tokens_details": { "cached_tokens": 0 },
+            "output_tokens": 9,
+            "output_tokens_details": { "reasoning_tokens": 0 },
+            "total_tokens": 26
+          },
+          "user": null,
+          "metadata": {}
+        }
+      },
+      "gpt-conformance-error": {
+        "status": 429,
+        "body": {
+          "error": {
+            "message": "Rate limit reached for gpt-conformance-error in organization org-conformance on requests per min (RPM): Limit 3, Used 3, Requested 1.",
+            "type": "requests",
+            "param": null,
+            "code": "rate_limit_exceeded"
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "conversation",
+      "id": "conv-openai-1",
+      "user_id": "user-42",
+      "turn": 0,
+      "steps": [
+        {
+          "op": "agent_turn",
+          "agent": "support-bot",
+          "steps": [
+            {
+              "op": "openai_chat",
+              "model": "gpt-conformance-chat",
+              "system": "You answer questions about the Aurora kettle.",
+              "prompt": "How long is the warranty on the Aurora kettle?"
+            },
+            {
+              "op": "openai_chat",
+              "api": "responses",
+              "model": "gpt-conformance-resp",
+              "system": "Answer in one short sentence.",
+              "prompt": "Can I return an unused kettle?"
+            },
+            {
+              "op": "openai_chat",
+              "model": "gpt-conformance-error",
+              "prompt": "Does the kettle have an auto shut-off?",
+              "expect_error": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

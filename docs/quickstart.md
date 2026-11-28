@@ -429,7 +429,34 @@ conversation(function () use ($tracer): void {
 // no shutdown call: the spans are flushed when the script ends
 ```
 
-`conversation($block, $conversationId, $userId, $sessionId, $turn)` has the same rules as the Python helper (non-empty, trimmed values of at most 256 characters; `turn` from 0 to 2^63 - 1) and throws `InvalidArgumentException` on a bad value. `CTXFLOW_*` variables are validated when the SDK starts. Library instrumentation (OpenAI PHP, Prism, LLPhant, Neuron) is not part of this version. More in the package README.
+`conversation($block, $conversationId, $userId, $sessionId, $turn)` has the same rules as the Python helper (non-empty, trimmed values of at most 256 characters; `turn` from 0 to 2^63 - 1) and throws `InvalidArgumentException` on a bad value. `CTXFLOW_*` variables are validated when the SDK starts. More in the package README.
+
+### OpenAI PHP
+
+If the app calls OpenAI with [`openai-php/client`](https://github.com/openai-php/client) (0.19.2 or later), build the client through ctxflow and every chat completion and Responses API call gets a GenAI span (`chat <model>`, kind CLIENT): `gen_ai.request.model`, `gen_ai.response.model`, token usage (`gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`), `gen_ai.input.messages` and `gen_ai.output.messages` (text), and, on a failure, `error.type` and the error status. The library is optional: `ctxflow/otel` does not require it, so install it yourself (`composer require openai-php/client`).
+
+```php
+use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
+
+$client = OpenAiInstrumentation::factory()->withApiKey(getenv('OPENAI_API_KEY'))->make();
+$client->chat()->create(['model' => 'gpt-4o-mini', 'messages' => [['role' => 'user', 'content' => 'Hi']]]);
+```
+
+`factory()` returns the library's own `OpenAI\Factory` (chain `withBaseUri()`, `withOrganization()` and the rest), already set to send through a traced PSR-18 client; pass your own client to `factory($http)`. For a factory you build yourself, use `OpenAiInstrumentation::instrument($factory)`: it sets the traced client and the stream handler (Guzzle and Symfony `Psr18Client` clients; with another client set your own `withStreamHandler()`). If you only give `OpenAiInstrumentation::httpClient()` to `withHttpClient()`, `createStreamed()` fails with the library's "you must provide an stream handler" error until you add one. Wrap the calls of one agent turn in `agentTurn($block, $agent)` inside `conversation()`: it makes an `invoke_agent <agent>` span (`gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name`, current while the block runs, so the LLM spans nest under it), returns what the block returns, and on an exception records it (ERROR status, `error.type`) and rethrows it unchanged. The core makes the agent turn from that span; without it each LLM call is its own synthesized turn, with no agent and no error status. See `examples/php/openai/app.php`. No PHP extension is needed. Notes:
+
+- The span is made at the HTTP layer, so it needs the app to build its client this way. Streamed calls (`createStreamed()`) work as before and are not traced.
+- A call that the API refuses (HTTP 4xx or 5xx) leaves a span with the error status, `error.type` set to the API's error code (`error.code` of the body, for example `rate_limit_exceeded`, else its `error.type`, else the HTTP status code) and the message of the API. A call that fails before an answer (network error) records the exception and `error.type` is its class. The app always gets the library's own exception, unchanged.
+- If the instrumentation itself fails (for example an unsupported version of the library), one warning goes to the OpenTelemetry log and the call goes on with no span; `factory()` and `instrument()` then return the plain factory. A response or request body that cannot be rewound (a non-seekable stream) gives a span without text and token usage, or no span for a request, and one warning.
+- `ctxflow/otel` conflicts with `openai-php/client` below 0.19.2.
+
+Run the example without an OpenAI key, against a local stub of the API:
+
+```sh
+composer install --working-dir=examples/php
+php -S 127.0.0.1:8089 examples/php/openai/stub.php &
+OPENAI_BASE_URI=http://127.0.0.1:8089/v1 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 \
+  OTEL_SERVICE_NAME=php-openai php examples/php/openai/app.php
+```
 
 ## Distribution
 

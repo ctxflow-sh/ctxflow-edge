@@ -38,10 +38,11 @@ jobs:
       - run: uv run pytest tests --ignore=tests/test_collector_usage.py
 
   # Tier 1 (JS and PHP vectors) and tier 3: every scenario with every driver in conformance/drivers/*/
-  # against its golden. A new SDK driver is picked up by its driver.json; a difference prints a diff.
+  # against its golden. A new SDK driver is picked up by its driver.json; a difference prints a diff. A scenario
+  # with a `drivers` field (a library of one language, e.g. openai-php-chat) is played only by those drivers.
   conformance:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       UV_LINK_MODE: copy
     steps:
@@ -65,6 +66,8 @@ jobs:
       - run: make test-js
       - run: make test-php
       - run: make conformance-compare
+      # Last: it rewrites vendor/ to the lowest versions composer.json allows and then restores it.
+      - run: make test-php-lowest
 
   collector:
     runs-on: ubuntu-latest

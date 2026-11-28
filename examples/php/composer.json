@@ -4,7 +4,8 @@
     "type": "project",
     "license": "Apache-2.0",
     "require": {
-        "ctxflow/otel": "*@dev"
+        "ctxflow/otel": "*@dev",
+        "openai-php/client": "^0.22"
     },
     "repositories": [
         {"type": "path", "url": "../../packages/otel-php", "options": {"symlink": true}},

@@ -1,0 +1,33 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Router of a local stub of the OpenAI API, for `php -S` (the PHP driver starts it). It answers
+ * `POST .../chat/completions` and `.../responses` with the canned answer of the scenario
+ * (`stub.openai[<model of the request>]`, scenario path in `CTXFLOW_STUB_SCENARIO`) and refuses the rest.
+ */
+
+function reply(int $status, mixed $body): bool
+{
+    http_response_code($status);
+    header('Content-Type: application/json');
+    echo json_encode($body, JSON_THROW_ON_ERROR);
+
+    return true;
+}
+
+$uri = $_SERVER['REQUEST_URI'] ?? null;
+$path = is_string($uri) ? parse_url($uri, PHP_URL_PATH) : null;
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_string($path) || !preg_match('#/(chat/completions|responses)$#', $path)) {
+    return reply(404, ['error' => ['message' => 'not found', 'type' => 'invalid_request_error']]);
+}
+$request = json_decode((string) file_get_contents('php://input'), true);
+$scenario = json_decode((string) file_get_contents((string) getenv('CTXFLOW_STUB_SCENARIO')), true);
+$model = is_array($request) ? ($request['model'] ?? null) : null;
+$openai = is_array($scenario) && is_array($scenario['stub'] ?? null) && is_array($scenario['stub']['openai'] ?? null) ? $scenario['stub']['openai'] : [];
+$canned = is_string($model) ? ($openai[$model] ?? null) : null;
+
+return is_array($canned) && is_int($canned['status'] ?? null)
+    ? reply($canned['status'], $canned['body'] ?? null)
+    : reply(400, ['error' => ['message' => 'no canned answer for this model', 'type' => 'invalid_request_error']]);

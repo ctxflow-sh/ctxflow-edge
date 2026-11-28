@@ -15,8 +15,10 @@ from typing import Any
 import pytest
 from harness import (
     DISTRO_PLACEHOLDER,
+    PROFILES,
     SCENARIOS,
     OtlpStub,
+    all_scenarios,
     compare,
     golden_path,
     normalize,
@@ -52,13 +54,13 @@ def test_there_are_at_least_the_first_scenarios() -> None:
     assert {"rag-turn", "conversation", "identity", "resource"} <= set(IDS)
 
 
-@pytest.mark.parametrize("path", FILES, ids=IDS)
+@pytest.mark.parametrize("path", all_scenarios(), ids=lambda p: p.stem)
 def test_scenario_follows_schema(path: Path) -> None:
-    """Each scenario validates against the schema, is named like its file and has a golden."""
+    """Every scenario (also a one-driver one) validates, is named like its file, has a golden."""
     scenario = json.loads(path.read_text(encoding="utf-8"))
     Draft202012Validator(SCHEMA).validate(scenario)
     assert scenario["name"] == path.stem
-    assert golden_path(path).exists()
+    assert any(golden_path(path, profile).exists() for profile in PROFILES)
 
 
 @pytest.mark.parametrize(

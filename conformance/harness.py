@@ -11,6 +11,10 @@ Usage:
 `run` prints (or writes) the normalized JSON. `gen` plays every scenario with the reference
 (Python) driver and writes `<name>.golden.json` next to it; with `--check` it fails if a committed
 golden differs.
+
+A scenario with a `drivers` field is played only by those drivers (it uses a library of one
+language). The Python driver does not play it, so `gen` writes no golden for it: its golden is
+fixed by hand, and the other drivers skip it.
 """
 
 from __future__ import annotations
@@ -358,17 +362,45 @@ def dump(document: Json) -> str:
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
-def scenario_files() -> list[Path]:
-    """The scenario files, sorted by name (`schema.json` and the goldens are not scenarios)."""
+def all_scenarios() -> list[Path]:
+    """Every scenario file, sorted by name (`schema.json` and the goldens are not scenarios)."""
     return sorted(
         p for p in SCENARIOS.glob("*.json") if p.name != "schema.json" and ".golden." not in p.name
     )
+
+
+def drivers_of(scenario: Path) -> list[str] | None:
+    """The drivers a scenario is restricted to (its `drivers` field), or None for every driver."""
+    drivers = json.loads(scenario.read_text(encoding="utf-8")).get("drivers")
+    return None if drivers is None else list(drivers)
+
+
+def plays(scenario: Path, driver: str) -> bool:
+    """Whether `driver` plays `scenario` (a scenario without `drivers` is played by all)."""
+    drivers = drivers_of(scenario)
+    return drivers is None or driver in drivers
+
+
+def scenario_files(driver: str = REFERENCE_DRIVER) -> list[Path]:
+    """The scenario files `driver` plays, sorted by name (default: the reference driver)."""
+    return [p for p in all_scenarios() if plays(p, driver)]
 
 
 def golden_path(scenario: Path, profile: str = "full") -> Path:
     """Where the golden of `scenario` lives: `<name>.golden.json`, or `.common.golden.json`."""
     suffix = ".golden.json" if profile == "full" else f".{profile}.golden.json"
     return scenario.with_name(scenario.stem + suffix)
+
+
+def _fixed_goldens() -> set[Path]:
+    """Goldens of the scenarios the reference driver does not play (written by hand)."""
+    fixed: set[Path] = set()
+    for scenario in all_scenarios():
+        for driver in drivers_of(scenario) or []:
+            if driver != REFERENCE_DRIVER:
+                config = json.loads((DRIVERS / driver / "driver.json").read_text(encoding="utf-8"))
+                fixed.add(golden_path(scenario, config["profile"]))
+    return fixed
 
 
 def gen(check: bool) -> int:
@@ -387,6 +419,7 @@ def gen(check: bool) -> int:
                 print(f"stale: {target.relative_to(ROOT)} (run `make gen`)", file=sys.stderr)
                 problems += 1
     if check:
+        expected |= _fixed_goldens()
         for orphan in sorted(set(SCENARIOS.glob("*.golden.json")) - expected):
             print(f"orphan golden: {orphan.relative_to(ROOT)} (no scenario)", file=sys.stderr)
             problems += 1
@@ -396,7 +429,10 @@ def gen(check: bool) -> int:
 def compare(driver: str, scenarios: list[Path]) -> int:
     """Play each scenario with `driver`; print a diff against the golden of its profile."""
     failed = 0
-    for scenario in scenarios or scenario_files():
+    for scenario in scenarios or all_scenarios():
+        if not plays(scenario, driver):
+            print(f"skip {scenario.stem} ({driver} is not in the drivers of the scenario)")
+            continue
         played = play(scenario, driver)
         profile = played.profile
         target = golden_path(scenario, profile)
