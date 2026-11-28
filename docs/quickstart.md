@@ -396,6 +396,41 @@ Troubleshooting:
 | Collector log: `Permanent error` / `401` when exporting, or `ctxflow-otel check` prints `CTXFLOW_CORE_ENDPOINT rejected the key (401)` | Revoked or wrong key in `CTXFLOW_API_KEY`. The core key list shows "Rejected ... revoked" or "wrong secret"; a key the core does not know leaves no trace there |
 | No spans after the script ends | Call `provider.shutdown()` (or `force_flush()`) before exit |
 
+## PHP
+
+The PHP SDK (`ctxflow/otel`, in `packages/otel-php/`; not on Packagist yet) is the same thing with the same variables: it puts the conversation and the user on every span and exports them by OTLP/HTTP, batched, when the process ends (one request is one process). It needs PHP 8.2+ and Composer. The usage score and the read-side item identity are computed by the core, not by this SDK.
+
+```sh
+composer require ctxflow/otel
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://<collector-host>:4318   # topology A (B: the core URL and the key header)
+export OTEL_SERVICE_NAME=my-agent
+```
+
+Zero code: add `OTEL_PHP_AUTOLOAD_ENABLED=true` to the environment of the PHP process (php-fpm: `env[...]` in the pool or `clear_env = no`). Or one line, `Ctxflow::init()`. Save as `agent.php` (`examples/php/agent.php` in the repository):
+
+```php
+<?php
+require __DIR__ . '/vendor/autoload.php';
+
+use Ctxflow\Otel\Ctxflow;
+use OpenTelemetry\API\Globals;
+
+use function Ctxflow\Otel\conversation;
+
+Ctxflow::init();
+$tracer = Globals::tracerProvider()->getTracer('my-agent');
+
+conversation(function () use ($tracer): void {
+    $span = $tracer->spanBuilder('chat fake-model')->startSpan();
+    $span->setAttribute('gen_ai.operation.name', 'chat');
+    $span->setAttribute('gen_ai.prompt', 'Hi, who are you?');
+    $span->end();
+}, 'conv-1', userId: 'u1', turn: 0);
+// no shutdown call: the spans are flushed when the script ends
+```
+
+`conversation($block, $conversationId, $userId, $sessionId, $turn)` has the same rules as the Python helper (non-empty, trimmed values of at most 256 characters; `turn` from 0 to 2^63 - 1) and throws `InvalidArgumentException` on a bad value. `CTXFLOW_*` variables are validated when the SDK starts. Library instrumentation (OpenAI PHP, Prism, LLPhant, Neuron) is not part of this version. More in the package README.
+
 ## Distribution
 
 - **SDK**: `ctxflow-otel` 0.2.0 and `ctxflow-semconv` 0.2.0 on PyPI (install line in section 2). Local wheels: `make build`.

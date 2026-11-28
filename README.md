@@ -193,6 +193,8 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 | `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
 | `packages/otel-js/` | `@ctxflow/otel` | OpenTelemetry distribution for Node.js (`make test-js`, `make conformance-compare`; `examples/js`) |
 | `packages/semconv-js/` | `@ctxflow/semconv` | npm package built from the generated TS constants (`package.json`, `tsconfig`; no sources of its own) |
+| `packages/semconv/composer.json` | `ctxflow/semconv` | Composer package of the generated PHP constants (`generated/php/`; no sources of its own). The PHP SDK takes it through a path repository |
+| `packages/otel-php/` | `ctxflow/otel` | OpenTelemetry distribution for PHP (own Composer project; see its README). `make check-php` and `make test-php` cover it |
 
 The edge worker (`packages/worker/`, `ctxflow-edge-worker`) was removed before 0.2.0 (ADR-013); its code stays in the git history. `tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
 
@@ -252,10 +254,11 @@ A version can be uploaded only once per index: bump it before the next upload.
 ### Run locally
 
 ```sh
-make install     # uv sync --all-packages, npm ci, composer install
+make install     # uv sync --all-packages, npm ci, composer install (root and packages/otel-php)
 make check       # lint + format check + mypy --strict + generated files up to date + TS and PHP gates
 make check-js    # tsc --noEmit (strict) on the generated TS, ESLint (typescript-eslint strict), Prettier
-make check-php   # PHPStan level max and PHP-CS-Fixer (PER-CS) on the generated PHP
+make check-php   # PHPStan level max and PHP-CS-Fixer (PER-CS) on the generated PHP and on packages/otel-php (+ composer validate --strict)
+make test-php    # PHP SDK: tier 1 vectors and tier 2 (the PHP driver against the goldens)
 make pack-js     # npm pack of @ctxflow/semconv into dist/
 make fmt         # fix lint and format
 make gen         # regenerate the semconv outputs from the registry
