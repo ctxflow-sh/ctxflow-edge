@@ -54,6 +54,7 @@ _SUCCESS: Final = range(200, 300)
 _EMPTY_OTLP: Final = b'{"resourceSpans":[]}'
 _HTTP_UNSUPPORTED_MEDIA_TYPE: Final = 415
 _HTTP_NOT_FOUND: Final = 404
+_BMP_MAX: Final = 0xFFFF  # highest code point that `\\uXXXX` can write
 _USER_AGENT: Final = f"ctxflow-otel/{version('ctxflow-otel')}"  # not Python-urllib: CDNs block it
 
 
@@ -205,15 +206,19 @@ def _reason(exc: BaseException) -> str:
     return type(exc).__name__ + (f" (errno {errno})" if isinstance(errno, int) else "")
 
 
+@dataclass(frozen=True, slots=True)
+class _Payload:
+    """A request body and its content type."""
+
+    body: bytes
+    content_type: str
+
+
 def _request(
-    url: str,
-    headers: Mapping[str, str],
-    body: bytes | None,
-    content_type: str,
-    tls: Tls,
-    method: str = "POST",
+    url: str, headers: Mapping[str, str], tls: Tls, payload: _Payload | None
 ) -> tuple[int, bytes, str]:
     """One request without redirects: `(status, body, Location)`. Raises on network errors.
+    A POST with `payload`, or a GET without.
 
     `user:password@` in the URL becomes Basic auth (as the exporter's HTTP client does), unless the
     headers already carry an `Authorization`.
@@ -224,8 +229,8 @@ def _request(
     except ValueError:
         raise urllib.error.URLError("invalid URL") from None  # never the text: it can hold a key
     sent = dict(headers)
-    if body is not None:
-        sent["Content-Type"] = content_type
+    if payload is not None:
+        sent["Content-Type"] = payload.content_type
     if not any(k.lower() == "user-agent" for k in headers):
         sent["User-Agent"] = _USER_AGENT
     if user is not None:
@@ -233,7 +238,12 @@ def _request(
         if not any(k.lower() == "authorization" for k in headers):
             pair = f"{unquote(user)}:{unquote(password or '')}"
             sent["Authorization"] = "Basic " + base64.b64encode(pair.encode()).decode("ascii")
-    request = urllib.request.Request(url, data=body, method=method, headers=sent)
+    request = urllib.request.Request(
+        url,
+        data=None if payload is None else payload.body,
+        method="GET" if payload is None else "POST",
+        headers=sent,
+    )
     handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
     if url.lower().startswith("https:"):
         handlers.append(urllib.request.HTTPSHandler(context=tls.context()))
@@ -272,7 +282,9 @@ def probe(
 ) -> Probe:
     """POST `body` to `url` with `headers`, never following a redirect, within `_DEADLINE_S` in
     total (DNS and a slow server included). The default `text/plain` body is never ingested."""
-    result = _within_deadline(lambda: _request(url, headers, body, content_type, tls or Tls()))
+    result = _within_deadline(
+        lambda: _request(url, headers, tls or Tls(), _Payload(body, content_type))
+    )
     if result is None:
         return Probe(url, None, False, f"no answer within {_DEADLINE_S:.0f} s")
     if isinstance(result, Exception):
@@ -330,7 +342,7 @@ def _shown(value: str) -> str:
     """`value` for the terminal: a character that is not printable (control, zero-width joiner...)
     as `\\uXXXX`, so a name from the core cannot move the cursor or hide text."""
     return "".join(
-        c if c.isprintable() else f"\\u{ord(c):04x}" if ord(c) <= 0xFFFF else f"\\U{ord(c):08x}"
+        c if c.isprintable() else f"\\u{ord(c):04x}" if ord(c) <= _BMP_MAX else f"\\U{ord(c):08x}"
         for c in value
     )
 
@@ -353,16 +365,10 @@ def _ago(moment: str, now: datetime) -> str | None:
     return "just now"
 
 
-def _identity(url: str | None, headers: Mapping[str, str], tls: Tls | None = None) -> Result:
-    """Ask the core which project and environment the key targets (`GET /v1/whoami`).
-
-    Never a FAIL: the key was already accepted by the probe before, so an older core (404) or any
-    other answer only means the line cannot be shown.
-    """
-    if url is None:
-        return Result(Level.WARN, "identity: the endpoint is not .../v1/traces, not asked")
+def _whoami_body(url: str, headers: Mapping[str, str], tls: Tls | None) -> bytes | Result:
+    """The body of a successful `GET` of `url`, or the warning that says why there is none."""
     shown = redact(url)
-    got = _within_deadline(lambda: _request(url, headers, None, "", tls or Tls(), "GET"))
+    got = _within_deadline(lambda: _request(url, headers, tls or Tls(), None))
     if got is None:
         return Result(Level.WARN, f"identity: no answer within {_DEADLINE_S:.0f} s at {shown}")
     if isinstance(got, Exception):
@@ -374,18 +380,31 @@ def _identity(url: str | None, headers: Mapping[str, str], tls: Tls | None = Non
             f"identity: {shown} not found: this core is older, project and environment not shown",
         )
     if status in _REDIRECT:
-        return Result(
-            Level.WARN, f"identity: {_redirect(Probe(url, status, False, location=location))}"
-        )
+        redirect = _redirect(Probe(url, status, False, location=location))
+        return Result(Level.WARN, f"identity: {redirect}")
     if status not in _SUCCESS:
         return Result(Level.WARN, f"identity: {shown} answered HTTP {status}")
+    return body
+
+
+def _identity(url: str | None, headers: Mapping[str, str], tls: Tls | None = None) -> Result:
+    """Ask the core which project and environment the key targets (`GET /v1/whoami`).
+
+    Never a FAIL: the key was already accepted by the probe before, so an older core (404) or any
+    other answer only means the line cannot be shown.
+    """
+    if url is None:
+        return Result(Level.WARN, "identity: the endpoint is not .../v1/traces, not asked")
+    body = _whoami_body(url, headers, tls)
+    if isinstance(body, Result):
+        return body
     try:
         parsed: object = json.loads(body)
     except ValueError:
         parsed = None
     shape = _whoami_fields(parsed)
     if shape is None:
-        return Result(Level.WARN, f"identity: {shown} sent an answer that is not the core's")
+        return Result(Level.WARN, f"identity: {redact(url)} sent an answer that is not the core's")
     project, environment, last = shape
     project, environment = _shown(project), _shown(environment)
     when = "no events yet"
