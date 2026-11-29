@@ -1,10 +1,96 @@
-# ctxflow-edge
+<p align="center">
+  <a href="https://ctxflow.sh">
+    <img src=".github/assets/ctxflow-banner.png" alt="ctxflow.sh" width="720">
+  </a>
+</p>
 
-Everything of ctxflow that runs in the customer's environment: semantic conventions, the OpenTelemetry distribution (Python SDK), the collector and deployment. Licensed under Apache-2.0.
+<h3 align="center">Context observability for AI agents, end to end.</h3>
+
+<p align="center">
+  See what every agent retrieved, what it was given, what it did and whether its context was current,<br>
+  from the source document to the answer. Built on OpenTelemetry.
+</p>
+
+<p align="center">
+  <a href="https://pypi.org/project/ctxflow-otel/"><img src="https://img.shields.io/pypi/v/ctxflow-otel?label=ctxflow-otel&color=27D3E0" alt="PyPI"></a>
+  <a href="https://www.npmjs.com/package/@ctxflow/otel"><img src="https://img.shields.io/npm/v/@ctxflow/otel?label=%40ctxflow%2Fotel&color=27D3E0" alt="npm"></a>
+  <a href="https://packagist.org/packages/ctxflow/otel"><img src="https://img.shields.io/packagist/v/ctxflow/otel?label=ctxflow%2Fotel&color=27D3E0" alt="Packagist"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
+  <a href="https://docs.ctxflow.sh"><img src="https://img.shields.io/badge/docs-docs.ctxflow.sh-27D3E0" alt="Documentation"></a>
+</p>
+
+<p align="center">
+  <a href="https://ctxflow.sh"><b>Website</b></a> ·
+  <a href="https://docs.ctxflow.sh"><b>Documentation</b></a> ·
+  <a href="https://docs.ctxflow.sh/getting-started/quickstart/"><b>Quickstart</b></a> ·
+  <a href="https://docs.ctxflow.sh/reference/changelogs/"><b>Changelog</b></a> ·
+  <a href="https://ctxflow.sh/#waitlist-email"><b>Join the private beta</b></a>
+</p>
+
+---
+
+## What is ctxflow?
+
+ctxflow is an observability product for AI agents that work with retrieved context: RAG, tools and MCP servers. Your agent sends OpenTelemetry traces; ctxflow turns them into conversations and turns, and answers four questions about each turn:
+
+- **Retrieved**: Every retrieval call with its chunks, their scores, their source document and its version.
+- **Given**: The chunks each retrieval delivered to the model in the turn.
+- **Did**: Every tool call, client and server side, with its user, its status and its failures.
+- **Current**: Whether each chunk was still in the index, and whether its source document was still the published version, at the moment of the retrieval.
+
+ctxflow never polls your vector database, buckets or folders: it observes the processes that write and read your index. A figure whose input never arrived is shown as *not measured*, never as a false zero.
+
+## What is in this repository
+
+Everything of ctxflow that runs in your environment. All of it is Apache-2.0.
+
+| Component | What it does |
+|---|---|
+| **[`ctxflow-otel`](packages/otel)** (Python 3.12+) | OpenTelemetry distribution: conversation identity, retrieval identity, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
+| **[`@ctxflow/otel`](packages/otel-js)** (Node.js 22.15+) | The same SDK specification for Node.js and TypeScript. |
+| **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-prism`](packages/otel-prism)** (PHP 8.2+) | The same SDK specification for PHP, plus GenAI spans for Laravel Prism. |
+| **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions and the content-key maps of OpenInference, OTel GenAI and OpenLLMetry, generated from one registry. |
+| **[Collector](collector)** (optional) | An OpenTelemetry Collector distribution built from upstream components. It keeps the API key in one place in your network. |
+
+## Quickstart
+
+Point the SDK at ctxflow (or at your collector) and run your agent. No code changes:
+
+```sh
+# Python
+pip install ctxflow-otel
+OTEL_SERVICE_NAME=my-agent OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 \
+  ctxflow-instrument python agent.py
+
+# Node.js
+npm install @ctxflow/otel
+OTEL_SERVICE_NAME=my-agent OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 \
+  node --import @ctxflow/otel/register agent.js
+```
+
+Or one line in your entrypoint:
+
+```python
+import ctxflow_otel
+
+ctxflow_otel.init()
+```
+
+Then check the setup on the host: `ctxflow-otel check`. The full guide (API key, collector, retrieval, ingestion, PHP) is at **[docs.ctxflow.sh](https://docs.ctxflow.sh/getting-started/quickstart/)**.
+
+**What is sent.** By default the text of prompts, answers, chunks, tool calls and errors is sent to ctxflow as it is, so the app can show what each step saw. If your data must not leave your network, a self-hosted deployment is available on request. See [What is sent](https://docs.ctxflow.sh/data-and-privacy/what-is-sent/).
+
+## Standards, not lock-in
+
+- **OpenTelemetry end to end.** OTLP/HTTP, standard `OTEL_*` variables, no proprietary protocol.
+- **Keep your tracing stack.** Instrumentation that emits OpenInference, OTel GenAI or OpenLLMetry works as it is. The collector exports OTLP, so it can also send the same traces to any other OTLP backend.
+- **No rewrite of your retrieval.** Zero code with the launcher, one line with `init()`, or processors only if you own the `TracerProvider`.
+
+---
 
 ## Start here
 
-Customer? Go to **[docs/quickstart.md](docs/quickstart.md)**. It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector (binary or Docker, compose example included), networking, `ctxflow-otel check`, and troubleshooting. The deployment is the SDK in the agent and in the ingestion, plus an optional collector (third-party instrumentation). Content, ids and hashes leave as they are: ctxflow has no custody (ADR-016); if your data must not leave your network, use self-hosted ctxflow. Coming from a pre-release build with the edge worker: see [Upgrading from pre-release builds](docs/quickstart.md#upgrade-pre-release). The sections below are reference (collector, conventions, SDK); the last one, **Development**, is for contributors.
+Customer? Go to **[docs.ctxflow.sh](https://docs.ctxflow.sh)** and its [quickstart](https://docs.ctxflow.sh/getting-started/quickstart/). It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector (binary or Docker, compose example included), networking, `ctxflow-otel check`, and troubleshooting. The deployment is the SDK in the agent and in the ingestion, plus an optional collector (third-party instrumentation). Content, ids and hashes leave as they are: ctxflow has no custody (ADR-016); if your data must not leave your network, use self-hosted ctxflow. Coming from a pre-release build with the edge worker: see [the FAQ](https://docs.ctxflow.sh/help/faq/#i-run-the-edge-worker-or-the-observers-what-now). The sections below are reference (collector, conventions, SDK); the last one, **Development**, is for contributors.
 
 ## Collector (reference)
 
@@ -53,7 +139,7 @@ Adds identity (from baggage) and the read-side item identity to the OpenTelemetr
 
 ### Quickstart
 
-The step-by-step guide with a copy-paste agent is [docs/quickstart.md](docs/quickstart.md). Summary:
+The step-by-step guide with a copy-paste agent is the [quickstart](https://docs.ctxflow.sh/getting-started/quickstart/). Summary:
 
 ```sh
 pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP (mcp 1.x and 2.x)
@@ -188,13 +274,13 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 The edge worker (`packages/worker/`, `ctxflow-edge-worker`) was removed before 0.2.0 (ADR-013); its code stays in the git history. `tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
 
 ### Build the collector
-`collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Customers do not need this: run the image or the binary as in [docs/quickstart.md](docs/quickstart.md). Building from source requires Go.
+`collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Customers do not need this: run the image or the binary as in [Deploy the collector](https://docs.ctxflow.sh/collector/deploy/). Building from source requires Go.
 
 ```sh
 make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
 make collector-run   # runs the default config (text passes)
 make collector-validate  # validates the default config
-docker build -f collector/Dockerfile -t ghcr.io/oscarrollo/ctxflow-collector:0.2.1 .   # optional, distroless
+docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.2.1 .   # optional, distroless
 ```
 
 ### Compatibility and releases

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to the ctxflow collector distribution (`ghcr.io/oscarrollo/ctxflow-collector`). The distribution version is `dist.version` in `builder-config.yaml` and the image tag; the OpenTelemetry Collector version (OCB) is in the `gomod` lines and in the image label `dev.ctxflow.ocb.version`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+All notable changes to the ctxflow collector distribution (`ghcr.io/ctxflow-sh/ctxflow-collector`). The distribution version is `dist.version` in `builder-config.yaml` and the image tag; the OpenTelemetry Collector version (OCB) is in the `gomod` lines and in the image label `dev.ctxflow.ocb.version`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
@@ -17,6 +17,7 @@ All notable changes to the ctxflow collector distribution (`ghcr.io/oscarrollo/c
 ### Changed
 
 - The `usage` processor skips a LlamaIndex workflow `StopEvent(...)` repr as the answer, with the same rule as the Python SDK. Rebuilt on the same OCB 0.165.0.
+- The image moves to `ghcr.io/ctxflow-sh/ctxflow-collector` (the repository moved to the `ctxflow-sh` organization). The Go module of the processor is now `github.com/ctxflow-sh/ctxflow-edge/collector/processors/usageprocessor`.
 
 ## [0.2.0] - 2026-11-26
 
@@ -26,7 +27,7 @@ First release. Based on OpenTelemetry Collector (OCB) 0.165.0; built from upstre
 
 - **One config (ADR-016).** `config.gateway.yaml` (the image `CMD`, `/etc/ctxflow/config.yaml`): `memory_limiter` → `usage` → `batch` → OTLP/HTTP to the core. Text and chunk ids reach the core as sent; no key is needed. There is no custody config: if your data must not leave your network, run ctxflow self-hosted. The upstream `transform`, `attributes` and `filter` processors are built into the distribution for your own rules.
 - **`usage` processor:** scores per trace how much of the retrieved context the answer used (`lexical-overlap-v1`, same algorithm, threshold and shared conformance vectors as the SDK) and emits the `ctxflow.usage` span, for third-party instrumentation (OpenInference, OTel GenAI, OpenLLMetry). Skips traces that already have a usage span; bounded memory (`max_traces`, `max_bytes`, `max_trace_bytes`, `ttl`); chunk ids leave as stored. `make collector-test` runs the vectors.
-- Image `ghcr.io/oscarrollo/ctxflow-collector`: `linux/amd64` and `linux/arm64`, distroless, non-root, OCI labels `version`, `revision`, `source` and `dev.ctxflow.ocb.version`. The Go build cross-compiles on the builder platform.
+- Image `ghcr.io/ctxflow-sh/ctxflow-collector`: `linux/amd64` and `linux/arm64`, distroless, non-root, OCI labels `version`, `revision`, `source` and `dev.ctxflow.ocb.version`. The Go build cross-compiles on the builder platform.
 - `make collector-run` and `make collector-validate` (default config).
 
 ### Notes
