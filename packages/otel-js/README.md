@@ -1,6 +1,6 @@
 # @ctxflow/otel
 
-ctxflow for Node.js and TypeScript: a thin OpenTelemetry distribution. It reads `CTXFLOW_*`, puts the conversation and the user on every span, declares itself in the resource and exports the spans to ctxflow over OTLP/HTTP protobuf. It does no usage scoring, hashing or masking: text and ids leave as the app wrote them, and the core computes the rest. The behaviour is the one of the [SDK specification](../../docs/sdk-spec.md), the same as the Python SDK `ctxflow-otel`.
+ctxflow for Node.js and TypeScript: a thin OpenTelemetry distribution. It reads `CTXFLOW_*`, puts the conversation and the user on every span, declares itself in the resource and exports the spans to ctxflow over OTLP/HTTP protobuf. It does no hashing or masking: text and ids leave as the app wrote them, and the core computes the rest. The behaviour is the one of the [SDK specification](../../docs/sdk-spec.md), the same as the Python SDK `ctxflow-otel`.
 
 Requires Node.js 22.15 or later (the OpenTelemetry JS 2.x packages need it) and `@opentelemetry/api` 1.10 (a peer dependency). Apache-2.0.
 
@@ -50,7 +50,7 @@ The SDK does not wrap LLM libraries: it installs the OpenTelemetry pipeline, and
 
 ## Settings
 
-The SDK reads `CTXFLOW_*` only to fail at start-up on a typo (`CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD`); it has no scorer. `OTEL_*` variables are read by the OpenTelemetry SDK. The SDK sets `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none` when you did not. See section 2 of the specification.
+The only `CTXFLOW_*` variable the SDK reads is `CTXFLOW_DETERMINISTIC_IDS`. `OTEL_*` variables are read by the OpenTelemetry SDK. The SDK sets `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none` when you did not. See section 2 of the specification.
 
 The resource has `service.name` (`unknown_service` when you set none, as in Python), your `OTEL_RESOURCE_ATTRIBUTES`, `telemetry.sdk.*`, `telemetry.distro.name` (`@ctxflow/otel`), `telemetry.distro.version` and `ctxflow.semconv.version`, and nothing else.
 
