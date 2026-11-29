@@ -341,7 +341,7 @@ The collector health check (`curl localhost:13133`) only says the collector proc
 - **Config:** the `CTXFLOW_*` variables are valid (the same rules as `init()`).
 - **Exporter:** the OTLP/HTTP traces endpoint of the SDK (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, their `_HEADERS` and the TLS files `_CERTIFICATE`, `_CLIENT_CERTIFICATE`, `_CLIENT_KEY`). If it is the core (topology B), the core must accept the key. Another endpoint (your collector, topology A) must accept an empty OTLP request (`2xx`; it forwards nothing). `401`, `403`, a redirect or no answer fail; another status is a warning.
 - **Core (where the collector runs):** with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` set, the core must answer and accept that key.
-- **Identity:** when the core accepted the key (in either check above), `check` asks it which project and environment the key belongs to and when data last arrived there (`GET /v1/whoami`; it ingests nothing). Use it to see that the key is the one you meant (Development or Production) and that your data reaches it. A core without that endpoint gives a `warn:` line, never a failure.
+- **Identity:** when the core accepted the key (in either check above), `check` asks it which project and environment the key belongs to and when data last arrived there (`GET /v1/whoami`; it ingests nothing). Use it to see that the key is the one you meant (Development or Production) and that your data reaches it. A key of a Development or Staging environment adds a `warn:` line (the data sent with it shows only there; create a key in the project's Production environment for production data). A core without that endpoint gives a `warn:` line, never a failure.
 
 ```sh
 # topology B, on the agent host
@@ -349,6 +349,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=https://core.example.com OTEL_EXPORTER_OTLP_HEADERS=
 # ok: config: ok
 # ok: exporter sends to the ctxflow core at https://core.example.com/v1/traces, key accepted
 # ok: identity: key targets project "Support Bot", environment "Development", last event 3 min ago
+# warn: identity: key targets environment "Development" (development), not production: data sent with this key shows only there. For production data, create a key in the project's Production environment.
 
 # topology A: the collector's settings
 CTXFLOW_CORE_ENDPOINT=https://core.example.com CTXFLOW_API_KEY=API_KEY ctxflow-otel check
