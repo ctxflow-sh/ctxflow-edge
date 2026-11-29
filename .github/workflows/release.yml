@@ -1,7 +1,8 @@
 name: Release
 
 # Runs when the maintainer pushes a tag `vX.Y.Z` on main: checks the versions, pushes the collector
-# image to GHCR, then publishes the wheels and sdists to PyPI with trusted publishing (OIDC, no token).
+# image to GHCR, then publishes the wheels and sdists to PyPI and the JS tarballs to npm with trusted
+# publishing (OIDC, no token; npm adds provenance, which needs the repository to be public).
 # Setup on pypi.org and GitHub, and what to do when a job fails: docs/release-checklist.md.
 on:
   push:
@@ -34,7 +35,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           python3 - <<'PY'
-          import os, re, sys, tomllib
+          import json, os, re, sys, tomllib
 
           tag = os.environ["TAG"]
           m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag)
@@ -47,25 +48,44 @@ jobs:
               with open(path, "rb") as f:
                   return tomllib.load(f)["project"]["version"]
 
+          def package_json(path: str) -> dict:
+              with open(path) as f:
+                  return json.load(f)
+
           with open("collector/builder-config.yaml") as f:
               dist = re.search(r"^  version:\s*(\S+)", f.read(), re.M)
+          with open("packages/semconv/generated/ts/semconv.ts") as f:
+              ts = re.search(r'^export const SEMCONV_VERSION = "([^"]+)";', f.read(), re.M)
+          otel_js = package_json("packages/otel-js/package.json")
           found = {
               "packages/semconv": project_version("packages/semconv/pyproject.toml"),
               "collector (dist.version)": dist[1] if dist else "missing",
+              "SEMCONV_VERSION (generated/ts)": ts[1] if ts else "missing",
+              "packages/semconv-js": package_json("packages/semconv-js/package.json")["version"],
+              # @ctxflow/otel pins @ctxflow/semconv exactly: the pin is the semconv of this release.
+              "packages/otel-js (@ctxflow/semconv)": otel_js["dependencies"]["@ctxflow/semconv"],
           }
           bad = {k: v for k, v in found.items() if v != version}
-          # ctxflow-otel only needs the same MAJOR.MINOR: it can be ahead in the patch (0.2.1 with the 0.2.0 tag).
-          otel = project_version("packages/otel/pyproject.toml")
-          if not otel.startswith(minor + "."):
-              bad["packages/otel"] = otel
-          for k, v in {**found, "packages/otel": otel}.items():
+          # The SDKs only need the same MAJOR.MINOR: they can be ahead in the patch (0.2.1 with the 0.2.0 tag).
+          sdks = {
+              "packages/otel": project_version("packages/otel/pyproject.toml"),
+              "packages/otel-js": otel_js["version"],
+          }
+          bad.update({k: v for k, v in sdks.items() if not v.startswith(minor + ".")})
+          for k, v in {**found, **sdks}.items():
               print(f"{k}: {v}" + ("  <-- mismatch" if k in bad else ""))
           if bad:
               sys.exit(f"tag {tag} does not match: {', '.join(bad)}")
           # The release date is filled in the tagged commit (docs/release-checklist.md).
           undated = [
               p
-              for p in ("packages/semconv/CHANGELOG.md", "packages/otel/CHANGELOG.md", "collector/CHANGELOG.md")
+              for p in (
+                  "packages/semconv/CHANGELOG.md",
+                  "packages/otel/CHANGELOG.md",
+                  "collector/CHANGELOG.md",
+                  "packages/semconv-js/CHANGELOG.md",
+                  "packages/otel-js/CHANGELOG.md",
+              )
               if "YYYY-MM-DD" in open(p).read()
           ]
           if undated:
@@ -88,6 +108,25 @@ jobs:
         with:
           name: dist
           path: dist/*
+          if-no-files-found: error
+
+  npm-pack:
+    name: Build the npm tarballs
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      # @ctxflow/semconv first: the build of @ctxflow/otel imports its dist.
+      - run: make pack-js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm
+          path: dist/*.tgz
           if-no-files-found: error
 
   images:
@@ -185,3 +224,42 @@ jobs:
         with:
           packages-dir: upload
           skip-existing: true
+
+  # One job for both packages: npm has no pending publisher, and each package has its own trusted
+  # publisher (this workflow, environment `npm`). It publishes the tarballs that npm-pack built.
+  npm:
+    name: Publish @ctxflow/semconv and @ctxflow/otel to npm (trusted publishing)
+    needs: [verify, npm-pack, images]
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@ctxflow/otel
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - name: npm 11.5.1+ (trusted publishing)
+        run: |
+          v=$(npm --version)
+          [ "$(printf '%s\n' 11.5.1 "$v" | sort -V | head -1)" = 11.5.1 ] \
+            || { echo "::error::npm $v is older than 11.5.1: trusted publishing needs 11.5.1+"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm
+          path: npm
+      # @ctxflow/semconv first: @ctxflow/otel depends on it. A re-run skips the versions already on npm.
+      # --provenance fails the publish instead of shipping without it (provenance needs a public repository).
+      - name: Publish
+        run: |
+          for name in semconv otel; do
+            tgz=$(ls ./npm/ctxflow-$name-*.tgz)  # ./ : without it npm reads npm/x.tgz as a GitHub repo
+            spec=$(tar -xOf "$tgz" package/package.json | node -p 'const p = JSON.parse(require("fs").readFileSync(0)); `${p.name}@${p.version}`')
+            if [ "$(npm view "$spec" version 2>/dev/null)" != "" ]; then
+              echo "$spec is already on npm: skipped"
+              continue
+            fi
+            npm publish "$tgz" --provenance --access public
+          done

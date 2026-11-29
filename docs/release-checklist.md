@@ -1,6 +1,6 @@
 # Release checklist
 
-For the maintainer. Agents prepare a release on a branch; **you** merge and push the tag. `.github/workflows/release.yml` runs on the tag: it checks the versions, pushes the collector image to GHCR and publishes the packages to PyPI with trusted publishing (no token). Example values are for `v0.2.0`; replace them for the next release. The commands are POSIX shell: run them in `bash` (not fish).
+For the maintainer. Agents prepare a release on a branch; **you** merge and push the tag. `.github/workflows/release.yml` runs on the tag: it checks the versions, pushes the collector image to GHCR and publishes the packages to PyPI and npm with trusted publishing (no token). Example values are for `v0.2.0`; replace them for the next release. npm starts with `v0.2.2`: its steps use that version. The commands are POSIX shell: run them in `bash` (not fish).
 
 What one release publishes:
 
@@ -9,8 +9,9 @@ What one release publishes:
 | `ctxflow-semconv` 0.2.0 (wheel + sdist) | PyPI | the workflow (`pypi-semconv` job, environment `pypi`), from the artifact `dist` |
 | `ctxflow-otel` 0.2.0 (wheel + sdist), requires `ctxflow-semconv>=0.2,<0.3` | PyPI | the workflow (`pypi-otel` job, environment `pypi-otel`), same artifact, after `pypi-semconv` |
 | `ghcr.io/ctxflow-sh/ctxflow-collector`, tags `0.2.0` and `0.2`, `linux/amd64` + `linux/arm64` | GHCR | the workflow (`images` job) |
+| `@ctxflow/semconv` and `@ctxflow/otel` (from `v0.2.2`), with provenance | npm | the workflow (`npm` job, environment `npm`), from the artifact `npm` (job `npm-pack`), after `images` |
 
-Job order: `verify` > `dist` and `images` (in parallel) > `pypi-semconv` > `pypi-otel`. PyPI is last, so a failed image never leaves the packages released alone. There is no `latest` image tag and no GitHub Release.
+Job order: `verify` > `dist`, `npm-pack` and `images` (in parallel) > `pypi-semconv` > `pypi-otel`, and `npm` (in parallel with PyPI). The registries are last, so a failed image never leaves the packages released alone. There is no `latest` image tag and no GitHub Release.
 
 ## 0. One-time setup (before the first release)
 
@@ -42,7 +43,30 @@ Repository `ctxflow-edge` > Settings > Environments > **New environment**, twice
 - **Required reviewers** (optional, recommended for the first release): add yourself. Each publish job then waits on the run page ("Review deployments" > Approve) until you approve: first `pypi` (ctxflow-semconv), then `pypi-otel` (ctxflow-otel). You can check the image before the first approval.
 - No secrets in the environments: trusted publishing needs none.
 
-### 0.3 GitHub Actions and GHCR
+### 0.3 npm: the packages, their trusted publishers and the environment `npm`
+
+npm has no pending publisher: a trusted publisher can only be added to a package that exists. And a new trusted publisher that has not published within **48 hours** expires (delete it and add a new one). So the first time:
+
+1. **The repository `ctxflow-edge` is public.** npm makes provenance only from a public repository, and the `npm` job publishes with `--provenance`: from a private repository the publish fails.
+2. **GitHub environment `npm`**: as in 0.2 (Tag rule `v*`, optional required reviewer, no secrets).
+3. **Create the two packages with a placeholder `0.0.0`**, by hand, from an account in the org `ctxflow` with 2FA. Nothing of the real package is in it:
+
+   ```sh
+   npm login
+   for name in semconv otel; do
+     d=$(mktemp -d) && cd "$d"
+     printf '{"name":"@ctxflow/%s","version":"0.0.0","description":"Placeholder; install 0.2.2 or later.","license":"Apache-2.0","repository":{"type":"git","url":"git+https://github.com/ctxflow-sh/ctxflow-edge.git"}}\n' "$name" > package.json
+     npm publish --access public --tag placeholder
+     cd - && rm -rf "$d"
+   done
+   ```
+
+4. **Trusted publisher, less than 48 hours before you push the tag** (section 3). On npmjs.com, for each of `@ctxflow/semconv` and `@ctxflow/otel`: Settings > Trusted Publisher > **GitHub Actions**: Organization or user `ctxflow-sh`, Repository `ctxflow-edge`, Workflow filename `release.yml`, Environment name `npm`. Under **Allowed actions**, enable **`npm publish`** (a new trusted publisher allows only `npm stage publish`, and the job runs `npm publish`). The fields are case-sensitive and npm does not check them when you save: a mistake shows at publish time as `ENEEDAUTH`. With npm 11.15+ the same is `npm trust github @ctxflow/semconv --file release.yml --repo ctxflow-sh/ctxflow-edge --env npm --allow-publish`.
+5. **After the first release** (section 6): for each package, Settings > Publishing access > **Require two-factor authentication and disallow tokens**. The trusted publisher keeps working; nobody can publish with a token. Remove the placeholder: `npm unpublish @ctxflow/semconv@0.0.0` and `npm unpublish @ctxflow/otel@0.0.0` (npm accepts it within 72 hours of its publish; later, `npm deprecate ... "placeholder"`).
+
+From the second release on, nothing: the trusted publishers are validated and do not expire.
+
+### 0.4 GitHub Actions and GHCR
 
 - [ ] Settings > Actions > General: actions are allowed, and "Workflow permissions" does not block the `GITHUB_TOKEN` (the jobs ask for `packages: write` and `id-token: write` themselves).
 - [ ] **GHCR visibility** is set after the first image push (section 4): a new package is private, and customers then need a login to pull.
@@ -87,7 +111,7 @@ Releases are tagged on **`main`**. Work lands on `integration/f1` through pull r
 
 - [ ] **Core and semconv.** Since ADR-015 the core ignores `ctxflow.*` keys it does not know (it counts them on Data received), so the SDK can be released before the core syncs the 0.2.0 semconv. This is **not blocking**; the sync is a post-release step (section 6).
 - [ ] **docs.ctxflow.sh resolves.** The PyPI pages link to `https://ctxflow.sh`, `https://docs.ctxflow.sh` and `https://docs.ctxflow.sh/reference/changelogs/`, and PyPI metadata cannot change after the upload: `curl -sI https://docs.ctxflow.sh/reference/changelogs/` answers 200.
-- [ ] Section 0 is done (two pending publishers, environments `pypi` and `pypi-otel`).
+- [ ] Section 0 is done (two pending publishers, environments `pypi`, `pypi-otel` and `npm`; for npm: repository public, packages created, trusted publishers added less than 48 hours ago with `npm publish` allowed).
 
 ## 3. Tag
 
@@ -109,10 +133,12 @@ gh run watch <run-id> --exit-status
 
 - [ ] `verify` (seconds): the tagged commit is on `origin/main`; the tag is `vMAJOR.MINOR.PATCH` and equals the `ctxflow-semconv` version and `dist.version` of the collector; `ctxflow-otel` has the same MAJOR.MINOR; no CHANGELOG has `YYYY-MM-DD`.
 - [ ] `dist` (about 1 min): artifact `dist` with 4 files.
+- [ ] `npm-pack` (about 1 min): artifact `npm` with `ctxflow-semconv-0.2.2.tgz` and `ctxflow-otel-0.2.2.tgz`.
 - [ ] `Push ctxflow-collector to GHCR` (amd64 + arm64, about 10-30 min). GHCR shows tags `0.2.0` and `0.2`.
 - [ ] **First release only: make the image public now.** Profile > Packages > `ctxflow-collector` > Package settings > Danger Zone > Change visibility > **Public**. Under "Manage Actions access" the repository `ctxflow-edge` must have the **Write** role (the first workflow push adds it; without it later pushes fail with `denied`). The package stays linked to the private repository (OCI label `source`); only you see that link. With required reviewers, do this before you approve the first publish job.
 - [ ] `Publish ctxflow-semconv to PyPI`: with a required reviewer, approve it ("Review deployments" > `pypi` > Approve). https://pypi.org/project/ctxflow-semconv/0.2.0/ exists.
 - [ ] `Publish ctxflow-otel to PyPI` (starts after the semconv job): approve it (`pypi-otel`). https://pypi.org/project/ctxflow-otel/0.2.0/ exists.
+- [ ] `Publish @ctxflow/semconv and @ctxflow/otel to npm`: approve it (`npm`). https://www.npmjs.com/package/@ctxflow/otel/v/0.2.2 exists and shows the provenance badge ("Built and signed on GitHub Actions").
 
 ## 5. If a step fails
 
@@ -128,6 +154,9 @@ gh run watch <run-id> --exit-status
 | `pypi-otel` failed, `pypi-semconv` green | `ctxflow-semconv` 0.2.0 is on PyPI, `ctxflow-otel` not | Harmless for users (nothing depends on semconv alone). Fix the cause, "Re-run failed jobs" (semconv is skipped as already there) |
 | A publish job failed halfway | Some files of that project are on PyPI, others not | "Re-run failed jobs": `skip-existing` skips the files already there |
 | A publish job keeps failing | Trusted publishing does not work | Fallback by hand with a token (below) |
+| `npm`: `ENEEDAUTH` or `404 Not Found - PUT` | The trusted publisher of that package is missing, expired (48 hours), has other fields than section 0.3, or does not allow `npm publish` | Fix it on npmjs.com (a new one if it expired), then "Re-run failed jobs". That job published nothing for that package |
+| `npm`: provenance error (private repository) | The repository is not public | Make it public (section 0.3), re-run |
+| `npm`: `@ctxflow/semconv` published, `@ctxflow/otel` failed | Half of the npm release is out | Fix the cause, "Re-run failed jobs": the job skips the versions already on npm |
 
 Fallback upload by hand, from the artifact the workflow built (needs a PyPI API token, scope "Entire account" for a project that does not exist yet; keep it only in your shell):
 
@@ -158,6 +187,17 @@ docker inspect ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0 --format '{{json .Conf
 ```
 
 - [ ] The PyPI pages (`https://pypi.org/project/ctxflow-otel/`, `.../ctxflow-semconv/`) render the README, show Apache-2.0 and the three links.
+- [ ] npm, in a clean project (from the registry, no workspace):
+
+  ```sh
+  D=$(mktemp -d) && cd "$D" && npm init -y >/dev/null
+  npm i @ctxflow/otel@0.2.2 @opentelemetry/api@~1.10.0
+  npm ls @ctxflow/otel @ctxflow/semconv                 # 0.2.2 and 0.2.2
+  npm audit signatures                                  # verified registry signatures and attestations
+  OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 node --input-type=module -e "import { init, shutdown } from '@ctxflow/otel'; init(); await shutdown(); console.log('ok')"
+  ```
+
+- [ ] Section 0.3, step 5 (tokens disallowed, placeholder removed).
 - [ ] Run the [quickstart](https://docs.ctxflow.sh/getting-started/quickstart/) and [Deploy the collector](https://docs.ctxflow.sh/collector/deploy/) as a new user would, with the published package and image.
 - [ ] **Docs site**: on the page *Release status* (`getting-started/release-status.md` of the site), replace `[COLLECTOR IMAGE]` with `ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0` and check the versions in the table; deploy the site; `https://docs.ctxflow.sh/getting-started/release-status/` and `https://docs.ctxflow.sh/reference/changelogs/` answer 200.
 - [ ] **Core**: `pnpm semconv:sync v0.2.0` in `ctxflow-core` and deploy (not blocking, ADR-015); tag the core if it has its own release.
@@ -173,5 +213,6 @@ docker inspect ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0 --format '{{json .Conf
 
   Fix on `main`, tag again.
 - **PyPI**: a version cannot be replaced or uploaded again, even after a delete. Prefer **yank** over delete: PyPI > project > Manage > Releases > `0.2.0` > Options > Yank, with a reason. A yanked version stays installable when pinned exactly (`==0.2.0`) and is skipped otherwise. Fix with a patch release (`0.2.1`: bump every version `verify` checks, tag `v0.2.1`). Yank `ctxflow-otel` first if only it is broken; yank `ctxflow-semconv` too only if it is broken itself.
+- **npm**: a version cannot be published again, even after `npm unpublish`. Within 72 hours and without dependents, `npm unpublish @ctxflow/otel@0.2.2` removes it; otherwise `npm deprecate @ctxflow/otel@0.2.2 "<reason>"`. Fix with a patch release, as for PyPI.
 - **GHCR**: do not move `0.2.0`; customers pin it. Push a fixed `v0.2.1` (the `0.2` tag then moves to it). Delete a broken version only if it must not be pulled: Package settings > the version > Delete (or `gh api -X DELETE /user/packages/container/ctxflow-collector/versions/<id>`).
 - **Wrong content after the image was pushed**: do not reuse `v0.2.0`. Fix on `main`, release `v0.2.1`.

@@ -11,6 +11,11 @@
   ],
   "license": "Apache-2.0",
   "homepage": "https://ctxflow.sh",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ctxflow-sh/ctxflow-edge.git",
+    "directory": "packages/otel-js"
+  },
   "type": "module",
   "sideEffects": [
     "./dist/register.js"
@@ -56,5 +61,8 @@
   },
   "peerDependencies": {
     "@opentelemetry/api": ">=1.10.0 <1.11.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
