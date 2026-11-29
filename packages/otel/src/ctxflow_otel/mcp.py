@@ -9,19 +9,23 @@ as long as the propagators include `baggage` (the OpenTelemetry default).
   parent, so handlers see the trace and not the baggage. For 2.x this module adds a server
   middleware that attaches the incoming baggage, and does not apply the openinference
   instrumentation (it would inject a second time).
+- MCP 2.x tool spans carry no arguments or result. The server span of `tools/call` is the
+  `execute_tool` span the core reads as the tool call, so a second server middleware, inside the
+  one that makes that span, records them on it (`gen_ai.tool.call.arguments` and `.result`).
 """
 
 from __future__ import annotations
 
 import functools
+import json
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from opentelemetry import baggage, context, propagate
+from opentelemetry import baggage, context, propagate, trace
 from opentelemetry.context import Context
 from opentelemetry.instrumentation.dependencies import DependencyConflictError
 
@@ -33,6 +37,11 @@ __all__ = ["child_env", "instrument_mcp", "native_propagation"]
 _log = logging.getLogger(__name__)
 _PREFIXES: Final = ("OTEL_", "CTXFLOW_")
 _patched = {"server": False, "warned": False}
+# Content keys of the OTel GenAI conventions (not generated constants: the registry lists them only
+# as dialect patterns). The core stores them as the tool call's input and output text.
+_TOOL_ARGUMENTS: Final = "gen_ai.tool.call.arguments"
+_TOOL_RESULT: Final = "gen_ai.tool.call.result"
+_OTEL_MIDDLEWARE: Final = "OpenTelemetryMiddleware"  # the MCP server's span middleware (2.x)
 
 
 def native_propagation() -> bool:
@@ -67,8 +76,61 @@ class _BaggageMiddleware:
             context.detach(token)
 
 
+def _json(value: object) -> str:
+    """Compact JSON of `value`; what JSON cannot encode is written with `str`."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+def _result_text(result: object) -> str | None:
+    """Text of a `tools/call` result: its text blocks joined by a newline, else its JSON.
+
+    `result` is what the handler chain returns: the wire dict, or a model of it.
+    """
+    from pydantic import BaseModel  # noqa: PLC0415  # a dependency of mcp, not of this package
+
+    if isinstance(result, BaseModel):
+        result = result.model_dump(mode="json", by_alias=True, exclude_none=True)
+    if not isinstance(result, Mapping):
+        return None
+    blocks = result.get("content")
+    if isinstance(blocks, list) and blocks:
+        texts = [
+            b.get("text") for b in blocks if isinstance(b, Mapping) and b.get("type") == "text"
+        ]
+        if len(texts) == len(blocks) and all(isinstance(t, str) for t in texts):
+            return "\n".join(str(t) for t in texts)
+    return _json(result)
+
+
+class _ToolIOMiddleware:
+    """MCP 2.x server middleware: record the arguments and result of `tools/call` on the span.
+
+    It must run inside the MCP span middleware, so that the current span is the `execute_tool`
+    span. The text leaves as the tool got and returned it (ADR-016); the core stores it or not
+    according to the project's text setting and caps its size.
+    """
+
+    async def __call__(
+        self, ctx: ServerRequestContext[object, object], call_next: CallNext
+    ) -> HandlerResult:
+        span = trace.get_current_span()
+        if ctx.method != "tools/call" or not span.is_recording():
+            return await call_next(ctx)
+        arguments = (ctx.params or {}).get("arguments")
+        if arguments is not None:
+            span.set_attribute(_TOOL_ARGUMENTS, _json(arguments))
+        result = await call_next(ctx)
+        text = _result_text(result)
+        if text is not None:
+            span.set_attribute(_TOOL_RESULT, text)
+        return result
+
+
 def _install_baggage_middleware() -> None:
-    """Add `_BaggageMiddleware` first (outermost) to the server of each MCP 2.x connection."""
+    """Add the middleware to the server of each MCP 2.x connection.
+
+    The baggage one goes first (outermost), the tool I/O one just inside the MCP span middleware.
+    """
     from mcp.server.runner import ServerRunner  # noqa: PLC0415  # lazy: loads the server modules
 
     if _patched["server"]:
@@ -86,6 +148,14 @@ def _install_baggage_middleware() -> None:
                 return
             if not any(isinstance(m, _BaggageMiddleware) for m in middleware):
                 middleware.insert(0, _BaggageMiddleware())
+            if not any(isinstance(m, _ToolIOMiddleware) for m in middleware):
+                # Right after the MCP span middleware (inside it); without it there is no span.
+                at = next(
+                    (i for i, m in enumerate(middleware) if type(m).__name__ == _OTEL_MIDDLEWARE),
+                    None,
+                )
+                if at is not None:
+                    middleware.insert(at + 1, _ToolIOMiddleware())
 
         return wrapper
 
