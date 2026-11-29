@@ -319,15 +319,20 @@ def _whoami_url(traces_url: str) -> str | None:
     except ValueError:
         return None
     suffix = "/" + _TRACES_PATH
-    if not parts.path.endswith(suffix):
+    trimmed = parts.path.rstrip("/")
+    if not trimmed.endswith(suffix):
         return None
-    path = parts.path.removesuffix(_TRACES_PATH) + _WHOAMI_PATH
+    path = trimmed.removesuffix(_TRACES_PATH) + _WHOAMI_PATH
     return urllib.parse.urlunsplit(parts._replace(path=path, query="", fragment=""))
 
 
-def _text(value: object) -> str | None:
-    """`value` as a printable string, or None: a name from the core goes to the terminal."""
-    return value if isinstance(value, str) and value.isprintable() else None
+def _shown(value: str) -> str:
+    """`value` for the terminal: a character that is not printable (control, zero-width joiner...)
+    as `\\uXXXX`, so a name from the core cannot move the cursor or hide text."""
+    return "".join(
+        c if c.isprintable() else f"\\u{ord(c):04x}" if ord(c) <= 0xFFFF else f"\\U{ord(c):08x}"
+        for c in value
+    )
 
 
 def _ago(moment: str, now: datetime) -> str | None:
@@ -343,7 +348,8 @@ def _ago(moment: str, now: datetime) -> str | None:
     for unit, size in (("day", 86400), ("hour", 3600), ("min", 60)):
         if seconds >= size:
             count = seconds // size
-            return f"{count} {unit}{'s' if unit == 'day' and count != 1 else ''} ago"
+            plural = "s" if unit != "min" and count != 1 else ""
+            return f"{count} {unit}{plural} ago"
     return "just now"
 
 
@@ -381,10 +387,11 @@ def _identity(url: str | None, headers: Mapping[str, str], tls: Tls | None = Non
     if shape is None:
         return Result(Level.WARN, f"identity: {shown} sent an answer that is not the core's")
     project, environment, last = shape
+    project, environment = _shown(project), _shown(environment)
     when = "no events yet"
     if last is not None:
         ago = _ago(last, datetime.now(UTC))
-        when = f"last event {ago}" if ago else f"last event at {last}"
+        when = f"last event {ago}" if ago else f"last event at {_shown(last)}"
     return Result(
         Level.OK, f'identity: key targets project "{project}", environment "{environment}", {when}'
     )
@@ -398,11 +405,13 @@ def _whoami_fields(parsed: object) -> tuple[str, str, str | None] | None:
     project, environment = parsed.get("project"), parsed.get("environment")
     if not isinstance(project, dict) or not isinstance(environment, dict):
         return None
-    names = (_text(project.get("name")), _text(environment.get("name")))
+    project_name, environment_name = project.get("name"), environment.get("name")
     last = parsed.get("lastEventAt")
-    if names[0] is None or names[1] is None or not (last is None or isinstance(last, str)):
+    if not isinstance(project_name, str) or not isinstance(environment_name, str):
         return None
-    return names[0], names[1], _text(last) if last is not None else None
+    if not (last is None or isinstance(last, str)):
+        return None
+    return project_name, environment_name, last
 
 
 def _exporter(env: Mapping[str, str], url: str, headers: Mapping[str, str]) -> list[Result]:
