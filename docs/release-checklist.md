@@ -64,17 +64,18 @@ Releases are tagged on **`main`**. Work lands on `integration/f1` through pull r
   grep -n '^ARG VERSION' collector/Dockerfile                                       # 0.2.0 (default only; the workflow passes the tag)
   ```
 
-- [ ] **CHANGELOG dates.** The three CHANGELOGs carry `## [0.2.0] - YYYY-MM-DD`. Put the release date in the last commit before the tag (on the release pull request branch, or as a commit on `main`):
+- [ ] **CHANGELOG dates.** Every CHANGELOG of the release carries `## [0.2.0] - YYYY-MM-DD` (from 0.2.1 on, also the JS and PHP packages: six files). Put the release date in the last commit before the tag (on the release pull request branch, or as a commit on `main`):
 
   ```sh
   DATE=$(date +%F)
   sed -i "s/^## \[0.2.0\] - YYYY-MM-DD$/## [0.2.0] - $DATE/" \
-    packages/semconv/CHANGELOG.md packages/otel/CHANGELOG.md collector/CHANGELOG.md
-  grep -n '^## \[0.2.0\]' packages/*/CHANGELOG.md collector/CHANGELOG.md   # three lines with $DATE
+    packages/*/CHANGELOG.md collector/CHANGELOG.md
+  grep -n '^## \[0.2.0\]' packages/*/CHANGELOG.md collector/CHANGELOG.md   # one line with $DATE per CHANGELOG
+  grep -rn 'YYYY-MM-DD' packages/*/CHANGELOG.md collector/CHANGELOG.md     # nothing
   git commit -am "CHANGELOGs: 0.2.0 released $DATE"
   ```
 
-  The sdists ship the CHANGELOG as it is in the tagged commit, so do this before the tag. `verify` fails while any of the three still has `YYYY-MM-DD`.
+  The sdists ship the CHANGELOG as it is in the tagged commit, so do this before the tag. `verify` fails while the semconv, otel or collector CHANGELOG still has `YYYY-MM-DD`; it does not check the JS and PHP ones, so the last `grep` does.
 - [ ] Local gates on the commit you will tag (clean checkout):
 
   ```sh
