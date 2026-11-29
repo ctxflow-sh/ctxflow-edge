@@ -8,7 +8,7 @@ What one release publishes:
 |---|---|---|
 | `ctxflow-semconv` 0.2.0 (wheel + sdist) | PyPI | the workflow (`pypi-semconv` job, environment `pypi`), from the artifact `dist` |
 | `ctxflow-otel` 0.2.0 (wheel + sdist), requires `ctxflow-semconv>=0.2,<0.3` | PyPI | the workflow (`pypi-otel` job, environment `pypi-otel`), same artifact, after `pypi-semconv` |
-| `ghcr.io/oscarrollo/ctxflow-collector`, tags `0.2.0` and `0.2`, `linux/amd64` + `linux/arm64` | GHCR | the workflow (`images` job) |
+| `ghcr.io/ctxflow-sh/ctxflow-collector`, tags `0.2.0` and `0.2`, `linux/amd64` + `linux/arm64` | GHCR | the workflow (`images` job) |
 
 Job order: `verify` > `dist` and `images` (in parallel) > `pypi-semconv` > `pypi-otel`. PyPI is last, so a failed image never leaves the packages released alone. There is no `latest` image tag and no GitHub Release.
 
@@ -24,7 +24,7 @@ The projects do not exist on PyPI yet. A *pending publisher* lets this workflow 
    | Field | First publisher | Second publisher |
    |---|---|---|
    | PyPI Project Name | `ctxflow-semconv` | `ctxflow-otel` |
-   | Owner | `OscarRoLlo` | `OscarRoLlo` |
+   | Owner | `ctxflow-sh` | `ctxflow-sh` |
    | Repository name | `ctxflow-edge` | `ctxflow-edge` |
    | Workflow name | `release.yml` | `release.yml` |
    | Environment name | `pypi` | `pypi-otel` |
@@ -151,15 +151,15 @@ $V/bin/ctxflow-otel check --help
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 $V/bin/python -c "import ctxflow_otel; ctxflow_otel.init().shutdown(); print('ok')"
 
 docker logout ghcr.io                               # pull as a customer: anonymously
-docker pull ghcr.io/oscarrollo/ctxflow-collector:0.2.0
-docker run --rm ghcr.io/oscarrollo/ctxflow-collector:0.2.0 --version          # ... version 0.2.0
-docker buildx imagetools inspect ghcr.io/oscarrollo/ctxflow-collector:0.2.0   # linux/amd64 and linux/arm64
-docker inspect ghcr.io/oscarrollo/ctxflow-collector:0.2.0 --format '{{json .Config.Labels}}'
+docker pull ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0
+docker run --rm ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0 --version          # ... version 0.2.0
+docker buildx imagetools inspect ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0   # linux/amd64 and linux/arm64
+docker inspect ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0 --format '{{json .Config.Labels}}'
 ```
 
 - [ ] The PyPI pages (`https://pypi.org/project/ctxflow-otel/`, `.../ctxflow-semconv/`) render the README, show Apache-2.0 and the three links.
-- [ ] Run the quickstart (`docs/quickstart.md`, sections 2, 3 and 4A) as a new user would, with the published package and image.
-- [ ] **Docs site**: on the page *Release status* (`getting-started/release-status.md` of the site), replace `[COLLECTOR IMAGE]` with `ghcr.io/oscarrollo/ctxflow-collector:0.2.0` and check the versions in the table; deploy the site; `https://docs.ctxflow.sh/getting-started/release-status/` and `https://docs.ctxflow.sh/reference/changelogs/` answer 200.
+- [ ] Run the [quickstart](https://docs.ctxflow.sh/getting-started/quickstart/) and [Deploy the collector](https://docs.ctxflow.sh/collector/deploy/) as a new user would, with the published package and image.
+- [ ] **Docs site**: on the page *Release status* (`getting-started/release-status.md` of the site), replace `[COLLECTOR IMAGE]` with `ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0` and check the versions in the table; deploy the site; `https://docs.ctxflow.sh/getting-started/release-status/` and `https://docs.ctxflow.sh/reference/changelogs/` answer 200.
 - [ ] **Core**: `pnpm semconv:sync v0.2.0` in `ctxflow-core` and deploy (not blocking, ADR-015); tag the core if it has its own release.
 - [ ] Docs repo: `docs/changelog.md` and the roadmap (M13 T5 done).
 

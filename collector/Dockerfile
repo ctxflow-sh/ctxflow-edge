@@ -20,9 +20,9 @@ RUN GOBIN=/usr/local/bin go install github.com/google/go-licenses/v2@v${GO_LICEN
 RUN cd build \
     && export GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     && go-licenses check ./... --disallowed_types=forbidden,restricted,unknown \
-         --ignore go.opentelemetry.io/collector/cmd/builder --ignore github.com/OscarRoLlo/ctxflow-edge \
+         --ignore go.opentelemetry.io/collector/cmd/builder --ignore github.com/ctxflow-sh/ctxflow-edge \
     && go-licenses save ./... --save_path=/licenses \
-         --ignore go.opentelemetry.io/collector/cmd/builder --ignore github.com/OscarRoLlo/ctxflow-edge
+         --ignore go.opentelemetry.io/collector/cmd/builder --ignore github.com/ctxflow-sh/ctxflow-edge
 
 FROM gcr.io/distroless/static-debian12:nonroot
 # OCI labels. VERSION and REVISION come from the release workflow (docker/metadata-action overrides them too).
@@ -32,7 +32,7 @@ ARG REVISION=unknown
 LABEL org.opencontainers.image.title="ctxflow-collector" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
-      org.opencontainers.image.source="https://github.com/OscarRoLlo/ctxflow-edge" \
+      org.opencontainers.image.source="https://github.com/ctxflow-sh/ctxflow-edge" \
       org.opencontainers.image.licenses="Apache-2.0" \
       dev.ctxflow.ocb.version="${OCB_VERSION}"
 COPY --from=build /src/build/ctxflow-collector /ctxflow-collector
