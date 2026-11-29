@@ -186,6 +186,7 @@ func (p *usageProcessor) record(td ptrace.Traces) {
 					Name:         s.Name(),
 					RemoteParent: s.Flags()&parentIsRemoteMask != 0,
 					Attrs:        attrsFromMap(s.Attributes()),
+					Scope:        ss.Scope().Name(),
 				})
 				if res == nil {
 					c := pcommon.NewResource()

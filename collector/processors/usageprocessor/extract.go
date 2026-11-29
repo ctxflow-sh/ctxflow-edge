@@ -85,6 +85,7 @@ type RawSpan struct {
 	Name         string
 	RemoteParent bool
 	Attrs        Attrs
+	Scope        string
 }
 
 // Doc is a retrieved item: id and text ("" when the span carried none).
@@ -108,7 +109,7 @@ type SpanRecord struct {
 	EndNS            uint64
 	RemoteParent     bool
 	IsAgent          bool
-	IsChain          bool
+	WorkflowRepr     bool
 	IsRetrieval      bool
 	LLMAnswer        string
 	OutputValue      string
@@ -217,6 +218,9 @@ func llmAnswer(a Attrs) string {
 	}
 	return genaiText(a.vals["gen_ai.output.messages"])
 }
+
+// llamaIndexScope is the instrumentation scope of the OpenInference LlamaIndex instrumentor.
+const llamaIndexScope = "openinference.instrumentation.llama_index"
 
 func outputValue(a Attrs) string {
 	if in(nonAnswerKinds, a.vals[kindKey]) {
@@ -340,7 +344,8 @@ func Extract(s RawSpan) SpanRecord {
 	return SpanRecord{
 		SpanID: s.SpanID, ParentID: s.ParentID, EndNS: s.EndNS, RemoteParent: s.RemoteParent,
 		IsAgent: s.Name == agentTurnSpan,
-		IsChain: a.vals[kindKey] == "CHAIN",
+		WorkflowRepr: s.Scope == llamaIndexScope && a.vals[kindKey] == "CHAIN" &&
+			strings.HasPrefix(strings.TrimLeftFunc(output, isSpace), "StopEvent("),
 		IsRetrieval: len(docs) > 0 || in(retrievalKinds, kind) || s.Name == retrievalSpan ||
 			operation == genAIRetrievalOp,
 		LLMAnswer: answer, OutputValue: output, Docs: docs,

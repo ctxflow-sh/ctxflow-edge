@@ -6,16 +6,19 @@ missing, and a normal LlamaIndex app does not install that package. So ctxflow r
 entry point under the same name, which activates the instrumentor with `skip_dep_check=True`, and
 the distro skips the stock one (`CtxflowDistro.load_instrumentor`).
 
-Only `ctxflow-instrument` activates it (the zero-code path); `init()` does not, so a
-`LlamaIndexInstrumentor().instrument(config=...)` of your own is never silently ignored. Under
-`ctxflow-instrument` configure what is hidden with the `OPENINFERENCE_HIDE_*` variables.
+Only `ctxflow-instrument` activates it (the zero-code path); `init()` does not, so your own
+`LlamaIndexInstrumentor().instrument(config=...)` after `init()` is the one in effect. Under
+`ctxflow-instrument` such a call is ignored (the instrumentor already runs; OpenTelemetry only logs
+that it is already instrumented): configure what is hidden with the `OPENINFERENCE_HIDE_*`
+variables, or set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index` and make your own call.
 
 Text follows ADR-016: prompts, answers, tool results and retrieved documents (with their metadata,
 so the C1 keys survive) leave as the app wrote them. Only embeddings are hidden: the embedding span
 repeats the query text and carries the full vector, and no ctxflow signal reads either. The
 instrumentor's retriever spans are kept: they give the read-side item identity. They make a manual
-`retrieval` span around a LlamaIndex retriever unnecessary. If you keep one, the two spans are
-siblings and the core counts two retrievals with the same items until it merges them.
+`retrieval` span around a LlamaIndex retriever unnecessary. If you keep one inside an agent tool,
+the two spans are siblings and the core counts two retrievals with the same items until it
+merges them (outside an agent, the retriever span is a child of yours and counts once).
 """
 
 from __future__ import annotations

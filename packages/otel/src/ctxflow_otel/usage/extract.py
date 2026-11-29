@@ -49,6 +49,7 @@ _OLL_CONTENT: Final = re.compile(r"gen_ai\.completion\.(\d+)\.content")
 _RETRIEVAL_KINDS: Final = frozenset({"RETRIEVER", "RERANKER"})
 _NON_ANSWER_KINDS: Final = frozenset({"RETRIEVER", "RERANKER", "TOOL", "EMBEDDING"})
 _KIND_KEY: Final = "openinference.span.kind"
+_LLAMA_INDEX_SCOPE: Final = "openinference.instrumentation.llama_index"
 # OTel GenAI `gen_ai.operation.name` of a retrieval.
 _GENAI_RETRIEVAL_OP: Final = "retrieval"
 MAX_IDENTITY_LEN: Final = 256
@@ -67,6 +68,7 @@ class RawSpan:
     name: str
     remote_parent: bool
     attributes: Mapping[str, object]
+    scope: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,7 +103,7 @@ class SpanRecord:
     end_ns: int
     remote_parent: bool = False
     is_agent: bool = False
-    is_chain: bool = False
+    workflow_repr: bool = False
     is_retrieval: bool = False
     llm_answer: str | None = None
     output_value: str | None = None
@@ -168,6 +170,16 @@ def _llm_answer(attrs: Mapping[str, object]) -> str | None:
         elif m := _OLL_CONTENT.fullmatch(key):
             legacy[int(m[1]), 0] = text
     return _ordered(found) or _ordered(legacy) or _genai_text(attrs.get("gen_ai.output.messages"))
+
+
+def _is_workflow_repr(scope: str, kind: object, output: str | None) -> bool:
+    """A LlamaIndex workflow root whose `output.value` is its `StopEvent` repr, not an answer."""
+    return (
+        scope == _LLAMA_INDEX_SCOPE
+        and kind == "CHAIN"
+        and output is not None
+        and output.lstrip().startswith("StopEvent(")
+    )
 
 
 def _output_value(attrs: Mapping[str, object]) -> str | None:
@@ -306,6 +318,7 @@ def from_readable(span: ReadableSpan) -> RawSpan | None:
         name=span.name,
         remote_parent=span.parent is not None and span.parent.is_remote,
         attributes=span.attributes or {},
+        scope=span.instrumentation_scope.name if span.instrumentation_scope else "",
     )
 
 
@@ -345,7 +358,7 @@ def extract(
         end_ns=span.end_ns,
         remote_parent=span.remote_parent,
         is_agent=span.name == AGENT_TURN_SPAN,
-        is_chain=kind == "CHAIN",
+        workflow_repr=_is_workflow_repr(span.scope, kind, output_value),
         # The items in a tool result do not make the tool span a retrieval: the retrieval span
         # behind it (when this process has it) already counts.
         is_retrieval=(
