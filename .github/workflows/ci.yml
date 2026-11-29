@@ -67,7 +67,7 @@ jobs:
       - run: make test-js
       - run: make test-php
       - run: make conformance-compare
-      # Last two: each rewrites vendor/ (the lowest versions composer.json allows; openai-php/client at the latest, without LLPhant) and then restores it.
+      # Last two: each rewrites vendor/ (the lowest versions composer.json allows; openai-php/client and Guzzle at the latest, without LLPhant and the Prism scenario) and then restores it.
       - run: make test-php-lowest
       - run: make test-php-latest
 
