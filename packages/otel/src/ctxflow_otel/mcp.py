@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Final
 from opentelemetry import baggage, context, propagate, trace
 from opentelemetry.context import Context
 from opentelemetry.instrumentation.dependencies import DependencyConflictError
+from opentelemetry.trace import Span
 
 if TYPE_CHECKING:
     from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
@@ -36,12 +37,15 @@ __all__ = ["child_env", "instrument_mcp", "native_propagation"]
 
 _log = logging.getLogger(__name__)
 _PREFIXES: Final = ("OTEL_", "CTXFLOW_")
-_patched = {"server": False, "warned": False}
+_patched = {"server": False, "warned": False, "io_warned": False}
 # Content keys of the OTel GenAI conventions (not generated constants: the registry lists them only
 # as dialect patterns). The core stores them as the tool call's input and output text.
 _TOOL_ARGUMENTS: Final = "gen_ai.tool.call.arguments"
 _TOOL_RESULT: Final = "gen_ai.tool.call.result"
 _OTEL_MIDDLEWARE: Final = "OpenTelemetryMiddleware"  # the MCP server's span middleware (2.x)
+# Longest text kept per attribute: the core keeps 64 KiB of a stored text
+# (ctxflow-core server/ingest/text.ts) and refuses a request body over 5 MiB (413, not retried).
+_MAX_TEXT_BYTES: Final = 64 * 1024
 
 
 def native_propagation() -> bool:
@@ -81,33 +85,77 @@ def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
-def _result_text(result: object) -> str | None:
-    """Text of a `tools/call` result: its text blocks joined by a newline, else its JSON.
+def _cap(text: str) -> str:
+    """`text` cut to `_MAX_TEXT_BYTES` of UTF-8, on a code point boundary."""
+    raw = text.encode("utf-8", "surrogatepass")
+    if len(raw) <= _MAX_TEXT_BYTES:
+        return text
+    return raw[:_MAX_TEXT_BYTES].decode("utf-8", "ignore")
 
-    `result` is what the handler chain returns: the wire dict, or a model of it.
+
+def _block(block: object) -> object:
+    """A result content block as text: its text, or a placeholder without a binary payload."""
+    if not isinstance(block, Mapping):
+        return block
+    kind = block.get("type")
+    if kind == "text" and isinstance(block.get("text"), str):
+        return block["text"]
+    payload = block.get("data") if kind in ("image", "audio") else None
+    resource = block.get("resource")
+    if isinstance(resource, Mapping) and kind == "resource":
+        if isinstance(resource.get("text"), str):
+            return resource["text"]
+        payload = resource.get("blob")
+        mime = resource.get("mimeType")
+    else:
+        mime = block.get("mimeType")
+    if isinstance(payload, str):
+        size = len(payload) * 3 // 4 - payload[-2:].count("=")
+        return f"[{kind} {mime or 'unknown'} {size} bytes]"
+    return block
+
+
+def _result_text(result: object) -> str | None:
+    """Text of a final `tools/call` result, or None (no result, or an interim `input_required`).
+
+    All text blocks: joined by a newline. Else the JSON of `content` (binary blocks as a
+    placeholder) and of `structuredContent` if present. `result` is what the handler chain
+    returns: the wire dict, or a model of it.
     """
     from pydantic import BaseModel  # noqa: PLC0415  # a dependency of mcp, not of this package
 
     if isinstance(result, BaseModel):
         result = result.model_dump(mode="json", by_alias=True, exclude_none=True)
-    if not isinstance(result, Mapping):
+    if not isinstance(result, Mapping) or result.get("resultType") == "input_required":
         return None
     blocks = result.get("content")
-    if isinstance(blocks, list) and blocks:
-        texts = [
-            b.get("text") for b in blocks if isinstance(b, Mapping) and b.get("type") == "text"
-        ]
-        if len(texts) == len(blocks) and all(isinstance(t, str) for t in texts):
-            return "\n".join(str(t) for t in texts)
-    return _json(result)
+    shown = [_block(b) for b in blocks] if isinstance(blocks, list) else []
+    if shown and all(isinstance(t, str) for t in shown):
+        return _cap("\n".join(str(t) for t in shown))
+    out: dict[str, object] = {"content": shown}
+    if result.get("structuredContent") is not None:
+        out["structuredContent"] = result["structuredContent"]
+    return _cap(_json(out))
+
+
+def _record(span: Span, key: str, text: str | None) -> None:
+    """Set `key` on `span` if there is text. A failure is logged once and never raised."""
+    try:
+        if text is not None:
+            span.set_attribute(key, text)
+    except Exception:
+        if not _patched["io_warned"]:
+            _patched["io_warned"] = True
+            _log.warning("MCP tool text not recorded", exc_info=True)
 
 
 class _ToolIOMiddleware:
     """MCP 2.x server middleware: record the arguments and result of `tools/call` on the span.
 
     It must run inside the MCP span middleware, so that the current span is the `execute_tool`
-    span. The text leaves as the tool got and returned it (ADR-016); the core stores it or not
-    according to the project's text setting and caps its size.
+    span. The text leaves as the tool got and returned it (ADR-016), except that binary payloads
+    (image, audio, blob) become a placeholder and each attribute is cut at `_MAX_TEXT_BYTES`. The
+    core stores the text or not according to the project's text setting.
     """
 
     async def __call__(
@@ -116,14 +164,24 @@ class _ToolIOMiddleware:
         span = trace.get_current_span()
         if ctx.method != "tools/call" or not span.is_recording():
             return await call_next(ctx)
-        arguments = (ctx.params or {}).get("arguments")
-        if arguments is not None:
-            span.set_attribute(_TOOL_ARGUMENTS, _json(arguments))
+        try:
+            arguments = (ctx.params or {}).get("arguments")
+            _record(span, _TOOL_ARGUMENTS, None if arguments is None else _cap(_json(arguments)))
+        except Exception:
+            _record_failed()
         result = await call_next(ctx)
-        text = _result_text(result)
-        if text is not None:
-            span.set_attribute(_TOOL_RESULT, text)
+        try:
+            _record(span, _TOOL_RESULT, _result_text(result))
+        except Exception:
+            _record_failed()
         return result
+
+
+def _record_failed() -> None:
+    """Log once that the tool text of a call could not be built."""
+    if not _patched["io_warned"]:
+        _patched["io_warned"] = True
+        _log.warning("MCP tool text not recorded", exc_info=True)
 
 
 def _install_baggage_middleware() -> None:
@@ -151,7 +209,11 @@ def _install_baggage_middleware() -> None:
             if not any(isinstance(m, _ToolIOMiddleware) for m in middleware):
                 # Right after the MCP span middleware (inside it); without it there is no span.
                 at = next(
-                    (i for i, m in enumerate(middleware) if type(m).__name__ == _OTEL_MIDDLEWARE),
+                    (
+                        i
+                        for i, m in enumerate(middleware)
+                        if any(c.__name__ == _OTEL_MIDDLEWARE for c in type(m).__mro__)
+                    ),
                     None,
                 )
                 if at is not None:
