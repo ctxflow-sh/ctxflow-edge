@@ -25,6 +25,7 @@ from ctxflow_otel.distro import (
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
 from ctxflow_otel.ingest.common import content_hash, source_hash
+from ctxflow_otel.llamaindex import instrument_llamaindex
 from ctxflow_otel.mcp import instrument_mcp
 
 __all__ = [
@@ -72,8 +73,9 @@ def init(config: Config | None = None) -> TracerProvider:
     variables (exporter, endpoint, service name, propagators...) and the `CTXFLOW_*` ones. If an
     SDK provider is already the global one, ctxflow is attached to it instead of creating a new
     provider; any other provider type is an error. If the `[mcp]` extra is installed, the MCP SDK
-    is instrumented so trace context and baggage travel in `params._meta`. The ingestion extras
-    installed (`[llamaindex]`) are enabled too (`instrument_ingest()`).
+    is instrumented so trace context and baggage travel in `params._meta`. LlamaIndex agent, LLM
+    and tool spans (`[llamaindex]`, OpenInference) and the ingestion extras installed are enabled
+    too (`instrument_llamaindex()`, `instrument_ingest()`).
     """
     global _provider, _config
     cfg = config or Config.from_env()
@@ -110,5 +112,6 @@ def init(config: Config | None = None) -> TracerProvider:
             )
         _provider, _config = provider, cfg
         instrument_mcp()
+        instrument_llamaindex()
         instrument_ingest(cfg)
         return provider

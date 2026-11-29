@@ -6,6 +6,8 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+- **LlamaIndex agent, LLM and tool spans.** The `[llamaindex]` extra now installs `openinference-instrumentation-llama-index`, and `ctxflow-instrument` and `init()` activate it when `llama-index-core` is installed (`ctxflow_otel.llamaindex.instrument_llamaindex()`), with `skip_dep_check` and a `TraceConfig` that always hides embedding text and vectors. Before, OpenTelemetry skipped the stock entry point (it declares `llama-index-multi-modal-llms-openai`, which a normal app does not install) and no LlamaIndex span left the process. Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index`.
+- **A WARNING when a known AI instrumentor is installed but skipped** (OpenInference LlamaIndex, MCP, OpenAI, Anthropic, LangChain): it names the instrumentor and the fix. It runs after `ctxflow-instrument` loads the instrumentors and honours `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS`.
 - The resource carries `ctxflow.semconv.version` (the version of `ctxflow-semconv`, the contract the SDK writes) next to `telemetry.distro.*`, with the same precedence: it wins over `OTEL_RESOURCE_ATTRIBUTES` and is set only when the SDK creates the provider.
 
 ## [0.2.0] - 2026-11-26

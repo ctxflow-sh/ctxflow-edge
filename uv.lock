@@ -868,6 +868,7 @@ docling = [
 ]
 llamaindex = [
     { name = "llama-index-core" },
+    { name = "openinference-instrumentation-llama-index" },
 ]
 mcp = [
     { name = "mcp" },
@@ -884,6 +885,7 @@ requires-dist = [
     { name = "docling", marker = "extra == 'docling'", specifier = ">=2.150,<3" },
     { name = "llama-index-core", marker = "extra == 'llamaindex'", specifier = ">=0.14,<0.15" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.24,<3" },
+    { name = "openinference-instrumentation-llama-index", marker = "extra == 'llamaindex'", specifier = ">=4.7,<5" },
     { name = "openinference-instrumentation-mcp", marker = "extra == 'mcp'", specifier = ">=2,<3" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.40,<2" },
     { name = "opentelemetry-instrumentation", specifier = ">=0.61b0,<1" },
@@ -3205,6 +3207,24 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/bf/67/40aebd484a5600049fce370ecf6995b6d24c9659ff6f5b89783e1b66d8ae/openinference_instrumentation-0.1.83.tar.gz", hash = "sha256:b7d63f0ae1aafd49cf03a69231a42d267d80d01d0cabbffcf6906990115d0367", size = 47863, upload-time = "2026-11-21T20:14:05.79Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/8c/8f/13c7a8077b213284dc5c6d4561ef40940446df387ee375fc0c79104246a7/openinference_instrumentation-0.1.83-py3-none-any.whl", hash = "sha256:d596516d8067bccf63f38a46647487b78c600f64aab95ad7c9259c79cd724733", size = 55387, upload-time = "2026-11-21T20:14:04.511Z" },
+]
+
+[[package]]
+name = "openinference-instrumentation-llama-index"
+version = "4.7.11"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "openinference-instrumentation" },
+    { name = "openinference-semantic-conventions" },
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-instrumentation" },
+    { name = "opentelemetry-semantic-conventions" },
+    { name = "typing-extensions" },
+    { name = "wrapt" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/5c/ad/647d0667ab7c8accebd9df7632fdeb81cad3b3be1a4f26695f87db66e780/openinference_instrumentation_llama_index-4.7.11.tar.gz", hash = "sha256:90ac9b1b5a0531e1dc27200e2706247d09d278611ac205a01bcfe66ae81826dc", size = 82667, upload-time = "2026-11-21T20:14:14.925Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5c/15/edd6cc5185d46dedf0dbebf1ff5dce14b0ea5e9e3ceb76da166ed0eecbd3/openinference_instrumentation_llama_index-4.7.11-py3-none-any.whl", hash = "sha256:beef35747ef5cdf2d2640efb2967ffed6c699e5646ecff2c4b79ab6b5cdec62e", size = 36008, upload-time = "2026-11-21T20:14:13.436Z" },
 ]
 
 [[package]]
