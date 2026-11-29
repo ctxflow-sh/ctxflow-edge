@@ -9,7 +9,7 @@ __all__ = ["Config", "ignored_custody_variables", "ignored_usage_variables"]
 
 # Variables of the custody feature (removed, ADR-016): ignored, with a warning.
 _REMOVED: Final = ("CTXFLOW_CUSTODY", "CTXFLOW_HMAC_KEY")
-# Variables of the usage judgement (removed in 0.3): ignored, with a warning.
+# Variables of the usage judgement (removed in 0.2.2): ignored, with a warning.
 _REMOVED_USAGE: Final = (
     "CTXFLOW_USAGE",
     "CTXFLOW_USAGE_THRESHOLD",
@@ -25,7 +25,7 @@ def ignored_custody_variables(env: Mapping[str, str] | None = None) -> list[str]
 
 
 def ignored_usage_variables(env: Mapping[str, str] | None = None) -> list[str]:
-    """The removed `CTXFLOW_USAGE*` variables that are still set (they have no effect since 0.3)."""
+    """The removed `CTXFLOW_USAGE*` variables still set (no effect since 0.2.2)."""
     source = os.environ if env is None else env
     return [name for name in _REMOVED_USAGE if source.get(name)]
 

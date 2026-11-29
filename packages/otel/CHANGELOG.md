@@ -16,7 +16,7 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 ### Removed
 
 - **Context usage judgement.** ctxflow no longer judges whether the answer used a retrieved chunk (the lexical overlap score was unreliable with paraphrase, summaries and other languages). The core states that a chunk was delivered to the model (retrieved in the turn). `ctxflow_otel.usage` (`UsageProcessor`, the scorer, the `ctxflow.usage` span) and `ctxflow_otel.distro.usage_processors` are gone; `init()`, `attach()` and `ctxflow-instrument` no longer install a usage processor.
-- `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS`, and the `usage`, `usage_threshold` and `usage_retrieval_tools` fields of `Config`. If one of the variables is set, the SDK logs one warning that it has no effect since 0.3 and goes on. `ctxflow-otel check` no longer prints `config: usage on|off`.
+- `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS`, and the `usage`, `usage_threshold` and `usage_retrieval_tools` fields of `Config`. If one of the variables is set, the SDK logs one warning that it has no effect since 0.2.2 and goes on. `ctxflow-otel check` no longer prints `config: usage on|off`.
 
 ### Compatibility
 

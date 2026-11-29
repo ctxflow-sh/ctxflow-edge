@@ -96,7 +96,9 @@ def warn_ignored_usage() -> None:
     if not names or _usage_warned.is_set():
         return
     _usage_warned.set()
-    _log.warning("%s ignored: they have no effect since 0.3 (no usage judgement)", ", ".join(names))
+    _log.warning(
+        "%s ignored: they have no effect since 0.2.2 (no usage judgement)", ", ".join(names)
+    )
 
 
 def export_processor_factory() -> Callable[[SpanExporter], SpanProcessor]:

@@ -202,7 +202,7 @@ def config_vectors() -> Json:
             "Values are trimmed of Unicode white space (Python `str.strip()`: U+00A0 and the "
             "other White_Space characters too; PHP `trim()` and JavaScript `trim()` differ: use a "
             "Unicode-aware trim).",
-            "`CTXFLOW_USAGE*` variables were removed in 0.3: no SDK reads them, any value.",
+            "`CTXFLOW_USAGE*` variables were removed in 0.2.2: no SDK reads them, any value.",
         ],
         "otel_env_defaults": dict(_ENV_DEFAULTS),
         "cases": [

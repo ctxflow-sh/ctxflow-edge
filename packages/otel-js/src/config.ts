@@ -36,7 +36,7 @@ function flag(raw: string | undefined): boolean {
   return TRUE_FLAGS.has(pyTrim(raw ?? "").toLowerCase());
 }
 
-/** The ctxflow settings. The `CTXFLOW_USAGE*` variables were removed in 0.3: they are not read. */
+/** The ctxflow settings. The `CTXFLOW_USAGE*` variables were removed in 0.2.2: they are not read. */
 export class Config {
   private constructor(readonly deterministicIds: boolean) {}
 
