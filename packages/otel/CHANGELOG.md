@@ -4,6 +4,11 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Fixed
+
+- **LlamaIndex with Gemini: no more `AttributeError: 'list' object has no attribute 'get'` from the OpenInference handler.** `openinference-instrumentation-llama-index` (4.7.11, the latest) reads `usage_metadata.prompt_tokens_details` as an OpenAI mapping, but `llama-index-llms-google-genai` puts a list of per-modality counts there. Every `LLMChatEndEvent` logged an error and the counts after that line (reasoning tokens, cache read, thought tokens in the completion count) were lost. `instrument_llamaindex()` now wraps the handler's `_get_token_counts_impl` so a list or tuple of details reads as absent; OpenAI and Anthropic shapes are unchanged.
+- **Direct vector store writes are reported as index writes.** An app that builds its own nodes and writes them with `vector_store.add` / `async_add` (no `NodeParser` call) showed "Index writes: silent". The LlamaIndex ingestion extra now wraps `add` and `async_add` of every `BasePydanticVectorStore` subclass (also those imported after `init()`) and emits one `ingest.upsert` span per source, with chunk ids, text hashes and the `ctxflow.source_*` keys of the nodes (the same fallbacks as the chunk path when absent). A write inside `IngestionPipeline.run` adds none (the run's own `ingest.upsert` is the report), nor does an `async_add` that calls `add`.
+
 ## [0.2.1] - YYYY-MM-DD
 
 ### Changed

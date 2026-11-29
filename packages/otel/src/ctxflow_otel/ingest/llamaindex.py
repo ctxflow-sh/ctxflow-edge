@@ -19,6 +19,22 @@ a pipeline embed stage or an index insert/build, not for other embedding calls);
 from the exit of the last transformation to the end of the run (vector store write, docstore).
 `BaseEmbedding.__call__` also records `ctxflow.embed_model` in the chunk metadata.
 
+Direct vector store writes (level 0). `add` and `async_add` of every `BasePydanticVectorStore`
+subclass (also those defined after `init()`, and `VectorStore` subclasses loaded before it) are
+wrapped, so an app that builds its own nodes and calls `vector_store.add(nodes)` (or goes through
+`VectorStoreIndex.insert/insert_nodes`) reports its index writes too: one `ingest.upsert` span per
+source, with the chunk ids and text hashes of the nodes that carry an embedding and the C1 keys the
+nodes already hold (`ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version`,
+`id_mode`, `embed_model`; metadata of the chunk, else of its document). Missing keys fall back as in
+the chunk path: `source_id` from `file_path` relative to `CTXFLOW_SOURCE_ROOT`, else the
+`ref_doc_id`; `source_version` from `source_version()` / `CTXFLOW_SOURCE_VERSION`, else `h:<hash>`;
+`source_hash` from the chunk texts. Nodes with no identity at all give a span with ids and hashes
+only. Rule against double reporting: inside `IngestionPipeline.run/arun` the run's own
+`ingest.upsert` is the report, so a write that finds it open adds none (a run whose last stage was
+not observed, for example `num_workers > 1`, has none open and the write span is parented to the
+run); a write nested in another reported write (`async_add` calling `add`) adds none either.
+`ingest.delete` is not emitted.
+
 Not covered at level 0: `IngestionPipeline.arun` (`NodeParser.acall` is not a dispatcher span, so
 no C1/ids; the run and embed spans still appear), `num_workers > 1` (the work happens in other
 processes) and calling `parser.get_nodes_from_documents(docs)` directly (it is not a dispatcher
@@ -71,6 +87,7 @@ left dangling.
 Spans carry ids, hashes and lengths only, never chunk text.
 """
 
+import functools
 import inspect
 import json
 import logging
@@ -78,7 +95,7 @@ import sys
 import threading
 import time
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -107,6 +124,7 @@ from llama_index.core.instrumentation.span import BaseSpan
 from llama_index.core.instrumentation.span_handlers import BaseSpanHandler
 from llama_index.core.node_parser import NodeParser
 from llama_index.core.schema import BaseNode, MetadataMode, RelatedNodeInfo, TransformComponent
+from llama_index.core.vector_stores.types import BasePydanticVectorStore, VectorStore
 from opentelemetry import trace
 from opentelemetry.trace import Span
 from pydantic import BaseModel, PrivateAttr
@@ -784,11 +802,207 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
         state.end(error)
 
 
+# --- Level 0: direct vector store writes ----------------------------------------------------------
+
+_in_write: ContextVar[bool] = ContextVar("ctxflow_ingest_in_write", default=False)
+_WRAPPED_ATTR: Final = "_ctxflow_write_wrapped"
+_WRITE_METHODS: Final = ("add", "async_add")
+_wrapped_methods: list[tuple[type, str, Callable[..., Any]]] = []
+_NOT_SET: Final = object()
+_store_hook: dict[str, Any] = {}  # `saved`: the init-subclass hook before ours, while installed
+
+
+def _meta_value(node: BaseNode, key: str) -> str | None:
+    """`key` from the chunk's metadata, else from its document's."""
+    return nonempty(node.metadata.get(key)) or nonempty(_doc_meta(node, None).get(key))
+
+
+_WriteKey = tuple[str | None, str | None, str | None, str | None, str | None, str | None]
+
+
+def _write_key(node: BaseNode) -> _WriteKey:
+    """What the node itself says about its identity: chunks with the same key share one span.
+
+    (source_id, version, hash, chunker_version, id_mode, embed_model); `None` where the node has
+    no value (the fallbacks are applied to the whole group, see `_write_attributes`).
+    """
+    sid = _source_id(node, _doc_meta(node, None), node.ref_doc_id or "") or None
+    return (
+        sid,
+        _meta_value(node, SOURCE_VERSION),
+        _meta_value(node, SOURCE_HASH),
+        _meta_value(node, CHUNKER_VERSION),
+        _meta_value(node, ID_MODE),
+        _meta_value(node, EMBED_MODEL),
+    )
+
+
+def _write_attributes(key: _WriteKey, nodes: Sequence[BaseNode]) -> dict[str, Any]:
+    """C1/C2 attributes of a group of chunks written together, with the chunk path's fallbacks."""
+    sid, version, digest, *rest = key
+    attrs: dict[str, Any] = {
+        name: value
+        for name, value in zip((CHUNKER_VERSION, ID_MODE, EMBED_MODEL), rest, strict=True)
+        if value
+    }
+    if sid is None:
+        return attrs
+    digest = digest or source_hash("\n".join(n.get_content() for n in nodes))
+    version = version or current_source_version()
+    if version is None:
+        warn_unversioned(sid)
+        version = unversioned_label([digest])
+    attrs.update(source_read_attributes(sid, digest, version))
+    return attrs
+
+
+def _open_write_spans(nodes: object) -> list[Span]:
+    """Start one `ingest.upsert` span per source for the chunks a vector store is about to write.
+
+    Never raises: a failure here must not stop the user's write. Only nodes that carry an
+    embedding count, as in the pipeline's own `ingest.upsert`.
+    """
+    spans: list[Span] = []
+    try:
+        if not isinstance(nodes, Sequence):
+            return spans
+        written = [n for n in nodes if isinstance(n, BaseNode) and n.embedding is not None]
+        groups: dict[_WriteKey, list[BaseNode]] = defaultdict(list)
+        for node in written:
+            groups[_write_key(node)].append(node)
+        run = _current_run.get()
+        context = trace.set_span_in_context(run.span) if run is not None else None
+        for key, group in groups.items():
+            span = ingest_tracer().start_span(
+                INGEST_UPSERT_SPAN, context=context, attributes=_write_attributes(key, group)
+            )
+            set_chunks(
+                span, [n.node_id for n in group], chunk_text_hashes(_stored_text(n) for n in group)
+            )
+            spans.append(span)
+    except Exception:
+        _log.warning("ctxflow ingest: could not report a vector store write", exc_info=True)
+    return spans
+
+
+def _end_write_spans(spans: Sequence[Span], error: BaseException | None) -> None:
+    for span in spans:
+        if error is not None:
+            span.record_exception(error)
+            span.set_status(trace.Status(trace.StatusCode.ERROR))
+        span.end()
+
+
+def _write_nodes(args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> object:
+    return args[0] if args else kwargs.get("nodes")
+
+
+def _reported_elsewhere() -> bool:
+    """True inside a write already reported, or inside a pipeline run whose upsert span is open."""
+    if _in_write.get():
+        return True
+    run = _current_run.get()
+    return run is not None and run.upsert is not None
+
+
+def _wrap_write(method: Callable[..., Any]) -> Callable[..., Any]:
+    """Report `method` (a vector store `add` or `async_add`) as `ingest.upsert` spans."""
+    if inspect.iscoroutinefunction(method):
+
+        @functools.wraps(method)
+        async def awrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+            if _reported_elsewhere():
+                return await method(self, *args, **kwargs)
+            spans = _open_write_spans(_write_nodes(args, kwargs))
+            token = _in_write.set(True)
+            try:
+                result = await method(self, *args, **kwargs)
+            except BaseException as exc:
+                _end_write_spans(spans, exc)
+                raise
+            finally:
+                _in_write.reset(token)
+            _end_write_spans(spans, None)
+            return result
+
+        setattr(awrapper, _WRAPPED_ATTR, True)
+        return awrapper
+
+    @functools.wraps(method)
+    def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if _reported_elsewhere():
+            return method(self, *args, **kwargs)
+        spans = _open_write_spans(_write_nodes(args, kwargs))
+        token = _in_write.set(True)
+        try:
+            result = method(self, *args, **kwargs)
+        except BaseException as exc:
+            _end_write_spans(spans, exc)
+            raise
+        finally:
+            _in_write.reset(token)
+        _end_write_spans(spans, None)
+        return result
+
+    setattr(wrapper, _WRAPPED_ATTR, True)
+    return wrapper
+
+
+def _wrap_store_class(cls: type) -> None:
+    """Wrap the `add`/`async_add` that `cls` itself defines (inherited ones are wrapped where they
+    are defined). Abstract methods and already wrapped ones are left alone."""
+    for name in _WRITE_METHODS:
+        method = cls.__dict__.get(name)
+        if not callable(method) or getattr(method, "__isabstractmethod__", False):
+            continue
+        if getattr(method, _WRAPPED_ATTR, False):
+            continue
+        setattr(cls, name, _wrap_write(method))
+        _wrapped_methods.append((cls, name, method))
+
+
+def _all_subclasses(cls: type) -> Iterable[type]:
+    subs: list[type] = cls.__subclasses__()
+    for sub in subs:
+        yield sub
+        yield from _all_subclasses(sub)
+
+
+def _install_store_wrappers() -> None:
+    """Wrap the vector stores loaded now and, by pydantic's subclass hook, those loaded later."""
+    if _store_hook:
+        return
+    for root in (BasePydanticVectorStore, VectorStore):
+        for cls in _all_subclasses(root):
+            _wrap_store_class(cls)
+    _store_hook["saved"] = BasePydanticVectorStore.__dict__.get(
+        "__pydantic_init_subclass__", _NOT_SET
+    )
+
+    def hook(cls: type, **kwargs: Any) -> None:
+        super(BasePydanticVectorStore, cls).__pydantic_init_subclass__(**kwargs)  # type: ignore[misc]
+        _wrap_store_class(cls)
+
+    BasePydanticVectorStore.__pydantic_init_subclass__ = classmethod(hook)  # type: ignore[assignment,arg-type]
+
+
+def _uninstall_store_wrappers() -> None:
+    if not _store_hook:
+        return
+    saved = _store_hook.pop("saved")
+    if saved is _NOT_SET:
+        del BasePydanticVectorStore.__pydantic_init_subclass__
+    while _wrapped_methods:
+        cls, name, original = _wrapped_methods.pop()
+        setattr(cls, name, original)
+
+
 def install_handler(deterministic: bool) -> BaseSpanHandler[BaseSpan]:
     """Register the handler on the global LlamaIndex dispatcher and return it."""
     handler = _IngestHandler()
     handler._deterministic = deterministic
     get_dispatcher().add_span_handler(handler)
+    _install_store_wrappers()
     return handler
 
 
@@ -797,6 +1011,7 @@ def uninstall_handler(handler: BaseSpanHandler[BaseSpan]) -> None:
     handlers = get_dispatcher().span_handlers
     if handler in handlers:
         handlers.remove(handler)
+    _uninstall_store_wrappers()
 
 
 # --- Reading files --------------------------------------------------------------------------------
