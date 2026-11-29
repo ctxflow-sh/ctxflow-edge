@@ -23,9 +23,10 @@ merges them (outside an agent, the retriever span is a child of yours and counts
 
 from __future__ import annotations
 
+import functools
 import logging
-from collections.abc import Collection
-from typing import TYPE_CHECKING, Final
+from collections.abc import Callable, Collection
+from typing import TYPE_CHECKING, Any, Final
 
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
 
@@ -46,13 +47,71 @@ def trace_config() -> TraceConfig:
     return TraceConfig(hide_embeddings_text=True, hide_embeddings_vectors=True)
 
 
+_PATCHED_ATTR: Final = "_ctxflow_list_tolerant"
+_GET_VALUE_AT: Final = 1  # position of `get_value` in `_get_token_counts_impl(usage, get_value)`
+
+
+def patch_token_counts() -> bool:
+    """Make OpenInference's token extraction tolerate list-shaped usage details. Idempotent.
+
+    `_get_token_counts_impl` reads `prompt_tokens_details` and `completion_tokens_details` as
+    OpenAI mappings. Gemini (`llama-index-llms-google-genai`) puts a list of per-modality counts
+    there, so `get_value` raised `AttributeError: 'list' object has no attribute 'get'` on every
+    `LLMChatEndEvent` and the counts after that line (reasoning, cache read) were lost. The
+    wrapper answers `None` for a list or tuple and delegates everything else, so OpenAI and
+    Anthropic shapes are untouched. Returns False if the private function is not there (an
+    OpenInference release that renamed it: nothing to patch, the stock behaviour applies).
+    """
+    try:
+        from openinference.instrumentation.llama_index import _handler  # noqa: PLC0415
+    except ImportError:
+        return False
+    original = getattr(_handler, "_get_token_counts_impl", None)
+    if original is None:
+        _log.debug("OpenInference has no _get_token_counts_impl: token patch not applied")
+        return False
+    if getattr(original, _PATCHED_ATTR, False):
+        return True
+
+    def tolerant(*args: Any, **kwargs: Any) -> Any:
+        """`original` with a `get_value` (2nd argument) that reads a list as absent."""
+
+        def safe(get_value: Callable[[Any, str], Any]) -> Callable[[Any, str], Any]:
+            def safe_get(obj: Any, key: str) -> Any:
+                return None if isinstance(obj, list | tuple) else get_value(obj, key)
+
+            return safe_get
+
+        if len(args) > _GET_VALUE_AT:
+            args = (args[0], safe(args[1]), *args[2:])
+        elif "get_value" in kwargs:
+            kwargs["get_value"] = safe(kwargs["get_value"])
+        return original(*args, **kwargs)
+
+    functools.update_wrapper(tolerant, original)  # also sets __wrapped__
+    setattr(tolerant, _PATCHED_ATTR, True)
+    _handler._get_token_counts_impl = tolerant
+    return True
+
+
+def unpatch_token_counts() -> None:
+    """Undo `patch_token_counts` (no-op if it is not applied)."""
+    try:
+        from openinference.instrumentation.llama_index import _handler  # noqa: PLC0415
+    except ImportError:
+        return
+    current = getattr(_handler, "_get_token_counts_impl", None)
+    if current is not None and getattr(current, _PATCHED_ATTR, False):
+        _handler._get_token_counts_impl = current.__wrapped__
+
+
 def instrument_llamaindex() -> bool:
     """Activate the OpenInference LlamaIndex instrumentor with `trace_config()`. Idempotent.
 
     Returns False (and does nothing) if `llama-index-core` or the instrumentor is not installed or
     if `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` names `llama_index`. If it already runs (ctxflow's
     or the user's own call) its configuration is kept. `ctxflow-instrument` calls this through the
-    `llama_index` entry point.
+    `llama_index` entry point. It also applies `patch_token_counts()` (Gemini usage shape).
     """
     if is_disabled(_NAME) or not library_installed("llama_index.core"):
         return False
@@ -63,6 +122,7 @@ def instrument_llamaindex() -> bool:
     except ImportError:
         _log.info('LlamaIndex agent spans need the extra: pip install "ctxflow-otel[llamaindex]"')
         return False
+    patch_token_counts()
     instrumentor = LlamaIndexInstrumentor()
     if not instrumentor.is_instrumented_by_opentelemetry:
         instrumentor.instrument(config=trace_config(), skip_dep_check=True)
@@ -87,3 +147,4 @@ class LlamaIndexAgentInstrumentor(BaseInstrumentor):
         except ImportError:
             return
         LlamaIndexInstrumentor().uninstrument()
+        unpatch_token_counts()

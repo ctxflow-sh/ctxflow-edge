@@ -4,6 +4,11 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Fixed
+
+- **LlamaIndex with Gemini: no more `AttributeError: 'list' object has no attribute 'get'` from the OpenInference handler.** `openinference-instrumentation-llama-index` (4.7.11, the latest) reads `usage_metadata.prompt_tokens_details` as an OpenAI mapping, but `llama-index-llms-google-genai` puts a list of per-modality counts there. Every `LLMChatEndEvent` logged an error and the counts after that line (reasoning tokens, cache read, thought tokens in the completion count) were lost. `instrument_llamaindex()` now wraps the handler's `_get_token_counts_impl` so a list or tuple of details reads as absent; OpenAI and Anthropic shapes are unchanged.
+- **Direct vector store writes are reported as index writes.** An app that builds its own nodes and writes them with `vector_store.add` / `async_add` (no `NodeParser` call) showed "Index writes: silent". The LlamaIndex ingestion extra now wraps `add` and `async_add` of every `BasePydanticVectorStore` subclass (also those imported after `init()`) and emits one `ingest.upsert` span per source, with chunk ids, text hashes and the `ctxflow.source_*` keys the nodes already carry (the ambient `source_version()` counts). A key a node does not have is left out, never computed from the batch: the core completes it from the `ingest.chunk` span. A write does not add a span when the run's own `ingest.upsert` is open (`IngestionPipeline.run` with a `vector_store`; not under `arun`, a cache hit or `num_workers > 1`, where the write is reported) or when it is nested in a reported write (`async_add` calling `add`, also through `run_in_executor`). An `IngestionPipeline` without a `vector_store` no longer emits an `ingest.upsert`: it writes nothing.
+
 ### Removed
 
 - **Context usage judgement.** ctxflow no longer judges whether the answer used a retrieved chunk (the lexical overlap score was unreliable with paraphrase, summaries and other languages). The core states that a chunk was delivered to the model (retrieved in the turn). `ctxflow_otel.usage` (`UsageProcessor`, the scorer, the `ctxflow.usage` span) and `ctxflow_otel.distro.usage_processors` are gone; `init()`, `attach()` and `ctxflow-instrument` no longer install a usage processor.
