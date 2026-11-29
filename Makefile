@@ -1,4 +1,4 @@
-.PHONY: test-php test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check check validate-spike collector collector-test collector-validate collector-run quality quality-ci quality-update
+.PHONY: test-php test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check check validate-spike collector collector-validate collector-run quality quality-ci quality-update
 
 install: install-js install-php
 	uv sync --all-packages
@@ -28,12 +28,12 @@ fmt:
 
 gen:
 	uv run python tools/semconv_gen.py
-	uv run python tools/usage_vectors_gen.py
+	uv run python tools/vectors_gen.py
 	uv run python conformance/harness.py gen
 
 gen-check:
 	uv run python tools/semconv_gen.py --check
-	uv run python tools/usage_vectors_gen.py --check
+	uv run python tools/vectors_gen.py --check
 	uv run python conformance/harness.py gen --check
 
 # TS: strict tsc on the generated constants, ESLint and Prettier. PHP: PHPStan level max and PHP-CS-Fixer.
@@ -69,7 +69,7 @@ pack-js:
 	mkdir -p dist
 	npm pack --workspace @ctxflow/semconv --workspace @ctxflow/otel --pack-destination dist
 
-# Tests. The collector tests reuse collector/build or build it (they skip without Go).
+# Tests.
 test: test-php
 	uv run pytest tests
 
@@ -114,10 +114,6 @@ COLLECTOR_CONFIG := --config collector/config.gateway.yaml
 collector:
 	GOBIN=$(CURDIR)/collector/bin go install go.opentelemetry.io/collector/cmd/builder@v$(OCB_VERSION)
 	cd collector && bin/builder --config builder-config.yaml
-
-# The usage processor (Go) against the shared conformance vectors in packages/semconv.
-collector-test:
-	cd collector/processors/usageprocessor && go vet ./... && go test ./...
 
 collector-validate: collector
 	CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x $(COLLECTOR_BIN) validate $(COLLECTOR_CONFIG)

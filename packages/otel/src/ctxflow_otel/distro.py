@@ -19,11 +19,10 @@ from opentelemetry.sdk._configuration import _OTelSDKConfigurator
 from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 
-from ctxflow_otel.config import Config, ignored_custody_variables
+from ctxflow_otel.config import Config, ignored_custody_variables, ignored_usage_variables
 from ctxflow_otel.export import ItemIdentityExporter
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.mcp import instrument_mcp, native_propagation
-from ctxflow_otel.usage.processor import UsageProcessor
 
 __all__ = [
     "DISTRO_NAME",
@@ -33,8 +32,8 @@ __all__ = [
     "configure_sdk",
     "export_processor_factory",
     "installed",
-    "usage_processors",
     "warn_ignored_custody",
+    "warn_ignored_usage",
 ]
 
 DISTRO_NAME: Final = "ctxflow-otel"
@@ -47,6 +46,7 @@ _log = logging.getLogger(__name__)
 _state_lock = threading.Lock()
 _installed: tuple[TracerProvider, Config] | None = None
 _custody_warned = threading.Event()
+_usage_warned = threading.Event()
 
 # Only traces are shipped for now: metrics and logs exporters stay off unless the user sets them.
 # The exporter is `otlp_proto_http` (the only OTLP exporter in our dependencies).
@@ -90,11 +90,13 @@ def warn_ignored_custody() -> None:
     )
 
 
-def usage_processors(config: Config, provider: TracerProvider | None = None) -> list[SpanProcessor]:
-    """The usage processor, or none if usage is off."""
-    if not config.usage:
-        return []
-    return [UsageProcessor(config.usage_threshold, provider, config.usage_retrieval_tools)]
+def warn_ignored_usage() -> None:
+    """Warn once per process if a removed `CTXFLOW_USAGE*` variable is still set."""
+    names = ignored_usage_variables()
+    if not names or _usage_warned.is_set():
+        return
+    _usage_warned.set()
+    _log.warning("%s ignored: they have no effect since 0.3 (no usage judgement)", ", ".join(names))
 
 
 def export_processor_factory() -> Callable[[SpanExporter], SpanProcessor]:
@@ -115,7 +117,7 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
         if os.environ.get(_OTEL_CONFIG_FILE):
             raise RuntimeError(
                 f"{_OTEL_CONFIG_FILE} is set, but declarative configuration ignores the ctxflow "
-                "processors, so spans would leave without identity or usage. Unset it, or build "
+                "processors, so spans would leave without identity. Unset it, or build "
                 "your own TracerProvider and call ctxflow_otel.attach(provider)."
             )
         apply_env_defaults()
@@ -126,6 +128,7 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
             raise TypeError(f"ctxflow_config must be a Config, got {type(explicit).__name__}")
         config = explicit or Config.from_env()
         warn_ignored_custody()
+        warn_ignored_usage()
         propagators = os.environ.get("OTEL_PROPAGATORS")
         if propagators is not None and "baggage" not in {
             p.strip().lower() for p in propagators.split(",")
@@ -142,7 +145,7 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
             resource_attributes.setdefault("telemetry.distro.version", version(DISTRO_NAME))
             resource_attributes.setdefault(RESOURCE_SEMCONV_VERSION, version("ctxflow-semconv"))
         # Identity first, so the exporter processors see its attributes.
-        kwargs["span_processors"] = [IdentityProcessor(), *usage_processors(config)]
+        kwargs["span_processors"] = [IdentityProcessor()]
         kwargs["export_span_processor"] = export_processor_factory()
         super()._configure(**kwargs)
         provider = trace.get_tracer_provider()

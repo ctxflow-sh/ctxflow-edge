@@ -1,12 +1,11 @@
-"""RAG agent turn with usage analytics in the SDK, with no worker.
+"""RAG agent turn: retrieval spans with their item identity, with no worker.
 
 `python rag_agent.py local` retrieves in the agent process (a RETRIEVER span).
 `python rag_agent.py mcp` retrieves through an MCP server (`rag_server.py`, stdio): the agent sees
-the chunks only as the tool result, and still scores them.
+the chunks only as the tool result.
 
 Telemetry goes where `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` say. The text
-leaves and chunk ids leave as stored (ADR-016). The answer is composed from two of the three chunks,
-so the third one is "retrieved but ignored".
+leaves and chunk ids leave as stored (ADR-016).
 """
 
 import argparse
