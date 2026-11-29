@@ -6,7 +6,7 @@ The constants and the dialect maps come from the same registry as the Python pac
 
 ## [Unreleased]
 
-## [0.2.2] - YYYY-MM-DD
+## [0.2.2] - 2026-11-29
 
 ### Added
 
