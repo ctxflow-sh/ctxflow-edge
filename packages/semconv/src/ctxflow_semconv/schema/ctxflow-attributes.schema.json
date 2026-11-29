@@ -170,7 +170,7 @@
       }
     },
     "ctxflow.retrieval.tool": {
-      "description": "Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved items as JSON objects with an id and a text (remote retrieval, for example an MCP search tool). Without it, or a tool name listed in CTXFLOW_USAGE_RETRIEVAL_TOOLS, the SDK does not read the result as retrieved context.",
+      "description": "Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved items as JSON objects with an id and a text (remote retrieval, for example an MCP search tool).",
       "type": "boolean"
     },
     "ctxflow.observe.index": {
@@ -231,44 +231,44 @@
       "type": "string"
     },
     "ctxflow.usage.chunk_ids": {
-      "description": "Ids of the retrieved chunks that the usage evaluator scored, as in ctxflow.retrieval.item_ids (as the vector store holds them).",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Ids of the retrieved chunks that the usage evaluator scored, as in ctxflow.retrieval.item_ids (as the vector store holds them).",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
     "ctxflow.usage.scores": {
-      "description": "Usage score of each id, same order as the ids.",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Usage score of each id, same order as the ids.",
       "type": "array",
       "items": {
         "type": "number"
       }
     },
     "ctxflow.usage.used_chunk_ids": {
-      "description": "Ids of the chunks with a score at or above the threshold, in the same form as ctxflow.usage.chunk_ids.",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Ids of the chunks with a score at or above the threshold, in the same form as ctxflow.usage.chunk_ids.",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
     "ctxflow.usage.method": {
-      "description": "Usage scoring method and version.",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Usage scoring method and version.",
       "type": "string"
     },
     "ctxflow.usage.threshold": {
-      "description": "Score at or above which a chunk or record counts as used.",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Score at or above which a chunk or record counts as used.",
       "type": "number"
     },
     "ctxflow.usage.complete": {
-      "description": "All expected retrievals of the turn were found.",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. All expected retrievals of the turn were found.",
       "type": "boolean"
     },
     "ctxflow.usage.expected_retrievals": {
-      "description": "Retrieval spans seen in the turn (the usage evaluator counts them in the trace).",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Retrieval spans seen in the turn (the usage evaluator counts them in the trace).",
       "type": "integer"
     },
     "ctxflow.usage.found_retrievals": {
-      "description": "Retrieval spans of the turn whose item text the usage evaluator found (spans with no items count as found).",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Retrieval spans of the turn whose item text the usage evaluator found (spans with no items count as found).",
       "type": "integer"
     },
     "ctxflow.observe.source": {
@@ -344,14 +344,14 @@
       ]
     },
     "ctxflow.usage.record_ids": {
-      "description": "Record ids that the usage evaluator scored.",
+      "description": "Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids that the usage evaluator scored.",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
     "ctxflow.usage.used_record_ids": {
-      "description": "Record ids with a score at or above the threshold.",
+      "description": "Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids with a score at or above the threshold.",
       "type": "array",
       "items": {
         "type": "string"

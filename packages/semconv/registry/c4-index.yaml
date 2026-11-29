@@ -38,7 +38,7 @@ attributes:
   - name: RETRIEVAL_TOOL
     key: ctxflow.retrieval.tool
     type: bool
-    brief: "Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved items as JSON objects with an id and a text (remote retrieval, for example an MCP search tool). Without it, or a tool name listed in CTXFLOW_USAGE_RETRIEVAL_TOOLS, the SDK does not read the result as retrieved context."
+    brief: "Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved items as JSON objects with an id and a text (remote retrieval, for example an MCP search tool)."
   - name: OBSERVE_INDEX
     key: ctxflow.observe.index
     type: string

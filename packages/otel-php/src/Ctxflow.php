@@ -44,7 +44,6 @@ final class Ctxflow
      * Install the ctxflow pipeline as the global SDK (idempotent) and return the tracer provider.
      * Spans are batched and flushed when the process ends.
      *
-     * @throws \InvalidArgumentException on an invalid `CTXFLOW_*` value
      * @throws RuntimeException when `OTEL_SDK_DISABLED` or `OTEL_CONFIG_FILE` is set
      */
     public static function init(): TracerProviderInterface
@@ -68,7 +67,7 @@ final class Ctxflow
 
     /**
      * Zero-code: replaces the initializer of `SdkAutoloader` with the ctxflow pipeline. It never
-     * throws: a failure (a bad `CTXFLOW_*` value, a provider the app installed) is logged once and
+     * throws: a failure (a provider the app installed) is logged once and
      * ctxflow installs nothing, so the app keeps running.
      */
     public static function bootstrap(): void

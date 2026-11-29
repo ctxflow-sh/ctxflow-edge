@@ -106,13 +106,12 @@ function exportProcessors(): SpanProcessor[] {
 /**
  * Install the tracer provider: identity processor, then the exporters (a batch processor over an
  * OTLP/HTTP protobuf exporter by default; `OTEL_BSP_*` and `OTEL_TRACES_EXPORTER` are honoured).
- * Idempotent: a second call returns the first SDK. Throws `ConfigError` on an invalid `CTXFLOW_*`
- * value, `ProviderConflictError` when another tracer provider is registered, and `Error` on
+ * Idempotent: a second call returns the first SDK. Throws `ProviderConflictError` when another tracer provider is registered, and `Error` on
  * `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`. Call `shutdown()` before exit to flush the batch.
  */
 export function init(): NodeSDK {
   if (started !== undefined) return started;
-  Config.fromEnv(); // this SDK has no settings to apply: it only fails fast on a typo
+  Config.fromEnv(); // this SDK has no settings to apply today
   const env = process.env;
   if (pyTrim(env["OTEL_SDK_DISABLED"] ?? "").toLowerCase() === "true") {
     throw new Error("@ctxflow/otel: OTEL_SDK_DISABLED=true, so init() cannot install the SDK");

@@ -493,12 +493,11 @@ def run_check(env: Mapping[str, str] | None = None) -> int:
     url, headers, problems = traces_target(source)
     results.extend(Result(Level.FAIL, f"exporter headers: {p}") for p in problems)
     try:
-        config = Config.from_env(source)
+        Config.from_env(source)
     except ValueError as exc:
         results.append(Result(Level.FAIL, f"config: {exc}"))
     else:
-        usage = "on" if config.usage else "off"
-        results.append(Result(Level.OK, f"config: usage {usage}"))
+        results.append(Result(Level.OK, "config: ok"))
     results.extend(_exporter(source, url, headers))
     endpoint = source.get("CTXFLOW_CORE_ENDPOINT", "").strip()
     api_key = source.get("CTXFLOW_API_KEY", "").strip()
