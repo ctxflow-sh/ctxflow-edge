@@ -1,6 +1,6 @@
 # Example agent: validation and overhead results
 
-Spec: M04 T7 (SMART 1-4). Test plan: none, validated by running the example. Reproduce from the
+Validated by running the example. Reproduce from the
 repo root (needs Go for the collector):
 
 ```sh

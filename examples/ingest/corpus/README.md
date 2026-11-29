@@ -1,9 +1,9 @@
 # Corpus: Altamira Logística S.L. (fictional)
 
 Internal policies in Spanish, with three versions of the same corpus. All content is invented.
-Relative paths are identical across `v1/`, `v2/`, `v3/`. In the spike `source_id` was the path
+Relative paths are identical across `v1/`, `v2/`, `v3/`. In the reference pipeline `source_id` was the path
 without extension or version (for example `politicas/vacaciones`); the ctxflow extras keep the
-extension (`politicas/vacaciones.md`), see `../RESULTS.md`. `.pdf` and `.docx` files were built by a script of the spike (not copied here); the Markdown files
+extension (`politicas/vacaciones.md`), see `../RESULTS.md`. `.pdf` and `.docx` files were built by a script (not included here); the Markdown files
 were edited by hand.
 
 ## Documents by version

@@ -427,7 +427,7 @@ def _constants(section: Section) -> list[Constant]:
 
 
 def render_python(sections: list[Section], dialects: list[Dialect]) -> str:
-    """Constants as `Final[str]` and enums as `StrEnum`, with the names of the spike."""
+    """Constants as `Final[str]` and enums as `StrEnum`, with the registry names."""
     names: list[str] = []
     body: list[str] = []
     for section in sections:
