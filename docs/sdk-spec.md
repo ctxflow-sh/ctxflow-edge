@@ -35,7 +35,7 @@ The SDK reads the variables once, when it starts. A value is trimmed of surround
 |---|---|---|---|
 | `CTXFLOW_DETERMINISTIC_IDS` | flag | off | `1`, `true`, `on`, `yes` (any case) turn it on; every other value, empty or not, is off. Never an error. Used by the ingestion extras only. |
 
-`CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` configured the usage scorer, which was removed in 0.3. No SDK reads them any more, whatever the value (never an error); the Python SDK logs one warning if one is set. The vectors in `config.json` include a case with all three set.
+`CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` configured the usage scorer, which was removed in 0.2.2. No SDK reads them any more, whatever the value (never an error); the Python SDK logs one warning if one is set. The vectors in `config.json` include a case with all three set.
 
 `CTXFLOW_DETERMINISTIC_IDS` is the only `CTXFLOW_*` variable an SDK reads. The collector and `ctxflow-otel check` read `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`; they are not SDK configuration (the SDK sends the key as an OTLP header, section 5).
 
@@ -276,4 +276,4 @@ A golden keeps the OTLP/JSON structure, so the core turns it back into an OTLP r
 1. **Ids.** The goldens share the same ids (`...01` is the first trace of every file). A replayer MUST replace every `traceId` and `spanId` (also `parentSpanId` and the ids in `links`) by fresh random ones, the same value for the same golden id, on every replay, so two replays or two goldens never collide.
 2. **Times.** The goldens have none. A replayer adds them from the tree that `parentSpanId` defines, with a counter `t` that starts at 0 and a fixed instant `T0`: walk the spans depth first, the children of a span in file order; on entering a span set `startTimeUnixNano = T0 + t ms` and add 1 to `t`; on leaving it (after its children) set `endTimeUnixNano = T0 + t ms` and add 1 to `t`. Times are decimal strings. A parent so encloses its children, and siblings do not overlap: a later sibling starts and ends later, so the span with the latest end among the siblings is the last in file order, as in the run that made the golden.
 
-The `ctxflow.retrieval.item_*` attributes may stay or go: the core does not need them. The golden of `rag-turn` has no `ctxflow.usage` span: the Python SDK stopped emitting it in 0.3, and the core ignores it from older SDKs. The resource carries `<distro>` as `telemetry.distro.name`; a replayer MAY keep it.
+The `ctxflow.retrieval.item_*` attributes may stay or go: the core does not need them. The golden of `rag-turn` has no `ctxflow.usage` span: the Python SDK stopped emitting it in 0.2.2, and the core ignores it from older SDKs. The resource carries `<distro>` as `telemetry.distro.name`; a replayer MAY keep it.

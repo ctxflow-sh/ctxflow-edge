@@ -231,44 +231,44 @@
       "type": "string"
     },
     "ctxflow.usage.chunk_ids": {
-      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Ids of the retrieved chunks that the usage evaluator scored, as in ctxflow.retrieval.item_ids (as the vector store holds them).",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Ids of the retrieved chunks that the usage evaluator scored, as in ctxflow.retrieval.item_ids (as the vector store holds them).",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
     "ctxflow.usage.scores": {
-      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Usage score of each id, same order as the ids.",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Usage score of each id, same order as the ids.",
       "type": "array",
       "items": {
         "type": "number"
       }
     },
     "ctxflow.usage.used_chunk_ids": {
-      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Ids of the chunks with a score at or above the threshold, in the same form as ctxflow.usage.chunk_ids.",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Ids of the chunks with a score at or above the threshold, in the same form as ctxflow.usage.chunk_ids.",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
     "ctxflow.usage.method": {
-      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Usage scoring method and version.",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Usage scoring method and version.",
       "type": "string"
     },
     "ctxflow.usage.threshold": {
-      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Score at or above which a chunk or record counts as used.",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Score at or above which a chunk or record counts as used.",
       "type": "number"
     },
     "ctxflow.usage.complete": {
-      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. All expected retrievals of the turn were found.",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. All expected retrievals of the turn were found.",
       "type": "boolean"
     },
     "ctxflow.usage.expected_retrievals": {
-      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Retrieval spans seen in the turn (the usage evaluator counts them in the trace).",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Retrieval spans seen in the turn (the usage evaluator counts them in the trace).",
       "type": "integer"
     },
     "ctxflow.usage.found_retrievals": {
-      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Retrieval spans of the turn whose item text the usage evaluator found (spans with no items count as found).",
+      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Retrieval spans of the turn whose item text the usage evaluator found (spans with no items count as found).",
       "type": "integer"
     },
     "ctxflow.observe.source": {

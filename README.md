@@ -14,7 +14,7 @@ One config, `collector/config.gateway.yaml` (the Dockerfile `CMD`). Health check
 
 - OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `batch` → OTLP/HTTP to ctxflow-core. Text passes through, chunk ids leave as stored, no key is needed (ADR-016). The upstream `transform`, `attributes` and `filter` processors are built into the distribution for your own rules; the config does not use them.
 
-The collector has no usage processor since 0.3: ctxflow no longer judges whether the answer used a chunk (the core states that a chunk was delivered to the model). A config that still lists `usage` under `processors` and in the pipeline is rejected by the collector ("unknown type: usage"): remove both.
+The collector has no usage processor since 0.2.2: ctxflow no longer judges whether the answer used a chunk (the core states that a chunk was delivered to the model). A config that still lists `usage` under `processors` and in the pipeline is rejected by the collector ("unknown type: usage"): remove both.
 
 | Env var | Meaning |
 |---|---|
@@ -102,7 +102,7 @@ Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `
 | `session.id`, `gen_ai.conversation.id`, `user.id` | string |
 | `ctxflow.turn` | `int` in [0, 2^63-1] (anything else is skipped, one warning logged) |
 
-`CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ADR-016: no custody; use self-hosting). `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` have no effect since 0.3 (the usage judgement was removed), with one warning at startup.
+`CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ADR-016: no custody; use self-hosting). `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` have no effect since 0.2.2 (the usage judgement was removed), with one warning at startup.
 
 String values longer than 256 characters are skipped with one warning. Trust boundary: identity comes from incoming baggage, so it is as trustworthy as the caller that sent it. Do not use it for authorization.
 

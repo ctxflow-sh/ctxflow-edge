@@ -284,7 +284,7 @@ The text goes to the core as the app wrote it.
 
 Pre-release builds had an edge worker (`ctxflow-edge-worker`, image `ghcr.io/oscarrollo/ctxflow-edge-worker`). It is retired (ADR-013) and is not part of 0.2.0, nor are its three jobs:
 
-- **Usage (`ctxflow-edge-worker usage`):** gone, and so is the usage judgement (0.3 removed it from the SDK and the collector too: ctxflow states that a chunk was delivered to the model, not whether the answer used it). Remove the `worker` service and the `--config=/etc/ctxflow/worker.yaml` argument (that file is no longer in the image: the collector does not start with it).
+- **Usage (`ctxflow-edge-worker usage`):** gone, and so is the usage judgement (0.2.2 removed it from the SDK and the collector too: ctxflow states that a chunk was delivered to the model, not whether the answer used it). Remove the `worker` service and the `--config=/etc/ctxflow/worker.yaml` argument (that file is no longer in the image: the collector does not start with it).
 - **Observers (`observe index`, `observe source`) and signed adapters:** ctxflow no longer reads your database or your document store. The index is observed from what writes it: the ingestion extras of the SDK (`ingest.*` spans) and the vector store client spans of OpenInference and OpenLLMetry. Remove the observer services, their SQLite state volume, the view's read-only role and `CTXFLOW_ADAPTER_PUBLIC_KEY`.
 - **Health check (`ctxflow-edge-worker check`):** now `ctxflow-otel check` in the SDK (section 6).
 
