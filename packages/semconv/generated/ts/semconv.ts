@@ -217,34 +217,34 @@ export type ObserveLevel = (typeof ObserveLevel)[keyof typeof ObserveLevel];
 
 // --- C5: Context usage and omissions ---
 
-/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Ids of the retrieved chunks that the usage evaluator scored, as in ctxflow.retrieval.item_ids (as the vector store holds them). */
+/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Ids of the retrieved chunks that the usage evaluator scored, as in ctxflow.retrieval.item_ids (as the vector store holds them). */
 export const USAGE_CHUNK_IDS = "ctxflow.usage.chunk_ids";
 
-/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Usage score of each id, same order as the ids. */
+/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Usage score of each id, same order as the ids. */
 export const USAGE_SCORES = "ctxflow.usage.scores";
 
-/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Ids of the chunks with a score at or above the threshold, in the same form as ctxflow.usage.chunk_ids. */
+/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Ids of the chunks with a score at or above the threshold, in the same form as ctxflow.usage.chunk_ids. */
 export const USAGE_USED_CHUNK_IDS = "ctxflow.usage.used_chunk_ids";
 
-/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Usage scoring method and version. */
+/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Usage scoring method and version. */
 export const USAGE_METHOD = "ctxflow.usage.method";
 
-/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Score at or above which a chunk or record counts as used. */
+/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Score at or above which a chunk or record counts as used. */
 export const USAGE_THRESHOLD = "ctxflow.usage.threshold";
 
-/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. All expected retrievals of the turn were found. */
+/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. All expected retrievals of the turn were found. */
 export const USAGE_COMPLETE = "ctxflow.usage.complete";
 
-/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Retrieval spans seen in the turn (the usage evaluator counts them in the trace). */
+/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Retrieval spans seen in the turn (the usage evaluator counts them in the trace). */
 export const USAGE_EXPECTED_RETRIEVALS = "ctxflow.usage.expected_retrievals";
 
-/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Retrieval spans of the turn whose item text the usage evaluator found (spans with no items count as found). */
+/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Retrieval spans of the turn whose item text the usage evaluator found (spans with no items count as found). */
 export const USAGE_FOUND_RETRIEVALS = "ctxflow.usage.found_retrievals";
 
-/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Usage method for chunks. */
+/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Usage method for chunks. */
 export const USAGE_METHOD_LEXICAL = "lexical-overlap-v1";
 
-/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Span emitted by the usage evaluator after each turn. */
+/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Span emitted by the usage evaluator after each turn. */
 export const USAGE_SPAN_NAME = "ctxflow.usage";
 
 /** Observable context omissions computed from traces. */
