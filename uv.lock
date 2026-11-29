@@ -883,7 +883,7 @@ unstructured = [
 requires-dist = [
     { name = "ctxflow-semconv", editable = "packages/semconv" },
     { name = "docling", marker = "extra == 'docling'", specifier = ">=2.150,<3" },
-    { name = "llama-index-core", marker = "extra == 'llamaindex'", specifier = ">=0.14,<0.15" },
+    { name = "llama-index-core", marker = "extra == 'llamaindex'", specifier = ">=0.14.19,<0.15" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.24,<3" },
     { name = "openinference-instrumentation-llama-index", marker = "extra == 'llamaindex'", specifier = ">=4.7,<5" },
     { name = "openinference-instrumentation-mcp", marker = "extra == 'mcp'", specifier = ">=2,<3" },

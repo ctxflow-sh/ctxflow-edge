@@ -108,6 +108,7 @@ type SpanRecord struct {
 	EndNS            uint64
 	RemoteParent     bool
 	IsAgent          bool
+	IsChain          bool
 	IsRetrieval      bool
 	LLMAnswer        string
 	OutputValue      string
@@ -339,6 +340,7 @@ func Extract(s RawSpan) SpanRecord {
 	return SpanRecord{
 		SpanID: s.SpanID, ParentID: s.ParentID, EndNS: s.EndNS, RemoteParent: s.RemoteParent,
 		IsAgent: s.Name == agentTurnSpan,
+		IsChain: a.vals[kindKey] == "CHAIN",
 		IsRetrieval: len(docs) > 0 || in(retrievalKinds, kind) || s.Name == retrievalSpan ||
 			operation == genAIRetrievalOp,
 		LLMAnswer: answer, OutputValue: output, Docs: docs,

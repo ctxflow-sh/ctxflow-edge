@@ -24,6 +24,16 @@ __all__ = ["KNOWN_AI_INSTRUMENTORS", "is_disabled", "library_installed", "warn_s
 
 _log = logging.getLogger(__name__)
 _GROUP: Final = "opentelemetry_instrumentor"
+_DEFAULT_HINT: Final = (
+    "OpenTelemetry skips an instrumentor whose declared dependencies do not match the installed "
+    "libraries (OTEL_LOG_LEVEL=debug shows which): fix that dependency"
+)
+_HINTS: Final = {
+    "llama_index": (
+        "ctxflow activates it itself, so check that it imports: pip install -U "
+        '"ctxflow-otel[llamaindex]" and run with OTEL_LOG_LEVEL=debug'
+    ),
+}
 
 # OpenInference instrumentor distribution -> module of the library it instruments.
 KNOWN_AI_INSTRUMENTORS: Final[dict[str, str]] = {
@@ -76,10 +86,9 @@ def warn_skipped() -> None:
         if dist is None or library is None or not _skipped(entry_point, library):
             continue
         _log.warning(
-            "%s is installed but was not activated, so its spans are missing: OpenTelemetry skips "
-            "an instrumentor whose declared dependencies do not match the installed libraries "
-            "(OTEL_LOG_LEVEL=debug shows which). Fix that dependency, or set "
+            "%s is installed but was not activated, so its spans are missing: %s. Or set "
             "OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=%s to silence this warning",
             dist.name,
+            _HINTS.get(entry_point.name, _DEFAULT_HINT),
             entry_point.name,
         )

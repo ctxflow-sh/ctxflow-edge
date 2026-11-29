@@ -6,11 +6,16 @@ missing, and a normal LlamaIndex app does not install that package. So ctxflow r
 entry point under the same name, which activates the instrumentor with `skip_dep_check=True`, and
 the distro skips the stock one (`CtxflowDistro.load_instrumentor`).
 
+Only `ctxflow-instrument` activates it (the zero-code path); `init()` does not, so a
+`LlamaIndexInstrumentor().instrument(config=...)` of your own is never silently ignored. Under
+`ctxflow-instrument` configure what is hidden with the `OPENINFERENCE_HIDE_*` variables.
+
 Text follows ADR-016: prompts, answers, tool results and retrieved documents (with their metadata,
 so the C1 keys survive) leave as the app wrote them. Only embeddings are hidden: the embedding span
-repeats the query text and carries the full vector, and no ctxflow signal reads either. Retrieval
-is not suppressed: the retriever spans are the source of the read-side item identity
-(`ItemIdentityExporter`), and the core already joins them with any other retrieval of the same call.
+repeats the query text and carries the full vector, and no ctxflow signal reads either. The
+instrumentor's retriever spans are kept: they give the read-side item identity. They make a manual
+`retrieval` span around a LlamaIndex retriever unnecessary. If you keep one, the two spans are
+siblings and the core counts two retrievals with the same items until it merges them.
 """
 
 from __future__ import annotations
@@ -43,8 +48,8 @@ def instrument_llamaindex() -> bool:
 
     Returns False (and does nothing) if `llama-index-core` or the instrumentor is not installed or
     if `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` names `llama_index`. If it already runs (ctxflow's
-    or the user's own call) its configuration is kept. `init()` calls this; `ctxflow-instrument`
-    does it through the `llama_index` entry point.
+    or the user's own call) its configuration is kept. `ctxflow-instrument` calls this through the
+    `llama_index` entry point.
     """
     if is_disabled(_NAME) or not library_installed("llama_index.core"):
         return False
@@ -72,8 +77,10 @@ class LlamaIndexAgentInstrumentor(BaseInstrumentor):
         instrument_llamaindex()
 
     def _uninstrument(self, **kwargs: object) -> None:
-        from openinference.instrumentation.llama_index import (  # noqa: PLC0415
-            LlamaIndexInstrumentor,
-        )
-
+        try:
+            from openinference.instrumentation.llama_index import (  # noqa: PLC0415
+                LlamaIndexInstrumentor,
+            )
+        except ImportError:
+            return
         LlamaIndexInstrumentor().uninstrument()

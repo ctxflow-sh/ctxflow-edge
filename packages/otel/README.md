@@ -43,11 +43,12 @@ Identity: `with ctxflow_otel.conversation("conv-42", user_id="u1", turn=3): ...`
 
 ## LlamaIndex agent, LLM and tool spans
 
-`pip install "ctxflow-otel[llamaindex]"` also installs `openinference-instrumentation-llama-index`. `ctxflow-instrument` and `init()` activate it when `llama-index-core` is installed, so a `FunctionAgent` (or any LlamaIndex app) exports its agent/workflow, LLM, tool and retriever spans with no manual code. ctxflow activates it itself, with `skip_dep_check`: the stock OpenInference entry point is skipped by OpenTelemetry in a normal app (it declares `llama-index-multi-modal-llms-openai` as a dependency), and ctxflow does not load it.
+`pip install "ctxflow-otel[llamaindex]"` also installs `openinference-instrumentation-llama-index`. `ctxflow-instrument` activates it when `llama-index-core` is installed, so a `FunctionAgent` (or any LlamaIndex app) exports its agent/workflow, LLM, tool and retriever spans with no manual code. ctxflow activates it itself, with `skip_dep_check`: the stock OpenInference entry point is skipped by OpenTelemetry in a normal app (it declares `llama-index-multi-modal-llms-openai` as a dependency), and ctxflow does not load it.
 
-- Text leaves as the app wrote it (ADR-016), retrieved documents and their metadata included. Embeddings are always hidden (`hide_embeddings_text`, `hide_embeddings_vectors`: the embedding span would repeat the query and carry the full vector). The other `OPENINFERENCE_HIDE_*` variables still apply. The embedding spans' `input.value` (the text being embedded) is not hidden: only `OPENINFERENCE_HIDE_INPUTS` hides it, and that hides prompts too.
-- Retrieval is not suppressed: the retriever spans feed the read-side item identity and the core joins them with any other retrieval of the same call.
-- Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index`. If you already called `LlamaIndexInstrumentor().instrument(...)` yourself, your configuration is kept. With `attach(provider)` nothing is activated: instrument it yourself.
+- Text leaves as the app wrote it (ADR-016), retrieved documents and their metadata included. Embeddings are always hidden (`hide_embeddings_text`, `hide_embeddings_vectors`: the embedding span would repeat the query and carry the full vector). To hide more, set the `OPENINFERENCE_HIDE_*` variables (for example `OPENINFERENCE_HIDE_INPUTS=true`). The embedding spans' `input.value` (the text being embedded) is only hidden by `OPENINFERENCE_HIDE_INPUTS`, which hides prompts too.
+- The retriever spans are kept: they feed the read-side item identity. With them, a manual `retrieval` span around a LlamaIndex retriever is not needed. If you keep one, the two spans are siblings, and the core counts two retrievals with the same items until it merges them.
+- Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index`.
+- `init()` and `attach(provider)` do not activate it, so your own `LlamaIndexInstrumentor().instrument(config=TraceConfig(...))` is the only configuration in effect. Call it after `init()`.
 
 ## Skipped instrumentors
 

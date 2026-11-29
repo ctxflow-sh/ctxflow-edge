@@ -101,6 +101,7 @@ class SpanRecord:
     end_ns: int
     remote_parent: bool = False
     is_agent: bool = False
+    is_chain: bool = False
     is_retrieval: bool = False
     llm_answer: str | None = None
     output_value: str | None = None
@@ -344,6 +345,7 @@ def extract(
         end_ns=span.end_ns,
         remote_parent=span.remote_parent,
         is_agent=span.name == AGENT_TURN_SPAN,
+        is_chain=kind == "CHAIN",
         # The items in a tool result do not make the tool span a retrieval: the retrieval span
         # behind it (when this process has it) already counts.
         is_retrieval=(
