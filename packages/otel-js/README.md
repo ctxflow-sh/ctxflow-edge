@@ -1,6 +1,6 @@
 # @ctxflow/otel
 
-ctxflow for Node.js and TypeScript: a thin OpenTelemetry distribution. It reads `CTXFLOW_*`, puts the conversation and the user on every span, declares itself in the resource and exports the spans to ctxflow over OTLP/HTTP protobuf. It does no usage scoring, hashing or masking: text and ids leave as the app wrote them, and the core computes the rest. The behaviour is the one of the [SDK specification](../../docs/sdk-spec.md), the same as the Python SDK `ctxflow-otel`.
+ctxflow for Node.js and TypeScript: a thin OpenTelemetry distribution. It reads `CTXFLOW_*`, puts the conversation and the user on every span, declares itself in the resource and exports the spans to ctxflow over OTLP/HTTP protobuf. It does no hashing or masking: text and ids leave as the app wrote them, and the core computes the rest. The behaviour is the one of the [SDK specification](../../docs/sdk-spec.md), the same as the Python SDK `ctxflow-otel`.
 
 Requires Node.js 22.15 or later (the OpenTelemetry JS 2.x packages need it) and `@opentelemetry/api` 1.10 (a peer dependency). Apache-2.0.
 
@@ -22,7 +22,7 @@ Or in code:
 ```ts
 import { conversation, init } from "@ctxflow/otel";
 
-const sdk = init(); // idempotent; reads CTXFLOW_* and OTEL_*; throws on an invalid CTXFLOW_* value
+const sdk = init(); // idempotent; reads CTXFLOW_* and OTEL_*
 
 await conversation("conv-1", { userId: "u1", turn: 0 }, async () => {
   // every span started in here, also after an await, carries the identity
@@ -33,7 +33,7 @@ await sdk.shutdown(); // flush the batch before the process exits
 
 `conversation(id, options?, fn)` returns what `fn` returns. Values must be non-empty, without surrounding white space, at most 256 characters; `turn` is an integer in [0, 2^63 - 1] (a `number` up to 2^53 - 1, or a `bigint` or digit string beyond). A bad value throws a `TypeError` that names the argument. `init()` throws on `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`, and warns when `OTEL_PROPAGATORS` has no `baggage`. Export errors (core down, wrong key) are logged, never thrown into your code; `shutdown()` rejects when the last export fails.
 
-`init()` also throws `ProviderConflictError` when another tracer provider is already registered: an OpenTelemetry JS provider takes no processors after it is built, so call `init()` first, or add `new IdentityProcessor()` as the first span processor of your own provider. The zero-code entry (`--import`) never stops the app: on any error of `init()` (that conflict, an invalid `CTXFLOW_*` value) it logs one warning and lets the app run without ctxflow, and it does nothing at all with `OTEL_SDK_DISABLED=true`. `init()` in code throws.
+`init()` also throws `ProviderConflictError` when another tracer provider is already registered: an OpenTelemetry JS provider takes no processors after it is built, so call `init()` first, or add `new IdentityProcessor()` as the first span processor of your own provider. The zero-code entry (`--import`) never stops the app: on any error of `init()` (that conflict) it logs one warning and lets the app run without ctxflow, and it does nothing at all with `OTEL_SDK_DISABLED=true`. `init()` in code throws.
 
 Flush: `--import` flushes when the event loop drains and on `SIGTERM` or `SIGINT` (when the app has no handler of its own; the signal then takes its default effect). `process.exit()` and an uncaught crash lose the last batch: `await shutdown()` (exported) or `sdk.shutdown()` before calling it. Export errors are shown as warnings of the OpenTelemetry diagnostics logger (set `OTEL_LOG_LEVEL` or your own logger to change that). `OTEL_BSP_*` and `OTEL_TRACES_EXPORTER` (`none`, `console`) are honoured.
 
@@ -50,7 +50,7 @@ The SDK does not wrap LLM libraries: it installs the OpenTelemetry pipeline, and
 
 ## Settings
 
-The SDK reads `CTXFLOW_*` only to fail at start-up on a typo (`CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD`); it has no scorer. `OTEL_*` variables are read by the OpenTelemetry SDK. The SDK sets `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none` when you did not. See section 2 of the specification.
+The only `CTXFLOW_*` variable the SDK reads is `CTXFLOW_DETERMINISTIC_IDS`. `OTEL_*` variables are read by the OpenTelemetry SDK. The SDK sets `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none` when you did not. See section 2 of the specification.
 
 The resource has `service.name` (`unknown_service` when you set none, as in Python), your `OTEL_RESOURCE_ATTRIBUTES`, `telemetry.sdk.*`, `telemetry.distro.name` (`@ctxflow/otel`), `telemetry.distro.version` and `ctxflow.semconv.version`, and nothing else.
 

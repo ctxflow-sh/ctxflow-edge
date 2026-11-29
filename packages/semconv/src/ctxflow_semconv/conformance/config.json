@@ -1,11 +1,9 @@
 {
   "notes": [
     "`env` is the environment of the process (only the `CTXFLOW_*` variables matter); `expected.config` is the result, `expected.error` the variable that is invalid (the SDK fails at start-up and names it).",
-    "`usage_retrieval_tools` is a set: the vector lists it sorted.",
     "`otel_env_defaults`: the `OTEL_*` variables the SDK sets when the user did not (a value the user set wins).",
     "Values are trimmed of Unicode white space (Python `str.strip()`: U+00A0 and the other White_Space characters too; PHP `trim()` and JavaScript `trim()` differ: use a Unicode-aware trim).",
-    "`CTXFLOW_USAGE_THRESHOLD` grammar: after the trim, a decimal literal as Python `float()` reads it: optional sign, digits with an optional point (`.5` and `5.` are valid), optional exponent, underscores between digits; the whole text must match. Hexadecimal, trailing text and `inf`/`nan` spellings are errors (`inf` and `nan` fail the range check). JavaScript `Number()` and `parseFloat()` and PHP `(float)` read other forms: parse with the grammar, then check the range.",
-    "Fields an SDK does not implement (for example `usage*` in an SDK that leaves usage to the core) are not checked."
+    "`CTXFLOW_USAGE*` variables were removed in 0.2.2: no SDK reads them, any value."
   ],
   "otel_env_defaults": {
     "OTEL_TRACES_EXPORTER": "otlp_proto_http",
@@ -19,10 +17,7 @@
       "env": {},
       "expected": {
         "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
+          "deterministic_ids": false
         }
       }
     },
@@ -34,10 +29,7 @@
       },
       "expected": {
         "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
+          "deterministic_ids": false
         }
       }
     },
@@ -48,10 +40,7 @@
       },
       "expected": {
         "config": {
-          "deterministic_ids": true,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
+          "deterministic_ids": true
         }
       }
     },
@@ -62,10 +51,7 @@
       },
       "expected": {
         "config": {
-          "deterministic_ids": true,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
+          "deterministic_ids": true
         }
       }
     },
@@ -76,10 +62,7 @@
       },
       "expected": {
         "config": {
-          "deterministic_ids": true,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
+          "deterministic_ids": true
         }
       }
     },
@@ -90,10 +73,7 @@
       },
       "expected": {
         "config": {
-          "deterministic_ids": true,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
+          "deterministic_ids": true
         }
       }
     },
@@ -104,10 +84,7 @@
       },
       "expected": {
         "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
+          "deterministic_ids": false
         }
       }
     },
@@ -118,563 +95,21 @@
       },
       "expected": {
         "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
+          "deterministic_ids": false
         }
       }
     },
     {
-      "name": "usage: empty means on",
+      "name": "removed usage variables are ignored, even when invalid",
       "env": {
-        "CTXFLOW_USAGE": ""
+        "CTXFLOW_USAGE": "maybe",
+        "CTXFLOW_USAGE_THRESHOLD": "2",
+        "CTXFLOW_USAGE_RETRIEVAL_TOOLS": "a"
       },
       "expected": {
         "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
+          "deterministic_ids": false
         }
-      }
-    },
-    {
-      "name": "usage: off",
-      "env": {
-        "CTXFLOW_USAGE": "off"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": false,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "usage: false, any case, trimmed",
-      "env": {
-        "CTXFLOW_USAGE": " False "
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": false,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "usage: 0",
-      "env": {
-        "CTXFLOW_USAGE": "0"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": false,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "usage: no",
-      "env": {
-        "CTXFLOW_USAGE": "no"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": false,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "usage: on",
-      "env": {
-        "CTXFLOW_USAGE": "on"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "usage: 1",
-      "env": {
-        "CTXFLOW_USAGE": "1"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "usage: yes, any case",
-      "env": {
-        "CTXFLOW_USAGE": "YES"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "usage: whitespace only means on",
-      "env": {
-        "CTXFLOW_USAGE": "   "
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "usage: an unknown value is an error",
-      "env": {
-        "CTXFLOW_USAGE": "maybe"
-      },
-      "expected": {
-        "error": "CTXFLOW_USAGE"
-      }
-    },
-    {
-      "name": "usage: disabled is an error (not a synonym)",
-      "env": {
-        "CTXFLOW_USAGE": "disabled"
-      },
-      "expected": {
-        "error": "CTXFLOW_USAGE"
-      }
-    },
-    {
-      "name": "threshold: a number",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "0.5"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.5,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "threshold: 1 is the upper bound, inclusive",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "1"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 1.0,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "threshold: trimmed",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": " 0.35 "
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.35,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "threshold: empty means the default",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": ""
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "threshold: whitespace only means the default",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "  "
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "threshold: tiny but positive",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "0.001"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.001,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "threshold: exponent notation",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "5e-1"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.5,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "threshold: zero is an error (open at 0)",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "0"
-      },
-      "expected": {
-        "error": "CTXFLOW_USAGE_THRESHOLD"
-      }
-    },
-    {
-      "name": "threshold: above 1 is an error",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "1.01"
-      },
-      "expected": {
-        "error": "CTXFLOW_USAGE_THRESHOLD"
-      }
-    },
-    {
-      "name": "threshold: negative is an error",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "-0.2"
-      },
-      "expected": {
-        "error": "CTXFLOW_USAGE_THRESHOLD"
-      }
-    },
-    {
-      "name": "threshold: not a number is an error",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "high"
-      },
-      "expected": {
-        "error": "CTXFLOW_USAGE_THRESHOLD"
-      }
-    },
-    {
-      "name": "threshold: NaN is an error",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "nan"
-      },
-      "expected": {
-        "error": "CTXFLOW_USAGE_THRESHOLD"
-      }
-    },
-    {
-      "name": "threshold: infinity is an error",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "inf"
-      },
-      "expected": {
-        "error": "CTXFLOW_USAGE_THRESHOLD"
-      }
-    },
-    {
-      "name": "threshold: hexadecimal is an error",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "0x1"
-      },
-      "expected": {
-        "error": "CTXFLOW_USAGE_THRESHOLD"
-      }
-    },
-    {
-      "name": "threshold: 1_0 is 10, out of range",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "1_0"
-      },
-      "expected": {
-        "error": "CTXFLOW_USAGE_THRESHOLD"
-      }
-    },
-    {
-      "name": "threshold: an underscore between digits is accepted",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "0.5_0"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.5,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "threshold: a plus sign is accepted",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "+0.5"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.5,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "threshold: no integer part is accepted",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": ".5"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.5,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "threshold: Arabic-Indic digits are digits (Python float() accepts every Unicode Nd digit)",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "٠.٥"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.5,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "threshold: full-width digits",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "０.５"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.5,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "threshold: scripts may be mixed",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "٠.5"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.5,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "threshold: non-ASCII digits in the exponent",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "٥E-١"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.5,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "threshold: trailing text is an error",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "0.5abc"
-      },
-      "expected": {
-        "error": "CTXFLOW_USAGE_THRESHOLD"
-      }
-    },
-    {
-      "name": "threshold: Infinity is an error",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": "Infinity"
-      },
-      "expected": {
-        "error": "CTXFLOW_USAGE_THRESHOLD"
-      }
-    },
-    {
-      "name": "threshold: no-break spaces around the number are trimmed",
-      "env": {
-        "CTXFLOW_USAGE_THRESHOLD": " 0.5 "
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.5,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "usage: no-break spaces around the value are trimmed",
-      "env": {
-        "CTXFLOW_USAGE": " off "
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": false,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "tools: one name",
-      "env": {
-        "CTXFLOW_USAGE_RETRIEVAL_TOOLS": "search_docs"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": [
-            "search_docs"
-          ]
-        }
-      }
-    },
-    {
-      "name": "tools: a list, trimmed, empty items dropped, duplicates once",
-      "env": {
-        "CTXFLOW_USAGE_RETRIEVAL_TOOLS": " search_docs , ,kb_lookup,search_docs,"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": [
-            "kb_lookup",
-            "search_docs"
-          ]
-        }
-      }
-    },
-    {
-      "name": "tools: empty",
-      "env": {
-        "CTXFLOW_USAGE_RETRIEVAL_TOOLS": ""
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": []
-        }
-      }
-    },
-    {
-      "name": "tools: names keep their case",
-      "env": {
-        "CTXFLOW_USAGE_RETRIEVAL_TOOLS": "Search,search"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": false,
-          "usage": true,
-          "usage_threshold": 0.2,
-          "usage_retrieval_tools": [
-            "Search",
-            "search"
-          ]
-        }
-      }
-    },
-    {
-      "name": "everything at once",
-      "env": {
-        "CTXFLOW_DETERMINISTIC_IDS": "on",
-        "CTXFLOW_USAGE": "off",
-        "CTXFLOW_USAGE_THRESHOLD": "0.9",
-        "CTXFLOW_USAGE_RETRIEVAL_TOOLS": "a,b"
-      },
-      "expected": {
-        "config": {
-          "deterministic_ids": true,
-          "usage": false,
-          "usage_threshold": 0.9,
-          "usage_retrieval_tools": [
-            "a",
-            "b"
-          ]
-        }
-      }
-    },
-    {
-      "name": "an invalid variable fails even when the others are valid",
-      "env": {
-        "CTXFLOW_USAGE": "on",
-        "CTXFLOW_USAGE_THRESHOLD": "2"
-      },
-      "expected": {
-        "error": "CTXFLOW_USAGE_THRESHOLD"
       }
     }
   ]

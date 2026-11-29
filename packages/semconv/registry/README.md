@@ -16,7 +16,7 @@ Every file has the same optional sections:
 - `type`: `string`, `int`, `double`, `bool`, `string[]`, `double[]`.
 - `external`: the convention that owns the key (`openinference`, `otel-genai`, `n8n`). Keys without
   it use the `ctxflow.` prefix (ADR-012).
-- `name` is the constant name in Python and TS. Keep the names of the spike's `contracts.py`.
+- `name` is the constant name in Python and TS. Keep the existing names.
 - No attribute here carries content (P1). Content attributes of other conventions live in
   `dialects/`.
 

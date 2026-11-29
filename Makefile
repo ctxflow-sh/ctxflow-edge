@@ -1,4 +1,4 @@
-.PHONY: test-php test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check check validate-spike collector collector-test collector-validate collector-run quality quality-ci quality-update
+.PHONY: test-php test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check check collector collector-validate collector-run quality quality-ci quality-update
 
 install: install-js install-php
 	uv sync --all-packages
@@ -28,12 +28,12 @@ fmt:
 
 gen:
 	uv run python tools/semconv_gen.py
-	uv run python tools/usage_vectors_gen.py
+	uv run python tools/vectors_gen.py
 	uv run python conformance/harness.py gen
 
 gen-check:
 	uv run python tools/semconv_gen.py --check
-	uv run python tools/usage_vectors_gen.py --check
+	uv run python tools/vectors_gen.py --check
 	uv run python conformance/harness.py gen --check
 
 # TS: strict tsc on the generated constants, ESLint and Prettier. PHP: PHPStan level max and PHP-CS-Fixer.
@@ -69,7 +69,7 @@ pack-js:
 	mkdir -p dist
 	npm pack --workspace @ctxflow/semconv --workspace @ctxflow/otel --pack-destination dist
 
-# Tests. The collector tests reuse collector/build or build it (they skip without Go).
+# Tests.
 test: test-php
 	uv run pytest tests
 
@@ -92,14 +92,17 @@ test-php-lowest:
 
 # The same PHP checks with openai-php/client at the latest version that composer.json allows. LLPhant pins that
 # library to 0.19.x, so it is removed from the dev tree for this run and the scenarios that need it are skipped.
+# Guzzle is taken at the latest too (8.x). packages/otel-prism has its own vendor/ tree (Guzzle 7); loaded next to the
+# Guzzle 8 tree of otel-php it fatals (mixed vendor trees), so the Prism scenario is skipped as well.
 # composer.json and composer.lock are put back, and vendor/ is reinstalled from them.
 NEEDS_LLPHANT := conformance/scenarios/llphant-chat.json
-LATEST_SCENARIOS := $(filter-out $(NEEDS_LLPHANT) conformance/scenarios/schema.json %.golden.json,$(wildcard conformance/scenarios/*.json))
+NEEDS_PRISM_VENDOR := conformance/scenarios/prism-openai-chat.json
+LATEST_SCENARIOS := $(filter-out $(NEEDS_LLPHANT) $(NEEDS_PRISM_VENDOR) conformance/scenarios/schema.json %.golden.json,$(wildcard conformance/scenarios/*.json))
 test-php-latest:
 	cd packages/otel-php && cp composer.json composer.json.bak && cp composer.lock composer.lock.bak && \
 		{ composer remove --dev theodo-group/llphant --no-interaction --quiet && \
-		composer update openai-php/client --with-all-dependencies --no-interaction --quiet && \
-		composer show openai-php/client | grep -E '^versions' && php tests/vectors.php && \
+		composer update openai-php/client guzzlehttp/guzzle --with-all-dependencies --no-interaction --quiet && \
+		composer show openai-php/client | grep -E '^versions' && composer show guzzlehttp/guzzle | grep -E '^versions' && php tests/vectors.php && \
 		printf 'includes:\n\t- phpstan.neon\nparameters:\n\texcludePaths:\n\t\t- src/Instrumentation/LLPhant\n\t\t- ../../examples/php/llphant\n\t\t- ../../conformance/drivers/php/run.php\n' > phpstan.latest.neon && \
 		vendor/bin/phpstan analyse --no-progress -c phpstan.latest.neon && cd ../.. && uv run python conformance/harness.py compare php $(LATEST_SCENARIOS); }; \
 		status=$$?; cd $(CURDIR)/packages/otel-php && rm -f phpstan.latest.neon && mv composer.json.bak composer.json && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet; exit $$status
@@ -115,10 +118,6 @@ collector:
 	GOBIN=$(CURDIR)/collector/bin go install go.opentelemetry.io/collector/cmd/builder@v$(OCB_VERSION)
 	cd collector && bin/builder --config builder-config.yaml
 
-# The usage processor (Go) against the shared conformance vectors in packages/semconv.
-collector-test:
-	cd collector/processors/usageprocessor && go vet ./... && go test ./...
-
 collector-validate: collector
 	CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x $(COLLECTOR_BIN) validate $(COLLECTOR_CONFIG)
 
@@ -126,9 +125,6 @@ collector-run: collector
 	@test -n "$$CTXFLOW_CORE_ENDPOINT" || { echo "CTXFLOW_CORE_ENDPOINT is empty"; exit 1; }
 	@test -n "$$CTXFLOW_API_KEY" || { echo "CTXFLOW_API_KEY is empty"; exit 1; }
 	$(COLLECTOR_BIN) $(COLLECTOR_CONFIG)
-
-validate-spike:
-	uv run python tools/validate_spike.py --known-defects
 
 # Release: wheels and sdists of the two published packages, in dist/ (gitignored).
 RELEASE_PACKAGES := ctxflow-semconv ctxflow-otel

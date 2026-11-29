@@ -1,6 +1,6 @@
 # ctxflow-otel
 
-ctxflow OpenTelemetry distribution for Python: identity from baggage, usage analytics and the read-side item identity on top of the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them, with chunk ids as stored and plain sha256 hashes (ADR-016: no custody; if your data must not leave your network, run ctxflow self-hosted). The extras activate the instrumentations they need (`[mcp]`, `[llamaindex]`); any other one (OpenInference, Traceloop...) you install yourself.
+ctxflow OpenTelemetry distribution for Python: identity from baggage and the read-side item identity on top of the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them, with chunk ids as stored and plain sha256 hashes (ADR-016: no custody; if your data must not leave your network, run ctxflow self-hosted). The extras activate the instrumentations they need (`[mcp]`, `[llamaindex]`); any other one (OpenInference, Traceloop...) you install yourself.
 
 ## Quickstart
 
@@ -24,7 +24,13 @@ When the core accepts the key, `check` also asks it which project and environmen
 ok: identity: key targets project "Support Bot", environment "Development", last event 3 min ago
 ```
 
-`no events yet` means nothing was ingested for that environment. A core without that endpoint gives a `warn:` line and the other checks are unchanged; the line never makes `check` fail.
+`no events yet` means nothing was ingested for that environment. When the key is for a Development or Staging environment (the core says it in `environment.kind`), `check` adds a warning, because that data shows only in that environment, not in Production:
+
+```text
+warn: identity: key targets environment "Development" (development), not production: data sent with this key shows only there. For production data, create a key in the project's Production environment.
+```
+
+A custom environment, a Production key and a core that does not send `kind` (older) give no warning. A core without that endpoint gives a `warn:` line and the other checks are unchanged; the line never makes `check` fail.
 
 Three integration levels:
 
@@ -75,6 +81,7 @@ OpenTelemetry skips an instrumentor whose declared dependencies do not match the
 `pip install "ctxflow-otel[llamaindex]"` (llama-index-core 0.14.x). Chunks get the ctxflow source identity and `ingest.*` spans, with no manual spans.
 
 - **Level 0 (no code):** `init()` or `ctxflow-instrument` registers one dispatcher span handler when `llama_index.core` is imported (apps that never ingest never load it). It stamps every `NodeParser` output in `IngestionPipeline.run`, `run_transformations`, `VectorStoreIndex.from_documents` (with or without `transformations=`), `index.insert`, chained and hierarchical parsers, custom `NodeParser` subclasses and parsers built before `init()`. `pipeline.transformations` is never changed.
+- **Direct vector store writes (level 0, no code):** if your app builds its own nodes and calls `vector_store.add(nodes)` / `async_add` (any `BasePydanticVectorStore`, also one imported after `init()`), each write emits one `ingest.upsert` span per source: ids and text hashes of the nodes that have an embedding, plus the `ctxflow.source_id`, `source_version`, `source_hash` (and `chunker_version`, `id_mode`, `embed_model`) the nodes already carry in their metadata. `source_id` falls back to `file_path` (relative to `CTXFLOW_SOURCE_ROOT`) or `ref_doc_id`, and the version to `source_version()` / `CTXFLOW_SOURCE_VERSION`; a version or hash the nodes do not have is left out (the core completes it from the `ingest.chunk` span, never from the batch). No span is added when the run's own `ingest.upsert` is open (`IngestionPipeline.run` with a `vector_store`; `arun`, a cache hit and `num_workers > 1` have none open, so the write is reported) or for a write nested in a reported one (`async_add` calling `add`). Set the C1 keys on your nodes yourself: nothing stamps nodes you do not get from a `NodeParser`.
 - **Level 1 (one line):** `from ctxflow_otel.ingest.llamaindex import ctxflow_transformations`, then `IngestionPipeline(transformations=ctxflow_transformations([...]))`. It adds a picklable stage after each parser, so it also covers `arun` and `num_workers > 1`. Its settings are part of the pipeline cache key. If both levels are on, nothing is stamped twice.
 
 Each chunk carries `ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version` and `id_mode` in its metadata, hidden from embedding models and LLMs (`excluded_*_metadata_keys` of the chunk; your Documents are not changed). Spans: `ingest.run`, `ingest.parse` (`load_documents`), `ingest.chunk`, `ingest.embed`, `ingest.upsert`; they hold ids, hashes and lengths, never text.

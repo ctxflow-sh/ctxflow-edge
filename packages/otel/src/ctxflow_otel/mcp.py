@@ -44,7 +44,7 @@ _TOOL_ARGUMENTS: Final = "gen_ai.tool.call.arguments"
 _TOOL_RESULT: Final = "gen_ai.tool.call.result"
 _OTEL_MIDDLEWARE: Final = "OpenTelemetryMiddleware"  # the MCP server's span middleware (2.x)
 # Longest text kept per attribute: the core keeps 64 KiB of a stored text
-# (ctxflow-core server/ingest/text.ts) and refuses a request body over 5 MiB (413, not retried).
+# (server side) and refuses a request body over 5 MiB (413, not retried).
 _MAX_TEXT_BYTES: Final = 64 * 1024
 
 

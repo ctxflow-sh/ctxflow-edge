@@ -39,7 +39,7 @@ EXCLUDE_GLOBS = ["**/_generated.py", "**/generated/**"]
 RUFF_SELECT = "D1,B,SIM,PL,RUF,PERF,C901"
 MAX_DOC_LINES = 15
 
-# Goal per metric prefix (from docs/roadmap/calidad-del-codigo.md). `None` = informational.
+# Goal per metric prefix. `None` = informational.
 GOALS: dict[str, str] = {
     "jscpd.duplicated_pct": "< 3",
     "jscpd.clones": "0",

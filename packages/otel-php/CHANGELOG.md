@@ -4,7 +4,18 @@ All notable changes to `ctxflow/otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
-## [0.2.1] - YYYY-MM-DD
+## [0.2.2] - 2026-11-29
+
+### Changed
+
+- Accepts Guzzle 8: `guzzlehttp/guzzle` is `^7.15.2 || ^8.0.1` (the floors skip the versions with security advisories). No code change was needed. `theodo-group/llphant` 1.10.x requires Guzzle 7, so the LLPhant instrumentation runs on Guzzle 7 only; `ctxflow/otel-prism` follows its Laravel version (Laravel 12 and 13 before 13.26: Guzzle 7; 13.26 and later: Guzzle 7 or 8).
+- Under Guzzle 8 a transport timeout sets `error.type` to `GuzzleHttp\Exception\ConnectTimeoutException`, `GuzzleHttp\Exception\NetworkTimeoutException` or `GuzzleHttp\Exception\ResponseTimeoutException` (Guzzle 7: `GuzzleHttp\Exception\ConnectException`).
+
+### Removed
+
+- `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` are no longer read (the context usage judgement was removed from ctxflow): a bad value is not an error any more, and `Config` has only `deterministicIds`.
+
+## [0.2.1] - 2026-11-29
 
 ### Added
 

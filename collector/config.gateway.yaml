@@ -22,20 +22,6 @@ processors:
     limit_percentage: 80
     spike_limit_percentage: 25
   batch: {}
-  # usage scores, per trace, how much of the retrieved context the answer used (S7) for third-party
-  # instrumentation (OpenInference, OTel GenAI) and emits the `ctxflow.usage` span. It forwards
-  # every span as it came; its own span holds ids, scores and flags only. A trace that already
-  # carries a `ctxflow.usage` span (the ctxflow SDK scored it) is skipped. Memory is bounded; an
-  # evicted trace is never scored.
-  usage:
-    enabled: true
-    threshold: 0.2          # score at or above which an item counts as used
-    settle: 8s              # quiet time after the root span before the trace is scored
-    idle_timeout: 30s       # a trace without a root is scored (incomplete) after this long
-    ttl: 300s               # a trace without a root is dropped after this long, never scored
-    max_traces: 1000
-    max_bytes: 67108864     # 64 MiB in total
-    max_trace_bytes: 8388608  # 8 MiB per trace; past it the turn is incomplete
 
 exporters:
   otlp_http/core:
@@ -50,6 +36,6 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, usage, batch]
+      processors: [memory_limiter, batch]
       exporters: [otlp_http/core]
     # There is no logs or metrics pipeline.

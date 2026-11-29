@@ -4,7 +4,17 @@ All notable changes to the ctxflow collector distribution (`ghcr.io/ctxflow-sh/c
 
 ## [Unreleased]
 
-## [0.2.1] - YYYY-MM-DD
+## [0.2.2] - 2026-11-29
+
+### Removed
+
+- **The `usage` processor.** The distribution is built from upstream components only (no own Go module). ctxflow no longer judges whether the answer used a retrieved chunk. `config.gateway.yaml` is now `memory_limiter` → `batch` → OTLP/HTTP to the core.
+
+### Upgrading
+
+- A collector config that still lists `usage` (under `processors` and in the pipeline) is rejected by the collector at start-up (`unknown type: "usage"`): remove both before you update the image. `make collector-test` is gone.
+
+## [0.2.1] - 2026-11-29
 
 ### Changed
 

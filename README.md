@@ -94,21 +94,13 @@ Customer? Go to **[docs.ctxflow.sh](https://docs.ctxflow.sh)** and its [quicksta
 
 ## Collector (reference)
 
-The ctxflow OpenTelemetry Collector distribution (built from upstream components plus one own processor, `usage`; no fork; manifest `collector/builder-config.yaml`). How to run it: [Deploy the collector](https://docs.ctxflow.sh/collector/deploy/).
+The ctxflow OpenTelemetry Collector distribution (built from upstream components only; no own code, no fork; manifest `collector/builder-config.yaml`). How to run it: [Deploy the collector](https://docs.ctxflow.sh/collector/deploy/).
 
 One config, `collector/config.gateway.yaml` (the Dockerfile `CMD`). Health check on `:13133`.
 
-- OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `usage` → `batch` → OTLP/HTTP to ctxflow-core. Text passes through, chunk ids leave as stored, no key is needed (ADR-016). The upstream `transform`, `attributes` and `filter` processors are built into the distribution for your own rules; the config does not use them.
+- OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `batch` → OTLP/HTTP to ctxflow-core. Text passes through, chunk ids leave as stored, no key is needed (ADR-016). The upstream `transform`, `attributes` and `filter` processors are built into the distribution for your own rules; the config does not use them.
 
-### Usage processor (S7 for third-party instrumentation)
-
-`collector/processors/usageprocessor` (Go, own module, built into the distribution by `builder-config.yaml`) scores, per trace, how much of the retrieved context the answer used, and emits the `ctxflow.usage` span: the collector side of ADR-013 for OpenInference, OTel GenAI and OpenLLMetry instrumentation without the ctxflow SDK. Same algorithm and threshold as the SDK (`lexical-overlap-v1`); the shared vectors in `packages/semconv/.../conformance/` (`usage-score.json`, `usage-turns.json`) are the tests: `make collector-test`. Cases marked `tool_results` are SDK-only (the collector sees the retrieval span of the tool server in the same trace).
-
-- **Order:** `usage` reads the text, forwards every batch unchanged and keeps only compact records (ids, answer and item text in memory, never exported). It never forwards text of its own. It computes no hash of items: those come from the SDK (read side).
-- **Ids:** `ctxflow.usage.chunk_ids` and `used_chunk_ids` are the ids as stored.
-- **Grouping:** per trace, whole-trace semantics. The root is the span without parent (or with a remote parent) that ended last, else the last `agent.turn`. A trace is scored `settle` (default 8 s) after its last span when it has a root, or after `idle_timeout` (30 s) without one (then marked incomplete). A trace that already has a `ctxflow.usage` span is skipped.
-- **Limits** (`usage:` in `config.gateway.yaml`): `enabled`, `threshold`, `settle`, `idle_timeout`, `ttl` (300 s, a trace without a root is dropped), `max_traces` (1000), `max_bytes` (64 MiB), `max_trace_bytes` (8 MiB; past it the turn is incomplete). An evicted trace (count or bytes) is remembered (10,000 ids) and never scored; its later spans are ignored. The collector logs one warning when eviction starts.
-- **Metrics and logs:** counters `ctxflow_usage_evaluated`, `_dropped_ttl`, `_evicted` and `_late_spans` go through the collector telemetry.
+The collector has no usage processor since 0.2.2: ctxflow no longer judges whether the answer used a chunk (the core states that a chunk was delivered to the model). A config that still lists `usage` under `processors` and in the pipeline is rejected by the collector ("unknown type: usage"): remove both.
 
 | Env var | Meaning |
 |---|---|
@@ -130,20 +122,18 @@ The registry in `packages/semconv/registry/` (YAML, format in its `README.md`) i
 |---|---|
 | `packages/semconv/src/ctxflow_semconv/_generated.py` | Python: `from ctxflow_semconv import SOURCE_ID, IdMode` |
 | `packages/semconv/src/ctxflow_semconv/schema/ctxflow-attributes.schema.json` | Validation of a span's `attributes` (`ctxflow_semconv.attributes_schema()`); unknown `ctxflow.*` keys are errors |
-| `packages/semconv/generated/ts/semconv.ts` | `ctxflow-core`, copied at a fixed tag; also has the dialect maps. `packages/semconv-js/` builds it as the npm package `@ctxflow/semconv` (`make pack-js` makes the tarball; it is not published from here) |
+| `packages/semconv/generated/ts/semconv.ts` | The core, copied at a fixed tag; also has the dialect maps. `packages/semconv-js/` builds it as the npm package `@ctxflow/semconv` (`make pack-js` makes the tarball; `release.yml` publishes it from `v0.2.2`) |
 | `packages/semconv/generated/php/Semconv.php` | PHP: one `final class Ctxflow\Semconv\Semconv` with the constants (an enum member is `<ENUM>_<MEMBER>`, for example `ID_MODE_DETERMINISTIC`), `DIALECTS`, `contentKind()` and `isContentKey()` |
 
 The dialect maps (`registry/dialects/`) list the keys of OpenInference, OTel GenAI and OpenLLMetry that carry content, each with a pinned convention version. They are generated as `DIALECTS` (Python, TS, PHP and `content-keys.json`). `ctxflow_semconv.content_kind(key)` and `isContentKey`/`contentKind` in TS give the same answer from the same compiled patterns.
 
-`make validate-spike` exports `otel_spans` of the 4 spike databases to JSONL in a temp dir (`tools/validate_spike.py --out DIR` to choose it; `SPIKE_DB_URL_BASE` or `--db-url-base` for the server, default `postgresql://ctxobs:ctxobs@localhost:55432`), translates the `ctxobs.` prefix to `ctxflow.`, and validates attributes against the JSON Schema and span names against the registry. It also counts content attributes (expected 0). It fails on any error or content attribute. `--known-defects` (used by the make target) lists the documented spike defects separately; today only `ctxflow.turn` as a string.
-
 Change the YAML, run `make gen` and commit the registry and the outputs together. Never edit the outputs by hand. `make gen-check` fails if any output (Python, schema, TS or PHP) is stale, or if `packages/semconv-js/package.json` has another version than `ctxflow-semconv`.
 
-What every ctxflow SDK does (config, resource, identity from baggage, export) is in [docs/sdk-spec.md](docs/sdk-spec.md). Its executable part is the set of vectors in `packages/semconv/src/ctxflow_semconv/conformance/`, generated from the Python SDK by `tools/usage_vectors_gen.py` (`make gen`): `config.json` (environment to config or error) and `identity.json` (baggage to span attributes; `conversation()` arguments to baggage or error) next to the usage, hash and chunk-id vectors. `tests/test_sdk_conformance.py` runs the first two against the Python SDK. The whole-SDK check (tier 2) is `conformance/`: language-neutral scenarios, a driver per language that exports to an OTLP/HTTP stub, and goldens of the normalized spans made by the Python driver (`make gen` writes them, `make gen-check` finds them stale; `python conformance/harness.py compare <driver>` diffs another driver, `make conformance-compare` does it for every `conformance/drivers/*/driver.json` and is the tier 3 job `conformance` of CI, together with `make test-js` (tier 1 of the JS SDK); `tests/test_conformance_scenarios.py`). The format, the driver protocol and the normalization are in section 7 of the spec.
+What every ctxflow SDK does (config, resource, identity from baggage, export) is in [docs/sdk-spec.md](docs/sdk-spec.md). Its executable part is the set of vectors in `packages/semconv/src/ctxflow_semconv/conformance/`, generated from the Python SDK by `tools/vectors_gen.py` (`make gen`): `config.json` (environment to config or error) and `identity.json` (baggage to span attributes; `conversation()` arguments to baggage or error) next to the hash and chunk-id vectors. `tests/test_sdk_conformance.py` runs the first two against the Python SDK. The whole-SDK check (tier 2) is `conformance/`: language-neutral scenarios, a driver per language that exports to an OTLP/HTTP stub, and goldens of the normalized spans made by the Python driver (`make gen` writes them, `make gen-check` finds them stale; `python conformance/harness.py compare <driver>` diffs another driver, `make conformance-compare` does it for every `conformance/drivers/*/driver.json` and is the tier 3 job `conformance` of CI, together with `make test-js` (tier 1 of the JS SDK); `tests/test_conformance_scenarios.py`). The format, the driver protocol and the normalization are in section 7 of the spec.
 
 ## ctxflow-otel (Python)
 
-Adds identity (from baggage), usage analytics and the read-side item identity to the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them (ADR-016: no custody). Install the instrumentations you need (OpenInference, Traceloop...) yourself; ctxflow depends on none.
+Adds identity (from baggage) and the read-side item identity to the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them (ADR-016: no custody). Install the instrumentations you need (OpenInference, Traceloop...) yourself; ctxflow depends on none.
 
 ### Quickstart
 
@@ -174,7 +164,7 @@ ctxflow_otel.init()  # idempotent; returns the TracerProvider
 ctxflow_otel.attach(provider)  # idempotent per provider
 ```
 
-**Collector option.** Point the endpoint at the ctxflow collector (see [Collector](#collector-reference)). Its config passes the text through to the core, and scores usage for third-party instrumentation.
+**Collector option.** Point the endpoint at the ctxflow collector (see [Collector](#collector-reference)). Its config passes the text through to the core.
 
 - `ctxflow-instrument` is `opentelemetry-instrument` with `OTEL_PYTHON_DISTRO=ctxflow` and `OTEL_PYTHON_CONFIGURATOR=ctxflow`. It loads every installed `opentelemetry_instrumentor`. `init()` loads none, except MCP and the ingestion extras when their extras are installed (see below): call the other instrumentors yourself. Setting either variable to another value disables the ctxflow pipeline (a warning is logged). With bare `opentelemetry-instrument`, the first installed distro/configurator entry point wins, so select ctxflow explicitly.
 - `init()` and `ctxflow-instrument` share one code path, `CtxflowConfigurator`, a subclass of the SDK's `_OTelSDKConfigurator` (private by name, but the extension point upstream documents for distros). It installs a `TracerProvider` (resource with `service.name` plus `telemetry.distro.name/version`), `IdentityProcessor`, and the exporter chosen by `OTEL_TRACES_EXPORTER` behind a `BatchSpanProcessor` over `ItemIdentityExporter`. If `ctxflow-instrument` already configured the SDK, `init()` adopts that provider (no second export) and warns if the config you pass differs.
@@ -188,9 +178,6 @@ Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `
 |---|---|---|
 | `CTXFLOW_DETERMINISTIC_IDS` | `off` | Deterministic chunk ids in the ingestion extras |
 | `CTXFLOW_SOURCE_VERSION` | unset | Default source version of ingested documents |
-| `CTXFLOW_USAGE` | `on` | `off` turns the SDK usage processor off (it scores each turn from the span text) |
-| `CTXFLOW_USAGE_THRESHOLD` | `0.2` | Score in (0, 1] from which an item counts as used |
-| `CTXFLOW_USAGE_RETRIEVAL_TOOLS` | unset | Comma-separated tool names whose result lists retrieved items |
 
 `IdentityProcessor` copies these baggage entries to every span at start. The baggage key is the span attribute key:
 
@@ -199,7 +186,7 @@ Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `
 | `session.id`, `gen_ai.conversation.id`, `user.id` | string |
 | `ctxflow.turn` | `int` in [0, 2^63-1] (anything else is skipped, one warning logged) |
 
-`CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ADR-016: no custody; use self-hosting).
+`CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ADR-016: no custody; use self-hosting). `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` have no effect since 0.2.2 (the usage judgement was removed), with one warning at startup.
 
 String values longer than 256 characters are skipped with one warning. Trust boundary: identity comes from incoming baggage, so it is as trustworthy as the caller that sent it. Do not use it for authorization.
 
@@ -243,13 +230,13 @@ The notes about transports below are for mcp 1.x. With mcp 1.24-1.30 use `stream
 - It uses the public instrumentation dispatcher of LlamaIndex (a span handler, no patching). The embedding spans (`ingest.embed`) find their scope by the names of LlamaIndex functions on the call stack (`embed_nodes`, `BaseEmbedding.__call__`), so they depend on those names: that is why the extra is pinned `<0.15`. Level 1 (`ctxflow_transformations`) is the explicit alternative for `arun` and `num_workers > 1`.
 - Every node gets `ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version` and `id_mode` (and `embed_model`) in its metadata, hidden from the embedding and LLM text. The source comes from the input documents: set `ctxflow.source_id`/`source_version`/`source_hash` in their metadata, or use `ctxflow_otel.ingest.llamaindex.load_documents(root, version)`, which hashes the original file. `source_hash` is the sha256 of the original bytes. Without them: `file_path` or the document id, `source_version()` / `CTXFLOW_SOURCE_VERSION`, and the sha256 of the text.
 - `CTXFLOW_DETERMINISTIC_IDS=on` gives each node `uuid5("ctxflow", source id | version | chunker version | ordinal)`, so re-ingesting the same version keeps the ids. The ordinal is `<document id>:<position>` for stable document ids and, for random (uuid4) ones, `h:<sha256 of the text>:<k>:<position>`. The chunker version is `llamaindex-<kind>-<hash of the parser config>`, so any setting that moves chunk boundaries changes the ids. `source_id` and `load_documents` document ids keep the file extension (`a.md`, `a.txt`).
-- Spans: `ingest.run`, `ingest.document`, `ingest.parse` (`load_documents`), `ingest.chunk`, `ingest.embed` and `ingest.upsert`, with ids, hashes and lengths only. `ingest.upsert` runs from the last transformation to the end of the run (vector store write and docstore update). `ingest.delete` is not emitted. A transformation served from the `IngestionPipeline` cache emits no span.
+- Spans: `ingest.run`, `ingest.document`, `ingest.parse` (`load_documents`), `ingest.chunk`, `ingest.embed` and `ingest.upsert`, with ids, hashes and lengths only. `ingest.upsert` runs from the last transformation to the end of the run (vector store write and docstore update; only if the pipeline has a `vector_store`); a write made directly with `vector_store.add/async_add` outside a run emits its own `ingest.upsert` per source. `ingest.delete` is not emitted. A transformation served from the `IngestionPipeline` cache emits no span.
 
 `pip install ctxflow-otel[docling]` (`docling>=2.150,<3`) adds `ingest.parse` for `DocumentConverter.convert`/`convert_all` with the `source_hash` (sha256) of the original file, and gives `DoclingReader` documents (`llama-index-readers-docling`) the same C1 so the LlamaIndex extra stamps `DoclingNodeParser` chunks. See `packages/otel/README.md` for limits.
 
 ## Export in `ctxflow-otel`
 
-`init()`, `ctxflow-instrument` and `attach()` wrap the exporter with `ctxflow_otel.export.ItemIdentityExporter` (ADR-016). Content leaves as it is, and so do the ids. A retrieval span gets `ctxflow.retrieval.item_ids` (ids as stored), `item_hashes` (sha256 of the normalized text) and `item_verifiable`. Ingestion spans carry `ctxflow.chunks.ids` as stored and `ctxflow.chunks.text_hashes` (the same sha256). The usage span carries the ids as stored. If the item identity cannot be added to a span, the span is exported as it is (an error is logged once).
+`init()`, `ctxflow-instrument` and `attach()` wrap the exporter with `ctxflow_otel.export.ItemIdentityExporter` (ADR-016). Content leaves as it is, and so do the ids. A retrieval span gets `ctxflow.retrieval.item_ids` (ids as stored), `item_hashes` (sha256 of the normalized text) and `item_verifiable`. Ingestion spans carry `ctxflow.chunks.ids` as stored and `ctxflow.chunks.text_hashes` (the same sha256). If the item identity cannot be added to a span, the span is exported as it is (an error is logged once).
 
 ctxflow does not change what other exporters of the same provider receive. If your data must not leave your network, run ctxflow self-hosted.
 
@@ -291,7 +278,7 @@ The edge worker (`packages/worker/`, `ctxflow-edge-worker`) was removed before 0
 make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
 make collector-run   # runs the default config (text passes)
 make collector-validate  # validates the default config
-docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.2.1 .   # optional, distroless
+docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.2.2 .   # optional, distroless
 ```
 
 ### Compatibility and releases
@@ -324,13 +311,13 @@ Ingestion extras, tested on 2026-11-22 the same way (built wheels, clean `uv` ve
 
 The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once, on Python 3.12, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.2,<0.3`; the version of each package is only in its `pyproject.toml`, and `make gen` writes the `ctxflow-semconv` version into the generated files (`SEMCONV_VERSION` in TS, schema `$id`, `content-keys.json`). Bump it, run `make gen` and commit both.
 
-Release: push a tag `vX.Y.Z` on `main`; `.github/workflows/release.yml` checks it against the versions and the CHANGELOG dates, pushes the collector image to GHCR, then publishes the wheels and sdists to PyPI with trusted publishing (OIDC): `ctxflow-semconv` from the environment `pypi`, then `ctxflow-otel` from `pypi-otel`. The one-time setup, the steps, what to do when a job fails and the rollback are in [docs/release-checklist.md](docs/release-checklist.md). Optional rehearsal on TestPyPI:
+Release: push a tag `vX.Y.Z` on `main`; `.github/workflows/release.yml` checks it against the versions and the CHANGELOG dates, pushes the collector image to GHCR, then publishes the wheels and sdists to PyPI with trusted publishing (OIDC): `ctxflow-semconv` from the environment `pypi`, then `ctxflow-otel` from `pypi-otel`. From `v0.2.2` it also publishes `@ctxflow/semconv` and `@ctxflow/otel` to npm with trusted publishing and provenance (environment `npm`; provenance needs the repository to be public). The one-time setup, the steps, what to do when a job fails and the rollback are in [docs/release-checklist.md](docs/release-checklist.md). Optional rehearsal on TestPyPI:
 
 ```sh
 make build                                  # wheels and sdists in dist/, then `twine check`
 UV_PUBLISH_TOKEN=pypi-... make publish-test # uv publish to https://test.pypi.org/legacy/
 # verify in a clean venv (deps come from PyPI, ctxflow from TestPyPI)
-uv venv /tmp/v && uv pip install --python /tmp/v/bin/python --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/ --index-strategy unsafe-best-match ctxflow-otel==0.2.1
+uv venv /tmp/v && uv pip install --python /tmp/v/bin/python --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/ --index-strategy unsafe-best-match ctxflow-otel==0.2.2
 /tmp/v/bin/python -c "from ctxflow_semconv import SOURCE_ID"
 ```
 
@@ -345,10 +332,9 @@ make check       # lint + format check + mypy --strict + generated files up to d
 make check-js    # tsc --noEmit (strict) on the generated TS, ESLint (typescript-eslint strict), Prettier
 make check-php   # PHPStan level max and PHP-CS-Fixer (PER-CS) on the generated PHP and on packages/otel-php (+ composer validate --strict)
 make test-php    # PHP SDK: tier 1 vectors and tier 2 (the PHP driver against the goldens)
-make pack-js     # npm pack of @ctxflow/semconv into dist/
+make pack-js     # npm pack of @ctxflow/semconv and @ctxflow/otel into dist/
 make fmt         # fix lint and format
 make gen         # regenerate the semconv outputs from the registry
-make validate-spike  # validate the ctxobs spike spans (Postgres in Docker) against the contracts
 ```
 
 CI runs `make check` (with Node 22 and PHP 8.4) on Python 3.12 and 3.13 on every push to `main` and on every pull request, plus the collector validation.

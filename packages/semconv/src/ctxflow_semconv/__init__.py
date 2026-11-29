@@ -35,7 +35,7 @@ def adapter_schema() -> Traversable:
 
 
 def conformance_vectors(name: str) -> Traversable:
-    """Path to a conformance vector file (usage score, usage turns, text hash)."""
+    """Path to a conformance vector file (config, identity, text hash, ...)."""
     return files(__package__).joinpath("conformance", name)
 
 

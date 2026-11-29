@@ -11,7 +11,10 @@ One line per check (`ok:`, `warn:` or `FAIL:`), exit code 1 if any check failed:
   while its exporter drops every batch with a 401.
 - identity: where a check above found the core and the key was accepted, `GET /v1/whoami` says
   which project and environment the key targets and when data last arrived there. A core without
-  that endpoint (404), or any other answer, is a warning: the key itself was already checked.
+  that endpoint (404), or any other answer, is a warning: the key itself was already checked. When
+  the environment is Development or Staging (`environment.kind` of the answer; a core that does not
+  send it, or a custom environment, gives no warning) it adds a warning that the key is not for
+  production data.
 
 The probe is the request an OTLP exporter sends, to the same URL with the same headers, but with a
 `text/plain` body. The core checks the key before the content type: a good key gets `415` with the
@@ -54,6 +57,8 @@ _SUCCESS: Final = range(200, 300)
 _EMPTY_OTLP: Final = b'{"resourceSpans":[]}'
 _HTTP_UNSUPPORTED_MEDIA_TYPE: Final = 415
 _HTTP_NOT_FOUND: Final = 404
+_ENVIRONMENT_KINDS: Final = frozenset({"development", "staging", "production", "other"})
+_NON_PRODUCTION_KINDS: Final = frozenset({"development", "staging"})  # kinds that get a warning
 _BMP_MAX: Final = 0xFFFF  # highest code point that `\\uXXXX` can write
 _USER_AGENT: Final = f"ctxflow-otel/{version('ctxflow-otel')}"  # not Python-urllib: CDNs block it
 
@@ -387,38 +392,55 @@ def _whoami_body(url: str, headers: Mapping[str, str], tls: Tls | None) -> bytes
     return body
 
 
-def _identity(url: str | None, headers: Mapping[str, str], tls: Tls | None = None) -> Result:
+def _identity(url: str | None, headers: Mapping[str, str], tls: Tls | None = None) -> list[Result]:
     """Ask the core which project and environment the key targets (`GET /v1/whoami`).
 
     Never a FAIL: the key was already accepted by the probe before, so an older core (404) or any
-    other answer only means the line cannot be shown.
+    other answer only means the line cannot be shown. A key of a Development or Staging
+    environment adds a second line (a warning).
     """
     if url is None:
-        return Result(Level.WARN, "identity: the endpoint is not .../v1/traces, not asked")
+        return [Result(Level.WARN, "identity: the endpoint is not .../v1/traces, not asked")]
     body = _whoami_body(url, headers, tls)
     if isinstance(body, Result):
-        return body
+        return [body]
     try:
         parsed: object = json.loads(body)
     except ValueError:
         parsed = None
     shape = _whoami_fields(parsed)
     if shape is None:
-        return Result(Level.WARN, f"identity: {redact(url)} sent an answer that is not the core's")
-    project, environment, last = shape
+        return [
+            Result(Level.WARN, f"identity: {redact(url)} sent an answer that is not the core's")
+        ]
+    project, environment, last, kind = shape
     project, environment = _shown(project), _shown(environment)
     when = "no events yet"
     if last is not None:
         ago = _ago(last, datetime.now(UTC))
         when = f"last event {ago}" if ago else f"last event at {_shown(last)}"
-    return Result(
-        Level.OK, f'identity: key targets project "{project}", environment "{environment}", {when}'
-    )
+    results = [
+        Result(
+            Level.OK,
+            f'identity: key targets project "{project}", environment "{environment}", {when}',
+        )
+    ]
+    if kind in _NON_PRODUCTION_KINDS:
+        results.append(
+            Result(
+                Level.WARN,
+                f'identity: key targets environment "{environment}" ({kind}), not production: '
+                "data sent with this key shows only there. For production data, create a key in "
+                "the project's Production environment.",
+            )
+        )
+    return results
 
 
-def _whoami_fields(parsed: object) -> tuple[str, str, str | None] | None:
-    """`(project, environment, lastEventAt)` of a `/v1/whoami` body (`shared/whoami.ts` of the
-    core), or None if it does not have that shape."""
+def _whoami_fields(parsed: object) -> tuple[str, str, str | None, str | None] | None:
+    """`(project, environment, lastEventAt, kind)` of a `/v1/whoami` body (`shared/whoami.ts` of
+    the core), or None if it does not have that shape. `kind` is None when the core does not send
+    `environment.kind` (older core), or sends something that is not one of its four values."""
     if not isinstance(parsed, dict):
         return None
     project, environment = parsed.get("project"), parsed.get("environment")
@@ -430,7 +452,9 @@ def _whoami_fields(parsed: object) -> tuple[str, str, str | None] | None:
         return None
     if not (last is None or isinstance(last, str)):
         return None
-    return project_name, environment_name, last
+    kind = environment.get("kind")
+    known = kind if isinstance(kind, str) and kind in _ENVIRONMENT_KINDS else None
+    return project_name, environment_name, last, known
 
 
 def _exporter(env: Mapping[str, str], url: str, headers: Mapping[str, str]) -> list[Result]:
@@ -441,7 +465,7 @@ def _exporter(env: Mapping[str, str], url: str, headers: Mapping[str, str]) -> l
     found = probe(url, headers, tls)
     if found.is_core:
         accepted = Result(Level.OK, f"exporter sends to the ctxflow core at {shown}, key accepted")
-        return [accepted, _identity(_whoami_url(url), headers, tls)]
+        return [accepted, *_identity(_whoami_url(url), headers, tls)]
     if found.status == _HTTP_UNSUPPORTED_MEDIA_TYPE:
         # Not the core: an OTLP receiver (your collector) accepts an empty request, which
         # forwards nothing.
@@ -475,7 +499,7 @@ def _core(endpoint: str, api_key: str) -> list[Result]:
         return [failed]
     if found.is_core:
         accepted = Result(Level.OK, f"core accepts CTXFLOW_API_KEY at {shown}")
-        return [accepted, _identity(_whoami_url(url), {"Authorization": f"Bearer {api_key}"})]
+        return [accepted, *_identity(_whoami_url(url), {"Authorization": f"Bearer {api_key}"})]
     # 200 is no proof either: the core never answers 200 to this probe, so something else does.
     return [
         Result(
@@ -493,12 +517,11 @@ def run_check(env: Mapping[str, str] | None = None) -> int:
     url, headers, problems = traces_target(source)
     results.extend(Result(Level.FAIL, f"exporter headers: {p}") for p in problems)
     try:
-        config = Config.from_env(source)
+        Config.from_env(source)
     except ValueError as exc:
         results.append(Result(Level.FAIL, f"config: {exc}"))
     else:
-        usage = "on" if config.usage else "off"
-        results.append(Result(Level.OK, f"config: usage {usage}"))
+        results.append(Result(Level.OK, "config: ok"))
     results.extend(_exporter(source, url, headers))
     endpoint = source.get("CTXFLOW_CORE_ENDPOINT", "").strip()
     api_key = source.get("CTXFLOW_API_KEY", "").strip()

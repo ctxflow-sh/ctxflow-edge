@@ -1,4 +1,4 @@
-"""Run the migrated spike scenario in every mode: M1, M2, span counts and the content check.
+"""Run the reference scenario in every mode: M1, M2, span counts and the content check.
 
 From the repo root: `uv run python examples/ingest/measure.py [--no-docling]`. Each run is its own
 process because the id mode is read once, when `init()` runs. The Docling run is skipped (with a
@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-SPIKE = {  # informe-spike.md section 2 and informe-unstructured.md section 4
+REFERENCE = {  # M1 / M2 of the reference scenario
     "default": {"m1": "245/245", "m2": "0/87"},
     "deterministic": {"m1": "158/158", "m2": "87/87"},
 }
@@ -59,7 +59,7 @@ def manual_span_lines() -> list[str]:
 
 
 def check_targets(rows: list[tuple[str, dict[str, Any]]]) -> list[str]:
-    """Failures of the M10 targets: M1 full, deterministic M2 full, LlamaIndex = spike, content."""
+    """Failures of the targets: M1 full, deterministic M2 full, LlamaIndex = reference, content."""
     problems: list[str] = []
     for name, result in rows:
         label = f"{name} / {result['ids']}"
@@ -70,10 +70,10 @@ def check_targets(rows: list[tuple[str, dict[str, Any]]]) -> list[str]:
         if result["ids"] == "deterministic" and (m2_total == 0 or m2_hits != m2_total):
             problems.append(f"{label}: M2 {m2_hits}/{m2_total} is not 100 %")
         if name.startswith("LlamaIndex"):
-            spike = SPIKE[result["ids"]]
+            ref = REFERENCE[result["ids"]]
             got = (f"{m1_hits}/{m1_total}", f"{m2_hits}/{m2_total}")
-            if got != (spike["m1"], spike["m2"]):
-                problems.append(f"{label}: {got} differs from the spike {tuple(spike.values())}")
+            if got != (ref["m1"], ref["m2"]):
+                problems.append(f"{label}: {got} differs from the reference {tuple(ref.values())}")
         if result["content_leaks"]:
             problems.append(f"{label}: content leaks {result['content_leaks'][:3]}")
         if result["span_scopes"] != [INGEST_SCOPE]:
@@ -112,11 +112,11 @@ def main() -> None:
     for ids in ("default", "deterministic"):
         rows.append(("Unstructured pipeline (md)", run("run_unstructured.py", "--ids", ids)))
 
-    print("| path | ids | M1 | M2 | spike M1 / M2 | content leaks |")
+    print("| path | ids | M1 | M2 | reference M1 / M2 | content leaks |")
     print("|---|---|---|---|---|---|")
     for name, result in rows:
-        spike = SPIKE[result["ids"]]
-        shown = f"{spike['m1']} / {spike['m2']}" if name.startswith("LlamaIndex") else "n/a"
+        ref = REFERENCE[result["ids"]]
+        shown = f"{ref['m1']} / {ref['m2']}" if name.startswith("LlamaIndex") else "n/a"
         print(
             f"| {name} | {result['ids']} | {ratio(result['m1'])} | {ratio(result['m2'])} "
             f"| {shown} | {len(result['content_leaks'])} |"

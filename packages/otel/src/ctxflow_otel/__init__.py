@@ -19,8 +19,8 @@ from ctxflow_otel.distro import (
     configure_sdk,
     export_processor_factory,
     installed,
-    usage_processors,
     warn_ignored_custody,
+    warn_ignored_usage,
 )
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
@@ -47,21 +47,19 @@ _attached: weakref.WeakSet[TracerProvider] = weakref.WeakSet()
 def attach(provider: TracerProvider, config: Config | None = None) -> None:
     """Add ctxflow to an existing `TracerProvider` ("processors only"). Idempotent per provider.
 
-    Adds `IdentityProcessor`, `UsageProcessor` (unless `CTXFLOW_USAGE=off`: it scores each turn
-    from the text the spans hold) and a `BatchSpanProcessor` over an `OTLPSpanExporter` (it reads
+    Adds `IdentityProcessor` and a `BatchSpanProcessor` over an `OTLPSpanExporter` (it reads
     `OTEL_EXPORTER_OTLP_*`): content, ids and hashes leave as they are, and retrieval spans get
     their item identity.
     The other exporters of the same provider are not altered and still see the raw spans.
+    `config` has no setting that applies here today; it is kept so callers do not break.
     """
-    cfg = config or Config.from_env()
     with _lock:
         if provider in _attached:
             return
         _attached.add(provider)
     warn_ignored_custody()
+    warn_ignored_usage()
     provider.add_span_processor(IdentityProcessor())
-    for processor in usage_processors(cfg, provider):
-        provider.add_span_processor(processor)
     provider.add_span_processor(export_processor_factory()(OTLPSpanExporter()))
 
 

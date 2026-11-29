@@ -4,7 +4,27 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
-## [0.2.1] - YYYY-MM-DD
+## [0.2.2] - 2026-11-29
+
+### Fixed
+
+- **LlamaIndex with Gemini: no more `AttributeError: 'list' object has no attribute 'get'` from the OpenInference handler.** `openinference-instrumentation-llama-index` (4.7.11, the latest) reads `usage_metadata.prompt_tokens_details` as an OpenAI mapping, but `llama-index-llms-google-genai` puts a list of per-modality counts there. Every `LLMChatEndEvent` logged an error and the counts after that line (reasoning tokens, cache read, thought tokens in the completion count) were lost. `instrument_llamaindex()` now wraps the handler's `_get_token_counts_impl` so a list or tuple of details reads as absent; OpenAI and Anthropic shapes are unchanged.
+- **Direct vector store writes are reported as index writes.** An app that builds its own nodes and writes them with `vector_store.add` / `async_add` (no `NodeParser` call) showed "Index writes: silent". The LlamaIndex ingestion extra now wraps `add` and `async_add` of every `BasePydanticVectorStore` subclass (also those imported after `init()`) and emits one `ingest.upsert` span per source, with chunk ids, text hashes and the `ctxflow.source_*` keys the nodes already carry (the ambient `source_version()` counts). A key a node does not have is left out, never computed from the batch: the core completes it from the `ingest.chunk` span. A write does not add a span when the run's own `ingest.upsert` is open (`IngestionPipeline.run` with a `vector_store`; not under `arun`, a cache hit or `num_workers > 1`, where the write is reported) or when it is nested in a reported write (`async_add` calling `add`, also through `run_in_executor`). An `IngestionPipeline` without a `vector_store` no longer emits an `ingest.upsert`: it writes nothing.
+
+### Added
+
+- `ctxflow-otel check` warns when the API key is for a Development or Staging environment (`environment.kind` of `GET /v1/whoami`), and says to create a key in the project's Production environment for production data. A Production or custom environment, or a core that does not send `kind`, gives no warning; the exit code does not change.
+
+### Removed
+
+- **Context usage judgement.** ctxflow no longer judges whether the answer used a retrieved chunk (the lexical overlap score was unreliable with paraphrase, summaries and other languages). The core states that a chunk was delivered to the model (retrieved in the turn). `ctxflow_otel.usage` (`UsageProcessor`, the scorer, the `ctxflow.usage` span) and `ctxflow_otel.distro.usage_processors` are gone; `init()`, `attach()` and `ctxflow-instrument` no longer install a usage processor.
+- `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS`, and the `usage`, `usage_threshold` and `usage_retrieval_tools` fields of `Config`. If one of the variables is set, the SDK logs one warning that it has no effect since 0.2.2 and goes on. `ctxflow-otel check` no longer prints `config: usage on|off`.
+
+### Compatibility
+
+- Apps that still run an older SDK keep emitting `ctxflow.usage` spans; the core accepts and ignores them.
+
+## [0.2.1] - 2026-11-29
 
 ### Changed
 

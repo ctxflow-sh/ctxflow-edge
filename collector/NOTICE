@@ -2,7 +2,7 @@ ctxflow-collector: third-party notices
 
 This distribution is built with the OpenTelemetry Collector Builder from
 upstream OpenTelemetry Collector and Collector Contrib components (v0.165.0)
-plus the ctxflow usage processor. Every Go module linked into the binary
+only. Every Go module linked into the binary
 keeps its own licence. The licence and notice files of all of them are in
 /licenses (one folder per module path), generated at image build time.
 
