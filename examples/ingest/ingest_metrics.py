@@ -1,4 +1,4 @@
-"""M1/M2 and span checks for the ingestion example (the spike's definitions, from the index)."""
+"""M1/M2 and span checks for the ingestion example (the reference definitions, from the index)."""
 
 import json
 from collections import Counter
@@ -18,7 +18,7 @@ Snapshot = Mapping[str, Mapping[str, Any]]  # chunk id -> chunk metadata
 
 @dataclass
 class Ledger:
-    """Every chunk ever seen in the index, deleted ones included (the spike's M1 history)."""
+    """Every chunk ever seen in the index, deleted ones included (the reference M1 history)."""
 
     seen: dict[str, Mapping[str, Any]] = field(default_factory=dict)
     reingests: list[tuple[int, int]] = field(default_factory=list)  # (kept ids, ids before)

@@ -1,4 +1,4 @@
-"""Run the spike's ingestion scenario (v1, v1 again, v2, v3) in one id mode.
+"""Run the reference ingestion scenario (v1, v1 again, v2, v3) in one id mode.
 
 Prints one JSON line with M1, M2, span counts and the content check. Run from the repo root:
 `uv run python examples/ingest/run_llamaindex.py --ids deterministic --level 0`.
@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-STEPS = [("v1", False), ("v1", True), ("v2", False), ("v3", False)]  # the spike's `make ingest-all`
+STEPS = [("v1", False), ("v1", True), ("v2", False), ("v3", False)]  # as `make ingest-all`
 
 
 def main() -> None:

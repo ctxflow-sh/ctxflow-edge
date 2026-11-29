@@ -1,4 +1,4 @@
-.PHONY: test-php test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check check validate-spike collector collector-validate collector-run quality quality-ci quality-update
+.PHONY: test-php test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check check collector collector-validate collector-run quality quality-ci quality-update
 
 install: install-js install-php
 	uv sync --all-packages
@@ -125,9 +125,6 @@ collector-run: collector
 	@test -n "$$CTXFLOW_CORE_ENDPOINT" || { echo "CTXFLOW_CORE_ENDPOINT is empty"; exit 1; }
 	@test -n "$$CTXFLOW_API_KEY" || { echo "CTXFLOW_API_KEY is empty"; exit 1; }
 	$(COLLECTOR_BIN) $(COLLECTOR_CONFIG)
-
-validate-spike:
-	uv run python tools/validate_spike.py --known-defects
 
 # Release: wheels and sdists of the two published packages, in dist/ (gitignored).
 RELEASE_PACKAGES := ctxflow-semconv ctxflow-otel

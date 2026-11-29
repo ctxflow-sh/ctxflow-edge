@@ -1,12 +1,12 @@
-"""The spike's Unstructured scenario on the ctxflow extra: `unstructured-ingest`, no spans of ours.
+"""The Unstructured scenario on the ctxflow extra: `unstructured-ingest`, no spans of ours.
 
-The spike ran `unstructured-ingest local ... --strategy fast --chunking-strategy by_title
+The reference ran `unstructured-ingest local ... --strategy fast --chunking-strategy by_title
 --chunk-max-characters 500 --chunk-combine-text-under-n-chars 150` into pgvector. Here the same
 pipeline runs from Python into a local directory of JSON files (no database, no embedding model:
 the `huggingface` extra pulls torch). Only the Markdown files are ingested (the `md` extra is
 what is installed; PDF and DOCX need `unstructured[pdf,docx]`).
 
-Scenario of the spike: v1, v1 again, v2, v3. Prints one JSON line with M1, M2, span counts and the
+Reference scenario: v1, v1 again, v2, v3. Prints one JSON line with M1, M2, span counts and the
 content check. Run from the repo root:
 `uv run python examples/ingest/run_unstructured.py --ids deterministic`.
 """
@@ -34,7 +34,7 @@ def stage_markdown(corpus: Path, version: str, into: Path) -> Path:
 
 
 def run_pipeline(source: Path, work: Path, output: Path) -> None:
-    """The spike's pipeline: local source -> partition (fast) -> by_title 500/150 -> local files."""
+    """The pipeline: local source -> partition (fast) -> by_title 500/150 -> local files."""
     import unstructured_ingest.processes.connectors  # noqa: F401  (fills the connector registry)
     from unstructured_ingest.interfaces import ProcessorConfig
     from unstructured_ingest.pipeline.pipeline import Pipeline

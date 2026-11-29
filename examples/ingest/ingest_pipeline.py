@@ -1,8 +1,8 @@
-"""The spike's ingestion pipeline (parse -> chunk -> embed -> upsert) on the ctxflow extras.
+"""The reference ingestion pipeline (parse -> chunk -> embed -> upsert) on the ctxflow extras.
 
 There are no spans, no C1 metadata and no id code here: `ctxflow_otel.init()` (level 0) or
 `ctxflow_transformations(...)` (level <= 2 lines) does all of it. What is left is the plain
-LlamaIndex pipeline of the spike: incremental by document hash (docstore upserts), the same
+LlamaIndex reference pipeline: incremental by document hash (docstore upserts), the same
 chunking settings and a local vector store.
 """
 
@@ -25,9 +25,9 @@ from llama_index.core.storage.docstore import SimpleDocumentStore
 from llama_index.core.vector_stores.simple import SimpleVectorStore
 from pypdf import PdfReader
 
-CHUNK_SIZE = 128  # tokens, as in the spike (the documents are short)
+CHUNK_SIZE = 128  # tokens, as in the reference (the documents are short)
 CHUNK_OVERLAP = 20
-EMBED_DIM = 384  # the spike's intfloat/multilingual-e5-small
+EMBED_DIM = 384  # the reference intfloat/multilingual-e5-small
 DOCX_TEXT = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"
 DOCX_PARAGRAPH = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"
 
@@ -93,7 +93,7 @@ def read_with_docling(root: Path) -> list[Document]:
 
 
 class LocalIndex:
-    """A docstore and a vector store persisted in `directory` (the spike's pgvector, local)."""
+    """A docstore and a vector store persisted in `directory` (the reference pgvector, local)."""
 
     def __init__(self, directory: Path) -> None:
         self.directory = directory
@@ -117,7 +117,7 @@ class LocalIndex:
         self.vector_store.persist(str(self.vector_path))
 
     def forget_everything(self) -> None:
-        """Drop all documents and chunks, so the next run rebuilds them (the spike's `force`)."""
+        """Drop all documents and chunks, so the next run rebuilds them (the reference `force`)."""
         for ref_doc_id in set(self.vector_store.data.text_id_to_ref_doc_id.values()):
             self.vector_store.delete(ref_doc_id)
         for doc_id in list(self.docstore.get_all_document_hashes().values()):

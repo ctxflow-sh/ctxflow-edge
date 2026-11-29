@@ -14,7 +14,7 @@ __all__ = ["IDENTITY_STRING_KEYS", "IdentityProcessor"]
 
 _log = logging.getLogger(__name__)
 
-# Baggage key == span attribute key (same constants as the spike used on the wire).
+# Baggage key == span attribute key (same constants on the wire).
 IDENTITY_STRING_KEYS: tuple[str, ...] = (SESSION_ID, GEN_AI_CONVERSATION_ID, USER_ID)
 
 MAX_VALUE_LENGTH = 256
