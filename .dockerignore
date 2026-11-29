@@ -3,5 +3,3 @@
 !collector/NOTICE
 !collector/builder-config.yaml
 !collector/config.gateway.yaml
-!collector/processors/usageprocessor/**
-collector/processors/usageprocessor/*_test.go
