@@ -15,6 +15,7 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 ### Changed
 
 - `ctxflow.retrieval.tool`: the brief no longer mentions `CTXFLOW_USAGE_RETRIEVAL_TOOLS`.
+- `ctxflow.retrieval.tool`: the brief now says where the core reads it (ctxflow tool-call spans only, where it makes the call count as a retrieval call, not as delivered chunks); OpenInference TOOL and GenAI `execute_tool` spans ignore it.
 
 ## [0.2.1] - YYYY-MM-DD
 
