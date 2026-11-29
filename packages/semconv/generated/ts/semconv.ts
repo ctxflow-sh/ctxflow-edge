@@ -156,7 +156,7 @@ export const RETRIEVAL_ITEM_HASHES = "ctxflow.retrieval.item_hashes";
 /** Same order as the ids. False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale. */
 export const RETRIEVAL_ITEM_VERIFIABLE = "ctxflow.retrieval.item_verifiable";
 
-/** Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved items as JSON objects with an id and a text (remote retrieval, for example an MCP search tool). */
+/** True on a ctxflow tool-call span (`agent.tool_call`, `tool.<name>`, `mcp.tool <name>`, or a span with `ctxflow.action.*` attributes) whose result lists retrieved items, for example an MCP search tool: the call then counts as a retrieval call. It does not deliver chunks (those come from `retrieval.documents.*` and `reranker.output_documents.*`), and OpenInference TOOL and GenAI `execute_tool` spans ignore it. */
 export const RETRIEVAL_TOOL = "ctxflow.retrieval.tool";
 
 /** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`. */
