@@ -278,7 +278,7 @@ The edge worker (`packages/worker/`, `ctxflow-edge-worker`) was removed before 0
 make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
 make collector-run   # runs the default config (text passes)
 make collector-validate  # validates the default config
-docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.2.1 .   # optional, distroless
+docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.2.2 .   # optional, distroless
 ```
 
 ### Compatibility and releases
@@ -317,7 +317,7 @@ Release: push a tag `vX.Y.Z` on `main`; `.github/workflows/release.yml` checks i
 make build                                  # wheels and sdists in dist/, then `twine check`
 UV_PUBLISH_TOKEN=pypi-... make publish-test # uv publish to https://test.pypi.org/legacy/
 # verify in a clean venv (deps come from PyPI, ctxflow from TestPyPI)
-uv venv /tmp/v && uv pip install --python /tmp/v/bin/python --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/ --index-strategy unsafe-best-match ctxflow-otel==0.2.1
+uv venv /tmp/v && uv pip install --python /tmp/v/bin/python --default-index https://test.pypi.org/simple/ --index https://pypi.org/simple/ --index-strategy unsafe-best-match ctxflow-otel==0.2.2
 /tmp/v/bin/python -c "from ctxflow_semconv import SOURCE_ID"
 ```
 
