@@ -49,10 +49,11 @@ func isJSON(s string) bool {
 	return strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[")
 }
 
-// pickAnswer: a plain-text root `output.value` wins; else the output of the last model span; else
+// pickAnswer: a plain-text root `output.value` wins, unless it is the repr of a LlamaIndex
+// workflow `StopEvent`; else the output of the last model span; else
 // a JSON root output; else the `output.value` of the span that ended last.
 func pickAnswer(records []*SpanRecord, root *SpanRecord) string {
-	if root != nil && root.OutputValue != "" && !isJSON(root.OutputValue) {
+	if root != nil && root.OutputValue != "" && !root.WorkflowRepr && !isJSON(root.OutputValue) {
 		return root.OutputValue
 	}
 	if llm := lastEnded(records, func(r *SpanRecord) bool { return r.LLMAnswer != "" }); llm != nil {

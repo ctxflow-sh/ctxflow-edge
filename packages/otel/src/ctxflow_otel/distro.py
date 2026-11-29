@@ -156,9 +156,13 @@ class CtxflowDistro(BaseDistro):
     """Distro: exporter defaults for `opentelemetry-instrument` (the configurator does the rest)."""
 
     def load_instrumentor(self, entry_point: EntryPoint, **kwargs: object) -> None:
-        """Skip the openinference MCP instrumentation when the SDK propagates natively (2.x)."""
+        """Skip the openinference MCP instrumentation when the SDK propagates natively (2.x), and
+        the stock LlamaIndex one: ctxflow activates it with its own `TraceConfig`."""
         if entry_point.name == "mcp" and native_propagation():
             _log.debug("MCP SDK 2.x propagates natively: not loading %s", entry_point.value)
+            return
+        if entry_point.name == "llama_index" and not entry_point.value.startswith("ctxflow_otel."):
+            _log.debug("ctxflow activates LlamaIndex itself: not loading %s", entry_point.value)
             return
         super().load_instrumentor(entry_point, **kwargs)
 
