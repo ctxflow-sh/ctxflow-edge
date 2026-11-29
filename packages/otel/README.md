@@ -24,7 +24,13 @@ When the core accepts the key, `check` also asks it which project and environmen
 ok: identity: key targets project "Support Bot", environment "Development", last event 3 min ago
 ```
 
-`no events yet` means nothing was ingested for that environment. A core without that endpoint gives a `warn:` line and the other checks are unchanged; the line never makes `check` fail.
+`no events yet` means nothing was ingested for that environment. When the key is for a Development or Staging environment (the core says it in `environment.kind`), `check` adds a warning, because that data shows only in that environment, not in Production:
+
+```text
+warn: identity: key targets environment "Development" (development), not production: data sent with this key shows only there. For production data, create a key in the project's Production environment.
+```
+
+A custom environment, a Production key and a core that does not send `kind` (older) give no warning. A core without that endpoint gives a `warn:` line and the other checks are unchanged; the line never makes `check` fail.
 
 Three integration levels:
 
