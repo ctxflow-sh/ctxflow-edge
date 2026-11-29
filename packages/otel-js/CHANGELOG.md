@@ -6,6 +6,10 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ## [0.2.2] - YYYY-MM-DD
 
+### Added
+
+- First npm release of `@ctxflow/otel`.
+
 ### Removed
 
 - `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` are no longer read (the context usage judgement was removed from ctxflow): a bad value is not an error any more, and `Config` has only `deterministicIds`.

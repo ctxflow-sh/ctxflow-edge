@@ -332,7 +332,7 @@ make check       # lint + format check + mypy --strict + generated files up to d
 make check-js    # tsc --noEmit (strict) on the generated TS, ESLint (typescript-eslint strict), Prettier
 make check-php   # PHPStan level max and PHP-CS-Fixer (PER-CS) on the generated PHP and on packages/otel-php (+ composer validate --strict)
 make test-php    # PHP SDK: tier 1 vectors and tier 2 (the PHP driver against the goldens)
-make pack-js     # npm pack of @ctxflow/semconv into dist/
+make pack-js     # npm pack of @ctxflow/semconv and @ctxflow/otel into dist/
 make fmt         # fix lint and format
 make gen         # regenerate the semconv outputs from the registry
 ```

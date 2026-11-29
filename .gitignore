@@ -10,4 +10,4 @@ node_modules/
 vendor/
 .php-cs-fixer.cache
 .repowise/
-storage/
+/storage/
