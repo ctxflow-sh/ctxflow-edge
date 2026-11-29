@@ -1,4 +1,4 @@
-module github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor
+module github.com/ctxflow-sh/ctxflow-edge/collector/processors/usageprocessor
 
 go 1.26.0
 
