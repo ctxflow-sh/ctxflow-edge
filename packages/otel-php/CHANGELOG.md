@@ -4,6 +4,10 @@ All notable changes to `ctxflow/otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- Accepts Guzzle 8: `guzzlehttp/guzzle` is `^7.8 || ^8.0`. No code change was needed. The LLPhant instrumentation and `ctxflow/otel-prism` stay on Guzzle 7, because `theodo-group/llphant` and Laravel require it.
+
 ### Removed
 
 - `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` are no longer read (the context usage judgement was removed from ctxflow): a bad value is not an error any more, and `Config` has only `deterministicIds`.
