@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to the ctxflow collector distribution (`ghcr.io/oscarrollo/ctxflow-collector`). The distribution version is `dist.version` in `builder-config.yaml` and the image tag; the OpenTelemetry Collector version (OCB) is in the `gomod` lines and in the image label `dev.ctxflow.ocb.version`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+All notable changes to the ctxflow collector distribution (`ghcr.io/ctxflow-sh/ctxflow-collector`). The distribution version is `dist.version` in `builder-config.yaml` and the image tag; the OpenTelemetry Collector version (OCB) is in the `gomod` lines and in the image label `dev.ctxflow.ocb.version`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
@@ -9,6 +9,7 @@ All notable changes to the ctxflow collector distribution (`ghcr.io/oscarrollo/c
 ### Changed
 
 - The `usage` processor skips a LlamaIndex workflow `StopEvent(...)` repr as the answer, with the same rule as the Python SDK. Rebuilt on the same OCB 0.165.0.
+- The image moves to `ghcr.io/ctxflow-sh/ctxflow-collector` (the repository moved to the `ctxflow-sh` organization). The Go module of the processor is now `github.com/ctxflow-sh/ctxflow-edge/collector/processors/usageprocessor`.
 
 ## [0.2.0] - 2026-11-26
 
