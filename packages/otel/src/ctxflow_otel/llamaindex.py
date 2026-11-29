@@ -23,6 +23,7 @@ merges them (outside an agent, the retriever span is a child of yours and counts
 
 from __future__ import annotations
 
+import functools
 import logging
 from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Any, Final
@@ -47,6 +48,7 @@ def trace_config() -> TraceConfig:
 
 
 _PATCHED_ATTR: Final = "_ctxflow_list_tolerant"
+_GET_VALUE_AT: Final = 1  # position of `get_value` in `_get_token_counts_impl(usage, get_value)`
 
 
 def patch_token_counts() -> bool:
@@ -66,18 +68,28 @@ def patch_token_counts() -> bool:
         return False
     original = getattr(_handler, "_get_token_counts_impl", None)
     if original is None:
+        _log.debug("OpenInference has no _get_token_counts_impl: token patch not applied")
         return False
     if getattr(original, _PATCHED_ATTR, False):
         return True
 
-    def tolerant(usage: object, get_value: Callable[[Any, str], Any]) -> Any:
-        def safe_get(obj: Any, key: str) -> Any:
-            return None if isinstance(obj, list | tuple) else get_value(obj, key)
+    def tolerant(*args: Any, **kwargs: Any) -> Any:
+        """`original` with a `get_value` (2nd argument) that reads a list as absent."""
 
-        return original(usage, safe_get)
+        def safe(get_value: Callable[[Any, str], Any]) -> Callable[[Any, str], Any]:
+            def safe_get(obj: Any, key: str) -> Any:
+                return None if isinstance(obj, list | tuple) else get_value(obj, key)
 
+            return safe_get
+
+        if len(args) > _GET_VALUE_AT:
+            args = (args[0], safe(args[1]), *args[2:])
+        elif "get_value" in kwargs:
+            kwargs["get_value"] = safe(kwargs["get_value"])
+        return original(*args, **kwargs)
+
+    functools.update_wrapper(tolerant, original)  # also sets __wrapped__
     setattr(tolerant, _PATCHED_ATTR, True)
-    tolerant.__wrapped__ = original  # type: ignore[attr-defined]
     _handler._get_token_counts_impl = tolerant
     return True
 
