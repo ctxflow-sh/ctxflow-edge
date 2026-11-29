@@ -55,9 +55,6 @@ for (const vector of readVectors("config").cases) {
     const expected = vector.expected.config;
     const config = Config.fromEnv(vector.env);
     assert.equal(config.deterministicIds, expected.deterministic_ids);
-    assert.equal(config.usage, expected.usage);
-    assert.equal(config.usageThreshold, expected.usage_threshold);
-    assert.deepEqual(config.usageRetrievalTools, expected.usage_retrieval_tools);
   });
 }
 

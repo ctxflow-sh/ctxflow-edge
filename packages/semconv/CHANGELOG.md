@@ -4,6 +4,18 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Deprecated
+
+- The context usage judgement was removed from ctxflow; the core ignores what follows. It stays in the registry and the generated files. C5 (SDK 0.2.x and the 0.2.x collector still emit these, so the core ignores them): `ctxflow.usage.chunk_ids`, `scores`, `used_chunk_ids`, `method`, `threshold`, `complete`, `expected_retrievals` and `found_retrievals`, the `USAGE_METHOD_LEXICAL` value, the `USAGE_SPAN_NAME` span name (`ctxflow.usage`). No edge producer ever emitted the rest, and the core no longer produces or reads it: C5 `OmissionKind.CONTEXT_IGNORED`. C7: `ctxflow.usage.record_ids` and `used_record_ids`, the `USAGE_METHOD_VALUE_MATCH` value and the `DataOmissionKind.CONTEXT_IGNORED` member. Their briefs start with "Deprecated". `ctxflow.usage.stale_records` and `unknown_records` (C6 currency) are not part of this.
+
+### Removed
+
+- The conformance vectors `usage-score.json` and `usage-turns.json`, and the usage fields of `config.json`. The generator is now `tools/vectors_gen.py` (was `tools/usage_vectors_gen.py`).
+
+### Changed
+
+- `ctxflow.retrieval.tool`: the brief no longer mentions `CTXFLOW_USAGE_RETRIEVAL_TOOLS`.
+
 ## [0.2.1] - YYYY-MM-DD
 
 ### Added

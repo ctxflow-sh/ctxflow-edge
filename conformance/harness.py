@@ -47,9 +47,8 @@ DRIVERS: Final = ROOT / "conformance" / "drivers"
 REFERENCE_DRIVER: Final = "python"
 DRIVER_TIMEOUT_S: Final = 60
 
-# What an SDK other than Python does not produce (sdk-spec section 1): the usage span and the
-# read-side item identity of retrieval spans.
-USAGE_SPAN: Final = "ctxflow.usage"
+# What an SDK other than Python does not produce (sdk-spec section 1): the read-side item identity
+# of retrieval spans.
 PYTHON_ONLY_ATTRIBUTES: Final = frozenset(
     {
         "ctxflow.retrieval.item_ids",
@@ -211,10 +210,6 @@ def _structural_order(spans: list[Json]) -> list[Json]:
     return ordered
 
 
-def _keep(span: Json, profile: str) -> bool:
-    return not (profile == "common" and span["name"] == USAGE_SPAN)
-
-
 def _neutral_distro(resource: Json, distro: str) -> None:
     """Check `telemetry.distro.name` is the declared one and replace it by the placeholder."""
     for attribute in resource["attributes"]:
@@ -236,9 +231,9 @@ def normalize(
 
     It keeps the OTLP/JSON structure (`resourceSpans` > `scopeSpans` > `spans`), with ids
     renumbered by order of appearance, no time fields and sorted attributes. `profile` `common`
-    also drops what only the Python SDK produces (the `ctxflow.usage` span and the item identity
-    attributes). With `distro`, the resource MUST carry that `telemetry.distro.name`; it is then
-    written as `DISTRO_PLACEHOLDER`, so goldens are the same for every SDK.
+    also drops what only the Python SDK produces (the item identity attributes). With `distro`,
+    the resource MUST carry that `telemetry.distro.name`; it is then written as
+    `DISTRO_PLACEHOLDER`, so goldens are the same for every SDK.
     """
     groups: dict[str, tuple[Json, dict[str, list[Json]]]] = {}
     for request in requests:
@@ -257,7 +252,7 @@ def normalize(
             _, scopes = groups.setdefault(json.dumps(resource, sort_keys=True), (resource, {}))
             for ss in rs.get("scopeSpans", []):
                 spans = scopes.setdefault(ss.get("scope", {}).get("name", ""), [])
-                spans.extend(s for s in ss.get("spans", []) if _keep(s, profile))
+                spans.extend(ss.get("spans", []))
     traces, span_ids = _Ids(32), _Ids(16)
     resource_spans: list[Json] = []
     for key in sorted(groups):

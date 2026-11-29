@@ -1,6 +1,6 @@
 /**
  * Zero-code entry: `node --import @ctxflow/otel/register app.js`. Starts the SDK from the environment and flushes
- * at exit. It never stops the app: any error from `init()` (an invalid `CTXFLOW_*` value, a tracer provider that
+ * at exit. It never stops the app: any error from `init()` (a tracer provider that
  * is already registered) logs one warning and the app runs without ctxflow. `OTEL_SDK_DISABLED=true` does nothing.
  */
 import { init, shutdown } from "./init.js";

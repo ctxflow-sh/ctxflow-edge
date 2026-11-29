@@ -162,26 +162,20 @@ def test_golden_is_normalized(path: Path) -> None:
         assert keys == sorted(keys)
 
 
-def test_rag_turn_golden_holds_text_ids_and_the_usage_span() -> None:
-    """The core replays `rag-turn`: texts and ids stay, and the Python usage span is there."""
+def test_rag_turn_golden_holds_text_and_ids() -> None:
+    """The core replays `rag-turn`: texts and ids stay."""
     golden = json.loads(golden_path(SCENARIOS / "rag-turn.json").read_text(encoding="utf-8"))
     spans = {s["name"]: s for s in _spans(golden)}
-    retrieve, generate, usage = (
-        _attrs(spans[n]) for n in ("retrieve", "generate", "ctxflow.usage")
-    )
+    retrieve, generate = (_attrs(spans[n]) for n in ("retrieve", "generate"))
     assert retrieve["retrieval.documents.0.document.id"] == {"stringValue": "doc-warranty"}
     assert "two year" in retrieve["retrieval.documents.0.document.content"]["stringValue"]
     assert "two year" in generate["llm.output_messages.0.message.content"]["stringValue"]
-    used = usage["ctxflow.usage.used_chunk_ids"]["arrayValue"]["values"]
-    assert used == [{"stringValue": "doc-warranty"}]
-    assert usage["ctxflow.usage.method"] == {"stringValue": "lexical-overlap-v1"}
 
 
 def test_common_profile_drops_what_only_python_makes() -> None:
-    """Profile `common` has no usage span and no item identity attributes."""
+    """Profile `common` has no item identity attributes."""
     document = run_driver(SCENARIOS / "rag-turn.json", profile="common")
     spans = _spans(document)
-    assert "ctxflow.usage" not in {s["name"] for s in spans}
     assert not [k for s in spans for k in _attrs(s) if k.startswith("ctxflow.retrieval.item_")]
 
 
@@ -268,7 +262,7 @@ def test_structural_order_puts_a_parent_before_its_child() -> None:
 
 
 def test_common_golden_is_what_a_common_driver_is_compared_to() -> None:
-    """The `common` golden of rag-turn has neither the usage span nor an empty scope."""
+    """The `common` golden of rag-turn has no empty scope."""
     golden = json.loads(
         golden_path(SCENARIOS / "rag-turn.json", "common").read_text(encoding="utf-8")
     )

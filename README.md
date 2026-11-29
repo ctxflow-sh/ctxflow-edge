@@ -8,21 +8,13 @@ Customer? Go to **[docs/quickstart.md](docs/quickstart.md)**. It covers everythi
 
 ## Collector (reference)
 
-The ctxflow OpenTelemetry Collector distribution (built from upstream components plus one own processor, `usage`; no fork; manifest `collector/builder-config.yaml`). How to run it: [docs/quickstart.md](docs/quickstart.md).
+The ctxflow OpenTelemetry Collector distribution (built from upstream components only; no own code, no fork; manifest `collector/builder-config.yaml`). How to run it: [docs/quickstart.md](docs/quickstart.md).
 
 One config, `collector/config.gateway.yaml` (the Dockerfile `CMD`). Health check on `:13133`.
 
-- OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `usage` → `batch` → OTLP/HTTP to ctxflow-core. Text passes through, chunk ids leave as stored, no key is needed (ADR-016). The upstream `transform`, `attributes` and `filter` processors are built into the distribution for your own rules; the config does not use them.
+- OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `batch` → OTLP/HTTP to ctxflow-core. Text passes through, chunk ids leave as stored, no key is needed (ADR-016). The upstream `transform`, `attributes` and `filter` processors are built into the distribution for your own rules; the config does not use them.
 
-### Usage processor (S7 for third-party instrumentation)
-
-`collector/processors/usageprocessor` (Go, own module, built into the distribution by `builder-config.yaml`) scores, per trace, how much of the retrieved context the answer used, and emits the `ctxflow.usage` span: the collector side of ADR-013 for OpenInference, OTel GenAI and OpenLLMetry instrumentation without the ctxflow SDK. Same algorithm and threshold as the SDK (`lexical-overlap-v1`); the shared vectors in `packages/semconv/.../conformance/` (`usage-score.json`, `usage-turns.json`) are the tests: `make collector-test`. Cases marked `tool_results` are SDK-only (the collector sees the retrieval span of the tool server in the same trace).
-
-- **Order:** `usage` reads the text, forwards every batch unchanged and keeps only compact records (ids, answer and item text in memory, never exported). It never forwards text of its own. It computes no hash of items: those come from the SDK (read side).
-- **Ids:** `ctxflow.usage.chunk_ids` and `used_chunk_ids` are the ids as stored.
-- **Grouping:** per trace, whole-trace semantics. The root is the span without parent (or with a remote parent) that ended last, else the last `agent.turn`. A trace is scored `settle` (default 8 s) after its last span when it has a root, or after `idle_timeout` (30 s) without one (then marked incomplete). A trace that already has a `ctxflow.usage` span is skipped.
-- **Limits** (`usage:` in `config.gateway.yaml`): `enabled`, `threshold`, `settle`, `idle_timeout`, `ttl` (300 s, a trace without a root is dropped), `max_traces` (1000), `max_bytes` (64 MiB), `max_trace_bytes` (8 MiB; past it the turn is incomplete). An evicted trace (count or bytes) is remembered (10,000 ids) and never scored; its later spans are ignored. The collector logs one warning when eviction starts.
-- **Metrics and logs:** counters `ctxflow_usage_evaluated`, `_dropped_ttl`, `_evicted` and `_late_spans` go through the collector telemetry.
+The collector has no usage processor since 0.3: ctxflow no longer judges whether the answer used a chunk (the core states that a chunk was delivered to the model). A config that still lists `usage` under `processors` and in the pipeline is rejected by the collector ("unknown type: usage"): remove both.
 
 | Env var | Meaning |
 |---|---|
@@ -53,11 +45,11 @@ The dialect maps (`registry/dialects/`) list the keys of OpenInference, OTel Gen
 
 Change the YAML, run `make gen` and commit the registry and the outputs together. Never edit the outputs by hand. `make gen-check` fails if any output (Python, schema, TS or PHP) is stale, or if `packages/semconv-js/package.json` has another version than `ctxflow-semconv`.
 
-What every ctxflow SDK does (config, resource, identity from baggage, export) is in [docs/sdk-spec.md](docs/sdk-spec.md). Its executable part is the set of vectors in `packages/semconv/src/ctxflow_semconv/conformance/`, generated from the Python SDK by `tools/usage_vectors_gen.py` (`make gen`): `config.json` (environment to config or error) and `identity.json` (baggage to span attributes; `conversation()` arguments to baggage or error) next to the usage, hash and chunk-id vectors. `tests/test_sdk_conformance.py` runs the first two against the Python SDK. The whole-SDK check (tier 2) is `conformance/`: language-neutral scenarios, a driver per language that exports to an OTLP/HTTP stub, and goldens of the normalized spans made by the Python driver (`make gen` writes them, `make gen-check` finds them stale; `python conformance/harness.py compare <driver>` diffs another driver, `make conformance-compare` does it for every `conformance/drivers/*/driver.json` and is the tier 3 job `conformance` of CI, together with `make test-js` (tier 1 of the JS SDK); `tests/test_conformance_scenarios.py`). The format, the driver protocol and the normalization are in section 7 of the spec.
+What every ctxflow SDK does (config, resource, identity from baggage, export) is in [docs/sdk-spec.md](docs/sdk-spec.md). Its executable part is the set of vectors in `packages/semconv/src/ctxflow_semconv/conformance/`, generated from the Python SDK by `tools/vectors_gen.py` (`make gen`): `config.json` (environment to config or error) and `identity.json` (baggage to span attributes; `conversation()` arguments to baggage or error) next to the hash and chunk-id vectors. `tests/test_sdk_conformance.py` runs the first two against the Python SDK. The whole-SDK check (tier 2) is `conformance/`: language-neutral scenarios, a driver per language that exports to an OTLP/HTTP stub, and goldens of the normalized spans made by the Python driver (`make gen` writes them, `make gen-check` finds them stale; `python conformance/harness.py compare <driver>` diffs another driver, `make conformance-compare` does it for every `conformance/drivers/*/driver.json` and is the tier 3 job `conformance` of CI, together with `make test-js` (tier 1 of the JS SDK); `tests/test_conformance_scenarios.py`). The format, the driver protocol and the normalization are in section 7 of the spec.
 
 ## ctxflow-otel (Python)
 
-Adds identity (from baggage), usage analytics and the read-side item identity to the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them (ADR-016: no custody). Install the instrumentations you need (OpenInference, Traceloop...) yourself; ctxflow depends on none.
+Adds identity (from baggage) and the read-side item identity to the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them (ADR-016: no custody). Install the instrumentations you need (OpenInference, Traceloop...) yourself; ctxflow depends on none.
 
 ### Quickstart
 
@@ -88,7 +80,7 @@ ctxflow_otel.init()  # idempotent; returns the TracerProvider
 ctxflow_otel.attach(provider)  # idempotent per provider
 ```
 
-**Collector option.** Point the endpoint at the ctxflow collector (see [Collector](#collector-reference)). Its config passes the text through to the core, and scores usage for third-party instrumentation.
+**Collector option.** Point the endpoint at the ctxflow collector (see [Collector](#collector-reference)). Its config passes the text through to the core.
 
 - `ctxflow-instrument` is `opentelemetry-instrument` with `OTEL_PYTHON_DISTRO=ctxflow` and `OTEL_PYTHON_CONFIGURATOR=ctxflow`. It loads every installed `opentelemetry_instrumentor`. `init()` loads none, except MCP and the ingestion extras when their extras are installed (see below): call the other instrumentors yourself. Setting either variable to another value disables the ctxflow pipeline (a warning is logged). With bare `opentelemetry-instrument`, the first installed distro/configurator entry point wins, so select ctxflow explicitly.
 - `init()` and `ctxflow-instrument` share one code path, `CtxflowConfigurator`, a subclass of the SDK's `_OTelSDKConfigurator` (private by name, but the extension point upstream documents for distros). It installs a `TracerProvider` (resource with `service.name` plus `telemetry.distro.name/version`), `IdentityProcessor`, and the exporter chosen by `OTEL_TRACES_EXPORTER` behind a `BatchSpanProcessor` over `ItemIdentityExporter`. If `ctxflow-instrument` already configured the SDK, `init()` adopts that provider (no second export) and warns if the config you pass differs.
@@ -102,9 +94,6 @@ Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `
 |---|---|---|
 | `CTXFLOW_DETERMINISTIC_IDS` | `off` | Deterministic chunk ids in the ingestion extras |
 | `CTXFLOW_SOURCE_VERSION` | unset | Default source version of ingested documents |
-| `CTXFLOW_USAGE` | `on` | `off` turns the SDK usage processor off (it scores each turn from the span text) |
-| `CTXFLOW_USAGE_THRESHOLD` | `0.2` | Score in (0, 1] from which an item counts as used |
-| `CTXFLOW_USAGE_RETRIEVAL_TOOLS` | unset | Comma-separated tool names whose result lists retrieved items |
 
 `IdentityProcessor` copies these baggage entries to every span at start. The baggage key is the span attribute key:
 
@@ -113,7 +102,7 @@ Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `
 | `session.id`, `gen_ai.conversation.id`, `user.id` | string |
 | `ctxflow.turn` | `int` in [0, 2^63-1] (anything else is skipped, one warning logged) |
 
-`CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ADR-016: no custody; use self-hosting).
+`CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ADR-016: no custody; use self-hosting). `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` have no effect since 0.3 (the usage judgement was removed), with one warning at startup.
 
 String values longer than 256 characters are skipped with one warning. Trust boundary: identity comes from incoming baggage, so it is as trustworthy as the caller that sent it. Do not use it for authorization.
 
@@ -163,7 +152,7 @@ The notes about transports below are for mcp 1.x. With mcp 1.24-1.30 use `stream
 
 ## Export in `ctxflow-otel`
 
-`init()`, `ctxflow-instrument` and `attach()` wrap the exporter with `ctxflow_otel.export.ItemIdentityExporter` (ADR-016). Content leaves as it is, and so do the ids. A retrieval span gets `ctxflow.retrieval.item_ids` (ids as stored), `item_hashes` (sha256 of the normalized text) and `item_verifiable`. Ingestion spans carry `ctxflow.chunks.ids` as stored and `ctxflow.chunks.text_hashes` (the same sha256). The usage span carries the ids as stored. If the item identity cannot be added to a span, the span is exported as it is (an error is logged once).
+`init()`, `ctxflow-instrument` and `attach()` wrap the exporter with `ctxflow_otel.export.ItemIdentityExporter` (ADR-016). Content leaves as it is, and so do the ids. A retrieval span gets `ctxflow.retrieval.item_ids` (ids as stored), `item_hashes` (sha256 of the normalized text) and `item_verifiable`. Ingestion spans carry `ctxflow.chunks.ids` as stored and `ctxflow.chunks.text_hashes` (the same sha256). If the item identity cannot be added to a span, the span is exported as it is (an error is logged once).
 
 ctxflow does not change what other exporters of the same provider receive. If your data must not leave your network, run ctxflow self-hosted.
 

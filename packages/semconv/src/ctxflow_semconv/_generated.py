@@ -256,8 +256,7 @@ RETRIEVAL_ITEM_HASHES: Final[str] = "ctxflow.retrieval.item_hashes"
 RETRIEVAL_ITEM_VERIFIABLE: Final[str] = "ctxflow.retrieval.item_verifiable"
 # Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved
 # items as JSON objects with an id and a text (remote retrieval, for example an MCP search
-# tool). Without it, or a tool name listed in CTXFLOW_USAGE_RETRIEVAL_TOOLS, the SDK does not
-# read the result as retrieved context.
+# tool).
 RETRIEVAL_TOOL: Final[str] = "ctxflow.retrieval.tool"
 # Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
 # data from pre-release builds can be read. Name of the observed index (the adapter name).
@@ -338,28 +337,39 @@ class ObserveLevel(StrEnum):
 
 # --- C5: Context usage and omissions ---
 
-# Ids of the retrieved chunks that the usage evaluator scored, as in ctxflow.retrieval.item_ids
-# (as the vector store holds them).
+# Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x
+# collector still emit it. Ids of the retrieved chunks that the usage evaluator scored, as in
+# ctxflow.retrieval.item_ids (as the vector store holds them).
 USAGE_CHUNK_IDS: Final[str] = "ctxflow.usage.chunk_ids"
-# Usage score of each id, same order as the ids.
+# Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x
+# collector still emit it. Usage score of each id, same order as the ids.
 USAGE_SCORES: Final[str] = "ctxflow.usage.scores"
-# Ids of the chunks with a score at or above the threshold, in the same form as
-# ctxflow.usage.chunk_ids.
+# Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x
+# collector still emit it. Ids of the chunks with a score at or above the threshold, in the same
+# form as ctxflow.usage.chunk_ids.
 USAGE_USED_CHUNK_IDS: Final[str] = "ctxflow.usage.used_chunk_ids"
-# Usage scoring method and version.
+# Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x
+# collector still emit it. Usage scoring method and version.
 USAGE_METHOD: Final[str] = "ctxflow.usage.method"
-# Score at or above which a chunk or record counts as used.
+# Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x
+# collector still emit it. Score at or above which a chunk or record counts as used.
 USAGE_THRESHOLD: Final[str] = "ctxflow.usage.threshold"
-# All expected retrievals of the turn were found.
+# Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x
+# collector still emit it. All expected retrievals of the turn were found.
 USAGE_COMPLETE: Final[str] = "ctxflow.usage.complete"
-# Retrieval spans seen in the turn (the usage evaluator counts them in the trace).
+# Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x
+# collector still emit it. Retrieval spans seen in the turn (the usage evaluator counts them in
+# the trace).
 USAGE_EXPECTED_RETRIEVALS: Final[str] = "ctxflow.usage.expected_retrievals"
-# Retrieval spans of the turn whose item text the usage evaluator found (spans with no items
-# count as found).
+# Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x
+# collector still emit it. Retrieval spans of the turn whose item text the usage evaluator found
+# (spans with no items count as found).
 USAGE_FOUND_RETRIEVALS: Final[str] = "ctxflow.usage.found_retrievals"
-# Usage method for chunks.
+# Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x
+# collector still emit it. Usage method for chunks.
 USAGE_METHOD_LEXICAL: Final[str] = "lexical-overlap-v1"
-# Span emitted by the usage evaluator after each turn.
+# Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x
+# collector still emit it. Span emitted by the usage evaluator after each turn.
 USAGE_SPAN_NAME: Final[str] = "ctxflow.usage"
 
 
@@ -368,6 +378,7 @@ class OmissionKind(StrEnum):
 
     # Turn without any retrieval span.
     NO_RETRIEVAL = "no_retrieval"
+    # Deprecated (context usage judgement removed): the core no longer produces or reads it.
     # Retrieved chunk with a score below the threshold.
     CONTEXT_IGNORED = "context_ignored"
     # Action span with status ERROR.
@@ -446,15 +457,18 @@ DATA_ROW_COUNT: Final[str] = "ctxflow.data.row_count"
 DATA_TRUNCATED: Final[str] = "ctxflow.data.truncated"
 # Outcome of the read.
 DATA_STATUS: Final[str] = "ctxflow.data.status"
-# Record ids that the usage evaluator scored.
+# Deprecated (context usage judgement removed): the core no longer produces or reads it. Record
+# ids that the usage evaluator scored.
 USAGE_RECORD_IDS: Final[str] = "ctxflow.usage.record_ids"
-# Record ids with a score at or above the threshold.
+# Deprecated (context usage judgement removed): the core no longer produces or reads it. Record
+# ids with a score at or above the threshold.
 USAGE_USED_RECORD_IDS: Final[str] = "ctxflow.usage.used_record_ids"
 # Records that changed before the turn ended, as <read span id>:<record id>.
 USAGE_STALE_RECORDS: Final[str] = "ctxflow.usage.stale_records"
 # Records whose currency could not be determined.
 USAGE_UNKNOWN_RECORDS: Final[str] = "ctxflow.usage.unknown_records"
-# Usage method for records.
+# Deprecated (context usage judgement removed): the core no longer produces or reads it. Usage
+# method for records.
 USAGE_METHOD_VALUE_MATCH: Final[str] = "value-match-v1"
 # Key of the sqlcommenter tag in the database log.
 SQLCOMMENT_TRACEPARENT: Final[str] = "traceparent"
@@ -495,7 +509,8 @@ class DataOmissionKind(StrEnum):
     STALE_DATA = "stale_data"
     # The read failed for another reason.
     TOOL_FAILED = "tool_failed"
-    # A record read whose values the answer never uses.
+    # Deprecated (context usage judgement removed): the core no longer produces or reads it. A
+    # record read whose values the answer never uses.
     CONTEXT_IGNORED = "context_ignored"
 
 

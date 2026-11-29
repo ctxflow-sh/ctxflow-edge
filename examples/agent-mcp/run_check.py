@@ -29,7 +29,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ctxflow_otel.mcp import native_propagation
-from ctxflow_semconv import USAGE_SPAN_NAME
 from turn import QUERIES, SECRET, expected_content
 
 HERE = Path(__file__).resolve().parent
@@ -115,15 +114,6 @@ class Result:
         return not self.problems
 
 
-def split_usage(
-    name: str, spans: list[dict[str, object]]
-) -> tuple[list[dict[str, object]], list[str]]:
-    """Take `ctxflow.usage` spans out of `spans`; this turn retrieves nothing: none expected."""
-    usage = [s for s in spans if s["name"] == USAGE_SPAN_NAME]
-    problems = [f"{len(usage)} ctxflow.usage spans, expected 0"] if usage else []
-    return [s for s in spans if s["name"] != USAGE_SPAN_NAME], problems
-
-
 def split_mcp(
     spans: list[dict[str, object]], conv: str, turn_trace: str
 ) -> tuple[list[dict[str, object]], list[str]]:
@@ -151,10 +141,9 @@ def split_mcp(
 
 def analyze(name: str, conv: str, spans: list[dict[str, object]], raw: bytes) -> Result:
     """Apply every check to what reached the stub."""
-    spans, usage_problems = split_usage(name, spans)
     turn = next((s for s in spans if s["name"] == "agent.turn"), None)
     spans, mcp_problems = split_mcp(spans, conv, str(turn["trace"]) if turn else "")
-    r = Result(name, spans=len(spans), raw_bytes=len(raw), problems=usage_problems + mcp_problems)
+    r = Result(name, spans=len(spans), raw_bytes=len(raw), problems=mcp_problems)
     counts = {n: sum(s["name"] == n for s in spans) for n in EXPECTED}
     if counts != EXPECTED or len(spans) != sum(EXPECTED.values()):
         r.problems.append(f"span set {counts} (total {len(spans)}), expected {EXPECTED}")

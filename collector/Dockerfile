@@ -12,11 +12,10 @@ ARG TARGETARCH
 WORKDIR /src
 RUN GOBIN=/usr/local/bin go install go.opentelemetry.io/collector/cmd/builder@v${OCB_VERSION}
 COPY collector/builder-config.yaml .
-COPY collector/processors/usageprocessor processors/usageprocessor
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} builder --config builder-config.yaml
 # Third-party licences of every Go module linked into the binary (texts, NOTICE files, and the source of
 # reciprocal MPL-2.0 modules). The build fails on forbidden or restricted types. The generated main module
-# (go.opentelemetry.io/collector/cmd/builder) and our own processor are ignored: ours is covered by /LICENSE.
+# (go.opentelemetry.io/collector/cmd/builder) is ignored, and so is any module of this repo, covered by /LICENSE.
 RUN GOBIN=/usr/local/bin go install github.com/google/go-licenses/v2@v${GO_LICENSES_VERSION}
 RUN cd build \
     && export GOOS=${TARGETOS} GOARCH=${TARGETARCH} \

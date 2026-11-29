@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "rag-turn",
-  "description": "One RAG turn: an agent.turn span with a retrieval of three documents and an LLM answer that quotes the first. Text is on, so the Python SDK adds its ctxflow.usage span (document 1 used, the others not).",
+  "description": "One RAG turn: an agent.turn span with a retrieval of three documents and an LLM answer that quotes the first.",
   "env": {
     "OTEL_SERVICE_NAME": "conformance-rag"
   },

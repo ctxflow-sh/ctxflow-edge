@@ -39,9 +39,6 @@ def test_config_from_env(case: Case) -> None:
     config = Config.from_env(case["env"])
     assert {
         "deterministic_ids": config.deterministic_ids,
-        "usage": config.usage,
-        "usage_threshold": config.usage_threshold,
-        "usage_retrieval_tools": sorted(config.usage_retrieval_tools),
     } == expected["config"]
 
 

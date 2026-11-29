@@ -81,7 +81,7 @@ Releases are tagged on **`main`**. Work lands on `integration/f1` through pull r
   ```sh
   uv sync --all-packages --locked
   make check quality test build                 # build: dist/ has 2 wheels + 2 sdists, twine check passes
-  make collector-validate collector-test        # needs Go
+  make collector-validate                     # needs Go
   docker build -f collector/Dockerfile -t ctxflow-collector:pre .   # remove it afterwards
   ```
 

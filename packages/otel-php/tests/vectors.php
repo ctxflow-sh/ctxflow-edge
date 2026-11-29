@@ -76,9 +76,6 @@ foreach (obj($config['cases']) as $case) {
         $c = Config::fromEnv($env);
         $actual = ['config' => [
             'deterministic_ids' => $c->deterministicIds,
-            'usage' => $c->usage,
-            'usage_threshold' => $c->usageThreshold,
-            'usage_retrieval_tools' => $c->usageRetrievalTools,
         ]];
     } catch (InvalidArgumentException $e) {
         $actual = ['error' => explode('=', $e->getMessage())[0]];

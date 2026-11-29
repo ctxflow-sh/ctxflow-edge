@@ -18,15 +18,15 @@ _log = logging.getLogger(__name__)
 def main() -> None:
     """Run `opentelemetry-instrument` selecting the ctxflow entry points (user values win).
 
-    If the user points either variable elsewhere, the ctxflow pipeline (identity,
-    usage) is not installed: warn loudly.
+    If the user points either variable elsewhere, the ctxflow pipeline (identity
+    and item identity) is not installed: warn loudly.
     """
     for name in ("OTEL_PYTHON_DISTRO", "OTEL_PYTHON_CONFIGURATOR"):
         value = os.environ.setdefault(name, "ctxflow")
         if value != "ctxflow":
             _log.warning(
                 "%s=%s: the ctxflow configurator is not selected, so spans leave WITHOUT the "
-                "ctxflow pipeline (identity, usage and item identity are not applied)",
+                "ctxflow pipeline (identity and item identity are not applied)",
                 name,
                 value,
             )
