@@ -30,6 +30,13 @@ jobs:
         run: |
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
             || { echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on origin/main: tag a commit of main"; exit 1; }
+      # npm provenance needs a public repository: stop here, before GHCR or PyPI publish anything.
+      - name: The repository is public
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          [ "$PRIVATE" != "true" ] \
+            || { echo "::error::The repository is private: npm provenance needs a public repository. Make it public before tagging (docs/release-checklist.md, section 0.3)"; exit 1; }
       - id: check
         env:
           TAG: ${{ github.ref_name }}
@@ -65,31 +72,35 @@ jobs:
               # @ctxflow/otel pins @ctxflow/semconv exactly: the pin is the semconv of this release.
               "packages/otel-js (@ctxflow/semconv)": otel_js["dependencies"]["@ctxflow/semconv"],
           }
+          # ctxflow-otel only needs the same MAJOR.MINOR: it can be ahead in the patch (0.2.1 with the 0.2.0 tag).
+          # @ctxflow/otel must equal the tag: its exact @ctxflow/semconv pin moves with the release, so a lagging
+          # version would be skipped by the npm job as "already published" with different content.
+          found["packages/otel-js"] = otel_js["version"]
           bad = {k: v for k, v in found.items() if v != version}
-          # The SDKs only need the same MAJOR.MINOR: they can be ahead in the patch (0.2.1 with the 0.2.0 tag).
-          sdks = {
-              "packages/otel": project_version("packages/otel/pyproject.toml"),
-              "packages/otel-js": otel_js["version"],
-          }
+          sdks = {"packages/otel": project_version("packages/otel/pyproject.toml")}
           bad.update({k: v for k, v in sdks.items() if not v.startswith(minor + ".")})
           for k, v in {**found, **sdks}.items():
               print(f"{k}: {v}" + ("  <-- mismatch" if k in bad else ""))
           if bad:
               sys.exit(f"tag {tag} does not match: {', '.join(bad)}")
-          # The release date is filled in the tagged commit (docs/release-checklist.md).
-          undated = [
-              p
-              for p in (
-                  "packages/semconv/CHANGELOG.md",
-                  "packages/otel/CHANGELOG.md",
-                  "collector/CHANGELOG.md",
-                  "packages/semconv-js/CHANGELOG.md",
-                  "packages/otel-js/CHANGELOG.md",
-              )
-              if "YYYY-MM-DD" in open(p).read()
-          ]
-          if undated:
-              sys.exit(f"CHANGELOG date placeholder YYYY-MM-DD left in: {', '.join(undated)}")
+          # Every package released at the tag version needs a dated CHANGELOG section (the date is filled in
+          # the tagged commit, docs/release-checklist.md); the placeholder YYYY-MM-DD never ships.
+          changelogs = {
+              "packages/semconv/CHANGELOG.md": found["packages/semconv"],
+              "packages/otel/CHANGELOG.md": sdks["packages/otel"],
+              "collector/CHANGELOG.md": found["collector (dist.version)"],
+              "packages/semconv-js/CHANGELOG.md": found["packages/semconv-js"],
+              "packages/otel-js/CHANGELOG.md": found["packages/otel-js"],
+          }
+          problems = []
+          for path, ver in changelogs.items():
+              text = open(path).read()
+              if "YYYY-MM-DD" in text:
+                  problems.append(f"{path}: date placeholder YYYY-MM-DD left")
+              if ver == version and not re.search(rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$", text, re.M):
+                  problems.append(f"{path}: no section '## [{version}] - YYYY-MM-DD' with a real date")
+          if problems:
+              sys.exit("CHANGELOG: " + "; ".join(problems))
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"version={version}\nminor={minor}\n")
           PY

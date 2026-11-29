@@ -48,7 +48,7 @@ Repository `ctxflow-edge` > Settings > Environments > **New environment**, twice
 npm has no pending publisher: a trusted publisher can only be added to a package that exists. And a new trusted publisher that has not published within **48 hours** expires (delete it and add a new one). So the first time:
 
 1. **The repository `ctxflow-edge` is public.** npm makes provenance only from a public repository, and the `npm` job publishes with `--provenance`: from a private repository the publish fails.
-2. **GitHub environment `npm`**: as in 0.2 (Tag rule `v*`, optional required reviewer, no secrets).
+2. **GitHub environment `npm`**: create it **before the first npm release**, as in 0.2 (Tag rule `v*`, optional required reviewer, no secrets). If it does not exist, GitHub creates it on first use **without any protection** (no tag rule, no reviewer).
 3. **Create the two packages with a placeholder `0.0.0`**, by hand, from an account in the org `ctxflow` with 2FA. Nothing of the real package is in it:
 
    ```sh
@@ -85,10 +85,13 @@ Releases are tagged on **`main`**. Work lands on `integration/f1` through pull r
   grep -n '^version' packages/semconv/pyproject.toml packages/otel/pyproject.toml   # 0.2.0, 0.2.0
   grep -n '^  version' collector/builder-config.yaml                                # 0.2.0
   grep -n 'ctxflow-semconv>=' packages/otel/pyproject.toml                          # >=0.2,<0.3
+  grep -n '"version"' packages/semconv-js/package.json packages/otel-js/package.json      # 0.2.0, 0.2.0 (@ctxflow/otel must equal the tag)
+  grep -n '"@ctxflow/semconv"' packages/otel-js/package.json                         # "0.2.0" (exact pin)
+  grep -n 'SEMCONV_VERSION =' packages/semconv/generated/ts/semconv.ts              # 0.2.0
   grep -n '^ARG VERSION' collector/Dockerfile                                       # 0.2.0 (default only; the workflow passes the tag)
   ```
 
-- [ ] **CHANGELOG dates.** Every CHANGELOG of the release carries `## [0.2.0] - YYYY-MM-DD` (from 0.2.1 on, also the JS and PHP packages: six files). Put the release date in the last commit before the tag (on the release pull request branch, or as a commit on `main`):
+- [ ] **CHANGELOG dates.** Every CHANGELOG of the release carries `## [0.2.0] - YYYY-MM-DD` (from 0.2.1 on, also the JS packages, `packages/semconv-js` and `packages/otel-js`, and the PHP package). Put the release date in the last commit before the tag (on the release pull request branch, or as a commit on `main`):
 
   ```sh
   DATE=$(date +%F)
@@ -99,7 +102,7 @@ Releases are tagged on **`main`**. Work lands on `integration/f1` through pull r
   git commit -am "CHANGELOGs: 0.2.0 released $DATE"
   ```
 
-  The sdists ship the CHANGELOG as it is in the tagged commit, so do this before the tag. `verify` fails while the semconv, otel or collector CHANGELOG still has `YYYY-MM-DD`; it does not check the JS and PHP ones, so the last `grep` does.
+  The sdists ship the CHANGELOG as it is in the tagged commit, so do this before the tag. `verify` checks the semconv, otel, collector, semconv-js and otel-js CHANGELOGs: none may have `YYYY-MM-DD`, and each package whose version equals the tag needs a section `## [<version>] - <date>`. It does not check the PHP one, so the last `grep` does.
 - [ ] Local gates on the commit you will tag (clean checkout):
 
   ```sh
@@ -131,11 +134,11 @@ gh run list --workflow release.yml -L 1
 gh run watch <run-id> --exit-status
 ```
 
-- [ ] `verify` (seconds): the tagged commit is on `origin/main`; the tag is `vMAJOR.MINOR.PATCH` and equals the `ctxflow-semconv` version and `dist.version` of the collector; `ctxflow-otel` has the same MAJOR.MINOR; no CHANGELOG has `YYYY-MM-DD`.
+- [ ] `verify` (seconds): the tagged commit is on `origin/main`; the tag is `vMAJOR.MINOR.PATCH` and equals the `ctxflow-semconv` version and `dist.version` of the collector; the repository is public (a private one stops here, before anything is published); `ctxflow-otel` (Python) has the same MAJOR.MINOR; `@ctxflow/semconv`, `@ctxflow/otel`, the `@ctxflow/semconv` pin of `@ctxflow/otel` and `SEMCONV_VERSION` equal the tag; each package at the tag version has a dated `## [<version>] - YYYY-MM-DD` CHANGELOG section (real date) and no CHANGELOG keeps the `YYYY-MM-DD` placeholder (semconv, otel, collector, semconv-js, otel-js).
 - [ ] `dist` (about 1 min): artifact `dist` with 4 files.
 - [ ] `npm-pack` (about 1 min): artifact `npm` with `ctxflow-semconv-0.2.2.tgz` and `ctxflow-otel-0.2.2.tgz`.
 - [ ] `Push ctxflow-collector to GHCR` (amd64 + arm64, about 10-30 min). GHCR shows tags `0.2.0` and `0.2`.
-- [ ] **First release only: make the image public now.** Profile > Packages > `ctxflow-collector` > Package settings > Danger Zone > Change visibility > **Public**. Under "Manage Actions access" the repository `ctxflow-edge` must have the **Write** role (the first workflow push adds it; without it later pushes fail with `denied`). The package stays linked to the private repository (OCI label `source`); only you see that link. With required reviewers, do this before you approve the first publish job.
+- [ ] **First release only: make the image public now.** Profile > Packages > `ctxflow-collector` > Package settings > Danger Zone > Change visibility > **Public**. Under "Manage Actions access" the repository `ctxflow-edge` must have the **Write** role (the first workflow push adds it; without it later pushes fail with `denied`). With required reviewers, do this before you approve the first publish job.
 - [ ] `Publish ctxflow-semconv to PyPI`: with a required reviewer, approve it ("Review deployments" > `pypi` > Approve). https://pypi.org/project/ctxflow-semconv/0.2.0/ exists.
 - [ ] `Publish ctxflow-otel to PyPI` (starts after the semconv job): approve it (`pypi-otel`). https://pypi.org/project/ctxflow-otel/0.2.0/ exists.
 - [ ] `Publish @ctxflow/semconv and @ctxflow/otel to npm`: approve it (`npm`). https://www.npmjs.com/package/@ctxflow/otel/v/0.2.2 exists and shows the provenance badge ("Built and signed on GitHub Actions").
@@ -154,8 +157,8 @@ gh run watch <run-id> --exit-status
 | `pypi-otel` failed, `pypi-semconv` green | `ctxflow-semconv` 0.2.0 is on PyPI, `ctxflow-otel` not | Harmless for users (nothing depends on semconv alone). Fix the cause, "Re-run failed jobs" (semconv is skipped as already there) |
 | A publish job failed halfway | Some files of that project are on PyPI, others not | "Re-run failed jobs": `skip-existing` skips the files already there |
 | A publish job keeps failing | Trusted publishing does not work | Fallback by hand with a token (below) |
-| `npm`: `ENEEDAUTH` or `404 Not Found - PUT` | The trusted publisher of that package is missing, expired (48 hours), has other fields than section 0.3, or does not allow `npm publish` | Fix it on npmjs.com (a new one if it expired), then "Re-run failed jobs". That job published nothing for that package |
-| `npm`: provenance error (private repository) | The repository is not public | Make it public (section 0.3), re-run |
+| `npm`: `ENEEDAUTH` or `404 Not Found - PUT` | The trusted publisher of that package is missing, expired (a trusted publisher expires after 2 days without a publish, so after a late fix you need a new one), has other fields than section 0.3, or does not allow `npm publish` | Fix it on npmjs.com (a new one if it expired), then "Re-run failed jobs". That job published nothing for that package |
+| `verify`: "The repository is private" | npm provenance needs a public repository; `verify` stops before anything is published | Make it public (section 0.3), delete and push the tag again |
 | `npm`: `@ctxflow/semconv` published, `@ctxflow/otel` failed | Half of the npm release is out | Fix the cause, "Re-run failed jobs": the job skips the versions already on npm |
 
 Fallback upload by hand, from the artifact the workflow built (needs a PyPI API token, scope "Entire account" for a project that does not exist yet; keep it only in your shell):
