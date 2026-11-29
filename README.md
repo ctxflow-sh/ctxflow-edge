@@ -94,7 +94,7 @@ Customer? Go to **[docs.ctxflow.sh](https://docs.ctxflow.sh)** and its [quicksta
 
 ## Collector (reference)
 
-The ctxflow OpenTelemetry Collector distribution (built from upstream components only; no own code, no fork; manifest `collector/builder-config.yaml`). How to run it: [docs/quickstart.md](docs/quickstart.md).
+The ctxflow OpenTelemetry Collector distribution (built from upstream components only; no own code, no fork; manifest `collector/builder-config.yaml`). How to run it: [Deploy the collector](https://docs.ctxflow.sh/collector/deploy/).
 
 One config, `collector/config.gateway.yaml` (the Dockerfile `CMD`). Health check on `:13133`.
 
