@@ -7,7 +7,7 @@
 #   docker compose -f examples/compose/docker-compose.yml up --build
 # Apps send to http://localhost:4318. The 13133 health check only says the process is up: to check
 # that the core answers and accepts the key, run `ctxflow-otel check` with the same
-# CTXFLOW_CORE_ENDPOINT and CTXFLOW_API_KEY (docs/quickstart.md, section 6).
+# CTXFLOW_CORE_ENDPOINT and CTXFLOW_API_KEY (https://docs.ctxflow.sh/collector/deploy/#check-it).
 services:
   collector:
     image: ghcr.io/oscarrollo/ctxflow-collector:${CTXFLOW_TAG:-0.2.1}
