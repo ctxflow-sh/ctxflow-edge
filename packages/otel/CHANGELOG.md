@@ -4,6 +4,8 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.2.1] - YYYY-MM-DD
+
 ### Changed
 
 - **Usage: the answer of a LlamaIndex workflow root.** A root `output.value` that is the `StopEvent(...)` repr written by the OpenInference LlamaIndex instrumentor (scope `openinference.instrumentation.llama_index`, kind CHAIN) is no longer taken as the answer: the last model span's output is used, as with a JSON root. Other roots, CHAIN ones included, keep their plain-text answer. Same rule in the Python SDK and the collector's usage processor.

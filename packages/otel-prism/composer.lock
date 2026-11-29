@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "6e099a6250992b0d1f8caa4a80a81238",
+    "content-hash": "029013188623c4a0b3b2be1f2b567c5e",
     "packages": [
         {
             "name": "brick/math",
@@ -219,11 +219,11 @@
         },
         {
             "name": "ctxflow/otel",
-            "version": "0.2.0",
+            "version": "0.2.1",
             "dist": {
                 "type": "path",
                 "url": "../otel-php",
-                "reference": "21b15804d239dacc99c425e0ae611518e1601143"
+                "reference": "6fd66b6b5da90360ec417536ee84fde745cb6f8e"
             },
             "require": {
                 "ctxflow/semconv": "^0.2",
@@ -237,17 +237,23 @@
                 "php-http/discovery": "^1.14"
             },
             "conflict": {
-                "openai-php/client": "<0.19.2"
+                "neuron-core/neuron-ai": "<4.0 || >=5.0",
+                "openai-php/client": "<0.19.2",
+                "theodo-group/llphant": "<1.10.11 || >=2.0"
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.95",
+                "neuron-core/neuron-ai": "^4.0",
                 "openai-php/client": "^0.19.2 || ^0.20 || ^0.21 || ^0.22",
-                "phpstan/phpstan": "^2.1"
+                "phpstan/phpstan": "^2.1",
+                "theodo-group/llphant": "^1.10.11"
             },
             "suggest": {
                 "ctxflow/otel-prism": "Traced text and structured calls of Laravel Prism (ctxflow for Laravel/Prism)",
                 "ext-protobuf": "Faster OTLP encoding than the pure PHP protobuf library",
-                "openai-php/client": "Traced chat completions and Responses API calls (Ctxflow\\Otel\\Instrumentation\\OpenAI\\OpenAiInstrumentation)"
+                "neuron-core/neuron-ai": "Traced Neuron AI 4.x agents: agent runs, model calls and tool calls (Ctxflow\\Otel\\Instrumentation\\Neuron\\NeuronInstrumentation)",
+                "openai-php/client": "Traced chat completions and Responses API calls (Ctxflow\\Otel\\Instrumentation\\OpenAI\\OpenAiInstrumentation)",
+                "theodo-group/llphant": "Traced LLPhant chats (OpenAI) and tool calls (Ctxflow\\Otel\\Instrumentation\\LLPhant\\LlphantInstrumentation); needs openai-php/client too"
             },
             "type": "library",
             "autoload": {
@@ -276,11 +282,11 @@
         },
         {
             "name": "ctxflow/semconv",
-            "version": "0.2.0",
+            "version": "0.2.1",
             "dist": {
                 "type": "path",
                 "url": "../semconv",
-                "reference": "a9d9b19db19e9b0a88e6b8b0304c7f45aa369697"
+                "reference": "175123f37ecad0f2c3d81aac6eef162e55164aa5"
             },
             "require": {
                 "php": ">=8.2"

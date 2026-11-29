@@ -4,7 +4,7 @@ dist:
   name: ctxflow-collector
   description: ctxflow OpenTelemetry Collector distribution
   output_path: ./build
-  version: 0.2.0   # ctxflow distribution version (release tag); the collector version is in the gomod lines
+  version: 0.2.1   # ctxflow distribution version (release tag); the collector version is in the gomod lines
 
 receivers:
   - gomod: go.opentelemetry.io/collector/receiver/otlpreceiver v0.165.0
@@ -16,7 +16,7 @@ processors:
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/attributesprocessor v0.165.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor v0.165.0
   # ctxflow usage processor (our code, in this repo): scores usage of third-party instrumentation (ADR-013).
-  - gomod: github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor v0.2.0
+  - gomod: github.com/OscarRoLlo/ctxflow-edge/collector/processors/usageprocessor v0.2.1
     path: ./processors/usageprocessor
 
 exporters:

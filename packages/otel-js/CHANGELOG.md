@@ -4,6 +4,8 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.2.1] - YYYY-MM-DD
+
 ### Added
 
 - First version of the JavaScript and TypeScript SDK (Node.js 22.15+, `@opentelemetry/api` 1.10 as a peer dependency), a thin OpenTelemetry distribution on `@opentelemetry/sdk-node`: `Config.fromEnv` (the `CTXFLOW_*` variables, with the Python `float()` grammar and Unicode trim), `conversation()` (conversation, user, session and turn in the baggage; `AsyncLocalStorage`), the identity span processor (baggage to span attributes), `init()` and the zero-code entry `node --import @ctxflow/otel/register`.

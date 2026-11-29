@@ -21,10 +21,10 @@ Both use the same SDK and the same agent code. Only the environment variables ch
 From PyPI:
 
 ```sh
-pip install ctxflow-otel==0.2.0
+pip install ctxflow-otel==0.2.1
 ```
 
-`ctxflow-otel` 0.2.0 pulls `ctxflow-semconv` 0.2.x.
+`ctxflow-otel` 0.2.1 pulls `ctxflow-semconv` 0.2.x.
 
 From local wheels (`ctxflow_semconv` and `ctxflow_otel`, both in the folder `dist`):
 
@@ -171,10 +171,10 @@ Using LangChain or LlamaIndex? With the OpenInference instrumentation (`openinfe
 
 ## 3J. JavaScript and TypeScript
 
-The Node.js SDK `@ctxflow/otel` (Node 22.15+) does what the Python SDK does for configuration, identity, the resource and export. It does no usage scoring: the core computes usage from the text it receives. Until it is on npm, build the two tarballs in a checkout (`make pack-js` writes `dist/ctxflow-semconv-0.2.0.tgz` and `dist/ctxflow-otel-0.2.0.tgz`) and install both.
+The Node.js SDK `@ctxflow/otel` (Node 22.15+) does what the Python SDK does for configuration, identity, the resource and export. It does no usage scoring: the core computes usage from the text it receives. Until it is on npm, build the two tarballs in a checkout (`make pack-js` writes `dist/ctxflow-semconv-0.2.1.tgz` and `dist/ctxflow-otel-0.2.1.tgz`) and install both.
 
 ```sh
-npm install ./ctxflow-semconv-0.2.0.tgz ./ctxflow-otel-0.2.0.tgz
+npm install ./ctxflow-semconv-0.2.1.tgz ./ctxflow-otel-0.2.1.tgz
 export OTEL_SERVICE_NAME=my-agent
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318      # topology A (collector); or the core URL with the key header (topology B)
 node --import @ctxflow/otel/register agent.mjs                # no code to add
@@ -224,18 +224,18 @@ Ports: `4317` OTLP gRPC, `4318` OTLP HTTP, `13133` health check. The collector h
 **Docker image.** The release images are on GHCR (`linux/amd64` and `linux/arm64`). Pin the version tag:
 
 ```sh
-docker pull ghcr.io/oscarrollo/ctxflow-collector:0.2.0
+docker pull ghcr.io/oscarrollo/ctxflow-collector:0.2.1
 docker run -d --name ctxflow-collector --memory 512m \
   -p 4317:4317 -p 4318:4318 -p 13133:13133 \
   -e CTXFLOW_CORE_ENDPOINT=https://core.example.com \
   -e CTXFLOW_API_KEY=API_KEY \
-  ghcr.io/oscarrollo/ctxflow-collector:0.2.0
+  ghcr.io/oscarrollo/ctxflow-collector:0.2.1
 ```
 
 Alternative, without GHCR: build the image once from a checkout of this repository (the build runs Go inside Docker, you need no Go) and give it the same name, so the commands and the compose file work unchanged:
 
 ```sh
-docker build -f collector/Dockerfile -t ghcr.io/oscarrollo/ctxflow-collector:0.2.0 .
+docker build -f collector/Dockerfile -t ghcr.io/oscarrollo/ctxflow-collector:0.2.1 .
 ```
 
 The image holds the config at `/etc/ctxflow/config.yaml`, loaded by default. The image has no shell, so check that no variable is empty before `docker run`. `--memory` is needed: the memory limiter works on a percentage of the container limit.
@@ -256,12 +256,12 @@ curl -s localhost:13133   # {"status":"Server available", ...}
 
 ### Docker compose
 
-Save this as `docker-compose.yml` (it is `examples/compose/docker-compose.yml` of the repository, which also documents an optional `build:` for repository checkouts) and set `CTXFLOW_TAG` to use another image tag (default `0.2.0`):
+Save this as `docker-compose.yml` (it is `examples/compose/docker-compose.yml` of the repository, which also documents an optional `build:` for repository checkouts) and set `CTXFLOW_TAG` to use another image tag (default `0.2.1`):
 
 ```yaml
 services:
   collector:
-    image: ghcr.io/oscarrollo/ctxflow-collector:${CTXFLOW_TAG:-0.2.0}
+    image: ghcr.io/oscarrollo/ctxflow-collector:${CTXFLOW_TAG:-0.2.1}
     command: [--config=/etc/ctxflow/config.yaml]
     environment:
       CTXFLOW_CORE_ENDPOINT: ${CTXFLOW_CORE_ENDPOINT:?set the core URL}
@@ -340,7 +340,7 @@ docker run -d --name ctxflow-collector --memory 512m \
   -v "$PWD/config.local.yaml:/etc/ctxflow/config.local.yaml:ro" \
   -e CTXFLOW_CORE_ENDPOINT=https://host.docker.internal:3443 \
   -e CTXFLOW_API_KEY=API_KEY \
-  ghcr.io/oscarrollo/ctxflow-collector:0.2.0 \
+  ghcr.io/oscarrollo/ctxflow-collector:0.2.1 \
   --config=/etc/ctxflow/config.yaml --config=/etc/ctxflow/config.local.yaml
 ```
 
@@ -560,6 +560,6 @@ OPENAI_BASE_URI=http://127.0.0.1:8090/v1 OTEL_EXPORTER_OTLP_ENDPOINT=http://loca
 
 ## Distribution
 
-- **SDK**: `ctxflow-otel` 0.2.0 and `ctxflow-semconv` 0.2.0 on PyPI (install line in section 2). Local wheels: `make build`.
-- **Image**: `ghcr.io/oscarrollo/ctxflow-collector`, tags `0.2.0` and `0.2`, `linux/amd64` and `linux/arm64`. CI builds it on every change (no push). There is no edge worker image (retired, see [Upgrading from pre-release builds](#upgrade-pre-release)).
+- **SDK**: `ctxflow-otel` 0.2.1 and `ctxflow-semconv` 0.2.1 on PyPI (install line in section 2). Local wheels: `make build`.
+- **Image**: `ghcr.io/oscarrollo/ctxflow-collector`, tags `0.2.1` and `0.2`, `linux/amd64` and `linux/arm64`. CI builds it on every change (no push). There is no edge worker image (retired, see [Upgrading from pre-release builds](#upgrade-pre-release)).
 - **Collector binaries** (Linux and macOS, amd64 and arm64): pending.
