@@ -18,6 +18,14 @@ Check a host's setup (config, exporter endpoint and API key; with `CTXFLOW_CORE_
 ctxflow-otel check          # or: python -m ctxflow_otel check; exit code 1 if a check failed
 ```
 
+When the core accepts the key, `check` also asks it which project and environment the key belongs to and when data last arrived there (`GET /v1/whoami`, which ingests nothing), so you can see that the key is the one you meant (Development or Production) and that your data reaches it:
+
+```text
+ok: identity: key targets project "Support Bot", environment "Development", last event 3 min ago
+```
+
+`no events yet` means nothing was ingested for that environment. A core without that endpoint gives a `warn:` line and the other checks are unchanged; the line never makes `check` fail.
+
 Three integration levels:
 
 ```sh
@@ -53,6 +61,14 @@ Identity: `with ctxflow_otel.conversation("conv-42", user_id="u1", turn=3): ...`
 ## Skipped instrumentors
 
 OpenTelemetry skips an instrumentor whose declared dependencies do not match the installed libraries, and says so only in a low-level log line. With `ctxflow-instrument`, ctxflow logs a WARNING for each known AI instrumentor (OpenInference: LlamaIndex, MCP, OpenAI, Anthropic, LangChain) that is installed, whose library is installed too, and that did not run. The message names the instrumentor and the way out: fix the dependency, or set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=<name>` to silence it.
+
+## MCP
+
+`pip install "ctxflow-otel[mcp]"` (mcp 1.24+ and 2.x). `init()` or `ctxflow-instrument` makes MCP carry the trace context and the baggage (identity) in `params._meta`, so a tool span on the server has the conversation of the client. Call `ctxflow_otel.mcp.instrument_mcp()` yourself with `attach()`.
+
+- **mcp 2.x** creates its own spans (scope `mcp-python-sdk`): `MCP send tools/call <tool>` (client) and `tools/call <tool>` (server, `gen_ai.operation.name=execute_tool`). The SDK adds a middleware to every server connection that attaches the incoming baggage to the handler, and records the tool call on the server span: `gen_ai.tool.call.arguments` (the arguments as compact JSON) and `gen_ai.tool.call.result` (the text blocks of the result joined by a newline, or the JSON of the result if it has other blocks). The text leaves as it is (ADR-016); ctxflow stores it or not according to the project's text setting. It is recorded where the tool runs: the server span is the tool call ctxflow reads, and the client span (`MCP send`) is not a tool call and carries no text. Binary results (image, audio, blob) become a placeholder such as `[image image/png 3000004 bytes]`, an interim `input_required` result records no result, and each attribute is cut at 64 KiB (the core's limit). A server that does not run the SDK sends no tool text, whatever the client does, and the server needs mcp's span middleware in `server.middleware` (the default).
+- **mcp 1.x** has no spans of its own. `openinference-instrumentation-mcp` propagates the context. The tool text comes from the instrumentation of the framework that calls the tool (OpenInference, Traceloop...).
+- Stdio servers: `ctxflow_otel.mcp.child_env()` gives the child process its `OTEL_*` and `CTXFLOW_*` variables (it forwards secrets too: only for servers you trust).
 
 ## Ingestion (LlamaIndex)
 
