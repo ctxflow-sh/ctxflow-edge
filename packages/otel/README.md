@@ -18,6 +18,14 @@ Check a host's setup (config, exporter endpoint and API key; with `CTXFLOW_CORE_
 ctxflow-otel check          # or: python -m ctxflow_otel check; exit code 1 if a check failed
 ```
 
+When the core accepts the key, `check` also asks it which project and environment the key belongs to and when data last arrived there (`GET /v1/whoami`, which ingests nothing), so you can see that the key is the one you meant (Development or Production) and that your data reaches it:
+
+```text
+ok: identity: key targets project "Support Bot", environment "Development", last event 3 min ago
+```
+
+`no events yet` means nothing was ingested for that environment. A core without that endpoint gives a `warn:` line and the other checks are unchanged; the line never makes `check` fail.
+
 Three integration levels:
 
 ```sh

@@ -6,6 +6,7 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+- `ctxflow-otel check` shows which project and environment the API key targets and when data last arrived there (`GET /v1/whoami` of the core). An older core (404) gives a warning, never a failure.
 - mcp 2.x: the server span of `tools/call` (the `execute_tool` span) carries `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`, so the tool input and result reach ctxflow. A second server middleware, just inside the MCP span middleware, records them. mcp 1.x is unchanged.
 - The resource carries `ctxflow.semconv.version` (the version of `ctxflow-semconv`, the contract the SDK writes) next to `telemetry.distro.*`, with the same precedence: it wins over `OTEL_RESOURCE_ATTRIBUTES` and is set only when the SDK creates the provider.
 
