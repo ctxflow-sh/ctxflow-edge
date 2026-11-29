@@ -50,7 +50,7 @@ enums:
         brief: Turn without any retrieval span.
       - name: CONTEXT_IGNORED
         value: context_ignored
-        brief: "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Retrieved chunk with a score below the threshold."
+        brief: "Deprecated (context usage judgement removed): the core no longer produces or reads it. Retrieved chunk with a score below the threshold."
       - name: TOOL_FAILED
         value: tool_failed
         brief: Action span with status ERROR.

@@ -45,14 +45,6 @@ TRACE = "0af7651916cd43dd8448eb211c80319c"
 Json = dict[str, Any]
 
 
-def _words(n: int, prefix: str = "w") -> str:
-    return " ".join(f"{prefix}{i}" for i in range(1, n + 1))
-
-
-def _item(item_id: str, text: str) -> Json:
-    return {"id": item_id, "text": text}
-
-
 # --- text-hash.json ---------------------------------------------------------------------------
 
 TEXT_CASES: list[str] = [

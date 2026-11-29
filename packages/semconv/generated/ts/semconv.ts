@@ -156,7 +156,7 @@ export const RETRIEVAL_ITEM_HASHES = "ctxflow.retrieval.item_hashes";
 /** Same order as the ids. False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale. */
 export const RETRIEVAL_ITEM_VERIFIABLE = "ctxflow.retrieval.item_verifiable";
 
-/** Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved items as JSON objects with an id and a text (remote retrieval, for example an MCP search tool).. */
+/** Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved items as JSON objects with an id and a text (remote retrieval, for example an MCP search tool). */
 export const RETRIEVAL_TOOL = "ctxflow.retrieval.tool";
 
 /** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`. */
@@ -251,7 +251,7 @@ export const USAGE_SPAN_NAME = "ctxflow.usage";
 export const OmissionKind = {
   /** Turn without any retrieval span. */
   NO_RETRIEVAL: "no_retrieval",
-  /** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Retrieved chunk with a score below the threshold. */
+  /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Retrieved chunk with a score below the threshold. */
   CONTEXT_IGNORED: "context_ignored",
   /** Action span with status ERROR. */
   TOOL_FAILED: "tool_failed",
@@ -332,10 +332,10 @@ export const DATA_TRUNCATED = "ctxflow.data.truncated";
 /** Outcome of the read. */
 export const DATA_STATUS = "ctxflow.data.status";
 
-/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Record ids that the usage evaluator scored. */
+/** Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids that the usage evaluator scored. */
 export const USAGE_RECORD_IDS = "ctxflow.usage.record_ids";
 
-/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Record ids with a score at or above the threshold. */
+/** Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids with a score at or above the threshold. */
 export const USAGE_USED_RECORD_IDS = "ctxflow.usage.used_record_ids";
 
 /** Records that changed before the turn ended, as <read span id>:<record id>. */
@@ -344,7 +344,7 @@ export const USAGE_STALE_RECORDS = "ctxflow.usage.stale_records";
 /** Records whose currency could not be determined. */
 export const USAGE_UNKNOWN_RECORDS = "ctxflow.usage.unknown_records";
 
-/** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Usage method for records. */
+/** Deprecated (context usage judgement removed): the core no longer produces or reads it. Usage method for records. */
 export const USAGE_METHOD_VALUE_MATCH = "value-match-v1";
 
 /** Key of the sqlcommenter tag in the database log. */
@@ -384,7 +384,7 @@ export const DataOmissionKind = {
   STALE_DATA: "stale_data",
   /** The read failed for another reason. */
   TOOL_FAILED: "tool_failed",
-  /** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. A record read whose values the answer never uses. */
+  /** Deprecated (context usage judgement removed): the core no longer produces or reads it. A record read whose values the answer never uses. */
   CONTEXT_IGNORED: "context_ignored",
 } as const;
 export type DataOmissionKind = (typeof DataOmissionKind)[keyof typeof DataOmissionKind];

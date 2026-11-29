@@ -46,11 +46,11 @@ attributes:
   - name: USAGE_RECORD_IDS
     key: ctxflow.usage.record_ids
     type: string[]
-    brief: "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Record ids that the usage evaluator scored."
+    brief: "Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids that the usage evaluator scored."
   - name: USAGE_USED_RECORD_IDS
     key: ctxflow.usage.used_record_ids
     type: string[]
-    brief: "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Record ids with a score at or above the threshold."
+    brief: "Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids with a score at or above the threshold."
   - name: USAGE_STALE_RECORDS
     key: ctxflow.usage.stale_records
     type: string[]
@@ -62,7 +62,7 @@ attributes:
 values:
   - name: USAGE_METHOD_VALUE_MATCH
     value: value-match-v1
-    brief: "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Usage method for records."
+    brief: "Deprecated (context usage judgement removed): the core no longer produces or reads it. Usage method for records."
   - name: SQLCOMMENT_TRACEPARENT
     value: traceparent
     brief: Key of the sqlcommenter tag in the database log.
@@ -111,4 +111,4 @@ enums:
         brief: The read failed for another reason.
       - name: CONTEXT_IGNORED
         value: context_ignored
-        brief: "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. A record read whose values the answer never uses."
+        brief: "Deprecated (context usage judgement removed): the core no longer produces or reads it. A record read whose values the answer never uses."

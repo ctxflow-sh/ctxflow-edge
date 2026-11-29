@@ -170,7 +170,7 @@
       }
     },
     "ctxflow.retrieval.tool": {
-      "description": "Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved items as JSON objects with an id and a text (remote retrieval, for example an MCP search tool)..",
+      "description": "Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved items as JSON objects with an id and a text (remote retrieval, for example an MCP search tool).",
       "type": "boolean"
     },
     "ctxflow.observe.index": {
@@ -344,14 +344,14 @@
       ]
     },
     "ctxflow.usage.record_ids": {
-      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Record ids that the usage evaluator scored.",
+      "description": "Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids that the usage evaluator scored.",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
     "ctxflow.usage.used_record_ids": {
-      "description": "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Record ids with a score at or above the threshold.",
+      "description": "Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids with a score at or above the threshold.",
       "type": "array",
       "items": {
         "type": "string"

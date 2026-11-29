@@ -159,7 +159,7 @@ final class Semconv
     /** Same order as the ids. False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale. */
     public const RETRIEVAL_ITEM_VERIFIABLE = 'ctxflow.retrieval.item_verifiable';
 
-    /** Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved items as JSON objects with an id and a text (remote retrieval, for example an MCP search tool).. */
+    /** Marks a tool-call span (OpenInference TOOL, GenAI execute_tool) whose result lists retrieved items as JSON objects with an id and a text (remote retrieval, for example an MCP search tool). */
     public const RETRIEVAL_TOOL = 'ctxflow.retrieval.tool';
 
     /** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`. */
@@ -248,7 +248,7 @@ final class Semconv
     /** OmissionKind: Turn without any retrieval span. */
     public const OMISSION_KIND_NO_RETRIEVAL = 'no_retrieval';
 
-    /** OmissionKind: Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Retrieved chunk with a score below the threshold. */
+    /** OmissionKind: Deprecated (context usage judgement removed): the core no longer produces or reads it. Retrieved chunk with a score below the threshold. */
     public const OMISSION_KIND_CONTEXT_IGNORED = 'context_ignored';
 
     /** OmissionKind: Action span with status ERROR. */
@@ -327,10 +327,10 @@ final class Semconv
     /** Outcome of the read. */
     public const DATA_STATUS = 'ctxflow.data.status';
 
-    /** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Record ids that the usage evaluator scored. */
+    /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids that the usage evaluator scored. */
     public const USAGE_RECORD_IDS = 'ctxflow.usage.record_ids';
 
-    /** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Record ids with a score at or above the threshold. */
+    /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids with a score at or above the threshold. */
     public const USAGE_USED_RECORD_IDS = 'ctxflow.usage.used_record_ids';
 
     /** Records that changed before the turn ended, as <read span id>:<record id>. */
@@ -339,7 +339,7 @@ final class Semconv
     /** Records whose currency could not be determined. */
     public const USAGE_UNKNOWN_RECORDS = 'ctxflow.usage.unknown_records';
 
-    /** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. Usage method for records. */
+    /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Usage method for records. */
     public const USAGE_METHOD_VALUE_MATCH = 'value-match-v1';
 
     /** Key of the sqlcommenter tag in the database log. */
@@ -378,7 +378,7 @@ final class Semconv
     /** DataOmissionKind: The read failed for another reason. */
     public const DATA_OMISSION_KIND_TOOL_FAILED = 'tool_failed';
 
-    /** DataOmissionKind: Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.x and the 0.2.x collector still emit it. A record read whose values the answer never uses. */
+    /** DataOmissionKind: Deprecated (context usage judgement removed): the core no longer produces or reads it. A record read whose values the answer never uses. */
     public const DATA_OMISSION_KIND_CONTEXT_IGNORED = 'context_ignored';
 
     // --- Span names emitted by ctxflow components or read by the reconciler ---
