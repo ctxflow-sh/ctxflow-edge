@@ -115,7 +115,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/oscarrollo/${{ matrix.image }}
+          images: ghcr.io/ctxflow-sh/${{ matrix.image }}
           tags: |
             type=raw,value=${{ needs.verify.outputs.version }}
             type=raw,value=${{ needs.verify.outputs.minor }}
