@@ -66,7 +66,7 @@ module = ["unstructured_ingest", "unstructured_ingest.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["ctxflow_otel.ingest"]
+module = ["ctxflow_otel.ingest", "ctxflow_otel.llamaindex"]
 disallow_subclassing_any = false
 
 [tool.ruff]

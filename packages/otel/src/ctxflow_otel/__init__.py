@@ -73,7 +73,8 @@ def init(config: Config | None = None) -> TracerProvider:
     SDK provider is already the global one, ctxflow is attached to it instead of creating a new
     provider; any other provider type is an error. If the `[mcp]` extra is installed, the MCP SDK
     is instrumented so trace context and baggage travel in `params._meta`. The ingestion extras
-    installed (`[llamaindex]`) are enabled too (`instrument_ingest()`).
+    installed (`[llamaindex]`) are enabled too (`instrument_ingest()`). LlamaIndex agent spans are
+    not: instrument `LlamaIndexInstrumentor` yourself, with your own `TraceConfig`.
     """
     global _provider, _config
     cfg = config or Config.from_env()

@@ -4,8 +4,16 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- **Usage: the answer of a LlamaIndex workflow root.** A root `output.value` that is the `StopEvent(...)` repr written by the OpenInference LlamaIndex instrumentor (scope `openinference.instrumentation.llama_index`, kind CHAIN) is no longer taken as the answer: the last model span's output is used, as with a JSON root. Other roots, CHAIN ones included, keep their plain-text answer. Same rule in the Python SDK and the collector's usage processor.
+
 ### Added
 
+- **LlamaIndex agent, LLM and tool spans.** The `[llamaindex]` extra now installs `openinference-instrumentation-llama-index`, and `ctxflow-instrument` (not `init()`, so a `LlamaIndexInstrumentor().instrument(config=...)` of your own after `init()` is the one in effect) activates it when `llama-index-core` is installed (`ctxflow_otel.llamaindex.instrument_llamaindex()`); the extra now requires `llama-index-core>=0.14.19`. Under `ctxflow-instrument` your own `instrument(config=...)` call has no effect (it already runs): hide text with `OPENINFERENCE_HIDE_*`, or disable `llama_index` with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` and call it yourself, with `skip_dep_check` and a `TraceConfig` that always hides embedding text and vectors. Before, OpenTelemetry skipped the stock entry point (it declares `llama-index-multi-modal-llms-openai`, which a normal app does not install) and no LlamaIndex span left the process. Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index`; hide more with `OPENINFERENCE_HIDE_*`.
+- **A WARNING when a known AI instrumentor is installed but skipped** (OpenInference LlamaIndex, MCP, OpenAI, Anthropic, LangChain): it names the instrumentor and the fix. It runs after `ctxflow-instrument` loads the instrumentors and honours `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS`.
+- `ctxflow-otel check` shows which project and environment the API key targets and when data last arrived there (`GET /v1/whoami` of the core). An older core (404) gives a warning, never a failure.
+- mcp 2.x: the server span of `tools/call` (the `execute_tool` span) carries `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`, so the tool input and result reach ctxflow. A second server middleware, just inside the MCP span middleware, records them. mcp 1.x is unchanged.
 - The resource carries `ctxflow.semconv.version` (the version of `ctxflow-semconv`, the contract the SDK writes) next to `telemetry.distro.*`, with the same precedence: it wins over `OTEL_RESOURCE_ATTRIBUTES` and is set only when the SDK creates the provider.
 
 ## [0.2.0] - 2026-11-26

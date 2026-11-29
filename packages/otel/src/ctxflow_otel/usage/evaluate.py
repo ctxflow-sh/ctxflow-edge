@@ -58,12 +58,18 @@ def _is_json(text: str) -> bool:
 def _pick_answer(records: Sequence[SpanRecord], root: SpanRecord | None) -> str | None:
     """The turn's answer text.
 
-    A plain-text `output.value` on the root wins. Otherwise the output of the last model span
-    (a root `output.value` that is JSON is usually a whole agent state, with the retrieved
-    context inside, which would inflate every score). Otherwise any JSON root output, then the
+    A plain-text `output.value` on the root wins, unless it is the repr of a LlamaIndex workflow
+    `StopEvent`. Otherwise the output of the last model span (a JSON root `output.value` is
+    usually a whole agent state, and the repr holds the whole agent output: both hold more than
+    the answer, which would distort every score). Otherwise any JSON root output, then the
     `output.value` of the span that ended last.
     """
-    if root is not None and root.output_value and not _is_json(root.output_value):
+    if (
+        root is not None
+        and root.output_value
+        and not root.workflow_repr
+        and not _is_json(root.output_value)
+    ):
         return root.output_value
     llm = max((r for r in records if r.llm_answer), key=lambda r: r.end_ns, default=None)
     if llm is not None:
