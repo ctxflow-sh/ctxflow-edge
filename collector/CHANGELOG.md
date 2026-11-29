@@ -9,6 +9,7 @@ All notable changes to the ctxflow collector distribution (`ghcr.io/ctxflow-sh/c
 ### Changed
 
 - The `usage` processor skips a LlamaIndex workflow `StopEvent(...)` repr as the answer, with the same rule as the Python SDK. Rebuilt on the same OCB 0.165.0.
+- The image moves to `ghcr.io/ctxflow-sh/ctxflow-collector` (the repository moved to the `ctxflow-sh` organization). The Go module of the processor is now `github.com/ctxflow-sh/ctxflow-edge/collector/processors/usageprocessor`.
 
 ## [0.2.0] - 2026-11-26
 

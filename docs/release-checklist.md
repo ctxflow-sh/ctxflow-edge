@@ -158,7 +158,7 @@ docker inspect ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0 --format '{{json .Conf
 ```
 
 - [ ] The PyPI pages (`https://pypi.org/project/ctxflow-otel/`, `.../ctxflow-semconv/`) render the README, show Apache-2.0 and the three links.
-- [ ] Run the quickstart (`docs/quickstart.md`, sections 2, 3 and 4A) as a new user would, with the published package and image.
+- [ ] Run the [quickstart](https://docs.ctxflow.sh/getting-started/quickstart/) and [Deploy the collector](https://docs.ctxflow.sh/collector/deploy/) as a new user would, with the published package and image.
 - [ ] **Docs site**: on the page *Release status* (`getting-started/release-status.md` of the site), replace `[COLLECTOR IMAGE]` with `ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0` and check the versions in the table; deploy the site; `https://docs.ctxflow.sh/getting-started/release-status/` and `https://docs.ctxflow.sh/reference/changelogs/` answer 200.
 - [ ] **Core**: `pnpm semconv:sync v0.2.0` in `ctxflow-core` and deploy (not blocking, ADR-015); tag the core if it has its own release.
 - [ ] Docs repo: `docs/changelog.md` and the roadmap (M13 T5 done).
