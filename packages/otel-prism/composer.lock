@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "029013188623c4a0b3b2be1f2b567c5e",
+    "content-hash": "e885af02a727ba61f5a4638c134c3125",
     "packages": [
         {
             "name": "brick/math",
@@ -219,11 +219,11 @@
         },
         {
             "name": "ctxflow/otel",
-            "version": "0.2.1",
+            "version": "0.2.2",
             "dist": {
                 "type": "path",
                 "url": "../otel-php",
-                "reference": "a74f2c785b2aabde6f37037b1b1a8a288c0d4812"
+                "reference": "f4e1fd19a82c2c617c0d3673f2a2a0f256dcf2b8"
             },
             "require": {
                 "ctxflow/semconv": "^0.2",
@@ -282,11 +282,11 @@
         },
         {
             "name": "ctxflow/semconv",
-            "version": "0.2.1",
+            "version": "0.2.2",
             "dist": {
                 "type": "path",
                 "url": "../semconv",
-                "reference": "175123f37ecad0f2c3d81aac6eef162e55164aa5"
+                "reference": "d06aaed25a02723757c9f3b8781d697d9c8b94a6"
             },
             "require": {
                 "php": ">=8.2"

@@ -4,6 +4,8 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.2.2] - YYYY-MM-DD
+
 ### Fixed
 
 - **LlamaIndex with Gemini: no more `AttributeError: 'list' object has no attribute 'get'` from the OpenInference handler.** `openinference-instrumentation-llama-index` (4.7.11, the latest) reads `usage_metadata.prompt_tokens_details` as an OpenAI mapping, but `llama-index-llms-google-genai` puts a list of per-modality counts there. Every `LLMChatEndEvent` logged an error and the counts after that line (reasoning tokens, cache read, thought tokens in the completion count) were lost. `instrument_llamaindex()` now wraps the handler's `_get_token_counts_impl` so a list or tuple of details reads as absent; OpenAI and Anthropic shapes are unchanged.
@@ -22,7 +24,7 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 - Apps that still run an older SDK keep emitting `ctxflow.usage` spans; the core accepts and ignores them.
 
-## [0.2.1] - YYYY-MM-DD
+## [0.2.1] - 2026-11-29
 
 ### Changed
 
