@@ -9,10 +9,14 @@ One line per check (`ok:`, `warn:` or `FAIL:`), exit code 1 if any check failed:
 - core: with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` (the collector's settings), the core
   must answer and accept that key. Use it where the collector runs: the collector reports healthy
   while its exporter drops every batch with a 401.
+- identity: where a check above found the core and the key was accepted, `GET /v1/whoami` says
+  which project and environment the key targets and when data last arrived there. A core without
+  that endpoint (404), or any other answer, is a warning: the key itself was already checked.
 
 The probe is the request an OTLP exporter sends, to the same URL with the same headers, but with a
 `text/plain` body. The core checks the key before the content type: a good key gets `415` with the
-core's OTLP error body (nothing is ingested), a bad one `401`. A redirect is never followed (the key
+core's OTLP error body (nothing is ingested), a bad one `401`. The identity request is a `GET`
+that ingests nothing. A redirect is never followed (the key
 must not reach another host) and fails the check; each probe has a 10 s deadline in total.
 """
 
@@ -25,8 +29,9 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from importlib.metadata import version
 from typing import Final
@@ -40,6 +45,7 @@ _TIMEOUT_S: Final = 5.0  # per socket operation
 _DEADLINE_S: Final = 10.0  # per probe, in total
 _BODY_LIMIT: Final = 4096
 _TRACES_PATH: Final = "v1/traces"
+_WHOAMI_PATH: Final = "v1/whoami"
 _DEFAULT_ENDPOINT: Final = "http://localhost:4318/"
 _RPC_INVALID_ARGUMENT: Final = 3  # google.rpc.Code in the core's OTLP error bodies
 _REJECTED: Final = frozenset({401, 403})
@@ -47,6 +53,7 @@ _REDIRECT: Final = range(300, 400)
 _SUCCESS: Final = range(200, 300)
 _EMPTY_OTLP: Final = b'{"resourceSpans":[]}'
 _HTTP_UNSUPPORTED_MEDIA_TYPE: Final = 415
+_HTTP_NOT_FOUND: Final = 404
 _USER_AGENT: Final = f"ctxflow-otel/{version('ctxflow-otel')}"  # not Python-urllib: CDNs block it
 
 
@@ -199,9 +206,14 @@ def _reason(exc: BaseException) -> str:
 
 
 def _request(
-    url: str, headers: Mapping[str, str], body: bytes, content_type: str, tls: Tls
+    url: str,
+    headers: Mapping[str, str],
+    body: bytes | None,
+    content_type: str,
+    tls: Tls,
+    method: str = "POST",
 ) -> tuple[int, bytes, str]:
-    """One POST without redirects: `(status, body, Location)`. Raises on network errors.
+    """One request without redirects: `(status, body, Location)`. Raises on network errors.
 
     `user:password@` in the URL becomes Basic auth (as the exporter's HTTP client does), unless the
     headers already carry an `Authorization`.
@@ -211,7 +223,9 @@ def _request(
         user, password = parts.username, parts.password
     except ValueError:
         raise urllib.error.URLError("invalid URL") from None  # never the text: it can hold a key
-    sent = {**headers, "Content-Type": content_type}
+    sent = dict(headers)
+    if body is not None:
+        sent["Content-Type"] = content_type
     if not any(k.lower() == "user-agent" for k in headers):
         sent["User-Agent"] = _USER_AGENT
     if user is not None:
@@ -219,7 +233,7 @@ def _request(
         if not any(k.lower() == "authorization" for k in headers):
             pair = f"{unquote(user)}:{unquote(password or '')}"
             sent["Authorization"] = "Basic " + base64.b64encode(pair.encode()).decode("ascii")
-    request = urllib.request.Request(url, data=body, method="POST", headers=sent)
+    request = urllib.request.Request(url, data=body, method=method, headers=sent)
     handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
     if url.lower().startswith("https:"):
         handlers.append(urllib.request.HTTPSHandler(context=tls.context()))
@@ -232,6 +246,23 @@ def _request(
             return exc.code, exc.read(_BODY_LIMIT), exc.headers.get("Location", "")
 
 
+def _within_deadline[T](call: Callable[[], T]) -> T | Exception | None:
+    """`call()` in a daemon thread: its result, the exception it raised, or None if it did not
+    finish within `_DEADLINE_S` in total (DNS and a slow server included)."""
+    outcome: list[T | Exception] = []
+
+    def run() -> None:
+        try:
+            outcome.append(call())
+        except Exception as exc:  # reported as unreachable, never raised
+            outcome.append(exc)
+
+    worker = threading.Thread(target=run, name="ctxflow-check-probe", daemon=True)
+    worker.start()
+    worker.join(_DEADLINE_S)
+    return outcome[0] if outcome else None
+
+
 def probe(
     url: str,
     headers: Mapping[str, str],
@@ -241,20 +272,9 @@ def probe(
 ) -> Probe:
     """POST `body` to `url` with `headers`, never following a redirect, within `_DEADLINE_S` in
     total (DNS and a slow server included). The default `text/plain` body is never ingested."""
-    outcome: list[tuple[int, bytes, str] | Exception] = []
-
-    def run() -> None:
-        try:
-            outcome.append(_request(url, headers, body, content_type, tls or Tls()))
-        except Exception as exc:  # reported as unreachable, never raised
-            outcome.append(exc)
-
-    worker = threading.Thread(target=run, name="ctxflow-check-probe", daemon=True)
-    worker.start()
-    worker.join(_DEADLINE_S)
-    if not outcome:
+    result = _within_deadline(lambda: _request(url, headers, body, content_type, tls or Tls()))
+    if result is None:
         return Probe(url, None, False, f"no answer within {_DEADLINE_S:.0f} s")
-    result = outcome[0]
     if isinstance(result, Exception):
         return Probe(url, None, False, _reason(result))
     status, answer, location = result
@@ -291,51 +311,151 @@ def _failure(found: Probe, what: str, shown: str) -> Result | None:
     return None
 
 
-def _exporter(env: Mapping[str, str], url: str, headers: Mapping[str, str]) -> Result:
+def _whoami_url(traces_url: str) -> str | None:
+    """The `/v1/whoami` URL next to a `/v1/traces` URL, or None when the URL does not end in it
+    (a custom path: the core's layout is not known)."""
+    try:
+        parts = urllib.parse.urlsplit(traces_url)
+    except ValueError:
+        return None
+    suffix = "/" + _TRACES_PATH
+    if not parts.path.endswith(suffix):
+        return None
+    path = parts.path.removesuffix(_TRACES_PATH) + _WHOAMI_PATH
+    return urllib.parse.urlunsplit(parts._replace(path=path, query="", fragment=""))
+
+
+def _text(value: object) -> str | None:
+    """`value` as a printable string, or None: a name from the core goes to the terminal."""
+    return value if isinstance(value, str) and value.isprintable() else None
+
+
+def _ago(moment: str, now: datetime) -> str | None:
+    """`3 min ago` for an ISO 8601 `moment`, or None if it does not parse. Under a minute (or in
+    the future, clock skew) is `just now`."""
+    try:
+        then = datetime.fromisoformat(moment)
+    except ValueError:
+        return None
+    if then.tzinfo is None:
+        return None
+    seconds = int((now - then).total_seconds())
+    for unit, size in (("day", 86400), ("hour", 3600), ("min", 60)):
+        if seconds >= size:
+            count = seconds // size
+            return f"{count} {unit}{'s' if unit == 'day' and count != 1 else ''} ago"
+    return "just now"
+
+
+def _identity(url: str | None, headers: Mapping[str, str], tls: Tls | None = None) -> Result:
+    """Ask the core which project and environment the key targets (`GET /v1/whoami`).
+
+    Never a FAIL: the key was already accepted by the probe before, so an older core (404) or any
+    other answer only means the line cannot be shown.
+    """
+    if url is None:
+        return Result(Level.WARN, "identity: the endpoint is not .../v1/traces, not asked")
+    shown = redact(url)
+    got = _within_deadline(lambda: _request(url, headers, None, "", tls or Tls(), "GET"))
+    if got is None:
+        return Result(Level.WARN, f"identity: no answer within {_DEADLINE_S:.0f} s at {shown}")
+    if isinstance(got, Exception):
+        return Result(Level.WARN, f"identity: unreachable at {shown}: {_reason(got)}")
+    status, body, location = got
+    if status == _HTTP_NOT_FOUND:
+        return Result(
+            Level.WARN,
+            f"identity: {shown} not found: this core is older, project and environment not shown",
+        )
+    if status in _REDIRECT:
+        return Result(
+            Level.WARN, f"identity: {_redirect(Probe(url, status, False, location=location))}"
+        )
+    if status not in _SUCCESS:
+        return Result(Level.WARN, f"identity: {shown} answered HTTP {status}")
+    try:
+        parsed: object = json.loads(body)
+    except ValueError:
+        parsed = None
+    shape = _whoami_fields(parsed)
+    if shape is None:
+        return Result(Level.WARN, f"identity: {shown} sent an answer that is not the core's")
+    project, environment, last = shape
+    when = "no events yet"
+    if last is not None:
+        ago = _ago(last, datetime.now(UTC))
+        when = f"last event {ago}" if ago else f"last event at {last}"
+    return Result(
+        Level.OK, f'identity: key targets project "{project}", environment "{environment}", {when}'
+    )
+
+
+def _whoami_fields(parsed: object) -> tuple[str, str, str | None] | None:
+    """`(project, environment, lastEventAt)` of a `/v1/whoami` body (`shared/whoami.ts` of the
+    core), or None if it does not have that shape."""
+    if not isinstance(parsed, dict):
+        return None
+    project, environment = parsed.get("project"), parsed.get("environment")
+    if not isinstance(project, dict) or not isinstance(environment, dict):
+        return None
+    names = (_text(project.get("name")), _text(environment.get("name")))
+    last = parsed.get("lastEventAt")
+    if names[0] is None or names[1] is None or not (last is None or isinstance(last, str)):
+        return None
+    return names[0], names[1], _text(last) if last is not None else None
+
+
+def _exporter(env: Mapping[str, str], url: str, headers: Mapping[str, str]) -> list[Result]:
     exporter = env.get("OTEL_TRACES_EXPORTER", "").strip().lower() or "otlp_proto_http"
     if exporter != "otlp_proto_http":
-        return Result(Level.WARN, f"OTEL_TRACES_EXPORTER={exporter}: the endpoint is not probed")
+        return [Result(Level.WARN, f"OTEL_TRACES_EXPORTER={exporter}: the endpoint is not probed")]
     shown, tls = redact(url), Tls.from_env(env)
     found = probe(url, headers, tls)
     if found.is_core:
-        return Result(Level.OK, f"exporter sends to the ctxflow core at {shown}, key accepted")
+        accepted = Result(Level.OK, f"exporter sends to the ctxflow core at {shown}, key accepted")
+        return [accepted, _identity(_whoami_url(url), headers, tls)]
     if found.status == _HTTP_UNSUPPORTED_MEDIA_TYPE:
         # Not the core: an OTLP receiver (your collector) accepts an empty request, which
         # forwards nothing.
         found = probe(url, headers, tls, _EMPTY_OTLP, "application/json")
     failed = _failure(found, "exporter endpoint", shown)
     if failed is not None:
-        return failed
+        return [failed]
     if found.status in _SUCCESS:
-        return Result(
-            Level.OK,
-            f"exporter endpoint at {shown} accepts OTLP (HTTP {found.status}, not the ctxflow "
-            "core: your collector, which holds the API key)",
-        )
-    return Result(Level.WARN, f"exporter endpoint at {shown} answered HTTP {found.status}")
+        return [
+            Result(
+                Level.OK,
+                f"exporter endpoint at {shown} accepts OTLP (HTTP {found.status}, not the "
+                "ctxflow core: your collector, which holds the API key)",
+            )
+        ]
+    return [Result(Level.WARN, f"exporter endpoint at {shown} answered HTTP {found.status}")]
 
 
-def _core(endpoint: str, api_key: str) -> Result:
+def _core(endpoint: str, api_key: str) -> list[Result]:
     try:
         parts = urllib.parse.urlsplit(endpoint)
         url = urllib.parse.urlunsplit(
             parts._replace(path=parts.path.rstrip("/") + "/" + _TRACES_PATH)
         )
     except ValueError:
-        return Result(Level.FAIL, "CTXFLOW_CORE_ENDPOINT: invalid URL")
+        return [Result(Level.FAIL, "CTXFLOW_CORE_ENDPOINT: invalid URL")]
     shown = redact(url)
     found = probe(url, {"Authorization": f"Bearer {api_key}"})
     failed = _failure(found, "CTXFLOW_CORE_ENDPOINT", shown)
     if failed is not None:
-        return failed
+        return [failed]
     if found.is_core:
-        return Result(Level.OK, f"core accepts CTXFLOW_API_KEY at {shown}")
+        accepted = Result(Level.OK, f"core accepts CTXFLOW_API_KEY at {shown}")
+        return [accepted, _identity(_whoami_url(url), {"Authorization": f"Bearer {api_key}"})]
     # 200 is no proof either: the core never answers 200 to this probe, so something else does.
-    return Result(
-        Level.FAIL,
-        f"unexpected answer {found.status} at {shown}: CTXFLOW_CORE_ENDPOINT may not be the "
-        "ctxflow core (a proxy or another service)",
-    )
+    return [
+        Result(
+            Level.FAIL,
+            f"unexpected answer {found.status} at {shown}: CTXFLOW_CORE_ENDPOINT may not be the "
+            "ctxflow core (a proxy or another service)",
+        )
+    ]
 
 
 def run_check(env: Mapping[str, str] | None = None) -> int:
@@ -351,13 +471,13 @@ def run_check(env: Mapping[str, str] | None = None) -> int:
     else:
         usage = "on" if config.usage else "off"
         results.append(Result(Level.OK, f"config: usage {usage}"))
-    results.append(_exporter(source, url, headers))
+    results.extend(_exporter(source, url, headers))
     endpoint = source.get("CTXFLOW_CORE_ENDPOINT", "").strip()
     api_key = source.get("CTXFLOW_API_KEY", "").strip()
     if endpoint and api_key and not api_key.isprintable():
         results.append(Result(Level.FAIL, "CTXFLOW_API_KEY has a control character"))
     elif endpoint and api_key:
-        results.append(_core(endpoint, api_key))
+        results.extend(_core(endpoint, api_key))
     elif endpoint or api_key:
         results.append(
             Result(Level.FAIL, "set both CTXFLOW_CORE_ENDPOINT and CTXFLOW_API_KEY, or neither")

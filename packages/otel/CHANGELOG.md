@@ -6,6 +6,7 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+- `ctxflow-otel check` shows which project and environment the API key targets and when data last arrived there (`GET /v1/whoami` of the core). An older core (404) gives a warning, never a failure.
 - The resource carries `ctxflow.semconv.version` (the version of `ctxflow-semconv`, the contract the SDK writes) next to `telemetry.distro.*`, with the same precedence: it wins over `OTEL_RESOURCE_ATTRIBUTES` and is set only when the SDK creates the provider.
 
 ## [0.2.0] - 2026-11-26
