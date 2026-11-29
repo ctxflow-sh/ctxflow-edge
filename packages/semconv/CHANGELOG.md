@@ -4,6 +4,8 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.2.1] - YYYY-MM-DD
+
 ### Added
 
 - `RESOURCE_SEMCONV_VERSION` (`ctxflow.semconv.version`), the resource attribute every SDK writes with the contract version (`SEMCONV_VERSION`; in Python the version of this package).
