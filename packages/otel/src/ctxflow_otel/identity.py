@@ -10,7 +10,7 @@ from opentelemetry.context import Context
 from opentelemetry.sdk.trace import Span, SpanProcessor
 from opentelemetry.util.types import AttributeValue
 
-__all__ = ["IDENTITY_STRING_KEYS", "TITLE_CONTEXT_KEY", "IdentityProcessor", "clean_title"]
+__all__ = ["IDENTITY_STRING_KEYS", "IdentityProcessor"]
 
 _log = logging.getLogger(__name__)
 
@@ -20,7 +20,7 @@ IDENTITY_STRING_KEYS: tuple[str, ...] = (SESSION_ID, GEN_AI_CONVERSATION_ID, USE
 MAX_VALUE_LENGTH = 256
 # Process-local context key of the conversation title. It is NOT baggage: baggage travels to other
 # services, and a title may name a person.
-TITLE_CONTEXT_KEY: str = context.create_key(CONVERSATION_TITLE)
+_TITLE_CONTEXT_KEY: str = context.create_key(CONVERSATION_TITLE)
 _INT64_MAX = 2**63 - 1
 _DIGITS = re.compile(r"[0-9]+")
 
@@ -38,7 +38,7 @@ def _as_turn(value: object) -> int | None:
     return n if 0 <= n <= _INT64_MAX else None
 
 
-def clean_title(value: object) -> str | None:
+def _clean_title(value: object) -> str | None:
     """`value` trimmed, if it is a string of 1 to 256 characters once trimmed, else None."""
     if not isinstance(value, str):
         return None
@@ -86,11 +86,12 @@ class IdentityProcessor(SpanProcessor):
                 attributes[TURN] = turn
             else:
                 self._warn_once(TURN, raw_turn, "not an integer in [0, 2**63-1]")
-        raw_title = context.get_value(TITLE_CONTEXT_KEY, parent_context)
+        raw_title = context.get_value(_TITLE_CONTEXT_KEY, parent_context)
         if raw_title is not None:
-            title = clean_title(raw_title)
+            title = _clean_title(raw_title)
             if title is not None:
                 attributes[CONVERSATION_TITLE] = title
             else:
-                self._warn_once(CONVERSATION_TITLE, raw_title, "not 1 to 256 characters of text")
+                size = len(raw_title) if isinstance(raw_title, str) else type(raw_title).__name__
+                self._warn_once(CONVERSATION_TITLE, f"<{size} characters>", "not valid text")
         span.set_attributes(attributes)

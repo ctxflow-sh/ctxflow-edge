@@ -4,8 +4,6 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-## [0.2.4] - 2026-11-30
-
 ### Added
 
 - `ctxflow.source_title` (`SOURCE_TITLE`, C1): readable title of the document in its source system. Optional text, at most 256 characters.

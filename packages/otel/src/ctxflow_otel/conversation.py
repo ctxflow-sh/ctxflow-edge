@@ -8,7 +8,7 @@ from ctxflow_semconv import GEN_AI_CONVERSATION_ID, SESSION_ID, TURN, USER_ID
 from opentelemetry import baggage, context
 from opentelemetry.context import Context
 
-from ctxflow_otel.identity import MAX_VALUE_LENGTH, TITLE_CONTEXT_KEY, _as_turn
+from ctxflow_otel.identity import _TITLE_CONTEXT_KEY, MAX_VALUE_LENGTH, _as_turn
 
 __all__ = ["conversation"]
 
@@ -68,7 +68,7 @@ class conversation:  # noqa: N801
         for key, value in self._values.items():
             ctx = baggage.set_baggage(key, value, ctx)
         if self._title is not None:
-            ctx = context.set_value(TITLE_CONTEXT_KEY, self._title, ctx)
+            ctx = context.set_value(_TITLE_CONTEXT_KEY, self._title, ctx)
         _tokens.set((*_tokens.get(()), context.attach(ctx)))
         return self
 

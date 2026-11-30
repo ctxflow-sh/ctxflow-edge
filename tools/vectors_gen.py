@@ -281,7 +281,7 @@ CONVERSATION_CASES: list[tuple[str, Json]] = [
         {"conversation_id": "c1", "user_id": "u1", "session_id": "s1", "turn": 3},
     ),
     (
-        "a title is accepted and never goes to the baggage",
+        "title (Python only; JS and PHP ignore it): the baggage never holds a title",
         {"conversation_id": "c1", "title": "Alta de empleado"},
     ),
     ("turn zero", {"conversation_id": "c1", "turn": 0}),

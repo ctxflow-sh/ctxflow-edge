@@ -352,7 +352,7 @@
       }
     },
     {
-      "name": "a title is accepted and never goes to the baggage",
+      "name": "title (Python only; JS and PHP ignore it): the baggage never holds a title",
       "args": {
         "conversation_id": "c1",
         "title": "Alta de empleado"

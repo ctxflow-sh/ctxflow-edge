@@ -140,7 +140,7 @@ from opentelemetry.trace import Span
 from pydantic import BaseModel, PrivateAttr
 
 from ctxflow_otel.config import Config
-from ctxflow_otel.identity import clean_title
+from ctxflow_otel.identity import _clean_title
 from ctxflow_otel.ingest.common import (
     CHUNK_OWNED_KEYS,
     SOURCE_ROOT_ENV,
@@ -852,7 +852,7 @@ def _write_key(node: BaseNode) -> _WriteKey:
         _meta_value(node, CHUNKER_VERSION),
         _meta_value(node, ID_MODE),
         _meta_value(node, EMBED_MODEL),
-        clean_title(_meta_value(node, SOURCE_TITLE)),
+        _clean_title(_meta_value(node, SOURCE_TITLE)),
     )
 
 

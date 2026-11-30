@@ -37,7 +37,7 @@ from opentelemetry import trace
 from opentelemetry.trace import Span, Tracer
 from opentelemetry.util.types import AttributeValue
 
-from ctxflow_otel.identity import clean_title
+from ctxflow_otel.identity import _clean_title
 from ctxflow_otel.text import text_hash
 
 __all__ = [
@@ -213,13 +213,13 @@ def declared_title(*candidates: object) -> str | None:
     for value in candidates:
         if value is None:
             continue
-        if title := clean_title(value):
+        if title := _clean_title(value):
             return title
         warn_once(
             SOURCE_TITLE,
-            "Ignoring %s=%.64r: not 1 to 256 characters of text",
+            "Ignoring %s (%s): not 1 to 256 characters of text",
             SOURCE_TITLE,
-            value,
+            f"{len(value)} characters" if isinstance(value, str) else type(value).__name__,
         )
     return None
 
@@ -245,7 +245,7 @@ def chunk_metadata(
     }
     if source.source_hash:
         meta[SOURCE_HASH] = source.source_hash
-    if title := clean_title(source.title):
+    if title := _clean_title(source.title):
         meta[SOURCE_TITLE] = title
     if embed_model is not None:
         meta[EMBED_MODEL] = embed_model
@@ -280,7 +280,7 @@ def ingest_span(
         attrs[SOURCE_VERSION] = source.source_version
         if source.source_hash:
             attrs[SOURCE_HASH] = source.source_hash
-        if title := clean_title(source.title):
+        if title := _clean_title(source.title):
             attrs[SOURCE_TITLE] = title
     if chunker_version is not None:
         attrs[CHUNKER_VERSION] = chunker_version
