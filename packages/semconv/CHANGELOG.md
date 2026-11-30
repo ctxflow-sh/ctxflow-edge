@@ -4,6 +4,14 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-11-30
+
+### Added
+
+- `ctxflow.source_title` (`SOURCE_TITLE`, C1): readable title of the document in its source system. Optional text, at most 256 characters.
+- `ctxflow.conversation.title` (`CONVERSATION_TITLE`, C3): readable title of the conversation, set by the application. Optional text, at most 256 characters. Do not send it in baggage.
+- Registry mark `gated` for keys that are not content but that the consumer decides whether to keep (both new keys use it). Generated as `GATED_KEYS` and `is_gated_key(key)` (Python), `GATED_KEYS` and `isGatedKey(key)` (TS), `GATED_KEYS` and `Semconv::isGatedKey($key)` (PHP), `gatedKeys` in `schema/content-keys.json` and `x-ctxflow-gated` in the attribute JSON Schema.
+
 ## [0.2.3] - 2026-11-30
 
 ### Changed

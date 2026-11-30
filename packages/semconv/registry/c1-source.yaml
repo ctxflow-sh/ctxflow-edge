@@ -5,6 +5,11 @@ attributes:
     key: ctxflow.source_id
     type: string
     brief: Stable id of the document in its source system.
+  - name: SOURCE_TITLE
+    key: ctxflow.source_title
+    type: string
+    gated: true
+    brief: Readable title of the document in its source system. Optional text, at most 256 characters; not an id.
   - name: SOURCE_VERSION
     key: ctxflow.source_version
     type: string

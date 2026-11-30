@@ -8,12 +8,15 @@ namespace Ctxflow\Semconv;
 
 final class Semconv
 {
-    public const SEMCONV_VERSION = '0.2.3';
+    public const SEMCONV_VERSION = '0.2.4';
 
     // --- C1: Source identity and version (ingest spans and chunk metadata) ---
 
     /** Stable id of the document in its source system. */
     public const SOURCE_ID = 'ctxflow.source_id';
+
+    /** Readable title of the document in its source system. Optional text, at most 256 characters; not an id. */
+    public const SOURCE_TITLE = 'ctxflow.source_title';
 
     /** Version in which the current content of the document first appeared. Without an explicit version, a content-derived label: `h:<12 hex>` of a plain sha256. */
     public const SOURCE_VERSION = 'ctxflow.source_version';
@@ -78,6 +81,9 @@ final class Semconv
 
     /** End user of the agent, as sent by the app. */
     public const USER_ID = 'user.id';
+
+    /** Readable title of the conversation, set by the application. Optional text, at most 256 characters; not an id, and never sent in baggage. */
+    public const CONVERSATION_TITLE = 'ctxflow.conversation.title';
 
     /** Index of the turn in the conversation. */
     public const TURN = 'ctxflow.turn';
@@ -1022,6 +1028,7 @@ final class Semconv
         'ctxflow.chunker_version',
         'ctxflow.chunks.count',
         'ctxflow.chunks.text_hashes',
+        'ctxflow.conversation.title',
         'ctxflow.data.kind',
         'ctxflow.data.query_hash',
         'ctxflow.data.record_ids',
@@ -1059,6 +1066,7 @@ final class Semconv
         'ctxflow.semconv.version',
         'ctxflow.source_hash',
         'ctxflow.source_id',
+        'ctxflow.source_title',
         'ctxflow.source_version',
         'ctxflow.tool.status',
         'ctxflow.turn',
@@ -1075,6 +1083,18 @@ final class Semconv
     ];
 
     public const FILTER_ALLOWED_KEY_PATTERNS = [];
+
+    /** Keys marked `gated`: the consumer decides whether to keep them. */
+    public const GATED_KEYS = [
+        'ctxflow.conversation.title',
+        'ctxflow.source_title',
+    ];
+
+    /** True if the key is marked `gated` in the registry. */
+    public static function isGatedKey(string $key): bool
+    {
+        return in_array($key, self::GATED_KEYS, true);
+    }
 
     /** `drop` if a drop pattern of any dialect matches, else `filter`, else `null`. */
     public static function contentKind(string $key): ?string

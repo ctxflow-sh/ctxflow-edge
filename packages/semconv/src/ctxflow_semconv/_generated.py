@@ -20,6 +20,7 @@ __all__ = [
     "CHUNKS_COUNT",
     "CHUNKS_IDS",
     "CHUNKS_TEXT_HASHES",
+    "CONVERSATION_TITLE",
     "Confidence",
     "ContentKey",
     "ContentKind",
@@ -41,6 +42,7 @@ __all__ = [
     "EMBED_MODEL",
     "FILTER_ALLOWED_KEYS",
     "FILTER_ALLOWED_KEY_PATTERNS",
+    "GATED_KEYS",
     "GEN_AI_AGENT_ID",
     "GEN_AI_CONVERSATION_ID",
     "GEN_AI_OPERATION",
@@ -100,6 +102,7 @@ __all__ = [
     "SKIP_REASON_UNCHANGED_HASH",
     "SOURCE_HASH",
     "SOURCE_ID",
+    "SOURCE_TITLE",
     "SOURCE_VERSION",
     "SOURCE_VERSION_SPAN",
     "SQLCOMMENT_TRACEPARENT",
@@ -129,6 +132,9 @@ __all__ = [
 
 # Stable id of the document in its source system.
 SOURCE_ID: Final[str] = "ctxflow.source_id"
+# Readable title of the document in its source system. Optional text, at most 256 characters;
+# not an id.
+SOURCE_TITLE: Final[str] = "ctxflow.source_title"
 # Version in which the current content of the document first appeared. Without an explicit
 # version, a content-derived label: `h:<12 hex>` of a plain sha256.
 SOURCE_VERSION: Final[str] = "ctxflow.source_version"
@@ -186,6 +192,9 @@ SESSION_ID: Final[str] = "session.id"
 GEN_AI_CONVERSATION_ID: Final[str] = "gen_ai.conversation.id"
 # End user of the agent, as sent by the app.
 USER_ID: Final[str] = "user.id"
+# Readable title of the conversation, set by the application. Optional text, at most 256
+# characters; not an id, and never sent in baggage.
+CONVERSATION_TITLE: Final[str] = "ctxflow.conversation.title"
 # Index of the turn in the conversation.
 TURN: Final[str] = "ctxflow.turn"
 # Resource attribute. The SEMCONV_VERSION of the contract the SDK was built with.
@@ -1018,6 +1027,7 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.chunker_version",
     "ctxflow.chunks.count",
     "ctxflow.chunks.text_hashes",
+    "ctxflow.conversation.title",
     "ctxflow.data.kind",
     "ctxflow.data.query_hash",
     "ctxflow.data.record_ids",
@@ -1055,6 +1065,7 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.semconv.version",
     "ctxflow.source_hash",
     "ctxflow.source_id",
+    "ctxflow.source_title",
     "ctxflow.source_version",
     "ctxflow.tool.status",
     "ctxflow.turn",
@@ -1070,3 +1081,9 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.usage.used_record_ids",
 )
 FILTER_ALLOWED_KEY_PATTERNS: Final[tuple[str, ...]] = ()
+
+# Keys marked `gated` in the registry: the consumer decides whether to keep them.
+GATED_KEYS: Final[tuple[str, ...]] = (
+    "ctxflow.conversation.title",
+    "ctxflow.source_title",
+)

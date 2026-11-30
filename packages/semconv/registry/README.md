@@ -7,7 +7,7 @@ Every file has the same optional sections:
 
 | Section | Entry | Generates |
 |---|---|---|
-| `attributes` | `name`, `key`, `type`, `brief`, optional `enum`, `external` | constant + JSON Schema property |
+| `attributes` | `name`, `key`, `type`, `brief`, optional `enum`, `external`, `gated` | constant + JSON Schema property |
 | `templates` | same as `attributes`; `key` has an `{i}` placeholder | constant + JSON Schema pattern |
 | `values` | `name`, `value`, `brief` | constant (attribute values, header names, seeds) |
 | `spans` | `name`, `value`, `brief` | constant (span names; `{name}` placeholder allowed) |
@@ -17,6 +17,11 @@ Every file has the same optional sections:
 - `external`: the convention that owns the key (`openinference`, `otel-genai`, `n8n`). Keys without
   it use the `ctxflow.` prefix (ADR-012).
 - `name` is the constant name in Python and TS. Keep the existing names.
+- `gated`: `true` marks a `ctxflow.*` key that is not content but that the consumer decides whether to keep (a
+  readable title may name a person). It is a mark on the registry key, not a `drop` or `filter` pattern, so it
+  never clashes with the rule below. The generator emits `GATED_KEYS` and `is_gated_key(key)` (Python),
+  `isGatedKey(key)` (TS and PHP), `gatedKeys` in `schema/content-keys.json` and `x-ctxflow-gated` in the JSON
+  Schema. It only declares the mark; applying it is up to the consumer.
 - No attribute here carries content (P1). Content attributes of other conventions live in
   `dialects/`.
 
