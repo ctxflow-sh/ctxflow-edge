@@ -1,10 +1,13 @@
 {
   "name": "@ctxflow/semconv",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "ctxflow semantic conventions (C1-C7): attribute constants and the content-key maps of OpenInference, OTel GenAI and OpenLLMetry.",
+  "author": "ctxflow (https://ctxflow.sh)",
   "keywords": [
     "opentelemetry",
     "semantic-conventions",
+    "llm-observability",
+    "ai-agents",
     "ctxflow"
   ],
   "license": "Apache-2.0",

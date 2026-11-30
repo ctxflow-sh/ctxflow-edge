@@ -1,6 +1,6 @@
 # ctxflow/otel-prism
 
-ctxflow for Laravel/Prism: GenAI spans for the calls of [Laravel Prism](https://github.com/prism-php/prism) (`prism-php/prism` 0.103.x), exported to ctxflow by [`ctxflow/otel`](../otel-php), which it requires. Needs PHP 8.2+ and Laravel 12 or 13 (`illuminate/support`).
+ctxflow for Laravel/Prism: GenAI spans for the calls of [Laravel Prism](https://github.com/prism-php/prism) (`prism-php/prism` 0.103.x), exported to ctxflow by [`ctxflow/otel`](https://packagist.org/packages/ctxflow/otel), which it requires. Needs PHP 8.2+ and Laravel 12 or 13 (`illuminate/support`).
 
 ```sh
 composer require ctxflow/otel-prism

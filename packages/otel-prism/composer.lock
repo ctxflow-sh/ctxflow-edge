@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "e885af02a727ba61f5a4638c134c3125",
+    "content-hash": "570791478acc1ac0873340ff60deba09",
     "packages": [
         {
             "name": "brick/math",
@@ -219,11 +219,11 @@
         },
         {
             "name": "ctxflow/otel",
-            "version": "0.2.2",
+            "version": "0.2.3",
             "dist": {
                 "type": "path",
                 "url": "../otel-php",
-                "reference": "f4e1fd19a82c2c617c0d3673f2a2a0f256dcf2b8"
+                "reference": "599be347382fbfcdf43d0557feea5cc042854eab"
             },
             "require": {
                 "ctxflow/semconv": "^0.2",
@@ -267,14 +267,29 @@
             "license": [
                 "Apache-2.0"
             ],
+            "authors": [
+                {
+                    "name": "ctxflow",
+                    "homepage": "https://ctxflow.sh"
+                }
+            ],
             "description": "ctxflow for PHP: OpenTelemetry distribution that puts the conversation and the user on every span and exports them to ctxflow.",
             "homepage": "https://ctxflow.sh",
             "keywords": [
+                "ai-agents",
                 "ctxflow",
                 "llm",
+                "llm-observability",
                 "opentelemetry",
+                "php",
+                "rag",
                 "tracing"
             ],
+            "support": {
+                "issues": "https://github.com/ctxflow-sh/ctxflow-edge/issues",
+                "source": "https://github.com/ctxflow-sh/ctxflow-edge",
+                "docs": "https://docs.ctxflow.sh"
+            },
             "transport-options": {
                 "symlink": true,
                 "relative": true
@@ -282,11 +297,11 @@
         },
         {
             "name": "ctxflow/semconv",
-            "version": "0.2.2",
+            "version": "0.2.3",
             "dist": {
                 "type": "path",
                 "url": "../semconv",
-                "reference": "d06aaed25a02723757c9f3b8781d697d9c8b94a6"
+                "reference": "002bdaa87d9f293073c19946cf02f3c23bff5bca"
             },
             "require": {
                 "php": ">=8.2"
@@ -300,13 +315,26 @@
             "license": [
                 "Apache-2.0"
             ],
+            "authors": [
+                {
+                    "name": "ctxflow",
+                    "homepage": "https://ctxflow.sh"
+                }
+            ],
             "description": "ctxflow semantic conventions (C1-C7): attribute name constants, generated from the registry.",
             "homepage": "https://ctxflow.sh",
             "keywords": [
+                "ai-agents",
                 "ctxflow",
+                "llm-observability",
                 "opentelemetry",
                 "semantic-conventions"
             ],
+            "support": {
+                "issues": "https://github.com/ctxflow-sh/ctxflow-edge/issues",
+                "source": "https://github.com/ctxflow-sh/ctxflow-edge",
+                "docs": "https://docs.ctxflow.sh"
+            },
             "transport-options": {
                 "symlink": true,
                 "relative": true

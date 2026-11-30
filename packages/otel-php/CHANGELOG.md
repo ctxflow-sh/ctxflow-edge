@@ -4,6 +4,12 @@ All notable changes to `ctxflow/otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-11-30
+
+### Changed
+
+- Packagist page: `authors`, `support` (issues, source and docs point to `ctxflow-sh/ctxflow-edge` and docs.ctxflow.sh, not the read-only mirror) and more keywords.
+
 ## [0.2.2] - 2026-11-29
 
 ### Changed

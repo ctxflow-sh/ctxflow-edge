@@ -4,7 +4,9 @@
     "type": "library",
     "license": "Apache-2.0",
     "homepage": "https://ctxflow.sh",
-    "keywords": ["opentelemetry", "tracing", "llm", "ctxflow", "laravel", "prism"],
+    "keywords": ["opentelemetry", "tracing", "llm", "llm-observability", "ai-agents", "ctxflow", "laravel", "prism"],
+    "authors": [{"name": "ctxflow", "homepage": "https://ctxflow.sh"}],
+    "support": {"issues": "https://github.com/ctxflow-sh/ctxflow-edge/issues", "source": "https://github.com/ctxflow-sh/ctxflow-edge", "docs": "https://docs.ctxflow.sh"},
     "require": {
         "php": ">=8.2",
         "ctxflow/otel": "^0.2",
@@ -20,12 +22,12 @@
         {
             "type": "path",
             "url": "../otel-php",
-            "options": {"symlink": true, "versions": {"ctxflow/otel": "0.2.2"}}
+            "options": {"symlink": true, "versions": {"ctxflow/otel": "0.2.3"}}
         },
         {
             "type": "path",
             "url": "../semconv",
-            "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.2.2"}}
+            "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.2.3"}}
         }
     ],
     "autoload": {

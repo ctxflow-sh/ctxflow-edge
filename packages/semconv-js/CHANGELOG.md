@@ -6,6 +6,12 @@ The constants and the dialect maps come from the same registry as the Python pac
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-11-30
+
+### Changed
+
+- npm package page: `author` and more keywords.
+
 ## [0.2.2] - 2026-11-29
 
 ### Added
