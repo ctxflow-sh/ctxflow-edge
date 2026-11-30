@@ -1,6 +1,6 @@
 # ctxflow-otel
 
-ctxflow OpenTelemetry distribution for Python: identity from baggage and the read-side item identity on top of the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them, with chunk ids as stored and plain sha256 hashes (ADR-016: no custody; if your data must not leave your network, run ctxflow self-hosted). The extras activate the instrumentations they need (`[mcp]`, `[llamaindex]`); any other one (OpenInference, Traceloop...) you install yourself.
+ctxflow OpenTelemetry distribution for Python: identity from baggage and the read-side item identity on top of the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them, with chunk ids as stored and plain sha256 hashes (see [What is sent](https://docs.ctxflow.sh/data-and-privacy/what-is-sent/); if your data must not leave your network, run ctxflow self-hosted). The extras activate the instrumentations they need (`[mcp]`, `[llamaindex]`); any other one (OpenInference, Traceloop...) you install yourself.
 
 ## Quickstart
 
@@ -9,7 +9,7 @@ Requires Python 3.12 or later.
 ```sh
 pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP (mcp 1.x and 2.x)
 export OTEL_SERVICE_NAME=my-agent
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # a ctxflow collector, or ctxflow-core's OTLP endpoint
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # a ctxflow collector, or the ctxflow OTLP endpoint
 ```
 
 Check a host's setup (config, exporter endpoint and API key; with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`, the core as the collector reaches it):
@@ -53,13 +53,13 @@ ctxflow_otel.attach(provider)
 
 Identity: `with ctxflow_otel.conversation("conv-42", user_id="u1", turn=3): ...` puts it on every span started inside.
 
-`CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ADR-016). Hashes in the ingestion sections below are plain sha256.
+`CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ctxflow keeps no custody of the text). Hashes in the ingestion sections below are plain sha256.
 
 ## LlamaIndex agent, LLM and tool spans
 
 `pip install "ctxflow-otel[llamaindex]"` also installs `openinference-instrumentation-llama-index`. `ctxflow-instrument` activates it when `llama-index-core` is installed, so a `FunctionAgent` (or any LlamaIndex app) exports its agent/workflow, LLM, tool and retriever spans with no manual code. ctxflow activates it itself, with `skip_dep_check`: the stock OpenInference entry point is skipped by OpenTelemetry in a normal app (it declares `llama-index-multi-modal-llms-openai` as a dependency), and ctxflow does not load it.
 
-- Text leaves as the app wrote it (ADR-016), retrieved documents and their metadata included. Embeddings are always hidden (`hide_embeddings_text`, `hide_embeddings_vectors`: the embedding span would repeat the query and carry the full vector). To hide more, set the `OPENINFERENCE_HIDE_*` variables (for example `OPENINFERENCE_HIDE_INPUTS=true`). The embedding spans' `input.value` (the text being embedded) is only hidden by `OPENINFERENCE_HIDE_INPUTS`, which hides prompts too.
+- Text leaves as the app wrote it, retrieved documents and their metadata included. Embeddings are always hidden (`hide_embeddings_text`, `hide_embeddings_vectors`: the embedding span would repeat the query and carry the full vector). To hide more, set the `OPENINFERENCE_HIDE_*` variables (for example `OPENINFERENCE_HIDE_INPUTS=true`). The embedding spans' `input.value` (the text being embedded) is only hidden by `OPENINFERENCE_HIDE_INPUTS`, which hides prompts too.
 - The retriever spans are kept: they feed the read-side item identity. With them, a manual `retrieval` span around a LlamaIndex retriever is not needed. If you keep one inside an agent tool, the two spans are siblings and the core counts two retrievals with the same items until it merges them; outside an agent (a plain retriever call under your own span) the retriever span is a child of yours and counts once.
 - Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index`.
 - `init()` and `attach(provider)` do not activate it, so a `LlamaIndexInstrumentor().instrument(config=TraceConfig(...))` of your own (after `init()`) is the one in effect. Under `ctxflow-instrument` such a call has no effect (the instrumentor already runs; OpenTelemetry only logs that it is already instrumented): use the `OPENINFERENCE_HIDE_*` variables, or set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index` and make your own call.
@@ -72,7 +72,7 @@ OpenTelemetry skips an instrumentor whose declared dependencies do not match the
 
 `pip install "ctxflow-otel[mcp]"` (mcp 1.24+ and 2.x). `init()` or `ctxflow-instrument` makes MCP carry the trace context and the baggage (identity) in `params._meta`, so a tool span on the server has the conversation of the client. Call `ctxflow_otel.mcp.instrument_mcp()` yourself with `attach()`.
 
-- **mcp 2.x** creates its own spans (scope `mcp-python-sdk`): `MCP send tools/call <tool>` (client) and `tools/call <tool>` (server, `gen_ai.operation.name=execute_tool`). The SDK adds a middleware to every server connection that attaches the incoming baggage to the handler, and records the tool call on the server span: `gen_ai.tool.call.arguments` (the arguments as compact JSON) and `gen_ai.tool.call.result` (the text blocks of the result joined by a newline, or the JSON of the result if it has other blocks). The text leaves as it is (ADR-016); ctxflow stores it or not according to the project's text setting. It is recorded where the tool runs: the server span is the tool call ctxflow reads, and the client span (`MCP send`) is not a tool call and carries no text. Binary results (image, audio, blob) become a placeholder such as `[image image/png 3000004 bytes]`, an interim `input_required` result records no result, and each attribute is cut at 64 KiB (the core's limit). A server that does not run the SDK sends no tool text, whatever the client does, and the server needs mcp's span middleware in `server.middleware` (the default).
+- **mcp 2.x** creates its own spans (scope `mcp-python-sdk`): `MCP send tools/call <tool>` (client) and `tools/call <tool>` (server, `gen_ai.operation.name=execute_tool`). The SDK adds a middleware to every server connection that attaches the incoming baggage to the handler, and records the tool call on the server span: `gen_ai.tool.call.arguments` (the arguments as compact JSON) and `gen_ai.tool.call.result` (the text blocks of the result joined by a newline, or the JSON of the result if it has other blocks). The text leaves as it is; ctxflow stores it or not according to the project's text setting. It is recorded where the tool runs: the server span is the tool call ctxflow reads, and the client span (`MCP send`) is not a tool call and carries no text. Binary results (image, audio, blob) become a placeholder such as `[image image/png 3000004 bytes]`, an interim `input_required` result records no result, and each attribute is cut at 64 KiB (the core's limit). A server that does not run the SDK sends no tool text, whatever the client does, and the server needs mcp's span middleware in `server.middleware` (the default).
 - **mcp 1.x** has no spans of its own. `openinference-instrumentation-mcp` propagates the context. The tool text comes from the instrumentation of the framework that calls the tool (OpenInference, Traceloop...).
 - Stdio servers: `ctxflow_otel.mcp.child_env()` gives the child process its `OTEL_*` and `CTXFLOW_*` variables (it forwards secrets too: only for servers you trust).
 

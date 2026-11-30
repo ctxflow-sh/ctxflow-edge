@@ -1,12 +1,12 @@
 [project]
 name = "ctxflow-otel"
-version = "0.2.2"
-description = "ctxflow OpenTelemetry distribution for Python."
+version = "0.2.3"
+description = "OpenTelemetry SDK for AI agent context observability: see what your agent retrieved, was given and did."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "ctxflow" }]
-keywords = ["opentelemetry", "llm", "mcp", "ctxflow"]
+keywords = ["opentelemetry", "observability", "llm-observability", "ai-agents", "rag", "llm", "mcp", "llamaindex", "tracing", "ctxflow"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Framework :: OpenTelemetry",
@@ -70,6 +70,8 @@ unstructured = [
 Homepage = "https://ctxflow.sh"
 Documentation = "https://docs.ctxflow.sh"
 Changelog = "https://docs.ctxflow.sh/reference/changelogs/"
+Source = "https://github.com/ctxflow-sh/ctxflow-edge"
+Issues = "https://github.com/ctxflow-sh/ctxflow-edge/issues"
 
 [tool.uv.build-backend]
 source-include = ["CHANGELOG.md"]

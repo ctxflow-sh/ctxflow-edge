@@ -4,6 +4,12 @@ All notable changes to `ctxflow/otel-prism`. Format: [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-11-30
+
+### Changed
+
+- Packagist page: `authors`, `support` and more keywords. The README links `ctxflow/otel` on Packagist (the relative link did not work there).
+
 ## [0.2.2] - 2026-11-29
 
 Version aligned with the 0.2.2 release; no changes.

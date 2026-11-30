@@ -1,13 +1,20 @@
 {
   "name": "@ctxflow/otel",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "ctxflow for Node.js: an OpenTelemetry distribution that puts the conversation and the user on every span and exports to ctxflow.",
+  "author": "ctxflow (https://ctxflow.sh)",
   "keywords": [
     "opentelemetry",
     "ctxflow",
     "llm",
     "rag",
-    "observability"
+    "observability",
+    "llm-observability",
+    "ai-agents",
+    "tracing",
+    "mcp",
+    "vercel-ai-sdk",
+    "openinference"
   ],
   "license": "Apache-2.0",
   "homepage": "https://ctxflow.sh",
@@ -48,7 +55,7 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@ctxflow/semconv": "0.2.2",
+    "@ctxflow/semconv": "0.2.3",
     "@opentelemetry/exporter-trace-otlp-proto": "0.301.2",
     "@opentelemetry/resources": "3.1.1",
     "@opentelemetry/sdk-node": "0.301.2",
