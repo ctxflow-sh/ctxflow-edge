@@ -6,6 +6,8 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+- `conversation(..., title="...")`: optional readable title of the conversation, set as `ctxflow.conversation.title` on every span started inside the block (nested blocks inherit it; an inner title wins). It is kept in a process-local context key and never put in the baggage, so it is not sent to other services. A title that is empty, has surrounding whitespace or is longer than 256 characters raises `ValueError`; the identity processor skips an invalid one with a single warning.
+
 - Ingestion: optional document title. `ChunkSource` has a `title` field; `chunk_metadata` and `ingest_span` add `ctxflow.source_title` when it is valid (text of 1 to 256 characters once trimmed). The LlamaIndex, Unstructured and Docling extras read `ctxflow.source_title` from the metadata (chunk first, then document, as for `source_id`), hide it from embedding models and LLMs, and put it on the `ingest.chunk` and `ingest.upsert` spans. `docling.source_metadata(path, title=...)` adds it. An invalid value is ignored with one warning. The title is not part of any chunk id, hash or chunker version: a document without a title produces exactly the same metadata, spans, ids and embeddings as before.
 
 ## [0.2.3] - 2026-11-30

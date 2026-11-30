@@ -1,7 +1,8 @@
 {
   "$schema": "schema.json",
   "name": "conversation",
-  "description": "conversation() scopes: a span outside any scope has no identity; an inner scope overrides the keys it sets and keeps the others; after the scopes end the identity is gone again.",
+  "description": "conversation() scopes: a span outside any scope has no identity; an inner scope overrides the keys it sets and keeps the others; after the scopes end the identity is gone again. The title of the outer scope is inherited by the inner one and is never in the baggage. Python only: the title helper is not in the other SDKs.",
+  "drivers": ["python"],
   "env": {
     "OTEL_SERVICE_NAME": "conformance-conversation"
   },
@@ -11,6 +12,7 @@
       "op": "conversation",
       "id": "conv-outer",
       "user_id": "user-outer",
+      "title": "Alta de empleado",
       "steps": [
         {
           "op": "span",

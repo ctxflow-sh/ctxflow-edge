@@ -110,6 +110,8 @@ A helper that puts the identity in the baggage for the duration of a block (a `w
 
 `identity.json` has the cases of both sides: `cases` (baggage to span attributes and warnings) and `conversation` (arguments to baggage, or the invalid argument).
 
+Optional title (`ctxflow.conversation.title`). The Python helper takes a fifth argument, `title`, validated like the other strings (non-empty, trimmed, at most 256 characters). The title is NOT written to the baggage, because the baggage propagator would send it to other services and a title may name a person. It is kept in a process-local context key, inherited by nested blocks (the inner title wins), and the identity processor copies it to `ctxflow.conversation.title` on each span started inside; an invalid value is skipped with one warning. An SDK without the helper argument sets the attribute on its own spans with the OpenTelemetry API. A title found in incoming baggage is never copied.
+
 ### 4.4 Propagation
 
 The baggage propagator MUST be active, so that an HTTP call (the `baggage` header) or an MCP call carries the identity to the next service, which copies it with its own identity processor. If `OTEL_PROPAGATORS` is set without `baggage`, the SDK warns (section 2.2).
@@ -205,7 +207,7 @@ A UTF-8 JSON file that follows `schema.json`. Top level: `name` (the file name w
 
 | `op` | Fields | What the driver does |
 |---|---|---|
-| `conversation` | `id` (string), `user_id`, `session_id` (strings, optional), `turn` (integer, optional), `steps` | Runs the child steps inside `conversation(id, user_id, session_id, turn)` (section 4.3). A field that is absent is not passed. |
+| `conversation` | `id` (string), `user_id`, `session_id`, `title` (strings, optional), `turn` (integer, optional), `steps` | Runs the child steps inside `conversation(id, user_id, session_id, turn, title)` (section 4.3). A field that is absent is not passed. `title` needs a driver that has it. |
 | `span` | `name`, `attributes` (object, optional), `steps` (optional) | Starts a span (kind INTERNAL) with these attributes, makes it the current span while the child steps run, ends it after them. |
 | `retrieval` | `name` (default `retrieve`), `query` (optional), `documents`: list of `{id, text, score?}` | A span that is a leaf: attributes `openinference.span.kind` = `RETRIEVER`, `input.value` = `query`, and for the document at index `i` (from 0) `retrieval.documents.<i>.document.id`, `.document.content` and, if `score` is there, `.document.score` (a double). |
 | `llm` | `name` (default `generate`), `model`, `prompt` (optional), `output` | A leaf span: `openinference.span.kind` = `LLM`, `llm.model_name` = `model` (optional), `input.value` = `prompt` (optional), `llm.output_messages.0.message.role` = `assistant` and `llm.output_messages.0.message.content` = `output`. An absent optional field gives no attribute. |

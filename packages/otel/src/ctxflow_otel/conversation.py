@@ -8,7 +8,7 @@ from ctxflow_semconv import GEN_AI_CONVERSATION_ID, SESSION_ID, TURN, USER_ID
 from opentelemetry import baggage, context
 from opentelemetry.context import Context
 
-from ctxflow_otel.identity import MAX_VALUE_LENGTH, _as_turn
+from ctxflow_otel.identity import MAX_VALUE_LENGTH, TITLE_CONTEXT_KEY, _as_turn
 
 __all__ = ["conversation"]
 
@@ -35,6 +35,11 @@ class conversation:  # noqa: N801
     from concurrent tasks. Keys passed as `None` are left as they are. Values are validated like
     `IdentityProcessor` does (non-empty, trimmed, at most 256 characters, `turn` an int64 >= 0),
     so a bad value fails here instead of being dropped silently later.
+
+    `title` is an optional readable title of the conversation. It is set as
+    `ctxflow.conversation.title` on every span started inside, and it is never put in the baggage:
+    it lives in a process-local context key, so it does not leave the process (no HTTP header, no
+    MCP metadata). Nested blocks inherit it; an inner `title` wins.
     """
 
     def __init__(
@@ -43,6 +48,7 @@ class conversation:  # noqa: N801
         user_id: str | None = None,
         session_id: str | None = None,
         turn: int | None = None,
+        title: str | None = None,
     ) -> None:
         self._values: dict[str, str] = {
             GEN_AI_CONVERSATION_ID: _check("conversation_id", conversation_id)
@@ -55,11 +61,14 @@ class conversation:  # noqa: N801
             if _as_turn(turn) is None:
                 raise ValueError("turn must be an int in [0, 2**63-1]")
             self._values[TURN] = str(turn)
+        self._title = _check("title", title) if title is not None else None
 
     def __enter__(self) -> Self:
         ctx = context.get_current()
         for key, value in self._values.items():
             ctx = baggage.set_baggage(key, value, ctx)
+        if self._title is not None:
+            ctx = context.set_value(TITLE_CONTEXT_KEY, self._title, ctx)
         _tokens.set((*_tokens.get(()), context.attach(ctx)))
         return self
 

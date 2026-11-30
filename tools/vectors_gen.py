@@ -231,6 +231,10 @@ IDENTITY_CASES: list[tuple[str, dict[str, str]]] = [
             "ctxflow.turn": "4",
         },
     ),
+    (
+        "a title in the baggage is not copied (it is never baggage)",
+        {"gen_ai.conversation.id": "c", "ctxflow.conversation.title": "Alta de empleado"},
+    ),
     ("other baggage keys are not copied", {"tenant": "acme", "gen_ai.conversation.id": "c"}),
     ("values are kept as they are: no trim", {"user.id": "  padded  "}),
     ("an empty string is kept", {"session.id": ""}),
@@ -275,6 +279,10 @@ CONVERSATION_CASES: list[tuple[str, Json]] = [
     (
         "all arguments",
         {"conversation_id": "c1", "user_id": "u1", "session_id": "s1", "turn": 3},
+    ),
+    (
+        "a title is accepted and never goes to the baggage",
+        {"conversation_id": "c1", "title": "Alta de empleado"},
     ),
     ("turn zero", {"conversation_id": "c1", "turn": 0}),
     ("turn as a digit string is accepted", {"conversation_id": "c1", "turn": "3"}),

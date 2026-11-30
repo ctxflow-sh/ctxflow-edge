@@ -4,13 +4,13 @@ import logging
 import re
 import threading
 
-from ctxflow_semconv import GEN_AI_CONVERSATION_ID, SESSION_ID, TURN, USER_ID
-from opentelemetry import baggage
+from ctxflow_semconv import CONVERSATION_TITLE, GEN_AI_CONVERSATION_ID, SESSION_ID, TURN, USER_ID
+from opentelemetry import baggage, context
 from opentelemetry.context import Context
 from opentelemetry.sdk.trace import Span, SpanProcessor
 from opentelemetry.util.types import AttributeValue
 
-__all__ = ["IDENTITY_STRING_KEYS", "IdentityProcessor", "clean_title"]
+__all__ = ["IDENTITY_STRING_KEYS", "TITLE_CONTEXT_KEY", "IdentityProcessor", "clean_title"]
 
 _log = logging.getLogger(__name__)
 
@@ -18,6 +18,9 @@ _log = logging.getLogger(__name__)
 IDENTITY_STRING_KEYS: tuple[str, ...] = (SESSION_ID, GEN_AI_CONVERSATION_ID, USER_ID)
 
 MAX_VALUE_LENGTH = 256
+# Process-local context key of the conversation title. It is NOT baggage: baggage travels to other
+# services, and a title may name a person.
+TITLE_CONTEXT_KEY: str = context.create_key(CONVERSATION_TITLE)
 _INT64_MAX = 2**63 - 1
 _DIGITS = re.compile(r"[0-9]+")
 
@@ -47,6 +50,8 @@ class IdentityProcessor(SpanProcessor):
     """On span start, set `session.id`, `gen_ai.conversation.id`, `user.id` and `ctxflow.turn`
     from baggage. `ctxflow.turn` is an `int` in [0, 2**63-1]; string values longer than
     256 characters and invalid turns are skipped, with a warning logged once per key.
+    `ctxflow.conversation.title` is copied from the process-local context key that
+    `conversation(title=...)` sets (never from baggage); an invalid value is skipped the same way.
 
     Trust boundary: the values come from incoming baggage, so they are only as trustworthy
     as the caller that sent them.
@@ -61,7 +66,7 @@ class IdentityProcessor(SpanProcessor):
             if key in self._warned:
                 return
             self._warned.add(key)
-        _log.warning("Ignoring baggage %s=%.64r: %s", key, value, reason)
+        _log.warning("Ignoring %s=%.64r: %s", key, value, reason)
 
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
         attributes: dict[str, AttributeValue] = {}
@@ -81,4 +86,11 @@ class IdentityProcessor(SpanProcessor):
                 attributes[TURN] = turn
             else:
                 self._warn_once(TURN, raw_turn, "not an integer in [0, 2**63-1]")
+        raw_title = context.get_value(TITLE_CONTEXT_KEY, parent_context)
+        if raw_title is not None:
+            title = clean_title(raw_title)
+            if title is not None:
+                attributes[CONVERSATION_TITLE] = title
+            else:
+                self._warn_once(CONVERSATION_TITLE, raw_title, "not 1 to 256 characters of text")
         span.set_attributes(attributes)
