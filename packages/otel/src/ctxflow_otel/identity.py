@@ -10,7 +10,7 @@ from opentelemetry.context import Context
 from opentelemetry.sdk.trace import Span, SpanProcessor
 from opentelemetry.util.types import AttributeValue
 
-__all__ = ["IDENTITY_STRING_KEYS", "IdentityProcessor"]
+__all__ = ["IDENTITY_STRING_KEYS", "IdentityProcessor", "clean_title"]
 
 _log = logging.getLogger(__name__)
 
@@ -33,6 +33,14 @@ def _as_turn(value: object) -> int | None:
     else:
         return None
     return n if 0 <= n <= _INT64_MAX else None
+
+
+def clean_title(value: object) -> str | None:
+    """`value` trimmed, if it is a string of 1 to 256 characters once trimmed, else None."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    return text if text and len(text) <= MAX_VALUE_LENGTH else None
 
 
 class IdentityProcessor(SpanProcessor):

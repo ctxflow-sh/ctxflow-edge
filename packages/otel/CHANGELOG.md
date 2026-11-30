@@ -4,6 +4,10 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- Ingestion: optional document title. `ChunkSource` has a `title` field; `chunk_metadata` and `ingest_span` add `ctxflow.source_title` when it is valid (text of 1 to 256 characters once trimmed). The LlamaIndex, Unstructured and Docling extras read `ctxflow.source_title` from the metadata (chunk first, then document, as for `source_id`), hide it from embedding models and LLMs, and put it on the `ingest.chunk` and `ingest.upsert` spans. `docling.source_metadata(path, title=...)` adds it. An invalid value is ignored with one warning. The title is not part of any chunk id, hash or chunker version: a document without a title produces exactly the same metadata, spans, ids and embeddings as before.
+
 ## [0.2.3] - 2026-11-30
 
 ### Changed

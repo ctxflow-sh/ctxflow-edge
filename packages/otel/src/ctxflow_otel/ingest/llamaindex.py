@@ -25,9 +25,10 @@ wrapped, so an app that builds its own nodes and calls `vector_store.add(nodes)`
 `VectorStoreIndex.insert/insert_nodes`) reports its index writes too: one `ingest.upsert` span per
 source, with the chunk ids and text hashes of the nodes that carry an embedding and the C1 keys the
 nodes already hold (`ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version`,
-`id_mode`, `embed_model`; metadata of the chunk, else of its document). `source_id` falls back to
-`file_path` relative to `CTXFLOW_SOURCE_ROOT`, else the `ref_doc_id`; `source_version` to
-`source_version()` / `CTXFLOW_SOURCE_VERSION`. Without those, the span carries no version or hash
+`id_mode`, `embed_model`, `source_title`; metadata of the chunk, else of its document).
+`source_id` falls back to `file_path` relative to `CTXFLOW_SOURCE_ROOT`, else the `ref_doc_id`;
+`source_version` to `source_version()` /
+`CTXFLOW_SOURCE_VERSION`. Without those, the span carries no version or hash
 and the core completes them from the `ingest.chunk` span of the same chunk id. Nodes with no
 identity at all give a span with ids and hashes only. Rule against double reporting: inside
 `IngestionPipeline.run/arun` the run's own `ingest.upsert` is the report, so a write that finds it
@@ -67,7 +68,9 @@ metadata) is consulted when the chunk has no metadata of its own (`include_metad
 `source_version()` (context manager), else `CTXFLOW_SOURCE_VERSION`, else `h:<12 hex>` of the
 content hash (one-time warning; content-derived, not a corpus version, and it can differ between
 levels). `source_hash`: metadata, else the sha256 of the document text (level 0) or of the chunk
-texts (level 1).
+texts (level 1). `source_title` (optional): `ctxflow.source_title` metadata of the chunk, else of
+its document; text of 1 to 256 characters (an invalid value is ignored, with a warning). It is
+never part of an id, a hash or the chunker version.
 C1 keys are hidden from embedding models and LLMs through the chunk's own
 `excluded_embed_metadata_keys` / `excluded_llm_metadata_keys` (copies; the user's Document is
 never mutated).
@@ -119,6 +122,7 @@ from ctxflow_semconv import (
     INGEST_UPSERT_SPAN,
     SOURCE_HASH,
     SOURCE_ID,
+    SOURCE_TITLE,
     SOURCE_VERSION,
     IdMode,
 )
@@ -136,6 +140,7 @@ from opentelemetry.trace import Span
 from pydantic import BaseModel, PrivateAttr
 
 from ctxflow_otel.config import Config
+from ctxflow_otel.identity import clean_title
 from ctxflow_otel.ingest.common import (
     CHUNK_OWNED_KEYS,
     SOURCE_ROOT_ENV,
@@ -144,6 +149,7 @@ from ctxflow_otel.ingest.common import (
     chunk_metadata,
     chunk_text_hashes,
     current_source_version,
+    declared_title,
     ingest_span,
     ingest_tracer,
     is_random_id,
@@ -433,6 +439,7 @@ def stamp_chunks(
     metas: dict[str, Mapping[str, Any]] = {}
     source_ids: dict[str, str] = {}
     hashes: dict[str, str] = {}
+    titles: dict[str, str | None] = {}
     pages: dict[str, list[str]] = defaultdict(list)  # source_id -> page hashes, in order
     for ref, group in by_ref.items():
         parent = parents.get(ref)
@@ -453,6 +460,7 @@ def stamp_chunks(
         )
         text = parent.get_content() if parent else "\n".join(n.get_content() for n in group)
         source_ids[ref], hashes[ref] = sid, str(given or source_hash(text))
+        titles[ref] = declared_title(group[0].metadata.get(SOURCE_TITLE), dmeta.get(SOURCE_TITLE))
         pages[sid].append(hashes[ref])
     fallback = {sid: unversioned_label(h) for sid, h in pages.items()}
 
@@ -474,7 +482,7 @@ def stamp_chunks(
                 warn_unversioned(sid)
             ver = str(explicit or fallback[sid])
             chunker = _compose(known.get(CHUNKER_VERSION), own, chain, fresh)
-            source = ChunkSource(sid, ver, hashes[ref])
+            source = ChunkSource(sid, ver, hashes[ref], titles[ref])
             new: str | None = None
             if det:
                 i = position[id(node)]
@@ -823,14 +831,16 @@ def _meta_value(node: BaseNode, key: str) -> str | None:
     return nonempty(node.metadata.get(key)) or nonempty(_doc_meta(node, None).get(key))
 
 
-_WriteKey = tuple[str | None, str | None, str | None, str | None, str | None, str | None]
+_WriteKey = tuple[
+    str | None, str | None, str | None, str | None, str | None, str | None, str | None
+]
 
 
 def _write_key(node: BaseNode) -> _WriteKey:
     """What the node itself says about its identity: chunks with the same key share one span.
 
-    (source_id, version, hash, chunker_version, id_mode, embed_model); `None` where the node has
-    no value. The version is the node's own, else the ambient one (`source_version()` /
+    (source_id, version, hash, chunker_version, id_mode, embed_model, title); `None` where the
+    node has no value. The version is the node's own, else the ambient one (`source_version()` /
     `CTXFLOW_SOURCE_VERSION`). Nothing is computed from the batch: a version or a hash derived from
     the chunks of one call would differ between calls of the same source.
     """
@@ -842,12 +852,21 @@ def _write_key(node: BaseNode) -> _WriteKey:
         _meta_value(node, CHUNKER_VERSION),
         _meta_value(node, ID_MODE),
         _meta_value(node, EMBED_MODEL),
+        clean_title(_meta_value(node, SOURCE_TITLE)),
     )
 
 
 def _write_attributes(key: _WriteKey) -> dict[str, Any]:
     """The attributes the group has; a missing version or hash is left to the chunk span."""
-    names = (SOURCE_ID, SOURCE_VERSION, SOURCE_HASH, CHUNKER_VERSION, ID_MODE, EMBED_MODEL)
+    names = (
+        SOURCE_ID,
+        SOURCE_VERSION,
+        SOURCE_HASH,
+        CHUNKER_VERSION,
+        ID_MODE,
+        EMBED_MODEL,
+        SOURCE_TITLE,
+    )
     return {name: value for name, value in zip(names, key, strict=True) if value}
 
 

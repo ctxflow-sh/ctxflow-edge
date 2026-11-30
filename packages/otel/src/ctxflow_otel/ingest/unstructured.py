@@ -15,7 +15,8 @@ Chunk. `chunk_by_title`, `chunk_elements` and `unstructured.chunking.dispatch.ch
 `partition(chunking_strategy=...)` and the ingest pipeline call) -> `ingest.chunk`; one span per
 chunk call and source, however the chunker is reached. C1 goes into every chunk's `ElementMetadata`
 as namespaced ad-hoc keys (`ctxflow.source_id`, `ctxflow.source_version`, `ctxflow.source_hash`,
-`ctxflow.chunker_version`, `ctxflow.id_mode`). They survive `to_dict` / `elements_to_json` /
+`ctxflow.chunker_version`, `ctxflow.id_mode`, and `ctxflow.source_title` when an input element
+has one). They survive `to_dict` / `elements_to_json` /
 `elements_from_dicts` and the pipeline's ndjson files. They are NOT mapped to a destination
 column: see the README for flattened destinations.
 
@@ -24,7 +25,9 @@ element relative to `CTXFLOW_SOURCE_ROOT` (extension kept); else its bare `filen
 directory is lost: set `CTXFLOW_SOURCE_ROOT`); else `h:<12 hex>` of the texts. Never an absolute
 path. `source_version` (on the chunk only): `ctxflow.source_version` element metadata, else
 `source_version()` / `CTXFLOW_SOURCE_VERSION`, else the connector's `data_source.version`, else
-`h:<12 hex>` of the source hash. `source_hash`: the one the parse step recorded (original
+`h:<12 hex>` of the source hash. `source_title` (optional): the `ctxflow.source_title` of the
+first input element that has a valid one (1 to 256 characters of text); it is not part of any id
+or hash. `source_hash`: the one the parse step recorded (original
 bytes), else the sha256 of the element texts. A chunk call that receives elements of several
 sources is split per source (each chunked on its own, so no chunk mixes documents; this changes
 the output even with ids off).
@@ -68,6 +71,7 @@ from ctxflow_semconv import (
     INGEST_PARSE_SPAN,
     SOURCE_HASH,
     SOURCE_ID,
+    SOURCE_TITLE,
     SOURCE_VERSION,
     IdMode,
 )
@@ -80,6 +84,7 @@ from ctxflow_otel.ingest.common import (
     chunk_metadata,
     chunk_text_hashes,
     current_source_version,
+    declared_title,
     fallback_source_version,
     ingest_span,
     is_random_id,
@@ -406,7 +411,8 @@ def stamp_chunks(
         parsing.source_hash if parsing and parsing.source_hash else fallback_hash,
     )
     version = _version_for(inputs, source_id, document_hash)
-    source = ChunkSource(source_id, version, document_hash)
+    title = declared_title(*(getattr(e.metadata, SOURCE_TITLE, None) for e in inputs))
+    source = ChunkSource(source_id, version, document_hash, title)
     chunker_ver = chunker_version(kind, requested)
     mode = IdMode.DETERMINISTIC if deterministic else IdMode.DEFAULT
     meta = chunk_metadata(source, chunker_ver, id_mode=mode)
