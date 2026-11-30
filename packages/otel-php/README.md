@@ -10,7 +10,7 @@ Needs PHP 8.2+ and `ext-mbstring`. It needs `open-telemetry/sdk` and `exporter-o
 composer require ctxflow/otel
 ```
 
-In the monorepo, `ctxflow/semconv` (the generated `Ctxflow\Semconv\Semconv` constants, `packages/semconv/generated/php/Semconv.php`) comes from a Composer path repository (`../semconv`, see `composer.json`). When the package is split for Packagist, `ctxflow/semconv` is split with it and the `repositories` entry goes away.
+In the monorepo, `ctxflow/semconv` (the generated `Ctxflow\Semconv\Semconv` constants, `packages/semconv/generated/php/Semconv.php`) comes from a Composer path repository (`../semconv`, see `composer.json`). On Packagist each package comes from its read-only mirror (`tools/php_split.py`, job `packagist` of `release.yml`), without the `repositories` entry.
 
 ## Use
 
