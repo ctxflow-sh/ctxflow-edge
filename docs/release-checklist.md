@@ -1,6 +1,6 @@
 # Release checklist
 
-For the maintainer. Agents prepare a release on a branch; **you** merge and push the tag. `.github/workflows/release.yml` runs on the tag: it checks the versions, pushes the collector image to GHCR and publishes the packages to PyPI and npm with trusted publishing (no token). Example values are for `v0.2.0`; replace them for the next release. npm starts with `v0.2.2`: its steps use that version. The commands are POSIX shell: run them in `bash` (not fish).
+For the maintainer. Agents prepare a release on a branch; **you** merge and push the tag. `.github/workflows/release.yml` runs on the tag: it checks the versions, pushes the collector image to GHCR, publishes the packages to PyPI and npm with trusted publishing (no token) and pushes the PHP packages to their read-only mirrors, where Packagist reads them. Example values are for `v0.2.0`; replace them for the next release. npm starts with `v0.2.2`: its steps use that version. The commands are POSIX shell: run them in `bash` (not fish).
 
 What one release publishes:
 
@@ -10,8 +10,9 @@ What one release publishes:
 | `ctxflow-otel` 0.2.0 (wheel + sdist), requires `ctxflow-semconv>=0.2,<0.3` | PyPI | the workflow (`pypi-otel` job, environment `pypi-otel`), same artifact, after `pypi-semconv` |
 | `ghcr.io/ctxflow-sh/ctxflow-collector`, tags `0.2.0` and `0.2`, `linux/amd64` + `linux/arm64` | GHCR | the workflow (`images` job) |
 | `@ctxflow/semconv` and `@ctxflow/otel` (from `v0.2.2`), with provenance | npm | the workflow (`npm` job, environment `npm`), from the artifact `npm` (job `npm-pack`), after `images` |
+| `ctxflow/semconv`, `ctxflow/otel`, `ctxflow/otel-prism` (from `v0.2.2`) | Packagist | the workflow (`packagist` job, environment `packagist`) pushes one commit and the tag to each mirror (`ctxflow-sh/ctxflow-php-semconv`, `ctxflow-php-otel`, `ctxflow-php-otel-prism`), after `images`; Packagist reads the tag from its webhook |
 
-Job order: `verify` > `dist`, `npm-pack` and `images` (in parallel) > `pypi-semconv` > `pypi-otel`, and `npm` (in parallel with PyPI). The registries are last, so a failed image never leaves the packages released alone. There is no `latest` image tag and no GitHub Release.
+Job order: `verify` > `dist`, `npm-pack` and `images` (in parallel) > `pypi-semconv` > `pypi-otel`, `npm` and `packagist` (in parallel with PyPI). The registries are last, so a failed image never leaves the packages released alone. There is no `latest` image tag and no GitHub Release.
 
 ## 0. One-time setup (before the first release)
 
@@ -66,7 +67,38 @@ npm has no pending publisher: a trusted publisher can only be added to a package
 
 From the second release on, nothing: the trusted publishers are validated and do not expire.
 
-### 0.4 GitHub Actions and GHCR
+### 0.4 Packagist: the mirrors, their deploy keys and the environment `packagist`
+
+Packagist reads one package per repository, from the `composer.json` at its root. Each PHP package has a read-only mirror that only the `packagist` job writes to: one commit per release with the tree of `tools/php_split.py` (an allowlist of files, no monorepo history) and the tag. `python3 tools/php_split.py /tmp/split` shows what each mirror gets.
+
+1. **Create the three mirrors**, public and empty (no README, no license: the first release writes them):
+
+   ```sh
+   for m in semconv otel otel-prism; do
+     gh repo create ctxflow-sh/ctxflow-php-$m --public --disable-issues --disable-wiki \
+       --description "Read-only mirror of ctxflow-sh/ctxflow-edge for Packagist. Open issues and pull requests there." \
+       --homepage https://docs.ctxflow.sh
+   done
+   ```
+
+2. **One deploy key per mirror, with write access.** The private key goes to a secret of the environment `packagist`, and it never touches the disk for long:
+
+   ```sh
+   for m in semconv otel otel-prism; do
+     d=$(mktemp -d)
+     ssh-keygen -q -t ed25519 -N '' -C "ctxflow-edge release" -f "$d/key"
+     gh repo deploy-key add "$d/key.pub" -R ctxflow-sh/ctxflow-php-$m --allow-write -t "ctxflow-edge release"
+     secret=MIRROR_KEY_$(echo "$m" | tr 'a-z-' 'A-Z_')
+     gh secret set "$secret" -R ctxflow-sh/ctxflow-edge --env packagist < "$d/key"
+     rm -rf "$d"
+   done
+   ```
+
+   Create the environment `packagist` first, as in 0.2 (Tag rule `v*`, optional required reviewer); the secrets are `MIRROR_KEY_SEMCONV`, `MIRROR_KEY_OTEL` and `MIRROR_KEY_OTEL_PRISM`.
+3. **Packagist, after the first release** (the mirrors are empty before it, and Packagist refuses a repository without `composer.json`): log in to https://packagist.org with GitHub (account in the org `ctxflow-sh`), **Submit** each mirror URL (`https://github.com/ctxflow-sh/ctxflow-php-semconv`, then `-otel`, then `-otel-prism`). The vendor `ctxflow` is taken by the first submit. With the GitHub login, Packagist adds its webhook to each mirror: later tags update the packages without anything to do (check Profile > "Your packages": no "not auto-updated" warning).
+4. Pull requests cannot be disabled on GitHub: close any on a mirror with a pointer to `ctxflow-edge`.
+
+### 0.5 GitHub Actions and GHCR
 
 - [ ] Settings > Actions > General: actions are allowed, and "Workflow permissions" does not block the `GITHUB_TOKEN` (the jobs ask for `packages: write` and `id-token: write` themselves).
 - [ ] **GHCR visibility** is set after the first image push (section 4): a new package is private, and customers then need a login to pull.
@@ -88,6 +120,8 @@ Releases are tagged on **`main`**. Work lands on `integration/f1` through pull r
   grep -n '"version"' packages/semconv-js/package.json packages/otel-js/package.json      # 0.2.0, 0.2.0 (@ctxflow/otel must equal the tag)
   grep -n '"@ctxflow/semconv"' packages/otel-js/package.json                         # "0.2.0" (exact pin)
   grep -n 'SEMCONV_VERSION =' packages/semconv/generated/ts/semconv.ts              # 0.2.0
+  grep -n 'SEMCONV_VERSION =' packages/semconv/generated/php/Semconv.php             # 0.2.0
+  grep -n '"ctxflow/' packages/otel-php/composer.json packages/otel-prism/composer.json   # path versions "0.2.0" (Packagist takes the version from the tag)
   grep -n '^ARG VERSION' collector/Dockerfile                                       # 0.2.0 (default only; the workflow passes the tag)
   ```
 
@@ -102,7 +136,7 @@ Releases are tagged on **`main`**. Work lands on `integration/f1` through pull r
   git commit -am "CHANGELOGs: 0.2.0 released $DATE"
   ```
 
-  The sdists ship the CHANGELOG as it is in the tagged commit, so do this before the tag. `verify` checks the semconv, otel, collector, semconv-js and otel-js CHANGELOGs: none may have `YYYY-MM-DD`, and each package whose version equals the tag needs a section `## [<version>] - <date>`. It does not check the PHP one, so the last `grep` does.
+  The sdists ship the CHANGELOG as it is in the tagged commit, so do this before the tag. `verify` checks the semconv, otel, collector, semconv-js, otel-js, otel-php and otel-prism CHANGELOGs: none may have `YYYY-MM-DD`, and each package whose version equals the tag needs a section `## [<version>] - <date>` (the PHP packages are always released at the tag version).
 - [ ] Local gates on the commit you will tag (clean checkout):
 
   ```sh
@@ -114,7 +148,7 @@ Releases are tagged on **`main`**. Work lands on `integration/f1` through pull r
 
 - [ ] **Core and semconv.** Since ADR-015 the core ignores `ctxflow.*` keys it does not know (it counts them on Data received), so the SDK can be released before the core syncs the 0.2.0 semconv. This is **not blocking**; the sync is a post-release step (section 6).
 - [ ] **docs.ctxflow.sh resolves.** The PyPI pages link to `https://ctxflow.sh`, `https://docs.ctxflow.sh` and `https://docs.ctxflow.sh/reference/changelogs/`, and PyPI metadata cannot change after the upload: `curl -sI https://docs.ctxflow.sh/reference/changelogs/` answers 200.
-- [ ] Section 0 is done (two pending publishers, environments `pypi`, `pypi-otel` and `npm`; for npm: repository public, packages created, trusted publishers added less than 48 hours ago with `npm publish` allowed).
+- [ ] Section 0 is done (two pending publishers, environments `pypi`, `pypi-otel`, `npm` and `packagist`; for npm: repository public, packages created, trusted publishers added less than 48 hours ago with `npm publish` allowed; for Packagist: three mirrors with their deploy keys and secrets).
 
 ## 3. Tag
 
@@ -142,6 +176,7 @@ gh run watch <run-id> --exit-status
 - [ ] `Publish ctxflow-semconv to PyPI`: with a required reviewer, approve it ("Review deployments" > `pypi` > Approve). https://pypi.org/project/ctxflow-semconv/0.2.0/ exists.
 - [ ] `Publish ctxflow-otel to PyPI` (starts after the semconv job): approve it (`pypi-otel`). https://pypi.org/project/ctxflow-otel/0.2.0/ exists.
 - [ ] `Publish @ctxflow/semconv and @ctxflow/otel to npm`: approve it (`npm`). https://www.npmjs.com/package/@ctxflow/otel/v/0.2.2 exists and shows the provenance badge ("Built and signed on GitHub Actions").
+- [ ] `Push the PHP packages to their mirrors (Packagist)`: approve it (`packagist`). Each mirror has the tag `v0.2.2`. **First release only:** submit the three mirrors on Packagist now (section 0.4, step 3). https://packagist.org/packages/ctxflow/otel shows 0.2.2.
 
 ## 5. If a step fails
 
@@ -160,6 +195,8 @@ gh run watch <run-id> --exit-status
 | `npm`: `ENEEDAUTH` or `404 Not Found - PUT` | The trusted publisher of that package is missing, expired (a trusted publisher expires after 2 days without a publish, so after a late fix you need a new one), has other fields than section 0.3, or does not allow `npm publish` | Fix it on npmjs.com (a new one if it expired), then "Re-run failed jobs". That job published nothing for that package |
 | `verify`: "The repository is private" | npm provenance needs a public repository; `verify` stops before anything is published | Make it public (section 0.3), delete and push the tag again |
 | `npm`: `@ctxflow/semconv` published, `@ctxflow/otel` failed | Half of the npm release is out | Fix the cause, "Re-run failed jobs": the job skips the versions already on npm |
+| `packagist`: `secret MIRROR_KEY_... is missing` or `Permission denied (publickey)` | The secret is not in the environment `packagist`, or its deploy key is missing or read-only | Redo section 0.4, step 2 for that mirror, then "Re-run failed jobs": the mirrors that have the tag are skipped |
+| `packagist` green, Packagist shows no new version | The webhook of the mirror is missing | Packagist > the package > **Update**; then fix the webhook (section 0.4, step 3) |
 
 Fallback upload by hand, from the artifact the workflow built (needs a PyPI API token, scope "Entire account" for a project that does not exist yet; keep it only in your shell):
 

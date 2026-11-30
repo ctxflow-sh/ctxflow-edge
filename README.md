@@ -266,7 +266,7 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 | `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
 | `packages/otel-js/` | `@ctxflow/otel` | OpenTelemetry distribution for Node.js (`make test-js`, `make conformance-compare`; `examples/js`) |
 | `packages/semconv-js/` | `@ctxflow/semconv` | npm package built from the generated TS constants (`package.json`, `tsconfig`; no sources of its own) |
-| `packages/semconv/composer.json` | `ctxflow/semconv` | Composer package of the generated PHP constants (`generated/php/`; no sources of its own). The PHP SDK takes it through a path repository |
+| `packages/semconv/composer.json` | `ctxflow/semconv` | Composer package of the generated PHP constants (`generated/php/`; no sources of its own; `README.php.md` is its README on Packagist). The PHP SDK takes it through a path repository |
 | `packages/otel-php/` | `ctxflow/otel` | OpenTelemetry distribution for PHP (own Composer project; see its README). `make check-php` and `make test-php` cover it |
 
 The edge worker (`packages/worker/`, `ctxflow-edge-worker`) was removed before 0.2.0 (ADR-013); its code stays in the git history. `tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.

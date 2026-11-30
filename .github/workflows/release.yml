@@ -2,7 +2,8 @@ name: Release
 
 # Runs when the maintainer pushes a tag `vX.Y.Z` on main: checks the versions, pushes the collector
 # image to GHCR, then publishes the wheels and sdists to PyPI and the JS tarballs to npm with trusted
-# publishing (OIDC, no token; npm adds provenance, which needs the repository to be public).
+# publishing (OIDC, no token; npm adds provenance, which needs the repository to be public), and pushes
+# the PHP packages to their read-only mirrors, where Packagist reads them.
 # Setup on pypi.org and GitHub, and what to do when a job fails: docs/release-checklist.md.
 on:
   push:
@@ -63,15 +64,29 @@ jobs:
               dist = re.search(r"^  version:\s*(\S+)", f.read(), re.M)
           with open("packages/semconv/generated/ts/semconv.ts") as f:
               ts = re.search(r'^export const SEMCONV_VERSION = "([^"]+)";', f.read(), re.M)
+          with open("packages/semconv/generated/php/Semconv.php") as f:
+              php = re.search(r"^    public const SEMCONV_VERSION = '([^']+)';", f.read(), re.M)
+
+          def path_versions(path: str) -> dict[str, str]:
+              # The versions the path repositories of a PHP package give its monorepo siblings.
+              with open(path) as f:
+                  repos = json.load(f).get("repositories", [])
+              return {k: v for r in repos for k, v in r.get("options", {}).get("versions", {}).items()}
           otel_js = package_json("packages/otel-js/package.json")
           found = {
               "packages/semconv": project_version("packages/semconv/pyproject.toml"),
               "collector (dist.version)": dist[1] if dist else "missing",
               "SEMCONV_VERSION (generated/ts)": ts[1] if ts else "missing",
+              "SEMCONV_VERSION (generated/php)": php[1] if php else "missing",
               "packages/semconv-js": package_json("packages/semconv-js/package.json")["version"],
               # @ctxflow/otel pins @ctxflow/semconv exactly: the pin is the semconv of this release.
               "packages/otel-js (@ctxflow/semconv)": otel_js["dependencies"]["@ctxflow/semconv"],
           }
+          # The PHP packages have no version field: Packagist takes it from the tag of the mirror. The
+          # path repositories give the siblings the release version, so the monorepo installs resolve it.
+          for pkg in ("otel-php", "otel-prism"):
+              for name, v in path_versions(f"packages/{pkg}/composer.json").items():
+                  found[f"packages/{pkg} (path {name})"] = v
           # ctxflow-otel only needs the same MAJOR.MINOR: it can be ahead in the patch (0.2.1 with the 0.2.0 tag).
           # @ctxflow/otel must equal the tag: its exact @ctxflow/semconv pin moves with the release, so a lagging
           # version would be skipped by the npm job as "already published" with different content.
@@ -91,6 +106,9 @@ jobs:
               "collector/CHANGELOG.md": found["collector (dist.version)"],
               "packages/semconv-js/CHANGELOG.md": found["packages/semconv-js"],
               "packages/otel-js/CHANGELOG.md": found["packages/otel-js"],
+              # The PHP packages are released at the tag version.
+              "packages/otel-php/CHANGELOG.md": version,
+              "packages/otel-prism/CHANGELOG.md": version,
           }
           problems = []
           for path, ver in changelogs.items():
@@ -274,3 +292,55 @@ jobs:
             fi
             npm publish "$tgz" --provenance --access public
           done
+
+  # Packagist reads one package per repository, from the composer.json at its root, so each PHP package
+  # has a read-only mirror (ctxflow-sh/ctxflow-php-*). Each release is one commit with the tree of
+  # tools/php_split.py (no monorepo history) and the tag; Packagist picks the tag from its webhook.
+  # Each mirror has a deploy key with write access; its private key is a secret of the environment.
+  packagist:
+    name: Push the PHP packages to their mirrors (Packagist)
+    needs: [verify, images]
+    runs-on: ubuntu-latest
+    environment:
+      name: packagist
+      url: https://packagist.org/packages/ctxflow/otel
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the mirror trees
+        run: python3 tools/php_split.py "$RUNNER_TEMP/split" | tee "$RUNNER_TEMP/mirrors"
+      # In publish order (a package after its dependencies). A re-run skips the mirrors that have the tag.
+      - name: Commit, tag and push each mirror
+        env:
+          TAG: ${{ github.ref_name }}
+          KEY_SEMCONV: ${{ secrets.MIRROR_KEY_SEMCONV }}
+          KEY_OTEL: ${{ secrets.MIRROR_KEY_OTEL }}
+          KEY_OTEL_PRISM: ${{ secrets.MIRROR_KEY_OTEL_PRISM }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          while read -r mirror package; do
+            var="KEY_$(echo "${mirror#ctxflow-php-}" | tr 'a-z-' 'A-Z_')"
+            [ -n "${!var}" ] || { echo "::error::secret MIRROR_${var} is missing (environment packagist)"; exit 1; }
+            keyfile="$RUNNER_TEMP/$mirror.key"
+            printf '%s\n' "${!var}" > "$keyfile" && chmod 600 "$keyfile"
+            export GIT_SSH_COMMAND="ssh -i $keyfile -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+            url="git@github.com:ctxflow-sh/$mirror.git"
+            if git ls-remote --exit-code --tags "$url" "refs/tags/$TAG" >/dev/null; then
+              echo "$package: $mirror already has $TAG, skipped"
+              continue
+            fi
+            work="$RUNNER_TEMP/work-$mirror"
+            git init -q -b main "$work"
+            git -C "$work" remote add origin "$url"
+            # The first release starts the history of an empty mirror.
+            if git -C "$work" fetch -q --depth 1 origin main 2>/dev/null; then
+              git -C "$work" reset -q --soft FETCH_HEAD
+            fi
+            git -C "$work" rm -rq --cached --ignore-unmatch .
+            cp -a "$RUNNER_TEMP/split/$mirror/." "$work/"
+            git -C "$work" add -A
+            git -C "$work" commit -q --allow-empty -m "$package $TAG" -m "From ctxflow-sh/ctxflow-edge@$GITHUB_SHA."
+            git -C "$work" tag -a "$TAG" -m "$package $TAG"
+            git -C "$work" push -q origin main "refs/tags/$TAG"
+            echo "$package: pushed $TAG to $mirror"
+          done < "$RUNNER_TEMP/mirrors"
