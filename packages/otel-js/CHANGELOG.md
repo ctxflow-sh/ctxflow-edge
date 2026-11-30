@@ -4,6 +4,12 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-11-30
+
+### Changed
+
+- npm package page: `author` and more keywords. The README links the SDK specification on GitHub (the relative link did not work on npm).
+
 ## [0.2.2] - 2026-11-29
 
 ### Added

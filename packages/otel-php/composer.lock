@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "fbe4123bea79c5dab5517c9fc1906012",
+    "content-hash": "8b250ac8698005335b5c1fccedcb8095",
     "packages": [
         {
             "name": "brick/math",
@@ -145,11 +145,11 @@
         },
         {
             "name": "ctxflow/semconv",
-            "version": "0.2.2",
+            "version": "0.2.3",
             "dist": {
                 "type": "path",
                 "url": "../semconv",
-                "reference": "d06aaed25a02723757c9f3b8781d697d9c8b94a6"
+                "reference": "002bdaa87d9f293073c19946cf02f3c23bff5bca"
             },
             "require": {
                 "php": ">=8.2"
@@ -163,13 +163,26 @@
             "license": [
                 "Apache-2.0"
             ],
+            "authors": [
+                {
+                    "name": "ctxflow",
+                    "homepage": "https://ctxflow.sh"
+                }
+            ],
             "description": "ctxflow semantic conventions (C1-C7): attribute name constants, generated from the registry.",
             "homepage": "https://ctxflow.sh",
             "keywords": [
+                "ai-agents",
                 "ctxflow",
+                "llm-observability",
                 "opentelemetry",
                 "semantic-conventions"
             ],
+            "support": {
+                "issues": "https://github.com/ctxflow-sh/ctxflow-edge/issues",
+                "source": "https://github.com/ctxflow-sh/ctxflow-edge",
+                "docs": "https://docs.ctxflow.sh"
+            },
             "transport-options": {
                 "symlink": true,
                 "relative": true

@@ -4,6 +4,13 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-11-30
+
+### Changed
+
+- Package page on PyPI: a summary that says what the SDK is for, more keywords, and `Source` and `Issues` links to the repository.
+- README: links to "What is sent" in the docs instead of internal references.
+
 ## [0.2.2] - 2026-11-29
 
 ### Fixed

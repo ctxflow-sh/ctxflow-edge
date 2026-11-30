@@ -4,7 +4,9 @@
     "type": "library",
     "license": "Apache-2.0",
     "homepage": "https://ctxflow.sh",
-    "keywords": ["opentelemetry", "tracing", "llm", "ctxflow"],
+    "keywords": ["opentelemetry", "tracing", "llm", "llm-observability", "ai-agents", "rag", "php", "ctxflow"],
+    "authors": [{"name": "ctxflow", "homepage": "https://ctxflow.sh"}],
+    "support": {"issues": "https://github.com/ctxflow-sh/ctxflow-edge/issues", "source": "https://github.com/ctxflow-sh/ctxflow-edge", "docs": "https://docs.ctxflow.sh"},
     "require": {
         "php": ">=8.2",
         "ext-mbstring": "*",
@@ -32,7 +34,7 @@
         {
             "type": "path",
             "url": "../semconv",
-            "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.2.2"}}
+            "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.2.3"}}
         }
     ],
     "autoload": {

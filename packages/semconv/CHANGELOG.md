@@ -4,6 +4,12 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-11-30
+
+### Changed
+
+- Package pages: more keywords; `Source` and `Issues` links on PyPI; `authors` and `support` (issues, source, docs) in the Composer package `ctxflow/semconv`.
+
 ## [0.2.2] - 2026-11-29
 
 ### Deprecated

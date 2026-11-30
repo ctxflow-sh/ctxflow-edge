@@ -1,6 +1,6 @@
 # @ctxflow/otel
 
-ctxflow for Node.js and TypeScript: a thin OpenTelemetry distribution. It reads `CTXFLOW_*`, puts the conversation and the user on every span, declares itself in the resource and exports the spans to ctxflow over OTLP/HTTP protobuf. It does no hashing or masking: text and ids leave as the app wrote them, and the core computes the rest. The behaviour is the one of the [SDK specification](../../docs/sdk-spec.md), the same as the Python SDK `ctxflow-otel`.
+ctxflow for Node.js and TypeScript: a thin OpenTelemetry distribution. It reads `CTXFLOW_*`, puts the conversation and the user on every span, declares itself in the resource and exports the spans to ctxflow over OTLP/HTTP protobuf. It does no hashing or masking: text and ids leave as the app wrote them, and the core computes the rest. The behaviour is the one of the [SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md), the same as the Python SDK `ctxflow-otel`.
 
 Requires Node.js 22.15 or later (the OpenTelemetry JS 2.x packages need it) and `@opentelemetry/api` 1.10 (a peer dependency). Apache-2.0.
 
