@@ -4,6 +4,10 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added
+
+- README: how to set the optional `ctxflow.conversation.title` attribute on the span that starts a turn (the constant comes from `@ctxflow/semconv`).
+
 ## [0.2.3] - 2026-11-30
 
 ### Changed

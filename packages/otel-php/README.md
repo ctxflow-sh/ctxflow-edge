@@ -36,6 +36,15 @@ conversation(function () use ($tracer) {
 
 `conversation($block, $conversationId, $userId, $sessionId, $turn)` runs the block with the identity in the baggage, so every span started inside carries it, and restores the context on exit. `Conversation::start(...)` returns the scope to `detach()` yourself. Values must be non-empty, trimmed, at most 256 characters; `$turn` is an int (or a string of digits) from 0 to 2^63 - 1. A bad value throws `InvalidArgumentException`.
 
+Optional conversation title. `conversation()` has no title argument. To give a conversation a readable name, set the `ctxflow.conversation.title` attribute (`Semconv::CONVERSATION_TITLE`) on the span that starts the turn, with the OpenTelemetry API: text of 1 to 256 characters, trimmed. Do not put it in the baggage: the baggage is sent to other services.
+
+```php
+use Ctxflow\Semconv\Semconv;
+use OpenTelemetry\API\Trace\Span;
+
+Span::getCurrent()->setAttribute(Semconv::CONVERSATION_TITLE, 'Alta de empleado');
+```
+
 One request is one process: the spans are batched and sent when the process ends (shutdown function), also in php-fpm. Export errors are logged by the SDK and never thrown.
 
 ## Library instrumentation

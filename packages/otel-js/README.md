@@ -33,6 +33,15 @@ await sdk.shutdown(); // flush the batch before the process exits
 
 `conversation(id, options?, fn)` returns what `fn` returns. Values must be non-empty, without surrounding white space, at most 256 characters; `turn` is an integer in [0, 2^63 - 1] (a `number` up to 2^53 - 1, or a `bigint` or digit string beyond). A bad value throws a `TypeError` that names the argument. `init()` throws on `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`, and warns when `OTEL_PROPAGATORS` has no `baggage`. Export errors (core down, wrong key) are logged, never thrown into your code; `shutdown()` rejects when the last export fails.
 
+Optional conversation title. `conversation()` has no title option. To give a conversation a readable name, set the `ctxflow.conversation.title` attribute (`CONVERSATION_TITLE` in `@ctxflow/semconv`) on the span that starts the turn, with the OpenTelemetry API: text of 1 to 256 characters, trimmed. Do not put it in the baggage: the baggage is sent to other services.
+
+```ts
+import { trace } from "@opentelemetry/api";
+import { CONVERSATION_TITLE } from "@ctxflow/semconv";
+
+trace.getActiveSpan()?.setAttribute(CONVERSATION_TITLE, "Alta de empleado");
+```
+
 `init()` also throws `ProviderConflictError` when another tracer provider is already registered: an OpenTelemetry JS provider takes no processors after it is built, so call `init()` first, or add `new IdentityProcessor()` as the first span processor of your own provider. The zero-code entry (`--import`) never stops the app: on any error of `init()` (that conflict) it logs one warning and lets the app run without ctxflow, and it does nothing at all with `OTEL_SDK_DISABLED=true`. `init()` in code throws.
 
 Flush: `--import` flushes when the event loop drains and on `SIGTERM` or `SIGINT` (when the app has no handler of its own; the signal then takes its default effect). `process.exit()` and an uncaught crash lose the last batch: `await shutdown()` (exported) or `sdk.shutdown()` before calling it. Export errors are shown as warnings of the OpenTelemetry diagnostics logger (set `OTEL_LOG_LEVEL` or your own logger to change that). `OTEL_BSP_*` and `OTEL_TRACES_EXPORTER` (`none`, `console`) are honoured.
