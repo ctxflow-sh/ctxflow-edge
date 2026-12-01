@@ -505,6 +505,10 @@ DATA_READ_CASES: list[tuple[str, Json]] = [
         {"kind": "graphql", "source": "client.orders", "ids": ["a1"]},
     ),
     (
+        "a kind or a status that is a list or an object is left out, never an error",
+        {"kind": ["sql"], "source": "client.orders", "ids": ["a1"], "status": {"OK": 1}},
+    ),
+    (
         "status, row count and truncated",
         {
             "kind": "sql",

@@ -24,11 +24,10 @@ from ctxflow_semconv import (
 from opentelemetry import trace
 from opentelemetry.util.types import AttributeValue
 
+from ctxflow_otel.identity import _clean_title
 from ctxflow_otel.text import as_id
 
 __all__ = ["data_read", "declare_data_read"]
-
-_MAX_TITLE = 256
 
 
 def _ids(values: object) -> list[str]:
@@ -59,20 +58,19 @@ def data_read(  # noqa: PLR0913 - the signature of the C7 read: one argument per
     if not isinstance(source, str) or not source:
         return {}
     attrs: dict[str, AttributeValue] = {}
-    if kind in set(DataKind):
+    if isinstance(kind, str) and kind in set(DataKind):
         attrs[DATA_KIND] = str(kind)
     attrs[DATA_SOURCE] = source
     attrs[DATA_RECORD_IDS] = _ids(ids)
     if versions is not None:
         attrs[DATA_RECORD_VERSIONS] = _ids(versions)
-    if status in set(DataStatus):
+    if isinstance(status, str) and status in set(DataStatus):
         attrs[DATA_STATUS] = str(status)
     if isinstance(row_count, int) and not isinstance(row_count, bool) and row_count >= 0:
         attrs[DATA_ROW_COUNT] = row_count
     if isinstance(truncated, bool):
         attrs[DATA_TRUNCATED] = truncated
-    clean = title.strip() if isinstance(title, str) else ""
-    if clean and len(clean) <= _MAX_TITLE:
+    if (clean := _clean_title(title)) is not None:
         attrs[SOURCE_TITLE] = clean
     return attrs
 

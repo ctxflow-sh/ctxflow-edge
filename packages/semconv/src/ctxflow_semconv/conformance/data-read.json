@@ -415,6 +415,27 @@
       }
     },
     {
+      "name": "a kind or a status that is a list or an object is left out, never an error",
+      "args": {
+        "kind": [
+          "sql"
+        ],
+        "source": "client.orders",
+        "ids": [
+          "a1"
+        ],
+        "status": {
+          "OK": 1
+        }
+      },
+      "expected": {
+        "ctxflow.data.record_ids": [
+          "a1"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
       "name": "status, row count and truncated",
       "args": {
         "kind": "sql",
