@@ -36,6 +36,8 @@ final class IdentityProcessor implements SpanProcessorInterface
      * Process-local context key of the conversation title. It is NOT baggage: baggage travels to other
      * services, and a title may name a person.
      *
+     * @internal Used by `Conversation`; not part of the public API.
+     *
      * @return ContextKeyInterface<mixed>
      */
     public static function titleKey(): ContextKeyInterface
