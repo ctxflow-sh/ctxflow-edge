@@ -85,7 +85,9 @@ An app or an ETL that writes records declares which ones, by id and new version 
 from ctxflow_otel import data_write_span
 
 rows = db.upsert_customers(batch)
-with data_write_span("client.customers", [r["id"] for r in rows], [r["updated_at"] for r in rows]):
+ids = [r["id"] for r in rows]
+versions = [r["updated_at"].isoformat() for r in rows]
+with data_write_span("client.customers", ids, versions):
     pass  # the span marks the write; start it after the write, with the new versions
 ```
 

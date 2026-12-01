@@ -67,7 +67,7 @@ dataWriteSpan(
     static fn() => null, // the span marks the write; start it after the write, with the new versions
     'client.customers',
     array_column($rows, 'id'),
-    array_column($rows, 'updated_at'),
+    array_map(static fn(array $r): string => $r['updated_at']->format(DATE_ATOM), $rows),
 );
 ```
 

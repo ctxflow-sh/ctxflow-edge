@@ -67,7 +67,7 @@ const rows = await db.upsertCustomers(batch);
 dataWriteSpan(
   "client.customers",
   rows.map((r) => r.id),
-  rows.map((r) => r.updatedAt),
+  rows.map((r) => r.updatedAt.toISOString()),
   () => undefined, // the span marks the write; start it after the write, with the new versions
 );
 ```
