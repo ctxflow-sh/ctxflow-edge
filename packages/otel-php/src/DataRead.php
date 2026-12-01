@@ -64,8 +64,8 @@ final class DataRead
         if (is_bool($truncated)) {
             $attributes[Semconv::DATA_TRUNCATED] = $truncated;
         }
-        $clean = is_string($title) ? Text::trim($title) : '';
-        if ($clean !== '' && Text::length($clean) <= IdentityProcessor::MAX_LENGTH) {
+        $clean = IdentityProcessor::cleanTitle($title);
+        if ($clean !== null) {
             $attributes[Semconv::SOURCE_TITLE] = $clean;
         }
 

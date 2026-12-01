@@ -45,8 +45,12 @@ final class IdentityProcessor implements SpanProcessorInterface
         return self::$titleKey ??= Context::createKey(Semconv::CONVERSATION_TITLE);
     }
 
-    /** `$value` trimmed, if it is a string of 1 to 256 characters once trimmed, else null. */
-    private static function cleanTitle(mixed $value): ?string
+    /**
+     * `$value` trimmed, if it is a string of 1 to 256 characters once trimmed, else null.
+     *
+     * @internal
+     */
+    public static function cleanTitle(mixed $value): ?string
     {
         if (!is_string($value)) {
             return null;
