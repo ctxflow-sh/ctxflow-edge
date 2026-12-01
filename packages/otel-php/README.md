@@ -40,6 +40,21 @@ Optional title: `conversation($block, 'conv-42', title: 'Alta de empleado')` als
 
 One request is one process: the spans are batched and sent when the process ends (shutdown function), also in php-fpm. Export errors are logged by the SDK and never thrown.
 
+## Record reads
+
+A tool that returns records declares which ones, by id and version and never by content:
+
+```php
+use function Ctxflow\Otel\declareDataRead;
+
+// inside the tool span
+declareDataRead('sql', 'client.customers', [$row['id']], [$row['updated_at']]);
+```
+
+`DataRead::attributes($kind, $source, $ids, $versions, $status, $rowCount, $truncated, $title)` (also `dataRead(...)`) is the pure function that returns the `ctxflow.data.*` attributes; `DataRead::declare(...)` (also `declareDataRead(...)`) writes them on the current span. `$kind` is `'sql'` or `'api'`; `$source` is a table or an endpoint template (`GET /customers/{id}`); `$versions` has the same order as `$ids`. An aggregate has no primary key: pass `[]`. Invalid values are left out, never thrown (SDK specification, section 4.5).
+
+Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead.
+
 ## Library instrumentation
 
 `agentTurn(callable $block, string $agent)` (next to `conversation()`) runs a block as one agent turn: an `invoke_agent <agent>` span that the LLM spans nest under; an exception is recorded and rethrown unchanged.

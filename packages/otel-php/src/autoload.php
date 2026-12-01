@@ -34,6 +34,38 @@ function conversation(
 }
 
 /**
+ * The C7 attributes of a record read (see `DataRead::attributes()`), for a span you write yourself.
+ *
+ * @return array<non-empty-string, string|int|bool|list<string>>
+ */
+function dataRead(
+    mixed $kind,
+    mixed $source,
+    mixed $ids,
+    mixed $versions = null,
+    mixed $status = null,
+    mixed $rowCount = null,
+    mixed $truncated = null,
+    mixed $title = null,
+): array {
+    return DataRead::attributes($kind, $source, $ids, $versions, $status, $rowCount, $truncated, $title);
+}
+
+/** Write the C7 attributes of a record read on the current span: call it inside the tool (see `DataRead::declare()`). */
+function declareDataRead(
+    mixed $kind,
+    mixed $source,
+    mixed $ids,
+    mixed $versions = null,
+    mixed $status = null,
+    mixed $rowCount = null,
+    mixed $truncated = null,
+    mixed $title = null,
+): void {
+    DataRead::declare($kind, $source, $ids, $versions, $status, $rowCount, $truncated, $title);
+}
+
+/**
  * Run `$block` as one agent turn: an `invoke_agent <agent>` span (GenAI semconv) that is current while
  * the block runs, so the LLM calls inside nest under it. The core makes the turn of the conversation
  * from this span. An exception is recorded (ERROR status, `error.type`) and rethrown unchanged.

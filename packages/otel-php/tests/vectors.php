@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Tier 1: runs the language-neutral vectors `config.json` and `identity.json` against the SDK.
+ * Tier 1: runs the language-neutral vectors `config.json`, `identity.json` and `data-read.json` against the SDK.
  * Usage: `php tests/vectors.php`. Exits with 1 and lists the failed cases when any case fails.
  */
 
@@ -11,6 +11,7 @@ namespace Ctxflow\Otel\Tests;
 
 use Ctxflow\Otel\Config;
 use Ctxflow\Otel\Conversation;
+use Ctxflow\Otel\DataRead;
 use Ctxflow\Otel\IdentityProcessor;
 use InvalidArgumentException;
 use OpenTelemetry\API\Baggage\Baggage;
@@ -163,6 +164,45 @@ foreach (obj($identity['conversation']) as $case) {
         $expected['error'] = camel(str($expected['error']));
     }
     $check('conversation: ' . str($case['name']), $expected, $actual);
+}
+foreach (obj(vectors('data-read')['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $args = obj($case['args']);
+    $actual = DataRead::attributes(
+        $args['kind'] ?? null,
+        $args['source'] ?? null,
+        $args['ids'] ?? null,
+        $args['versions'] ?? null,
+        $args['status'] ?? null,
+        $args['row_count'] ?? null,
+        $args['truncated'] ?? null,
+        $args['title'] ?? null,
+    );
+    ksort($actual);
+    $name = 'data_read: ' . str($case['name']);
+    $check($name, $case['expected'], $actual);
+    // The wrapper writes the same attributes on the current span.
+    $exporter = new InMemoryExporter();
+    $provider = new TracerProvider([new SimpleSpanProcessor($exporter)]);
+    $span = $provider->getTracer('vectors')->spanBuilder('tool')->startSpan();
+    $scope = $span->activate();
+    DataRead::declare(
+        $args['kind'] ?? null,
+        $args['source'] ?? null,
+        $args['ids'] ?? null,
+        $args['versions'] ?? null,
+        $args['status'] ?? null,
+        $args['row_count'] ?? null,
+        $args['truncated'] ?? null,
+        $args['title'] ?? null,
+    );
+    $scope->detach();
+    $span->end();
+    $written = $exporter->getSpans()[0] ?? null;
+    $attributes = $written instanceof SpanDataInterface ? $written->getAttributes()->toArray() : ['no span' => true];
+    ksort($attributes);
+    $check("$name (on the span)", $case['expected'], $attributes);
 }
 $check('baggage is restored after the scope', 0, iterator_count(Baggage::getCurrent()->getAll()));
 
