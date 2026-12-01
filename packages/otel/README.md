@@ -53,7 +53,7 @@ ctxflow_otel.attach(provider)
 
 Identity: `with ctxflow_otel.conversation("conv-42", user_id="u1", turn=3): ...` puts it on every span started inside.
 
-Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `ctxflow.conversation.title` on every span inside (1 to 256 characters, trimmed; a bad value raises `ValueError`). The title is not baggage: it stays in the process and is not sent to other services. A nested block inherits it unless it sets its own.
+Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `ctxflow.conversation.title` on every span inside (1 to 256 characters, trimmed; a bad value raises `ValueError`). The title is not baggage: it stays in the process and is not sent to other services. A nested block with the same conversation id inherits it; one with another id starts without a title; an inner `title` always wins.
 
 `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ctxflow keeps no custody of the text). Hashes in the ingestion sections below are plain sha256.
 

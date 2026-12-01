@@ -39,7 +39,8 @@ class conversation:  # noqa: N801
     `title` is an optional readable title of the conversation. It is set as
     `ctxflow.conversation.title` on every span started inside, and it is never put in the baggage:
     it lives in a process-local context key, so it does not leave the process (no HTTP header, no
-    MCP metadata). Nested blocks inherit it; an inner `title` wins.
+    MCP metadata). A nested block with the same conversation id inherits it; one with a different id
+    starts without a title; an inner `title` always wins.
     """
 
     def __init__(
@@ -65,10 +66,14 @@ class conversation:  # noqa: N801
 
     def __enter__(self) -> Self:
         ctx = context.get_current()
+        previous_id = baggage.get_baggage(GEN_AI_CONVERSATION_ID, ctx)
         for key, value in self._values.items():
             ctx = baggage.set_baggage(key, value, ctx)
         if self._title is not None:
             ctx = context.set_value(_TITLE_CONTEXT_KEY, self._title, ctx)
+        elif previous_id != self._values[GEN_AI_CONVERSATION_ID]:
+            # A different conversation does not inherit the title of the outer one.
+            ctx = context.set_value(_TITLE_CONTEXT_KEY, None, ctx)
         _tokens.set((*_tokens.get(()), context.attach(ctx)))
         return self
 
