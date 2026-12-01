@@ -352,7 +352,7 @@
       }
     },
     {
-      "name": "title (Python only; JS and PHP ignore it): the baggage never holds a title",
+      "name": "title: the baggage never holds a title",
       "args": {
         "conversation_id": "c1",
         "title": "Alta de empleado"

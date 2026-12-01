@@ -92,8 +92,14 @@ for (const vector of readVectors("identity").cases) {
 
 for (const vector of readVectors("identity").conversation) {
   test(`conversation: ${vector.name}`, () => {
-    const { conversation_id: id, user_id: userId, session_id: sessionId, turn } = vector.args;
-    const build = () => conversationContext(id, { userId, sessionId, turn }, ROOT_CONTEXT);
+    const {
+      conversation_id: id,
+      user_id: userId,
+      session_id: sessionId,
+      turn,
+      title,
+    } = vector.args;
+    const build = () => conversationContext(id, { userId, sessionId, turn, title }, ROOT_CONTEXT);
     if (vector.expected.error !== undefined) {
       assert.throws(
         build,
