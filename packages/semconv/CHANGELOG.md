@@ -4,8 +4,13 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Deprecated
+
+- C7 keys that no SDK emits and the core does not read, kept in the registry and the generated files; their briefs start with "Deprecated": `ctxflow.data.record_tags`, `ctxflow.data.result_hash` and `ctxflow.data.query_hash` (records are declared by id and version, not by value), `ctxflow.usage.stale_records` and `ctxflow.usage.unknown_records` (record currency comes from versions), and the `DataOmissionKind.STALE_DATA` member (replaced by the `stale_context` omission).
+
 ### Added
 
+- Conformance vector `data-read.json`: the C7 attributes of `data_read()` for each case of arguments, run by the Python, JS and PHP SDKs.
 - `ctxflow.source_title` (`SOURCE_TITLE`, C1): readable title of the document in its source system. Optional text, at most 256 characters.
 - `ctxflow.conversation.title` (`CONVERSATION_TITLE`, C3): readable title of the conversation, set by the application. Optional text, at most 256 characters. Do not send it in baggage.
 - Registry mark `gated` for keys that are not content but that the consumer decides whether to keep (both new keys use it). Generated as `GATED_KEYS` and `is_gated_key(key)` (Python), `GATED_KEYS` and `isGatedKey(key)` (TS), `GATED_KEYS` and `Semconv::isGatedKey($key)` (PHP), `gatedKeys` in `schema/content-keys.json` and `x-ctxflow-gated` in the attribute JSON Schema.

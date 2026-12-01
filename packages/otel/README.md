@@ -57,6 +57,26 @@ Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `c
 
 `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ctxflow keeps no custody of the text). Hashes in the ingestion sections below are plain sha256.
 
+## Record reads
+
+A tool that returns records (rows of a table, resources of an API) declares which ones, by id and version and never by content:
+
+```python
+from ctxflow_otel import declare_data_read
+
+
+def get_customer(customer_id: str) -> dict:
+    row = db.fetch_customer(customer_id)
+    declare_data_read(
+        "sql", "client.customers", [row["id"]], [row["updated_at"]]
+    )  # inside the tool span
+    return row
+```
+
+`data_read(kind, source, ids, versions=None, *, status=None, row_count=None, truncated=None, title=None)` is the pure function that returns the `ctxflow.data.*` attributes (use it to write them on a span you own); `declare_data_read` writes them on the current span. `kind` is `"sql"` or `"api"`; `source` is a table or an endpoint template (`GET /customers/{id}`); `versions` has the same order as `ids`. An aggregate has no primary key: pass `[]`. Invalid values are left out, never raised (rules in the SDK specification, section 4.5).
+
+Ids leave as you declare them, as chunk ids do. If a key is personal data (an email, a national id), pass a surrogate id instead.
+
 ## LlamaIndex agent, LLM and tool spans
 
 `pip install "ctxflow-otel[llamaindex]"` also installs `openinference-instrumentation-llama-index`. `ctxflow-instrument` activates it when `llama-index-core` is installed, so a `FunctionAgent` (or any LlamaIndex app) exports its agent/workflow, LLM, tool and retriever spans with no manual code. ctxflow activates it itself, with `skip_dep_check`: the stock OpenInference entry point is skipped by OpenTelemetry in a normal app (it declares `llama-index-multi-modal-llms-openai` as a dependency), and ctxflow does not load it.

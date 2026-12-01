@@ -1,4 +1,4 @@
-"""SDK conformance vectors (ctxflow-semconv): config from the environment and identity from baggage.
+"""SDK conformance vectors (ctxflow-semconv): config, identity from baggage and record reads.
 
 Tier 1: the vectors are language-neutral and generated from this SDK (`make gen`); the other SDKs
 read the same files. Identity cases run through the real `IdentityProcessor` on a real span.
@@ -9,7 +9,7 @@ import logging
 from typing import Any
 
 import pytest
-from ctxflow_otel import Config, IdentityProcessor, conversation
+from ctxflow_otel import Config, IdentityProcessor, conversation, data_read, declare_data_read
 from ctxflow_otel.distro import _ENV_DEFAULTS
 from ctxflow_semconv import conformance_vectors
 from opentelemetry import baggage, context
@@ -26,6 +26,7 @@ def _load(name: str) -> dict[str, Any]:
 
 CONFIG = _load("config.json")
 IDENTITY = _load("identity.json")
+DATA_READ = _load("data-read.json")
 
 
 @pytest.mark.parametrize("case", CONFIG["cases"], ids=lambda c: c["name"])
@@ -77,3 +78,15 @@ def test_conversation_baggage(case: Case) -> None:
         return
     with conversation(**case["args"]):
         assert {k: str(v) for k, v in baggage.get_all().items()} == expected["baggage"]
+
+
+@pytest.mark.parametrize("case", DATA_READ["cases"], ids=lambda c: c["name"])
+def test_data_read(case: Case) -> None:
+    """`data_read` gives the vector's attributes; the wrapper writes the same ones on the span."""
+    assert data_read(**case["args"]) == case["expected"]
+    provider = TracerProvider()
+    with provider.get_tracer("conformance").start_as_current_span("tool") as span:
+        declare_data_read(**case["args"])
+    assert dict(getattr(span, "attributes", None) or {}) == {
+        k: tuple(v) if isinstance(v, list) else v for k, v in case["expected"].items()
+    }

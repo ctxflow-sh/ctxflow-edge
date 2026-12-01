@@ -17,6 +17,7 @@ Files:
 - `config.json`: environment (`CTXFLOW_*`) -> the config, or the variable that is invalid.
 - `identity.json`: baggage -> span attributes (and the keys that warn); `conversation()` arguments
   -> baggage, or the argument that is invalid.
+- `data-read.json`: `data_read()` arguments -> the C7 attributes of a record read.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from typing import Any
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.conversation import conversation
+from ctxflow_otel.data_read import data_read
 from ctxflow_otel.distro import _ENV_DEFAULTS
 from ctxflow_otel.identity import MAX_VALUE_LENGTH, IdentityProcessor
 from ctxflow_otel.ingest.common import chunk_id
@@ -410,9 +412,222 @@ def identity_vectors() -> Json:
     }
 
 
+# --- data-read.json ---------------------------------------------------------------------------
+
+# Arguments of `data_read(...)`; an absent key is not passed. Booleans, floats and containers are
+# never ids. No float with an integral value (`1.0`): JavaScript reads it as the integer 1.
+DATA_READ_CASES: list[tuple[str, Json]] = [
+    (
+        "one api record with its version",
+        {"kind": "api", "source": "GET /customers/{id}", "ids": ["1003"], "versions": ["7"]},
+    ),
+    (
+        "three sql records, one version each",
+        {
+            "kind": "sql",
+            "source": "client.orders",
+            "ids": ["a1", "b2", "c3"],
+            "versions": ["2026-11-30T10:00:00Z", "5", '"etag-9"'],
+        },
+    ),
+    (
+        "no versions: the key is left out",
+        {"kind": "sql", "source": "client.orders", "ids": ["a1", "b2"]},
+    ),
+    (
+        "null versions: the key is left out",
+        {"kind": "sql", "source": "client.orders", "ids": ["a1"], "versions": None},
+    ),
+    (
+        "an aggregate has no primary key: empty ids, no id is invented",
+        {"kind": "sql", "source": "client.orders", "ids": [], "versions": []},
+    ),
+    (
+        "integer ids and versions are their decimal digits",
+        {"kind": "sql", "source": "client.orders", "ids": [1003, 0, -4], "versions": [7, 0, 2]},
+    ),
+    (
+        "an integer beyond 2**53 keeps its digits",
+        {"kind": "sql", "source": "client.orders", "ids": [SAFE_INT_MAX + 2]},
+    ),
+    (
+        "ids are kept as they are: no trim, no case change",
+        {"kind": "api", "source": "GET /customers/{id}", "ids": [" A-1 ", "a-1"]},
+    ),
+    (
+        "unicode ids",
+        {"kind": "api", "source": "GET /customers/{id}", "ids": ["cliente-ñ-你好"]},
+    ),
+    (
+        "an entry that is not an id is empty and keeps its position",
+        {
+            "kind": "sql",
+            "source": "client.orders",
+            "ids": ["a1", True, 1.5, None, ["x"], {"id": "y"}, "", "b2"],
+            "versions": ["1", "2", "3", "4", "5", "6", "7", "8"],
+        },
+    ),
+    (
+        "a duplicate id is kept: the core keeps the first position",
+        {"kind": "sql", "source": "client.orders", "ids": ["a1", "a1"], "versions": ["1", "2"]},
+    ),
+    (
+        "versions of another length are passed as they are, never padded",
+        {"kind": "sql", "source": "client.orders", "ids": ["a1", "b2", "c3"], "versions": ["1"]},
+    ),
+    (
+        "an empty or invalid version keeps its position",
+        {
+            "kind": "sql",
+            "source": "client.orders",
+            "ids": ["a1", "b2", "c3"],
+            "versions": ["", None, 9],
+        },
+    ),
+    (
+        "ids that are not a list are no ids",
+        {"kind": "sql", "source": "client.orders", "ids": "a1", "versions": ["1"]},
+    ),
+    (
+        "a source that is empty gives no attributes",
+        {"kind": "sql", "source": "", "ids": ["a1"], "versions": ["1"]},
+    ),
+    (
+        "a source that is not text gives no attributes",
+        {"kind": "sql", "source": 7, "ids": ["a1"]},
+    ),
+    (
+        "a source with a slash is kept whole",
+        {"kind": "api", "source": "GET /customers/{id}/orders", "ids": ["1"]},
+    ),
+    (
+        "an unknown kind is left out",
+        {"kind": "graphql", "source": "client.orders", "ids": ["a1"]},
+    ),
+    (
+        "status, row count and truncated",
+        {
+            "kind": "sql",
+            "source": "client.orders",
+            "ids": ["a1"],
+            "versions": ["1"],
+            "status": "OK",
+            "row_count": 1,
+            "truncated": False,
+        },
+    ),
+    (
+        "an empty read",
+        {
+            "kind": "api",
+            "source": "GET /customers/{id}",
+            "ids": [],
+            "status": "EMPTY",
+            "row_count": 0,
+        },
+    ),
+    (
+        "a truncated read",
+        {
+            "kind": "sql",
+            "source": "client.orders",
+            "ids": ["a1", "b2"],
+            "status": "OK",
+            "row_count": 2,
+            "truncated": True,
+        },
+    ),
+    (
+        "invalid status, row count and truncated are left out",
+        {
+            "kind": "sql",
+            "source": "client.orders",
+            "ids": ["a1"],
+            "status": "ok",
+            "row_count": -1,
+            "truncated": "yes",
+        },
+    ),
+    (
+        "a boolean is no row count",
+        {"kind": "sql", "source": "client.orders", "ids": ["a1"], "row_count": True},
+    ),
+    (
+        "a decimal is no row count",
+        {"kind": "sql", "source": "client.orders", "ids": ["a1"], "row_count": 1.5},
+    ),
+    (
+        "title is trimmed",
+        {
+            "kind": "api",
+            "source": "GET /customers/{id}",
+            "ids": ["1003"],
+            "title": "  Customer 1003 ",
+        },
+    ),
+    (
+        "a title of 256 characters is kept",
+        {"kind": "api", "source": "GET /customers/{id}", "ids": ["1"], "title": "t" * _MAX},
+    ),
+    (
+        "a title of 257 characters is left out",
+        {"kind": "api", "source": "GET /customers/{id}", "ids": ["1"], "title": "t" * (_MAX + 1)},
+    ),
+    (
+        "256 astral characters are kept",
+        {"kind": "api", "source": "GET /customers/{id}", "ids": ["1"], "title": _ASTRAL * _MAX},
+    ),
+    (
+        "257 astral characters are left out",
+        {
+            "kind": "api",
+            "source": "GET /customers/{id}",
+            "ids": ["1"],
+            "title": _ASTRAL * (_MAX + 1),
+        },
+    ),
+    (
+        "an empty title is left out",
+        {"kind": "api", "source": "GET /customers/{id}", "ids": ["1"], "title": "   "},
+    ),
+]
+
+
+def data_read_vectors() -> Json:
+    """The C7 attributes of every `data_read()` case."""
+    return {
+        "notes": [
+            "`args`: the arguments of `data_read(kind, source, ids, versions, status, row_count, "
+            "truncated, title)`; an absent key is not passed. `expected`: the attributes it "
+            "returns (an empty object if `source` is empty or not text).",
+            "An id or a version is as the app gave it (no trim, no hash): a non-empty string as it "
+            "is, an integer as its decimal digits. Any other entry (a boolean, a decimal, null, a "
+            'list, an object) is `""` and keeps its position: the core skips it and the other '
+            "ranks do not move. `ids` that is not a list is `[]`.",
+            "Versions are not padded, trimmed or cut to the length of the ids: the core ignores "
+            "all versions if the lengths differ. No `versions` argument (or null) leaves the key "
+            "out.",
+            "`kind` and `status` outside the enums, a `row_count` that is not an integer >= 0 "
+            "(a boolean is not one) and a `truncated` that is not a boolean are left out. A title "
+            "is trimmed and must have 1 to 256 characters (code points).",
+            "Integers beyond 2**53 in `args` must be decoded without loss (JavaScript: a `BigInt` "
+            "reviver; PHP: `JSON_BIGINT_AS_STRING`, the digits are the same).",
+        ],
+        "cases": [
+            {
+                "name": name,
+                "args": args,
+                "expected": dict(sorted(data_read(**args).items())),
+            }
+            for name, args in DATA_READ_CASES
+        ],
+    }
+
+
 FILES: dict[str, Any] = {
     "chunk-id.json": chunk_id_vectors,
     "config.json": config_vectors,
+    "data-read.json": data_read_vectors,
     "identity.json": identity_vectors,
     "source-hash.json": source_vectors,
     "text-hash.json": text_vectors,
