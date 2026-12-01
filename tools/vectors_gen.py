@@ -416,6 +416,10 @@ def identity_vectors() -> Json:
 
 # --- data-read.json ---------------------------------------------------------------------------
 
+# Ids that are not all ids (a boolean, a decimal, null, a list, an object, empty), and versions.
+MIXED_IDS: list[Any] = ["a1", True, 1.5, None, ["x"], {"id": "y"}, "", "b2"]
+MIXED_VERSIONS: list[Any] = ["1", "2", "3", "4", "5", "6", "7", "8"]
+
 # Arguments of `data_read(...)`; an absent key is not passed. Booleans, floats and containers are
 # never ids. No float with an integral value (`1.0`): JavaScript reads it as the integer 1.
 DATA_READ_CASES: list[tuple[str, Json]] = [
@@ -465,8 +469,8 @@ DATA_READ_CASES: list[tuple[str, Json]] = [
         {
             "kind": "sql",
             "source": "client.orders",
-            "ids": ["a1", True, 1.5, None, ["x"], {"id": "y"}, "", "b2"],
-            "versions": ["1", "2", "3", "4", "5", "6", "7", "8"],
+            "ids": MIXED_IDS,
+            "versions": MIXED_VERSIONS,
         },
     ),
     (
@@ -663,8 +667,8 @@ DATA_WRITE_CASES: list[tuple[str, Json]] = [
         "an entry that is not an id is empty and keeps its position",
         {
             "source": "client.orders",
-            "ids": ["a1", True, 1.5, None, ["x"], {"id": "y"}, "", "b2"],
-            "versions": ["1", "2", "3", "4", "5", "6", "7", "8"],
+            "ids": MIXED_IDS,
+            "versions": MIXED_VERSIONS,
         },
     ),
     (
