@@ -315,13 +315,13 @@ final class Semconv
     /** Row version or ETag of each record, same order as the ids. */
     public const DATA_RECORD_VERSIONS = 'ctxflow.data.record_versions';
 
-    /** JSON object {id -> tags of its values, as the app sets them}. */
+    /** Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. JSON object {id -> tags of its values, as the app sets them}. */
     public const DATA_RECORD_TAGS = 'ctxflow.data.record_tags';
 
-    /** sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`. */
+    /** Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`. */
     public const DATA_RESULT_HASH = 'ctxflow.data.result_hash';
 
-    /** Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same rule as ctxflow.data.result_hash. */
+    /** Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same rule as ctxflow.data.result_hash. */
     public const DATA_QUERY_HASH = 'ctxflow.data.query_hash';
 
     /** Rows or resources returned. */
@@ -339,10 +339,10 @@ final class Semconv
     /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids with a score at or above the threshold. */
     public const USAGE_USED_RECORD_IDS = 'ctxflow.usage.used_record_ids';
 
-    /** Records that changed before the turn ended, as <read span id>:<record id>. */
+    /** Deprecated (record currency comes from versions, not from this key): no SDK emits it and the core does not read it. Records that changed before the turn ended, as <read span id>:<record id>. */
     public const USAGE_STALE_RECORDS = 'ctxflow.usage.stale_records';
 
-    /** Records whose currency could not be determined. */
+    /** Deprecated (record currency comes from versions, not from this key): no SDK emits it and the core does not read it. Records whose currency could not be determined. */
     public const USAGE_UNKNOWN_RECORDS = 'ctxflow.usage.unknown_records';
 
     /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Usage method for records. */
@@ -378,7 +378,7 @@ final class Semconv
     /** DataOmissionKind: The role cannot read what the agent asked for. */
     public const DATA_OMISSION_KIND_PERMISSION_DENIED = 'permission_denied';
 
-    /** DataOmissionKind: A record read changed before the turn ended. */
+    /** DataOmissionKind: Deprecated (replaced by the `stale_context` omission): no SDK emits it and the core does not read it. A record read changed before the turn ended. */
     public const DATA_OMISSION_KIND_STALE_DATA = 'stale_data';
 
     /** DataOmissionKind: The read failed for another reason. */

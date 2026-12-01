@@ -21,15 +21,15 @@ attributes:
   - name: DATA_RECORD_TAGS
     key: ctxflow.data.record_tags
     type: string
-    brief: JSON object {id -> tags of its values, as the app sets them}.
+    brief: "Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. JSON object {id -> tags of its values, as the app sets them}."
   - name: DATA_RESULT_HASH
     key: ctxflow.data.result_hash
     type: string
-    brief: "sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`."
+    brief: "Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`."
   - name: DATA_QUERY_HASH
     key: ctxflow.data.query_hash
     type: string
-    brief: "Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same rule as ctxflow.data.result_hash."
+    brief: "Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same rule as ctxflow.data.result_hash."
   - name: DATA_ROW_COUNT
     key: ctxflow.data.row_count
     type: int
@@ -54,11 +54,11 @@ attributes:
   - name: USAGE_STALE_RECORDS
     key: ctxflow.usage.stale_records
     type: string[]
-    brief: Records that changed before the turn ended, as <read span id>:<record id>.
+    brief: "Deprecated (record currency comes from versions, not from this key): no SDK emits it and the core does not read it. Records that changed before the turn ended, as <read span id>:<record id>."
   - name: USAGE_UNKNOWN_RECORDS
     key: ctxflow.usage.unknown_records
     type: string[]
-    brief: Records whose currency could not be determined.
+    brief: "Deprecated (record currency comes from versions, not from this key): no SDK emits it and the core does not read it. Records whose currency could not be determined."
 values:
   - name: USAGE_METHOD_VALUE_MATCH
     value: value-match-v1
@@ -105,7 +105,7 @@ enums:
         brief: The role cannot read what the agent asked for.
       - name: STALE_DATA
         value: stale_data
-        brief: A record read changed before the turn ended.
+        brief: "Deprecated (replaced by the `stale_context` omission): no SDK emits it and the core does not read it. A record read changed before the turn ended."
       - name: TOOL_FAILED
         value: tool_failed
         brief: The read failed for another reason.

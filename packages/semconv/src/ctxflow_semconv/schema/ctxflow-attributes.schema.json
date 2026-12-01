@@ -324,15 +324,15 @@
       }
     },
     "ctxflow.data.record_tags": {
-      "description": "JSON object {id -> tags of its values, as the app sets them}.",
+      "description": "Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. JSON object {id -> tags of its values, as the app sets them}.",
       "type": "string"
     },
     "ctxflow.data.result_hash": {
-      "description": "sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`.",
+      "description": "Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`.",
       "type": "string"
     },
     "ctxflow.data.query_hash": {
-      "description": "Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same rule as ctxflow.data.result_hash.",
+      "description": "Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same rule as ctxflow.data.result_hash.",
       "type": "string"
     },
     "ctxflow.data.row_count": {
@@ -368,14 +368,14 @@
       }
     },
     "ctxflow.usage.stale_records": {
-      "description": "Records that changed before the turn ended, as <read span id>:<record id>.",
+      "description": "Deprecated (record currency comes from versions, not from this key): no SDK emits it and the core does not read it. Records that changed before the turn ended, as <read span id>:<record id>.",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
     "ctxflow.usage.unknown_records": {
-      "description": "Records whose currency could not be determined.",
+      "description": "Deprecated (record currency comes from versions, not from this key): no SDK emits it and the core does not read it. Records whose currency could not be determined.",
       "type": "array",
       "items": {
         "type": "string"
