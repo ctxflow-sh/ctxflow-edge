@@ -22,7 +22,7 @@ export interface DataReadOptions {
   title?: string;
 }
 
-type IdLike = string | number | bigint;
+export type IdLike = string | number | bigint;
 
 const KINDS: readonly unknown[] = Object.values(DataKind);
 const STATUSES: readonly unknown[] = Object.values(DataStatus);
@@ -35,7 +35,8 @@ function asId(value: unknown): string {
   return "";
 }
 
-function asIds(values: unknown): string[] {
+/** A list of ids or versions with the positions kept (shared with `dataWrite`). */
+export function asIds(values: unknown): string[] {
   return Array.isArray(values) ? values.map(asId) : [];
 }
 

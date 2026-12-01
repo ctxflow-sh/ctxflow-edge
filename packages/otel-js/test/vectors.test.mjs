@@ -1,9 +1,9 @@
-// Tier 1: the language-neutral vectors of `config.json`, `identity.json` and `data-read.json` (docs/sdk-spec.md, section 6).
+// Tier 1: the language-neutral vectors of `config.json`, `identity.json`, `data-read.json` and `data-write.json` (docs/sdk-spec.md, section 6).
 // Runs against the built package: `npm run build --workspaces && npm test -w @ctxflow/otel`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { context, propagation, ROOT_CONTEXT } from "@opentelemetry/api";
+import { context, propagation, ROOT_CONTEXT, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
   InMemorySpanExporter,
@@ -18,6 +18,8 @@ import {
   VERSION,
   conversationContext,
   dataRead,
+  dataWrite,
+  dataWriteSpan,
   declareDataRead,
 } from "@ctxflow/otel";
 
@@ -144,6 +146,24 @@ for (const vector of readVectors("data-read").cases) {
     });
     await provider.forceFlush();
     const [span] = exporter.getFinishedSpans();
+    assert.deepEqual({ ...span.attributes }, vector.expected);
+  });
+}
+
+const writeExporter = new InMemorySpanExporter();
+trace.setGlobalTracerProvider(
+  new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter: writeExporter })] }),
+);
+
+for (const vector of readVectors("data-write").cases) {
+  test(`data_write: ${vector.name}`, () => {
+    const { source, ids, versions } = vector.args;
+    assert.deepEqual(dataWrite(source, ids, versions), vector.expected);
+    // The span helper starts a `data.write` span with the same attributes.
+    writeExporter.reset();
+    dataWriteSpan(source, ids, versions, () => undefined);
+    const [span] = writeExporter.getFinishedSpans();
+    assert.equal(span.name, "data.write");
     assert.deepEqual({ ...span.attributes }, vector.expected);
   });
 }
