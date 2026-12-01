@@ -434,6 +434,9 @@ final class Semconv
     /** Removal of the chunks of a deleted document. */
     public const INGEST_DELETE_SPAN = 'ingest.delete';
 
+    /** One write of records by the app or an ETL (C7): the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids. */
+    public const DATA_WRITE_SPAN = 'data.write';
+
     /** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the C1 keys of the chunk. A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true. */
     public const INDEX_CHANGE_SPAN = 'index.change';
 

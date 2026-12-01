@@ -18,6 +18,7 @@ Files:
 - `identity.json`: baggage -> span attributes (and the keys that warn); `conversation()` arguments
   -> baggage, or the argument that is invalid.
 - `data-read.json`: `data_read()` arguments -> the C7 attributes of a record read.
+- `data-write.json`: `data_write()` arguments -> the C7 attributes of a record write (`data.write`).
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from typing import Any
 from ctxflow_otel.config import Config
 from ctxflow_otel.conversation import conversation
 from ctxflow_otel.data_read import data_read
+from ctxflow_otel.data_write import data_write
 from ctxflow_otel.distro import _ENV_DEFAULTS
 from ctxflow_otel.identity import MAX_VALUE_LENGTH, IdentityProcessor
 from ctxflow_otel.ingest.common import chunk_id
@@ -628,10 +630,90 @@ def data_read_vectors() -> Json:
     }
 
 
+# --- data-write.json --------------------------------------------------------------------------
+
+# Arguments of `data_write(...)`; an absent key is not passed. Ids and versions follow `data_read`.
+DATA_WRITE_CASES: list[tuple[str, Json]] = [
+    (
+        "one record with its new version",
+        {"source": "GET /customers/{id}", "ids": ["1003"], "versions": ["8"]},
+    ),
+    (
+        "a batch of records, one version each",
+        {
+            "source": "client.orders",
+            "ids": ["a1", "b2", "c3"],
+            "versions": ["2026-11-30T10:00:00Z", "5", '"etag-9"'],
+        },
+    ),
+    ("no versions: the key is left out", {"source": "client.orders", "ids": ["a1", "b2"]}),
+    (
+        "null versions: the key is left out",
+        {"source": "client.orders", "ids": ["a1"], "versions": None},
+    ),
+    (
+        "integer ids and versions are their decimal digits",
+        {"source": "client.orders", "ids": [1003, 0, -4], "versions": [8, 0, 2]},
+    ),
+    (
+        "ids are kept as they are: no trim, no case change",
+        {"source": "client.orders", "ids": [" A-1 ", "a-1"], "versions": ["1", "2"]},
+    ),
+    (
+        "an entry that is not an id is empty and keeps its position",
+        {
+            "source": "client.orders",
+            "ids": ["a1", True, 1.5, None, ["x"], {"id": "y"}, "", "b2"],
+            "versions": ["1", "2", "3", "4", "5", "6", "7", "8"],
+        },
+    ),
+    (
+        "versions of another length are passed as they are, never padded",
+        {"source": "client.orders", "ids": ["a1", "b2", "c3"], "versions": ["1"]},
+    ),
+    (
+        "ids that are not a list are no ids",
+        {"source": "client.orders", "ids": "a1", "versions": ["1"]},
+    ),
+    ("an empty list of ids is kept", {"source": "client.orders", "ids": [], "versions": []}),
+    (
+        "a source that is empty gives no attributes",
+        {"source": "", "ids": ["a1"], "versions": ["1"]},
+    ),
+    ("a source that is not text gives no attributes", {"source": 7, "ids": ["a1"]}),
+]
+
+
+def data_write_vectors() -> Json:
+    """The C7 attributes of every `data_write()` case."""
+    return {
+        "notes": [
+            "`args`: the arguments of `data_write(source, ids, versions)`; an absent key is not "
+            "passed. `expected`: the attributes it returns (an empty object if `source` is empty "
+            "or not text). The attributes go on a `data.write` span; one span carries a list of "
+            "records.",
+            "Ids and versions follow the rules of `data-read.json`: a non-empty string as it is, "
+            'an integer as its decimal digits, any other entry `""` in its position; versions are '
+            "never padded or trimmed; no `versions` argument (or null) leaves the key out.",
+            "Integers beyond 2**53 in `args` must be decoded without loss (JavaScript: a `BigInt` "
+            "reviver; PHP: `JSON_BIGINT_AS_STRING`, the digits are the same).",
+        ],
+        "cases": [
+            {
+                "name": name,
+                "args": args,
+                "expected": dict(sorted(data_write(**args).items())),
+            }
+            for name, args in DATA_WRITE_CASES
+        ],
+    }
+
+
 FILES: dict[str, Any] = {
     "chunk-id.json": chunk_id_vectors,
     "config.json": config_vectors,
     "data-read.json": data_read_vectors,
+    "data-write.json": data_write_vectors,
     "identity.json": identity_vectors,
     "source-hash.json": source_vectors,
     "text-hash.json": text_vectors,

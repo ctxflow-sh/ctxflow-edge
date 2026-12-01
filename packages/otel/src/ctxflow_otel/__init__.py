@@ -16,6 +16,7 @@ from opentelemetry.trace import ProxyTracerProvider
 from ctxflow_otel.config import Config
 from ctxflow_otel.conversation import conversation
 from ctxflow_otel.data_read import data_read, declare_data_read
+from ctxflow_otel.data_write import data_write, data_write_span
 from ctxflow_otel.distro import (
     configure_sdk,
     export_processor_factory,
@@ -35,6 +36,8 @@ __all__ = [
     "content_hash",
     "conversation",
     "data_read",
+    "data_write",
+    "data_write_span",
     "declare_data_read",
     "init",
     "source_hash",

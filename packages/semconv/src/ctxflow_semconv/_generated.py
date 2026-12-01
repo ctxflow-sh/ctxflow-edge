@@ -34,6 +34,7 @@ __all__ = [
     "DATA_SOURCE",
     "DATA_STATUS",
     "DATA_TRUNCATED",
+    "DATA_WRITE_SPAN",
     "DIALECTS",
     "DataKind",
     "DataOmissionKind",
@@ -565,6 +566,10 @@ INGEST_EMBED_SPAN: Final[str] = "ingest.embed"
 INGEST_UPSERT_SPAN: Final[str] = "ingest.upsert"
 # Removal of the chunks of a deleted document.
 INGEST_DELETE_SPAN: Final[str] = "ingest.delete"
+# One write of records by the app or an ETL (C7): the records written and their new versions,
+# never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the
+# versions have the same order as the ids.
+DATA_WRITE_SPAN: Final[str] = "data.write"
 # Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
 # data from pre-release builds can be read. One change of one chunk seen by the index observer
 # (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since
