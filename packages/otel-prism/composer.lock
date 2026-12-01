@@ -223,10 +223,10 @@
             "dist": {
                 "type": "path",
                 "url": "../otel-php",
-                "reference": "14bdc838328e5625e694a480fb4f6f7b7afcc4f3"
+                "reference": "c0a5dbec2b3bd06cdfde741312a309264fe037f6"
             },
             "require": {
-                "ctxflow/semconv": "^0.2",
+                "ctxflow/semconv": "^0.2.4",
                 "ext-mbstring": "*",
                 "guzzlehttp/guzzle": "^7.15.2 || ^8.0.1",
                 "open-telemetry/api": "^1.3",
