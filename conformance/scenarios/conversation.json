@@ -29,6 +29,12 @@
               "turn": 4,
               "steps": [{ "op": "span", "name": "inner-same-id" }]
             },
+            {
+              "op": "conversation",
+              "id": "conv-inner2",
+              "title": "Baja de empleado",
+              "steps": [{ "op": "span", "name": "inner-new-title" }]
+            },
             { "op": "span", "name": "outer-after-inner" }
           ]
         }

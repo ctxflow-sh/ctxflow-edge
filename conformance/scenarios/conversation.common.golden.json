@@ -128,6 +128,33 @@
               "traceId": "00000000000000000000000000000002",
               "spanId": "0000000000000005",
               "parentSpanId": "0000000000000002",
+              "name": "inner-new-title",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.title",
+                  "value": {
+                    "stringValue": "Baja de empleado"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "conv-inner2"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "user-outer"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000002",
+              "spanId": "0000000000000006",
+              "parentSpanId": "0000000000000002",
               "name": "outer-after-inner",
               "kind": 1,
               "attributes": [
@@ -153,7 +180,7 @@
             },
             {
               "traceId": "00000000000000000000000000000003",
-              "spanId": "0000000000000006",
+              "spanId": "0000000000000007",
               "parentSpanId": "",
               "name": "after",
               "kind": 1,
