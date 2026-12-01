@@ -6,6 +6,8 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+- `data_write(source, ids, versions=None)` and `data_write_span(...)`: declare the records an app or an ETL wrote (table or endpoint, ids, new versions; never the content) as the `ctxflow.data.*` attributes of one `data.write` span. `data_write` is a pure function that returns the attributes; `data_write_span` runs a block inside the span. Same rules as `data_read` for ids and versions.
+
 - `data_read(kind, source, ids, versions=None, *, status=None, row_count=None, truncated=None, title=None)` and `declare_data_read(...)`: declare the records a tool returned (table or endpoint, ids, versions; never the content) as the `ctxflow.data.*` attributes. `data_read` is a pure function that returns them; `declare_data_read` writes them on the current span. An id or version that is not text or an integer becomes `""` in its position; invalid optional values are left out; an empty `source` gives no attributes. Ids leave as the app declares them: pass a surrogate id if a key is personal data.
 
 - `conversation(..., title="...")`: optional readable title of the conversation, set as `ctxflow.conversation.title` on every span started inside the block (a nested block with the same conversation id inherits it, one with another id starts without a title, and an inner title wins). It is kept in a process-local context key and never put in the baggage, so it is not sent to other services. A title that is empty, has surrounding whitespace or is longer than 256 characters raises `ValueError`; the identity processor skips an invalid one with a single warning.

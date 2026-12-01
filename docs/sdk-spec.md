@@ -19,6 +19,7 @@ Words: MUST, SHOULD and MAY are used as in RFC 2119.
 | Baggage propagation | The W3C `baggage` propagator is on, so the identity crosses service boundaries (section 4.4) | MUST | `OTEL_PROPAGATORS` warning |
 | MCP propagation | Trace context and baggage travel in MCP `params._meta` | MAY | `[mcp]` extra |
 | Record reads | `data_read`: the `ctxflow.data.*` attributes of a read of records, and a helper that writes them on the current span (section 4.5) | MUST | `data_read`, `declare_data_read` |
+| Record writes | `data_write`: the `ctxflow.data.*` attributes of a write of records, and a helper that runs a block inside a `data.write` span (section 4.6) | MUST | `data_write`, `data_write_span` |
 | Item identity | `ctxflow.retrieval.item_ids`, `item_hashes`, `item_verifiable` on retrieval spans | MUST NOT (left to the core) | `ItemIdentityExporter` |
 | Ingestion extras | `ingest.*` spans, chunk metadata, deterministic chunk ids | Python only | `[llamaindex]`, `[docling]`, `[unstructured]` |
 
@@ -146,6 +147,16 @@ An aggregate (`COUNT(*)`) has no primary key: pass an empty `ids`, do not invent
 
 Privacy: ids leave as the app declares them, as chunk ids and source ids do (ADR-016): the SDK does not hash or hide them. If a key is personal data (an email, a national id), pass a surrogate id (a row id, a UUID) instead.
 
+### 4.6 Record writes (`data_write`)
+
+A record that changes in the client system is declared by whoever wrote it: the app, or the ETL that loads the data. One `data.write` span carries a list of records, with their new versions, never their content. The helper of every SDK (Python `data_write`, JS `dataWrite`, PHP `DataWrite::attributes`) is a pure function that returns the C7 attributes of the write. A second helper (`data_write_span`, `dataWriteSpan`, `DataWrite::span`) runs a block inside a `data.write` span with them; an exception in the block marks the span as an error and propagates. Call it after the write, with the new versions. The SDK does not read or probe the system that holds the records.
+
+Arguments: `source` (a table or an endpoint template, as in `data_read`), `ids` and `versions` (optional, same order as `ids`). The output uses `ctxflow.data.source`, `.record_ids` and `.record_versions`; there is no `kind`, `status`, `row_count`, `truncated` or title.
+
+Malformed input follows the table of section 4.5 for `source`, `ids` and `versions`: it is never an error, and the SDK leaves it out or keeps the position with `""`. An integer id or version is its decimal digits, a string is kept as it is, and versions are never padded.
+
+Privacy: the same as for reads. Source, ids and versions leave as the app declares them; the content of a record never does. If a key is personal data, pass a surrogate id.
+
 ## 5. Export
 
 The SDK offers three levels of integration. A language offers the ones that fit it; all share one code path.
@@ -191,7 +202,8 @@ An SDK is conformant when it passes:
    | `config.json` | Environment to config, or the variable that is invalid; `otel_env_defaults` | Config, exporter defaults |
    | `identity.json` | Baggage to span attributes and warnings; `conversation()` arguments to baggage or error | Identity processor, `conversation()` |
    | `data-read.json` | `data_read()` arguments to the C7 attributes of a record read | `data_read` |
-   | `text-hash.json`, `source-hash.json`, `chunk-id.json` | Hashes and ids | Ingestion extras, collector |
+   | `data-write.json` | `data_write()` arguments to the C7 attributes of a record write | `data_write` |
+| `text-hash.json`, `source-hash.json`, `chunk-id.json` | Hashes and ids | Ingestion extras, collector |
 
    JSON readers MUST decode integers beyond 2^53 without loss (`ctxflow.turn` in `identity.json`, and `args.turn` of the `conversation` cases): JavaScript with a `BigInt` reviver or the source text, PHP with `JSON_BIGINT_AS_STRING`. Cases marked `int64_only` are the ones an SDK without int64 attributes drops (section 4.2). The `notes` of each file say what is not obvious.
 

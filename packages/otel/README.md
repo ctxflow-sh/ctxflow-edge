@@ -77,6 +77,22 @@ def get_customer(customer_id: str) -> dict:
 
 Ids leave as you declare them, as chunk ids do. If a key is personal data (an email, a national id), pass a surrogate id instead.
 
+## Record writes
+
+An app or an ETL that writes records declares which ones, by id and new version and never by content. One `data.write` span carries the whole list:
+
+```python
+from ctxflow_otel import data_write_span
+
+rows = db.upsert_customers(batch)
+with data_write_span("client.customers", [r["id"] for r in rows], [r["updated_at"] for r in rows]):
+    pass  # the span marks the write; start it after the write, with the new versions
+```
+
+`data_write(source, ids, versions=None)` is the pure function that returns the `ctxflow.data.*` attributes; `data_write_span(source, ids, versions=None)` starts the `data.write` span with them. `versions` has the same order as `ids`. Invalid values are left out, never raised (same rules as the reads, SDK specification, section 4.6).
+
+Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead. Only source, ids and versions leave, never the content of a record.
+
 ## LlamaIndex agent, LLM and tool spans
 
 `pip install "ctxflow-otel[llamaindex]"` also installs `openinference-instrumentation-llama-index`. `ctxflow-instrument` activates it when `llama-index-core` is installed, so a `FunctionAgent` (or any LlamaIndex app) exports its agent/workflow, LLM, tool and retriever spans with no manual code. ctxflow activates it itself, with `skip_dep_check`: the stock OpenInference entry point is skipped by OpenTelemetry in a normal app (it declares `llama-index-multi-modal-llms-openai` as a dependency), and ctxflow does not load it.

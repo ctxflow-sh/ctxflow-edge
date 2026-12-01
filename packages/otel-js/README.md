@@ -56,6 +56,26 @@ declareDataRead("sql", "client.customers", [row.id], [row.updatedAt.toISOString(
 
 Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead.
 
+## Record writes
+
+An app or an ETL that writes records declares which ones, by id and new version and never by content. One `data.write` span carries the whole list:
+
+```ts
+import { dataWriteSpan } from "@ctxflow/otel";
+
+const rows = await db.upsertCustomers(batch);
+dataWriteSpan(
+  "client.customers",
+  rows.map((r) => r.id),
+  rows.map((r) => r.updatedAt),
+  () => undefined, // the span marks the write; start it after the write, with the new versions
+);
+```
+
+`dataWrite(source, ids, versions?)` is the pure function that returns the `ctxflow.data.*` attributes; `dataWriteSpan(source, ids, versions, block)` runs `block` inside a `data.write` span with them. `versions` has the same order as `ids`. Invalid values are left out, never thrown (SDK specification, section 4.6).
+
+Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead. Only source, ids and versions leave, never the content of a record.
+
 ## Wire your LLM library
 
 The SDK does not wrap LLM libraries: it installs the OpenTelemetry pipeline, and the instrumentation of your library sends its spans through it. Call `init()` (or use `--import`) first.

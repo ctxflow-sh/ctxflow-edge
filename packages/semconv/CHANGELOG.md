@@ -10,6 +10,8 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ### Added
 
+- Span `data.write` (`DATA_WRITE_SPAN`): one write of records by the app or an ETL, with `ctxflow.data.source`, `ctxflow.data.record_ids` and `ctxflow.data.record_versions` (the new versions, same order as the ids). Conformance vector `data-write.json`, run by the Python, JS and PHP SDKs.
+
 - Conformance vector `data-read.json`: the C7 attributes of `data_read()` for each case of arguments, run by the Python, JS and PHP SDKs.
 - `ctxflow.source_title` (`SOURCE_TITLE`, C1): readable title of the document in its source system. Optional text, at most 256 characters.
 - `ctxflow.conversation.title` (`CONVERSATION_TITLE`, C3): readable title of the conversation, set by the application. Optional text, at most 256 characters. Do not send it in baggage.

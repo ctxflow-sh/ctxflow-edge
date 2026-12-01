@@ -55,6 +55,26 @@ declareDataRead('sql', 'client.customers', [$row['id']], [$row['updated_at']->fo
 
 Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead.
 
+## Record writes
+
+An app or an ETL that writes records declares which ones, by id and new version and never by content. One `data.write` span carries the whole list:
+
+```php
+use function Ctxflow\Otel\dataWriteSpan;
+
+$rows = $db->upsertCustomers($batch);
+dataWriteSpan(
+    static fn() => null, // the span marks the write; start it after the write, with the new versions
+    'client.customers',
+    array_column($rows, 'id'),
+    array_column($rows, 'updated_at'),
+);
+```
+
+`DataWrite::attributes($source, $ids, $versions)` (also `dataWrite(...)`) is the pure function that returns the `ctxflow.data.*` attributes; `DataWrite::span($block, $source, $ids, $versions)` (also `dataWriteSpan(...)`) runs `$block` inside a `data.write` span with them. `$versions` has the same order as `$ids`. Invalid values are left out, never thrown (SDK specification, section 4.6).
+
+Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead. Only source, ids and versions leave, never the content of a record.
+
 ## Library instrumentation
 
 `agentTurn(callable $block, string $agent)` (next to `conversation()`) runs a block as one agent turn: an `invoke_agent <agent>` span that the LLM spans nest under; an exception is recorded and rethrown unchanged.
