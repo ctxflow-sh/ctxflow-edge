@@ -18,6 +18,7 @@ Words: MUST, SHOULD and MAY are used as in RFC 2119.
 | Exporter | Sends the spans by OTLP/HTTP protobuf, batched (section 5) | MUST | `init`, `attach`, `ctxflow-instrument` |
 | Baggage propagation | The W3C `baggage` propagator is on, so the identity crosses service boundaries (section 4.4) | MUST | `OTEL_PROPAGATORS` warning |
 | MCP propagation | Trace context and baggage travel in MCP `params._meta` | MAY | `[mcp]` extra |
+| Record reads | `data_read`: the `ctxflow.data.*` attributes of a read of records, and a helper that writes them on the current span (section 4.5) | MUST | `data_read`, `declare_data_read` |
 | Item identity | `ctxflow.retrieval.item_ids`, `item_hashes`, `item_verifiable` on retrieval spans | MUST NOT (left to the core) | `ItemIdentityExporter` |
 | Ingestion extras | `ingest.*` spans, chunk metadata, deterministic chunk ids | Python only | `[llamaindex]`, `[docling]`, `[unstructured]` |
 
@@ -118,6 +119,31 @@ The baggage propagator MUST be active, so that an HTTP call (the `baggage` heade
 
 The baggage decoders differ in a detail: Python decodes a value with `unquote_plus().strip()`, so the header `baggage: user.id=John+Smith` gives `John Smith`; the OpenTelemetry PHP propagator uses `rawurldecode` and does not strip, so the same header gives `John+Smith` (a `+` stays a plus, and spaces at the ends stay). The vectors start from the decoded baggage, so they do not cover this; it is a platform difference of the OpenTelemetry propagators, not something the SDK changes.
 
+### 4.5 Record reads (`data_read`)
+
+A tool that returns records (a row of a table, a resource of an API) declares which ones it returned, with ids and versions, never with the content. The helper of every SDK (Python `data_read`, JS `dataRead`, PHP `DataRead::attributes`) is a pure function that returns the C7 attributes of the read. A second helper (`declare_data_read`, `declareDataRead`, `DataRead::declare`) writes them on the current span, which is the span of the tool. It does not start a span and does not parse the tool result: the app says what it read.
+
+Arguments: `kind` (`sql` or `api`), `source` (a table or an endpoint template such as `client.customers` or `GET /customers/{id}`), `ids`, `versions` (optional, same order as `ids`) and the optional `status`, `row_count`, `truncated` and `title` (written as `ctxflow.source_title`). The output uses `ctxflow.data.kind`, `.source`, `.record_ids`, `.record_versions`, `.status`, `.row_count` and `.truncated`. The SDK never writes the deprecated `record_tags`, `result_hash` and `query_hash`, and it calculates no hash.
+
+Malformed input is never an error: the SDK leaves it out.
+
+| Input | Output |
+|---|---|
+| `source` empty or not text | No attributes (without a source there is no record reference) |
+| `ids` not a list | `record_ids` is `[]` |
+| An id or version that is not a string or an integer | `""` in the same position: the core skips it and the other ranks do not move |
+| An integer id or version | Its decimal digits (also beyond 2^53) |
+| A string id or version | As it is: no trim, no case change |
+| A repeated id | Kept: the core keeps the first position |
+| `versions` absent or null | No `record_versions` |
+| `versions` of another length than `ids` | Passed as they are, never padded: the core then reads no version |
+| `kind` or `status` outside the enums; `row_count` that is not an integer >= 0; `truncated` that is not a boolean | Left out |
+| `title` empty, or longer than 256 characters once trimmed | Left out; otherwise it is trimmed |
+
+An aggregate (`COUNT(*)`) has no primary key: pass an empty `ids`, do not invent an id.
+
+Privacy: ids leave as the app declares them, as chunk ids and source ids do (ADR-016): the SDK does not hash or hide them. If a key is personal data (an email, a national id), pass a surrogate id (a row id, a UUID) instead.
+
 ## 5. Export
 
 The SDK offers three levels of integration. A language offers the ones that fit it; all share one code path.
@@ -162,6 +188,7 @@ An SDK is conformant when it passes:
    |---|---|---|
    | `config.json` | Environment to config, or the variable that is invalid; `otel_env_defaults` | Config, exporter defaults |
    | `identity.json` | Baggage to span attributes and warnings; `conversation()` arguments to baggage or error | Identity processor, `conversation()` |
+   | `data-read.json` | `data_read()` arguments to the C7 attributes of a record read | `data_read` |
    | `text-hash.json`, `source-hash.json`, `chunk-id.json` | Hashes and ids | Ingestion extras, collector |
 
    JSON readers MUST decode integers beyond 2^53 without loss (`ctxflow.turn` in `identity.json`, and `args.turn` of the `conversation` cases): JavaScript with a `BigInt` reviver or the source text, PHP with `JSON_BIGINT_AS_STRING`. Cases marked `int64_only` are the ones an SDK without int64 attributes drops (section 4.2). The `notes` of each file say what is not obvious.
