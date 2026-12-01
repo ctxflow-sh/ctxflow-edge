@@ -34,16 +34,9 @@ conversation(function () use ($tracer) {
 }, 'conv-1', userId: 'u1', turn: 0);
 ```
 
-`conversation($block, $conversationId, $userId, $sessionId, $turn)` runs the block with the identity in the baggage, so every span started inside carries it, and restores the context on exit. `Conversation::start(...)` returns the scope to `detach()` yourself. Values must be non-empty, trimmed, at most 256 characters; `$turn` is an int (or a string of digits) from 0 to 2^63 - 1. A bad value throws `InvalidArgumentException`.
+`conversation($block, $conversationId, $userId, $sessionId, $turn, $title)` runs the block with the identity in the baggage, so every span started inside carries it, and restores the context on exit. `Conversation::start(...)` returns the scope to `detach()` yourself. Values must be non-empty, trimmed, at most 256 characters; `$turn` is an int (or a string of digits) from 0 to 2^63 - 1. A bad value throws `InvalidArgumentException`.
 
-Optional conversation title. `conversation()` has no title argument. To give a conversation a readable name, set the `ctxflow.conversation.title` attribute (`Semconv::CONVERSATION_TITLE`) on the span that starts the turn, with the OpenTelemetry API: text of 1 to 256 characters, trimmed. Do not put it in the baggage: the baggage is sent to other services.
-
-```php
-use Ctxflow\Semconv\Semconv;
-use OpenTelemetry\API\Trace\Span;
-
-Span::getCurrent()->setAttribute(Semconv::CONVERSATION_TITLE, 'Alta de empleado');
-```
+Optional title: `conversation($block, 'conv-42', title: 'Alta de empleado')` also sets `ctxflow.conversation.title` on every span inside (1 to 256 characters, trimmed; a bad value throws `InvalidArgumentException`). The title is not baggage: it stays in the process and is not sent to other services. A nested block with the same id inherits it, one with another id starts without it, and an inner `$title` wins.
 
 One request is one process: the spans are batched and sent when the process ends (shutdown function), also in php-fpm. Export errors are logged by the SDK and never thrown.
 

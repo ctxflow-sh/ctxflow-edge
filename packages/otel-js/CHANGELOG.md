@@ -6,7 +6,11 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ### Added
 
-- README: how to set the optional `ctxflow.conversation.title` attribute on the span that starts a turn (the constant comes from `@ctxflow/semconv`).
+- `conversation(id, { title }, fn)`: optional readable title, set as `ctxflow.conversation.title` on every span started inside. It lives in a process-local context key and is never put in the baggage. A nested call with the same id inherits it, one with another id starts without it, and an inner `title` wins.
+
+### Changed
+
+- Depends on `@ctxflow/semconv` 0.2.4.
 
 ## [0.2.3] - 2026-11-30
 

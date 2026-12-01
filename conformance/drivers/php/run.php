@@ -264,6 +264,7 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
             optionalText($step, 'user_id'),
             optionalText($step, 'session_id'),
             $step['turn'] ?? null,
+            optionalText($step, 'title'),
         );
 
         return;

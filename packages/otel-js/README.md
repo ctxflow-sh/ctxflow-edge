@@ -33,14 +33,7 @@ await sdk.shutdown(); // flush the batch before the process exits
 
 `conversation(id, options?, fn)` returns what `fn` returns. Values must be non-empty, without surrounding white space, at most 256 characters; `turn` is an integer in [0, 2^63 - 1] (a `number` up to 2^53 - 1, or a `bigint` or digit string beyond). A bad value throws a `TypeError` that names the argument. `init()` throws on `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`, and warns when `OTEL_PROPAGATORS` has no `baggage`. Export errors (core down, wrong key) are logged, never thrown into your code; `shutdown()` rejects when the last export fails.
 
-Optional conversation title. `conversation()` has no title option. To give a conversation a readable name, set the `ctxflow.conversation.title` attribute (`CONVERSATION_TITLE` in `@ctxflow/semconv`) on the span that starts the turn, with the OpenTelemetry API: text of 1 to 256 characters, trimmed. Do not put it in the baggage: the baggage is sent to other services.
-
-```ts
-import { trace } from "@opentelemetry/api";
-import { CONVERSATION_TITLE } from "@ctxflow/semconv";
-
-trace.getActiveSpan()?.setAttribute(CONVERSATION_TITLE, "Alta de empleado");
-```
+Optional title: `conversation("conv-42", { title: "Alta de empleado" }, fn)` also sets `ctxflow.conversation.title` on every span inside (1 to 256 characters, trimmed; a bad value throws `TypeError`). The title is not baggage: it stays in the process and is not sent to other services. A nested call with the same id inherits it, one with another id starts without it, and an inner `title` wins.
 
 `init()` also throws `ProviderConflictError` when another tracer provider is already registered: an OpenTelemetry JS provider takes no processors after it is built, so call `init()` first, or add `new IdentityProcessor()` as the first span processor of your own provider. The zero-code entry (`--import`) never stops the app: on any error of `init()` (that conflict) it logs one warning and lets the app run without ctxflow, and it does nothing at all with `OTEL_SDK_DISABLED=true`. `init()` in code throws.
 
