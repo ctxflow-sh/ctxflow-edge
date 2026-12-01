@@ -36,11 +36,9 @@ class conversation:  # noqa: N801
     `IdentityProcessor` does (non-empty, trimmed, at most 256 characters, `turn` an int64 >= 0),
     so a bad value fails here instead of being dropped silently later.
 
-    `title` is an optional readable title of the conversation. It is set as
-    `ctxflow.conversation.title` on every span started inside, and it is never put in the baggage:
-    it lives in a process-local context key, so it does not leave the process (no HTTP header, no
-    MCP metadata). A nested block with the same conversation id inherits it; one with a different id
-    starts without a title; an inner `title` always wins.
+    `title` (optional) goes on every span inside as `ctxflow.conversation.title`, from a
+    process-local context key, never the baggage, so it does not leave the process. A nested block
+    with the same id inherits it, another id starts without one, an inner `title` wins.
     """
 
     def __init__(
