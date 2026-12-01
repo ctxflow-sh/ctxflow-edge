@@ -12,8 +12,7 @@ import {
   DataStatus,
   SOURCE_TITLE,
 } from "@ctxflow/semconv";
-import { pyTrim } from "./config.js";
-import { MAX_VALUE_LENGTH, codePointLength } from "./identity.js";
+import { cleanTitle } from "./identity.js";
 
 export interface DataReadOptions {
   status?: DataStatus;
@@ -64,8 +63,8 @@ export function dataRead(
   if (typeof rowCount === "number" && Number.isSafeInteger(rowCount) && rowCount >= 0)
     attrs[DATA_ROW_COUNT] = rowCount;
   if (typeof truncated === "boolean") attrs[DATA_TRUNCATED] = truncated;
-  const clean = typeof title === "string" ? pyTrim(title) : "";
-  if (clean !== "" && codePointLength(clean) <= MAX_VALUE_LENGTH) attrs[SOURCE_TITLE] = clean;
+  const clean = cleanTitle(title);
+  if (clean !== undefined) attrs[SOURCE_TITLE] = clean;
   return attrs;
 }
 
