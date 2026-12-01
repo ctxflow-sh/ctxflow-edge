@@ -6,6 +6,8 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ### Added
 
+- `dataRead(kind, source, ids, versions, options)` and `declareDataRead(...)`: declare the records a tool returned (table or endpoint, ids, versions; never the content) as the `ctxflow.data.*` attributes, with the same output as the Python `data_read`. `dataRead` returns the attributes; `declareDataRead` writes them on the active span. Ids leave as the app declares them: pass a surrogate id if a key is personal data.
+
 - `conversation(id, { title }, fn)`: optional readable title, set as `ctxflow.conversation.title` on every span started inside. It lives in a process-local context key and is never put in the baggage. A nested call with the same id inherits it, one with another id starts without it, and an inner `title` wins.
 
 ### Changed

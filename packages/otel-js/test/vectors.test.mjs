@@ -1,4 +1,4 @@
-// Tier 1: the language-neutral vectors of `config.json` and `identity.json` (docs/sdk-spec.md, section 6).
+// Tier 1: the language-neutral vectors of `config.json`, `identity.json` and `data-read.json` (docs/sdk-spec.md, section 6).
 // Runs against the built package: `npm run build --workspaces && npm test -w @ctxflow/otel`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -17,6 +17,8 @@ import {
   OTEL_ENV_DEFAULTS,
   VERSION,
   conversationContext,
+  dataRead,
+  declareDataRead,
 } from "@ctxflow/otel";
 
 /** Parse JSON keeping every integer beyond 2**53 as a `BigInt` (no loss). */
@@ -114,5 +116,34 @@ for (const vector of readVectors("identity").conversation) {
         .map(([key, entry]) => [key, entry.value]),
     );
     assert.deepEqual(entries, vector.expected.baggage);
+  });
+}
+
+/** The `data_read` vector arguments as the SDK takes them. */
+function dataReadArgs(args) {
+  return [
+    args.kind,
+    args.source,
+    args.ids,
+    args.versions,
+    { status: args.status, rowCount: args.row_count, truncated: args.truncated, title: args.title },
+  ];
+}
+
+for (const vector of readVectors("data-read").cases) {
+  test(`data_read: ${vector.name}`, async () => {
+    assert.deepEqual(dataRead(...dataReadArgs(vector.args)), vector.expected);
+    // The wrapper writes the same attributes on the active span.
+    const exporter = new InMemorySpanExporter();
+    const provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter })],
+    });
+    provider.getTracer("t").startActiveSpan("tool", (span) => {
+      declareDataRead(...dataReadArgs(vector.args));
+      span.end();
+    });
+    await provider.forceFlush();
+    const [span] = exporter.getFinishedSpans();
+    assert.deepEqual({ ...span.attributes }, vector.expected);
   });
 }

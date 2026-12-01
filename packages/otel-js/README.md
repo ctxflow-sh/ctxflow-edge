@@ -41,6 +41,21 @@ Flush: `--import` flushes when the event loop drains and on `SIGTERM` or `SIGINT
 
 A `ctxflow.turn` above 2^53 - 1 is not copied to a span (an OpenTelemetry JS attribute cannot hold an int64): it is dropped with one warning, like an invalid turn.
 
+## Record reads
+
+A tool that returns records declares which ones, by id and version and never by content:
+
+```ts
+import { declareDataRead } from "@ctxflow/otel";
+
+// inside the tool span
+declareDataRead("sql", "client.customers", [row.id], [row.updatedAt]);
+```
+
+`dataRead(kind, source, ids, versions?, { status, rowCount, truncated, title })` is the pure function that returns the `ctxflow.data.*` attributes; `declareDataRead` writes them on the active span. `kind` is `"sql"` or `"api"`; `source` is a table or an endpoint template (`GET /customers/{id}`); `versions` has the same order as `ids`. An aggregate has no primary key: pass `[]`. Invalid values are left out, never thrown (SDK specification, section 4.5).
+
+Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead.
+
 ## Wire your LLM library
 
 The SDK does not wrap LLM libraries: it installs the OpenTelemetry pipeline, and the instrumentation of your library sends its spans through it. Call `init()` (or use `--import`) first.
