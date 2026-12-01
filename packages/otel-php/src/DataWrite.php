@@ -64,6 +64,7 @@ final class DataWrite
         try {
             return $block();
         } catch (\Throwable $e) {
+            $span->setAttribute('error.type', $e::class);
             $span->recordException($e);
             $span->setStatus(StatusCode::STATUS_ERROR, $e->getMessage());
             throw $e;
