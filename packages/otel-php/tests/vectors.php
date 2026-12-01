@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Tier 1: runs the language-neutral vectors `config.json`, `identity.json` and `data-read.json` against the SDK.
+ * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json` and `data-write.json` against the SDK.
  * Usage: `php tests/vectors.php`. Exits with 1 and lists the failed cases when any case fails.
  */
 
@@ -12,12 +12,14 @@ namespace Ctxflow\Otel\Tests;
 use Ctxflow\Otel\Config;
 use Ctxflow\Otel\Conversation;
 use Ctxflow\Otel\DataRead;
+use Ctxflow\Otel\DataWrite;
 use Ctxflow\Otel\IdentityProcessor;
 use InvalidArgumentException;
 use OpenTelemetry\API\Baggage\Baggage;
 use OpenTelemetry\API\Baggage\Entry;
 use OpenTelemetry\API\LoggerHolder;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\API\Instrumentation\ContextKeys;
 use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
@@ -203,6 +205,26 @@ foreach (obj(vectors('data-read')['cases']) as $case) {
     $attributes = $written instanceof SpanDataInterface ? $written->getAttributes()->toArray() : ['no span' => true];
     ksort($attributes);
     $check("$name (on the span)", $case['expected'], $attributes);
+}
+foreach (obj(vectors('data-write')['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $args = obj($case['args']);
+    $actual = DataWrite::attributes($args['source'] ?? null, $args['ids'] ?? null, $args['versions'] ?? null);
+    ksort($actual);
+    $name = 'data_write: ' . str($case['name']);
+    $check($name, $case['expected'], $actual);
+    // The span helper starts a `data.write` span with the same attributes.
+    $exporter = new InMemoryExporter();
+    $provider = new TracerProvider([new SimpleSpanProcessor($exporter)]);
+    $scope = Context::getCurrent()->with(ContextKeys::tracerProvider(), $provider)->activate();
+    DataWrite::span(static fn(): null => null, $args['source'] ?? null, $args['ids'] ?? null, $args['versions'] ?? null);
+    $scope->detach();
+    $written = $exporter->getSpans()[0] ?? null;
+    $attributes = $written instanceof SpanDataInterface ? $written->getAttributes()->toArray() : ['no span' => true];
+    ksort($attributes);
+    $check("$name (on the span)", $case['expected'], $attributes);
+    $check("$name (span name)", 'data.write', $written instanceof SpanDataInterface ? $written->getName() : '');
 }
 $check('baggage is restored after the scope', 0, iterator_count(Baggage::getCurrent()->getAll()));
 

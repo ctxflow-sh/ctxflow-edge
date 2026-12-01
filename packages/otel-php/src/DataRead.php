@@ -104,9 +104,11 @@ final class DataRead
     /**
      * An id as the app declares it: a string as it is, an int as its decimal digits, anything else `''`.
      *
+     * @internal Shared with `DataWrite`; not part of the public API.
+     *
      * @return list<string>
      */
-    private static function ids(mixed $values): array
+    public static function ids(mixed $values): array
     {
         if (!is_array($values) || !array_is_list($values)) {
             return [];

@@ -66,6 +66,28 @@ function declareDataRead(
 }
 
 /**
+ * The C7 attributes of a record write (see `DataWrite::attributes()`), for a span you write yourself.
+ *
+ * @return array<non-empty-string, string|list<string>>
+ */
+function dataWrite(mixed $source, mixed $ids, mixed $versions = null): array
+{
+    return DataWrite::attributes($source, $ids, $versions);
+}
+
+/**
+ * Run `$block` inside a `data.write` span with the ids and new versions of the records it wrote (see `DataWrite::span()`).
+ *
+ * @template T
+ * @param callable(): T $block
+ * @return T
+ */
+function dataWriteSpan(callable $block, mixed $source, mixed $ids, mixed $versions = null): mixed
+{
+    return DataWrite::span($block, $source, $ids, $versions);
+}
+
+/**
  * Run `$block` as one agent turn: an `invoke_agent <agent>` span (GenAI semconv) that is current while
  * the block runs, so the LLM calls inside nest under it. The core makes the turn of the conversation
  * from this span. An exception is recorded (ERROR status, `error.type`) and rethrown unchanged.
