@@ -23,8 +23,9 @@ function conversation(
     ?string $userId = null,
     ?string $sessionId = null,
     mixed $turn = null,
+    ?string $title = null,
 ): mixed {
-    $scope = Conversation::start($conversationId, $userId, $sessionId, $turn);
+    $scope = Conversation::start($conversationId, $userId, $sessionId, $turn, $title);
     try {
         return $block();
     } finally {

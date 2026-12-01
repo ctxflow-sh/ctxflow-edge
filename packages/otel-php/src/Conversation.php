@@ -15,7 +15,10 @@ final class Conversation
 {
     /**
      * Open a scope with the identity in the baggage; the caller MUST `detach()` it (use `finally`).
-     * `$turn` is an int in [0, 2**63-1] or a string of ASCII digits in that range.
+     * `$turn` is an int in [0, 2**63-1] or a string of ASCII digits in that range. `$title` is the optional
+     * readable title of the conversation: it goes in a process-local context key, never in the baggage. A
+     * block with the same conversation id inherits the title of the outer one, one with another id starts
+     * without it, and an inner `$title` always wins.
      *
      * @throws InvalidArgumentException on a bad value; the message starts with the argument name
      */
@@ -24,6 +27,7 @@ final class Conversation
         ?string $userId = null,
         ?string $sessionId = null,
         mixed $turn = null,
+        ?string $title = null,
     ): ScopeInterface {
         $values = [Semconv::GEN_AI_CONVERSATION_ID => self::text('conversationId', $conversationId)];
         if ($userId !== null) {
@@ -39,12 +43,21 @@ final class Conversation
             }
             $values[Semconv::TURN] = $text;
         }
+        $checkedTitle = $title === null ? null : self::text('title', $title);
+        $previousId = Baggage::getCurrent()->getValue(Semconv::GEN_AI_CONVERSATION_ID);
         $builder = Baggage::getCurrent()->toBuilder();
         foreach ($values as $key => $value) {
             $builder->set($key, $value);
         }
+        $context = $builder->build()->storeInContext(Context::getCurrent());
+        if ($checkedTitle !== null) {
+            $context = $context->with(IdentityProcessor::titleKey(), $checkedTitle);
+        } elseif ($previousId !== $conversationId) {
+            // A different conversation does not inherit the title of the outer one.
+            $context = $context->with(IdentityProcessor::titleKey(), null);
+        }
 
-        return $builder->build()->storeInContext(Context::getCurrent())->activate();
+        return $context->activate();
     }
 
     private static function text(string $name, string $value): string

@@ -2,13 +2,18 @@
 import { context, propagation, type Context } from "@opentelemetry/api";
 import { GEN_AI_CONVERSATION_ID, SESSION_ID, TURN, USER_ID } from "@ctxflow/semconv";
 import { pyTrim } from "./config.js";
-import { MAX_VALUE_LENGTH, codePointLength, parseTurn } from "./identity.js";
+import { MAX_VALUE_LENGTH, TITLE_CONTEXT_KEY, codePointLength, parseTurn } from "./identity.js";
 
 export interface ConversationOptions {
   userId?: string;
   sessionId?: string;
   /** Index of the turn: a safe integer, a `bigint` or a string of ASCII digits, in [0, 2**63-1]. */
   turn?: number | bigint | string;
+  /**
+   * Readable title of the conversation, set as `ctxflow.conversation.title` on the spans started
+   * inside. Never put in the baggage: it stays in the process.
+   */
+  title?: string;
 }
 
 function checked(name: string, value: string): string {
@@ -25,7 +30,7 @@ function checked(name: string, value: string): string {
   return value;
 }
 
-/** The context with the identity in its baggage. Throws `TypeError` naming the invalid argument. */
+/** The context with the identity in its baggage (and the title, if any, in a local key). Throws `TypeError` naming the invalid argument. */
 export function conversationContext(
   id: string,
   options: ConversationOptions = {},
@@ -42,14 +47,27 @@ export function conversationContext(
     if (turn === undefined) throw new TypeError("turn must be an integer in [0, 2**63-1]");
     entries[TURN] = typeof options.turn === "string" ? options.turn : String(turn);
   }
+  const title = options.title === undefined ? undefined : checked("title", options.title);
   let baggage = propagation.getBaggage(base) ?? propagation.createBaggage();
   for (const [key, value] of Object.entries(entries)) baggage = baggage.setEntry(key, { value });
-  return propagation.setBaggage(base, baggage);
+  const previousId = (propagation.getBaggage(base) ?? propagation.createBaggage()).getEntry(
+    GEN_AI_CONVERSATION_ID,
+  )?.value;
+  let ctx = propagation.setBaggage(base, baggage);
+  if (title !== undefined) {
+    ctx = ctx.setValue(TITLE_CONTEXT_KEY, title);
+  } else if (previousId !== id) {
+    // A different conversation does not inherit the title of the outer one.
+    ctx = ctx.setValue(TITLE_CONTEXT_KEY, undefined);
+  }
+  return ctx;
 }
 
 /**
  * Run `fn` with the conversation identity in the baggage; spans started inside (also after an
- * `await`) carry it. Nests: the inner call overrides the keys it sets and keeps the rest.
+ * `await`) carry it. Nests: the inner call overrides the keys it sets and keeps the rest. The title
+ * is kept by an inner call with the same id, dropped by one with another id, and replaced by an
+ * inner `title`.
  */
 export function conversation<T>(id: string, fn: () => T): T;
 export function conversation<T>(id: string, options: ConversationOptions, fn: () => T): T;
