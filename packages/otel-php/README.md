@@ -48,7 +48,7 @@ A tool that returns records declares which ones, by id and version and never by 
 use function Ctxflow\Otel\declareDataRead;
 
 // inside the tool span
-declareDataRead('sql', 'client.customers', [$row['id']], [$row['updated_at']]);
+declareDataRead('sql', 'client.customers', [$row['id']], [$row['updated_at']->format(DATE_ATOM)]);
 ```
 
 `DataRead::attributes($kind, $source, $ids, $versions, $status, $rowCount, $truncated, $title)` (also `dataRead(...)`) is the pure function that returns the `ctxflow.data.*` attributes; `DataRead::declare(...)` (also `declareDataRead(...)`) writes them on the current span. `$kind` is `'sql'` or `'api'`; `$source` is a table or an endpoint template (`GET /customers/{id}`); `$versions` has the same order as `$ids`. An aggregate has no primary key: pass `[]`. Invalid values are left out, never thrown (SDK specification, section 4.5).

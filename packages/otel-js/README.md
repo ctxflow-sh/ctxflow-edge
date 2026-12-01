@@ -49,7 +49,7 @@ A tool that returns records declares which ones, by id and version and never by 
 import { declareDataRead } from "@ctxflow/otel";
 
 // inside the tool span
-declareDataRead("sql", "client.customers", [row.id], [row.updatedAt]);
+declareDataRead("sql", "client.customers", [row.id], [row.updatedAt.toISOString()]);
 ```
 
 `dataRead(kind, source, ids, versions?, { status, rowCount, truncated, title })` is the pure function that returns the `ctxflow.data.*` attributes; `declareDataRead` writes them on the active span. `kind` is `"sql"` or `"api"`; `source` is a table or an endpoint template (`GET /customers/{id}`); `versions` has the same order as `ids`. An aggregate has no primary key: pass `[]`. Invalid values are left out, never thrown (SDK specification, section 4.5).

@@ -68,7 +68,7 @@ from ctxflow_otel import declare_data_read
 def get_customer(customer_id: str) -> dict:
     row = db.fetch_customer(customer_id)
     declare_data_read(
-        "sql", "client.customers", [row["id"]], [row["updated_at"]]
+        "sql", "client.customers", [row["id"]], [row["updated_at"].isoformat()]
     )  # inside the tool span
     return row
 ```

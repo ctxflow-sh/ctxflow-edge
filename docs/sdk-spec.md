@@ -132,13 +132,15 @@ Malformed input is never an error: the SDK leaves it out.
 | `source` empty or not text | No attributes (without a source there is no record reference) |
 | `ids` not a list | `record_ids` is `[]` |
 | An id or version that is not a string or an integer | `""` in the same position: the core skips it and the other ranks do not move |
-| An integer id or version | Its decimal digits (also beyond 2^53) |
+| An integer id or version | Its decimal digits |
 | A string id or version | As it is: no trim, no case change |
 | A repeated id | Kept: the core keeps the first position |
 | `versions` absent or null | No `record_versions` |
 | `versions` of another length than `ids` | Passed as they are, never padded: the core then reads no version |
 | `kind` or `status` outside the enums; `row_count` that is not an integer >= 0; `truncated` that is not a boolean | Left out |
 | `title` empty, or longer than 256 characters once trimmed | Left out; otherwise it is trimmed |
+
+Ids and versions are strings or integers in the int64 range; send a larger number as a string (PHP cannot hold it as an integer, and a JavaScript number is exact only up to 2^53 - 1: use a string or a `BigInt`). A date or any other object is not an id: convert it to a string first (for example an ISO 8601 text).
 
 An aggregate (`COUNT(*)`) has no primary key: pass an empty `ids`, do not invent an id.
 
