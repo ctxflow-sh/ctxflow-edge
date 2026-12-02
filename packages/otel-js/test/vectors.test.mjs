@@ -1,6 +1,7 @@
-// Tier 1: the language-neutral vectors of `config.json`, `identity.json`, `data-read.json`, `data-write.json` and `data-operation.json` (docs/sdk-spec.md, section 6).
+// Tier 1: the language-neutral vectors of `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `text-hash.json`, `source-hash.json`, `as-id.json` and `chunk-text-hashes.json` (docs/sdk-spec.md, section 6).
 // Runs against the built package: `npm run build --workspaces && npm test -w @ctxflow/otel`.
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { context, propagation, ROOT_CONTEXT, trace } from "@opentelemetry/api";
@@ -16,6 +17,9 @@ import {
   IdentityProcessor,
   OTEL_ENV_DEFAULTS,
   VERSION,
+  asId,
+  chunkTextHashes,
+  contentHash,
   conversationContext,
   dataOperation,
   dataRead,
@@ -23,6 +27,9 @@ import {
   dataWriteSpan,
   declareDataOperation,
   declareDataRead,
+  normalizeText,
+  sourceHash,
+  textHash,
 } from "@ctxflow/otel";
 
 /** Parse JSON keeping every integer beyond 2**53 as a `BigInt` (no loss). */
@@ -188,3 +195,32 @@ for (const vector of readVectors("data-operation").cases) {
     assert.deepEqual({ ...span.attributes }, vector.expected);
   });
 }
+
+const textVectors = readVectors("text-hash").cases;
+test("text-hash: normalizeText, textHash and contentHash", () => {
+  for (const { text, normalized, hash } of textVectors) {
+    assert.equal(normalizeText(text), normalized, JSON.stringify(text));
+    assert.equal(textHash(text), hash, JSON.stringify(text));
+    assert.equal(contentHash(text), hash, JSON.stringify(text));
+  }
+});
+
+test("source-hash: bytes, and the string as UTF-8", () => {
+  for (const { data_hex: hex, hash, text } of readVectors("source-hash").cases) {
+    assert.equal(sourceHash(Buffer.from(hex, "hex")), hash, hex);
+    assert.equal(sourceHash(new Uint8Array(Buffer.from(hex, "hex"))), hash, hex);
+    if (text !== undefined) assert.equal(sourceHash(text), hash, hex);
+  }
+});
+
+test("as-id: the id as the store holds it", () => {
+  for (const { value, id } of readVectors("as-id").cases) {
+    assert.equal(asId(value), id, String(value));
+  }
+});
+
+test("chunk-text-hashes: one hash per text, empty where there is none", () => {
+  for (const { texts, hashes } of readVectors("chunk-text-hashes").cases) {
+    assert.deepEqual(chunkTextHashes(texts), hashes, JSON.stringify(texts));
+  }
+});

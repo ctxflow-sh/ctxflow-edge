@@ -53,6 +53,7 @@
         }
     },
     "suggest": {
+        "ext-intl": "Unicode NFC for textHash() and normalizeText() on text with non-ASCII characters",
         "ext-protobuf": "Faster OTLP encoding than the pure PHP protobuf library",
         "ctxflow/otel-prism": "Traced text and structured calls of Laravel Prism (ctxflow for Laravel/Prism)",
         "neuron-core/neuron-ai": "Traced Neuron AI 4.x agents: agent runs, model calls and tool calls (Ctxflow\\Otel\\Instrumentation\\Neuron\\NeuronInstrumentation)",

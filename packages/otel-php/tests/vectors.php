@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json`, `data-write.json` and `data-operation.json` against the SDK.
+ * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `text-hash.json`, `source-hash.json`, `as-id.json` and `chunk-text-hashes.json` against the SDK.
  * Usage: `php tests/vectors.php`. Exits with 1 and lists the failed cases when any case fails.
  */
 
@@ -14,6 +14,7 @@ use Ctxflow\Otel\Conversation;
 use Ctxflow\Otel\DataOperation;
 use Ctxflow\Otel\DataRead;
 use Ctxflow\Otel\DataWrite;
+use Ctxflow\Otel\Hash;
 use Ctxflow\Otel\IdentityProcessor;
 use InvalidArgumentException;
 use OpenTelemetry\API\Baggage\Baggage;
@@ -247,6 +248,35 @@ foreach (obj(vectors('data-operation')['cases']) as $case) {
     $attributes = $written instanceof SpanDataInterface ? $written->getAttributes()->toArray() : ['no span' => true];
     ksort($attributes);
     $check("$name (on the span)", $case['expected'], $attributes);
+}
+foreach (obj(vectors('text-hash')['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $text = str($case['text']);
+    $name = 'text_hash: ' . json_encode($text);
+    $check("$name (normalized)", $case['normalized'], Hash::normalizeText($text));
+    $check("$name (hash)", $case['hash'], Hash::textHash($text));
+    $check("$name (content_hash)", $case['hash'], Hash::contentHash($text));
+}
+foreach (obj(vectors('source-hash')['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $name = 'source_hash: ' . str($case['data_hex']);
+    $check($name, $case['hash'], Hash::sourceHash((string) hex2bin(str($case['data_hex']))));
+    if (isset($case['text'])) {
+        $check("$name (text)", $case['hash'], Hash::sourceHash(str($case['text'])));
+    }
+}
+foreach (obj(vectors('as-id')['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $check('as_id: ' . json_encode($case['value']), $case['id'], Hash::asId($case['value']));
+}
+foreach (obj(vectors('chunk-text-hashes')['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $texts = array_map(static fn(mixed $t): ?string => $t === null ? null : str($t), obj($case['texts']));
+    $check('chunk_text_hashes: ' . json_encode($case['texts']), $case['hashes'], Hash::chunkTextHashes($texts));
 }
 $check('baggage is restored after the scope', 0, iterator_count(Baggage::getCurrent()->getAll()));
 

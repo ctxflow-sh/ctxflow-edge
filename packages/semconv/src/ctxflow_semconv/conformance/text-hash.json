@@ -85,6 +85,86 @@
       "text": "   \n\t ",
       "normalized": "",
       "hash": null
+    },
+    {
+      "text": "﻿foo bar﻿",
+      "normalized": "﻿foo bar﻿",
+      "hash": "dc8ff7e22818e3e6c3a0fc11ea42db3b4e98d9346c414923549532e6bf6ebd2d"
+    },
+    {
+      "text": "﻿",
+      "normalized": "﻿",
+      "hash": "f1945cd6c19e56b3c1c78943ef5ec18116907a4ca1efc40a57d48ab1db7adfc5"
+    },
+    {
+      "text": "  ﻿  foo  ",
+      "normalized": "﻿ foo",
+      "hash": "f76681b8bce52cc69eb75c5091945814c3fe1f828b0789ad7524881da247d95c"
+    },
+    {
+      "text": " 　   \t\n",
+      "normalized": "",
+      "hash": null
+    },
+    {
+      "text": "​",
+      "normalized": "​",
+      "hash": "f4e48e664a603543865edc77bbc76dd1dd53dc9d0c30f651bbad7c8231091348"
+    },
+    {
+      "text": "​ foo ​",
+      "normalized": "​ foo ​",
+      "hash": "b1d84e3afee8c5c4357e26a324a64f9068a82c27ec55f2d01d4674d58017fe3e"
+    },
+    {
+      "text": " 　 padded",
+      "normalized": "padded",
+      "hash": "c7f9b538b93ce513f654b8d199e50252ae037c5bde542c132b04a42cd8b92ea0"
+    },
+    {
+      "text": "ab c d　e",
+      "normalized": "a b c d e",
+      "hash": "52cf9f06f83e0a0a90dc25dcf548c18421244f9520c577672cd27b6618f12134"
+    },
+    {
+      "text": "café   au lait",
+      "normalized": "café au lait",
+      "hash": "7c413039fbb2248e2b18b98e7a8d4d85bdcac7cd79b9477a0923f97e3a1f2b50"
+    },
+    {
+      "text": "Amélie  Poulain",
+      "normalized": "Amélie Poulain",
+      "hash": "7a40ed09c738717d9e2fd69764ff018ce3e9b88b7d29eb0b3deefe78729f608f"
+    },
+    {
+      "text": "한글",
+      "normalized": "한글",
+      "hash": "bd87f9bb68b67d2fa1cb82b6751820e946d5b1316d25d5fd96512fb4be44a2a8"
+    },
+    {
+      "text": "Ạ̊",
+      "normalized": "Ạ̊",
+      "hash": "1dbf9898ab9150ccb6db644013c781b4b714354f036f0cf47c355e8d082e8539"
+    },
+    {
+      "text": "family 👨‍👩‍👧 emoji",
+      "normalized": "family 👨‍👩‍👧 emoji",
+      "hash": "9c1604bda145aeaea68a3546f67b6ef4e09f2ac05b5fa6e4fc81be19289ea417"
+    },
+    {
+      "text": "flag 🇪🇸  and  thumbs 👍🏽",
+      "normalized": "flag 🇪🇸 and thumbs 👍🏽",
+      "hash": "d5b40a96ca5fbd589ed9912562fa55ca32a02f317288a3a3de2d2dc27d81c997"
+    },
+    {
+      "text": "\u001fx\u001c",
+      "normalized": "\u001fx\u001c",
+      "hash": "cb6ff0f2061318844d425116d9aab906b0a46f3ffde5a7ebf643d5e61d6e9334"
+    },
+    {
+      "text": "᠎x y",
+      "normalized": "᠎x y",
+      "hash": "ca0523da2ebe2494792d0e9362ae21d5e13c4826cc63200f51282cc1497e8967"
     }
   ]
 }

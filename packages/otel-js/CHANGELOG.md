@@ -4,6 +4,10 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added
+
+- Hash helpers `sourceHash`, `textHash`, `contentHash`, `normalizeText`, `chunkTextHashes` and `asId`, with the same output as the Python SDK (`source_hash`, `text_hash`, `content_hash`, `normalize_text`, `chunk_text_hashes`, `as_id`): `ctxflow.source_hash` of a document, the text hashes of `ingest.upsert`, and the text hash to match retrieval `item_hashes`. Plain sha256, no key; they use `node:crypto` only.
+
 ## [0.2.4] - 2026-12-02
 
 ### Added

@@ -135,3 +135,44 @@ function agentTurn(callable $block, string $agent): mixed
 }
 
 Ctxflow::bootstrap();
+
+/** Unicode NFC, white space runs as one space, trimmed (see `Hash::normalizeText()`). */
+function normalizeText(string $text): string
+{
+    return Hash::normalizeText($text);
+}
+
+/** sha256 (hex) of the normalized text, null if nothing is left (see `Hash::textHash()`). */
+function textHash(string $text): ?string
+{
+    return Hash::textHash($text);
+}
+
+/** The hash of a text for the data and action hashes (see `Hash::contentHash()`). */
+function contentHash(string $text): ?string
+{
+    return Hash::contentHash($text);
+}
+
+/** A chunk id as the store holds it: a string or an integer, else `''` (see `Hash::asId()`). */
+function asId(mixed $value): string
+{
+    return Hash::asId($value);
+}
+
+/** `ctxflow.source_hash` of a document: sha256 (hex) of its bytes (see `Hash::sourceHash()`). */
+function sourceHash(string $data): string
+{
+    return Hash::sourceHash($data);
+}
+
+/**
+ * The text hash of each chunk text, `''` where there is none (see `Hash::chunkTextHashes()`).
+ *
+ * @param iterable<string|null> $texts
+ * @return list<string>
+ */
+function chunkTextHashes(iterable $texts): array
+{
+    return Hash::chunkTextHashes($texts);
+}
