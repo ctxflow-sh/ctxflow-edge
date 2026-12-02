@@ -120,7 +120,7 @@ textHash(item.text); // compare with the retrieval item_hashes
 - `sourceHash(data)`: sha256 of the bytes of the original document, with no normalization. Use it for `ctxflow.source_hash`.
 - `textHash(text)` (also `contentHash(text)`): sha256 of `normalizeText(text)`, or `null` if no text is left. `normalizeText` is Unicode NFC, each run of Unicode white space as one space, trimmed; case is kept. Use it to match the `item_hashes` of retrieval spans with the hashes you wrote on ingestion.
 - `chunkTextHashes(texts)`: `textHash` of each chunk text of a write, `""` where there is none. Set it as the text hashes of `ingest.upsert`.
-- `asId(value)`: a chunk id as the store holds it: a string as it is (no trimming), an integer (`number` or `bigint`) as its decimal digits, anything else `""`. In JavaScript a float with an integer value (`1.0`) is the integer `1`.
+- `asId(value)`: a chunk id as the store holds it: a string as it is (no trimming), an integer (`number` or `bigint`) as its decimal digits, anything else `""` (also an integer `number` outside the safe range, as it has lost digits). In JavaScript a float with an integer value (`1.0`) is the integer `1`.
 
 White space is Unicode `White_Space` (not `\s` or `trim()`, which differ), so the hashes match the other SDKs. A lone surrogate is hashed as U+FFFD here and as its own bytes in Python; valid text never has one.
 

@@ -11,7 +11,7 @@ use RuntimeException;
  * Chunk and document identity: the same rules as the Python SDK (`ctxflow_otel.text` and `ctxflow_otel.ingest.common`),
  * pinned by the vectors `text-hash.json`, `source-hash.json`, `as-id.json` and `chunk-text-hashes.json`. Plain sha256, no key.
  *
- * NFC needs `ext-intl` (`Normalizer`) for text with non-ASCII characters; ASCII text works without it.
+ * NFC uses `Normalizer`: `ext-intl` when loaded, else the `symfony/polyfill-intl-normalizer` the package requires.
  * Invalid UTF-8 (a lone surrogate in Python) is scrubbed to U+FFFD before hashing, as Node does; the number of U+FFFD for one bad sequence is not specified.
  */
 final class Hash
@@ -24,9 +24,6 @@ final class Hash
     {
         $text = self::validUtf8($text);
         if (preg_match('/[^\x00-\x7f]/', $text) === 1) {
-            if (!class_exists(Normalizer::class)) {
-                throw new RuntimeException('ctxflow: hashing text with non-ASCII characters needs ext-intl (Normalizer)');
-            }
             $composed = Normalizer::normalize($text, Normalizer::FORM_C);
             if (!is_string($composed)) {
                 throw new RuntimeException('ctxflow: the text could not be normalized (NFC)');

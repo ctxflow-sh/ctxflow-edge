@@ -134,8 +134,6 @@ function agentTurn(callable $block, string $agent): mixed
     }
 }
 
-Ctxflow::bootstrap();
-
 /** Unicode NFC, white space runs as one space, trimmed (see `Hash::normalizeText()`). */
 function normalizeText(string $text): string
 {
@@ -176,3 +174,5 @@ function chunkTextHashes(iterable $texts): array
 {
     return Hash::chunkTextHashes($texts);
 }
+
+Ctxflow::bootstrap();

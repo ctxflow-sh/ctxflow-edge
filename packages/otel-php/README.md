@@ -114,7 +114,7 @@ Each helper is also a static method of `Ctxflow\Otel\Hash`.
 - `chunkTextHashes($texts)`: `textHash` of each chunk text of a write, `''` where there is none. Set it as the text hashes of `ingest.upsert`.
 - `asId($value)`: a chunk id as the store holds it: a string as it is (no trimming), an integer as its decimal digits, anything else `''`.
 
-NFC needs `ext-intl` for text with non-ASCII characters (ASCII text works without it); without it `normalizeText` and `textHash` throw a `RuntimeException` on such text. White space is Unicode `White_Space` (not `trim()` or `\s`), so the hashes match the other SDKs. Invalid UTF-8 is replaced by U+FFFD before hashing.
+NFC uses `ext-intl` when it is loaded, else the `symfony/polyfill-intl-normalizer` that the package requires (slower). White space is Unicode `White_Space` (not `trim()` or `\s`), so the hashes match the other SDKs. Invalid UTF-8 is replaced by U+FFFD before hashing.
 
 ## Library instrumentation
 
