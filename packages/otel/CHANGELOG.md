@@ -4,6 +4,8 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-02
+
 ### Changed
 
 - `declare_data_read` and `declare_data_operation` log one warning on the `ctxflow_otel.data_read` logger (once per helper) when they write nothing because there is no active span or it is not recording (it ended or was sampled out). The output is the same as before.
