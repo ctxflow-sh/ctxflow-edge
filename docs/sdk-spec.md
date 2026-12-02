@@ -214,6 +214,7 @@ An SDK is conformant when it passes:
    | `data-write.json` | `data_write()` arguments to the C7 attributes of a record write | `data_write` |
    | `data-operation.json` | `data_operation()` argument to the C7 attribute of a declared operation | `data_operation` |
    | `text-hash.json`, `source-hash.json`, `chunk-id.json` | Hashes and ids | Ingestion extras, collector |
+   | `as-id.json`, `chunk-text-hashes.json` | A chunk id field to the id; chunk texts to their text hashes | Hash helpers (`as_id`, `chunk_text_hashes`) |
 
    JSON readers MUST decode integers beyond 2^53 without loss (`ctxflow.turn` in `identity.json`, and `args.turn` of the `conversation` cases): JavaScript with a `BigInt` reviver or the source text, PHP with `JSON_BIGINT_AS_STRING`. Cases marked `int64_only` are the ones an SDK without int64 attributes drops (section 4.2). The `notes` of each file say what is not obvious.
 

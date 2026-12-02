@@ -14,6 +14,8 @@ Files:
 - `source-hash.json`: document bytes -> sha256 (`ctxflow.source_hash`).
 - `chunk-id.json`: coordinates of a chunk -> its deterministic id (C2).
 - `text-hash.json`: text -> normalized text and sha256 (chunk identity, both sides of the index).
+- `as-id.json`: a value of a chunk id field -> the id as the store holds it (`as_id`).
+- `chunk-text-hashes.json`: the chunk texts of one write -> their text hashes (`chunk_text_hashes`).
 - `config.json`: environment (`CTXFLOW_*`) -> the config, or the variable that is invalid.
 - `identity.json`: baggage -> span attributes (and the keys that warn); `conversation()` arguments
   -> baggage, or the argument that is invalid.
@@ -39,8 +41,8 @@ from ctxflow_otel.data_read import data_read
 from ctxflow_otel.data_write import data_write
 from ctxflow_otel.distro import _ENV_DEFAULTS
 from ctxflow_otel.identity import MAX_VALUE_LENGTH, IdentityProcessor
-from ctxflow_otel.ingest.common import chunk_id
-from ctxflow_otel.text import normalize_text, text_hash
+from ctxflow_otel.ingest.common import chunk_id, chunk_text_hashes, source_hash
+from ctxflow_otel.text import as_id, normalize_text, text_hash
 from opentelemetry import baggage, context
 from opentelemetry.sdk.trace import TracerProvider
 
@@ -70,6 +72,22 @@ TEXT_CASES: list[str] = [
     "emoji \U0001f600 text",
     "",
     "   \n\t ",
+    "\ufefffoo bar\ufeff",  # BOM is not whitespace: kept, not trimmed
+    "\ufeff",  # only a BOM: not empty after normalization
+    "  \ufeff  foo  ",
+    "\x85\u00a0\u3000\u2028\u2029 \t\n",  # only White_Space (NEL, NBSP, ideographic, LS, PS)
+    "\u200b",  # a zero-width space alone is not whitespace
+    "\u200b foo \u200b",
+    "\u2003\u3000 padded\x85",  # edge white space of several kinds is trimmed
+    "a\x85b\u2028c\u00a0d\u3000e",  # each kind between words is one space
+    "cafe\u0301   au\u00a0lait",  # NFD combining mark plus extra white space
+    "Ame\u0301lie  Poulain",
+    "\u1112\u1161\u11ab\u1100\u1173\u11af",  # Hangul jamo compose to syllables
+    "\u0041\u030a\u0323",  # reordered combining marks: canonical ordering and composition
+    "family \U0001f468\u200d\U0001f469\u200d\U0001f467 emoji",  # ZWJ sequence stays intact
+    "flag \U0001f1ea\U0001f1f8  and  thumbs \U0001f44d\U0001f3fd",
+    "\x1fx\x1c",  # ASCII separators are not whitespace
+    "\u180ex\u200ay",  # Mongolian vowel separator is not whitespace; hair space is
 ]
 
 
@@ -102,6 +120,16 @@ SOURCE_CASES: list[bytes] = [
 ]
 
 
+def _source_text(data: bytes) -> Json:
+    """`{"text": ...}` when `data` is valid UTF-8 (the reference hashes the string the same)."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return {}
+    assert source_hash(text) == source_hash(data)
+    return {"text": text}
+
+
 def source_vectors() -> Json:
     """sha256 of the bytes of every document case."""
     return {
@@ -110,11 +138,74 @@ def source_vectors() -> Json:
             "`ctxflow.source_hash`: the bytes of the original document, with no normalization "
             "(text is not NFC-normalized and whitespace is kept: a changed byte is a new "
             "document). A string input is its UTF-8 bytes. No key: a plain sha256 (ADR-016).",
-            "`data_hex` is the document as lowercase hex.",
+            "`data_hex` is the document as lowercase hex. `text` is the same document as a "
+            "string, present when the bytes are valid UTF-8: the hash of the string is the hash "
+            "of its UTF-8 bytes, so a helper that takes a string gives `hash` too.",
         ],
         "cases": [
-            {"data_hex": d.hex(), "hash": hashlib.sha256(d).hexdigest()} for d in SOURCE_CASES
+            {"data_hex": d.hex(), "hash": hashlib.sha256(d).hexdigest(), **_source_text(d)}
+            for d in SOURCE_CASES
         ],
+    }
+
+
+# Values a chunk id field may hold. JSON has no float/int split in JavaScript: a float with an
+# integer value (1.0) would read as the integer 1 there, so only non-integral floats are cases.
+AS_ID_CASES: list[object] = [
+    "chunk-1",
+    "",
+    "  padded  ",  # no trimming
+    "0",
+    "caf\u00e9",
+    "a:b/c",
+    42,
+    0,
+    -7,
+    2**53 + 1,  # beyond a JavaScript number: the reader keeps the digits (BigInt)
+    1.5,
+    1e300,
+    True,
+    False,
+    None,
+    ["a"],
+    {"id": "a"},
+]
+
+CHUNK_TEXTS_CASES: list[list[str | None]] = [
+    [],
+    ["hello world"],
+    ["a", "b", "a"],
+    ["  hello   world \n", None, "", "   ", "caf\u00e9", "cafe\u0301"],
+    ["\ufeff", "\u200b", "\x85\u00a0\u3000\u2028", "emoji \U0001f600"],
+    [None, None],
+]
+
+
+def as_id_vectors() -> Json:
+    """The id `as_id` gives for each value of a chunk id field."""
+    return {
+        "notes": [
+            "`value` is the JSON value of the id field; `id` is the id as the store holds it: a "
+            'string as it is (no trimming), an integer as its decimal digits, and `""` (no id) '
+            "for anything else: a boolean, a float, a list, an object or a missing value.",
+            "Integers beyond 2**53 must be read without loss (JavaScript `BigInt`, PHP "
+            "`JSON_BIGINT_AS_STRING`).",
+            "JavaScript cannot tell the float 1.0 from the integer 1 once parsed: the cases use "
+            "only non-integral floats.",
+        ],
+        "cases": [{"value": v, "id": as_id(v)} for v in AS_ID_CASES],
+    }
+
+
+def chunk_text_hashes_vectors() -> Json:
+    """The text hashes of the chunk texts of each write (`""` where a chunk has no text)."""
+    return {
+        "notes": [
+            "`texts` are the chunk texts of one write (`null` is a chunk without text); `hashes` "
+            'has one entry per text, in order: the text hash (`text-hash.json`), or `""` when '
+            "no text is left after normalization.",
+        ],
+        "cases": [{"texts": t, "hashes": chunk_text_hashes(t)} for t in CHUNK_TEXTS_CASES],
     }
 
 
@@ -756,6 +847,8 @@ def data_operation_vectors() -> Json:
 
 
 FILES: dict[str, Any] = {
+    "as-id.json": as_id_vectors,
+    "chunk-text-hashes.json": chunk_text_hashes_vectors,
     "chunk-id.json": chunk_id_vectors,
     "config.json": config_vectors,
     "data-operation.json": data_operation_vectors,

@@ -93,6 +93,29 @@ $span->setAttributes(\Ctxflow\Otel\DataOperation::attributes('read'));
 
 `DataOperation::attributes($operation)` (also `dataOperation(...)`) is the pure function that returns `['ctxflow.data.operation' => $operation]`; `DataOperation::declare($operation)` (also `declareDataOperation(...)`) writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
 
+## Hashes
+
+The SDK hashes nothing by itself. These helpers give you the same hashes as the Python SDK and the core, to set on your own spans. Plain sha256 (hex), no key.
+
+```php
+use function Ctxflow\Otel\chunkTextHashes;
+use function Ctxflow\Otel\sourceHash;
+use function Ctxflow\Otel\textHash;
+
+sourceHash($fileBytes); // value of ctxflow.source_hash
+chunkTextHashes(array_map(fn ($c) => $c->text, $chunks)); // text hashes for ingest.upsert, same order as the chunk ids
+textHash($item->text); // compare with the retrieval item_hashes
+```
+
+Each helper is also a static method of `Ctxflow\Otel\Hash`.
+
+- `sourceHash($data)`: sha256 of the bytes of the original document, with no normalization. Use it for `ctxflow.source_hash`.
+- `textHash($text)` (also `contentHash($text)`): sha256 of `normalizeText($text)`, or `null` if no text is left. `normalizeText` is Unicode NFC, each run of Unicode white space as one space, trimmed; case is kept. Use it to match the `item_hashes` of retrieval spans with the hashes you wrote on ingestion.
+- `chunkTextHashes($texts)`: `textHash` of each chunk text of a write, `''` where there is none. Set it as the text hashes of `ingest.upsert`.
+- `asId($value)`: a chunk id as the store holds it: a string as it is (no trimming), an integer as its decimal digits, anything else `''`.
+
+NFC uses `ext-intl` when it is loaded, else the `symfony/polyfill-intl-normalizer` that the package requires (slower). White space is Unicode `White_Space` (not `trim()` or `\s`), so the hashes match the other SDKs. Invalid UTF-8 is replaced by U+FFFD before hashing.
+
 ## Library instrumentation
 
 `agentTurn(callable $block, string $agent)` (next to `conversation()`) runs a block as one agent turn: an `invoke_agent <agent>` span that the LLM spans nest under; an exception is recorded and rethrown unchanged.

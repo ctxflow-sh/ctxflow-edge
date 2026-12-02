@@ -105,6 +105,25 @@ new UndiciInstrumentation({
 
 `dataOperation(operation)` is the pure function that returns `{ "ctxflow.data.operation": operation }`; `declareDataOperation(operation)` writes it on the active span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
 
+## Hashes
+
+The SDK hashes nothing by itself. These helpers give you the same hashes as the Python SDK and the core, to set on your own spans. Plain sha256 (hex), no key.
+
+```ts
+import { chunkTextHashes, sourceHash, textHash } from "@ctxflow/otel";
+
+sourceHash(fileBytes); // value of ctxflow.source_hash; a string is hashed as UTF-8
+chunkTextHashes(chunks.map((c) => c.text)); // text hashes for ingest.upsert, same order as the chunk ids
+textHash(item.text); // compare with the retrieval item_hashes
+```
+
+- `sourceHash(data)`: sha256 of the bytes of the original document, with no normalization. Use it for `ctxflow.source_hash`.
+- `textHash(text)` (also `contentHash(text)`): sha256 of `normalizeText(text)`, or `null` if no text is left. `normalizeText` is Unicode NFC, each run of Unicode white space as one space, trimmed; case is kept. Use it to match the `item_hashes` of retrieval spans with the hashes you wrote on ingestion.
+- `chunkTextHashes(texts)`: `textHash` of each chunk text of a write, `""` where there is none. Set it as the text hashes of `ingest.upsert`.
+- `asId(value)`: a chunk id as the store holds it: a string as it is (no trimming), an integer (`number` or `bigint`) as its decimal digits, anything else `""` (also an integer `number` outside the safe range, as it has lost digits). In JavaScript a float with an integer value (`1.0`) is the integer `1`.
+
+White space is Unicode `White_Space` (not `\s` or `trim()`, which differ), so the hashes match the other SDKs. A lone surrogate is hashed as U+FFFD here and as its own bytes in Python; valid text never has one.
+
 ## Wire your LLM library
 
 The SDK does not wrap LLM libraries: it installs the OpenTelemetry pipeline, and the instrumentation of your library sends its spans through it. Call `init()` (or use `--import`) first.

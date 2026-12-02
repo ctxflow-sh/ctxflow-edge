@@ -6,3 +6,4 @@ export { VERSION } from "./version.js";
 export { dataRead, declareDataRead, type DataReadOptions } from "./data-read.js";
 export { dataOperation, declareDataOperation } from "./data-operation.js";
 export { dataWrite, dataWriteSpan } from "./data-write.js";
+export { asId, chunkTextHashes, contentHash, normalizeText, sourceHash, textHash } from "./hash.js";
