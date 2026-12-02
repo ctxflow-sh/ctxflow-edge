@@ -7,6 +7,7 @@ of the tool. The SDK never parses the tool result: the app says what it read.
 Ids go out as the app declares them. If a key is personal data, pass a surrogate id.
 """
 
+import logging
 from collections.abc import Callable, Sequence
 
 from ctxflow_semconv import (
@@ -28,6 +29,9 @@ from ctxflow_otel.identity import _clean_title
 from ctxflow_otel.text import as_id
 
 __all__ = ["data_read", "declare_data_read"]
+
+_log = logging.getLogger(__name__)
+_warned: set[str] = set()
 
 
 def _ids(values: object) -> list[str]:
@@ -76,12 +80,30 @@ def data_read(  # noqa: PLR0913 - the signature of the C7 read: one argument per
 
 
 def _on_current_span[**P](build: Callable[P, dict[str, AttributeValue]]) -> Callable[P, None]:
-    """A function with the arguments of `build` that writes its result on the current span."""
+    """A function with the arguments of `build` that writes its result on the current span.
+
+    With no active span, or one that is not recording (it ended or was sampled out), nothing is
+    written and one warning per helper says so.
+    """
+    helper = f"declare_{build.__name__}"
 
     def declare(*args: P.args, **kwargs: P.kwargs) -> None:
         span = trace.get_current_span()
         if span.is_recording():
             span.set_attributes(build(*args, **kwargs))
+        elif helper not in _warned:
+            _warned.add(helper)
+            why = (
+                "there is no active span"
+                if not span.get_span_context().is_valid
+                else "the active span is not recording (it ended or was sampled out)"
+            )
+            _log.warning(
+                "ctxflow: %s wrote nothing because %s. "
+                "Call it inside the tool's execution, before the span ends.",
+                helper,
+                why,
+            )
 
     declare.__doc__ = (
         "Write the attributes of `build` on the current span (call it inside the tool or the call)."

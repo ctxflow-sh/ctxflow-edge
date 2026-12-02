@@ -104,6 +104,21 @@ def test_data_read(case: Case) -> None:
     }
 
 
+def test_declare_data_read_warns_once_when_the_span_ended(caplog: pytest.LogCaptureFixture) -> None:
+    """Two calls on an ended span write nothing and log one warning (the first to warn)."""
+    provider = TracerProvider()
+    with (
+        caplog.at_level(logging.WARNING, logger="ctxflow_otel.data_read"),
+        provider.get_tracer("conformance").start_as_current_span("tool") as span,
+    ):
+        span.end()
+        declare_data_read("sql", "client.customers", ["1"])
+        declare_data_read("sql", "client.customers", ["2"])
+    messages = [r.getMessage() for r in caplog.records if r.name == "ctxflow_otel.data_read"]
+    assert len(messages) == 1
+    assert "declare_data_read wrote nothing because the active span is not recording" in messages[0]
+
+
 @pytest.mark.parametrize("case", DATA_WRITE["cases"], ids=lambda c: c["name"])
 def test_data_write(case: Case, monkeypatch: pytest.MonkeyPatch) -> None:
     """`data_write` gives the vector's attributes; the span helper writes them on a `data.write`."""
