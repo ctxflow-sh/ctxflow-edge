@@ -4,11 +4,19 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Changed
+
+- Content keys of the `otel-core` dialect: `url.full`, `url.query`, `http.url`, `http.target` and `graphql.document` (they can hold ids, tokens, query values or user data), next to the existing `exception.*` and `db.*` keys.
+
 ### Deprecated
 
 - C7 keys that no SDK emits and the core does not read, kept in the registry and the generated files; their briefs start with "Deprecated": `ctxflow.data.record_tags`, `ctxflow.data.result_hash` and `ctxflow.data.query_hash` (records are declared by id and version, not by value), `ctxflow.usage.stale_records` and `ctxflow.usage.unknown_records` (record currency comes from versions), and the `DataOmissionKind.STALE_DATA` member (replaced by the `stale_context` omission).
 
 ### Added
+
+- Conformance vector `data-operation.json`: the `ctxflow.data.operation` attribute of `data_operation()` for each case, run by the Python, JS and PHP SDKs.
+
+- `ctxflow.data.operation` (`DATA_OPERATION`, C7) and the `DataOperation` enum (`read`, `write`, `update`, `delete`): what a tool or a call does to the client system, as the app declares it.
 
 - Span `data.write` (`DATA_WRITE_SPAN`): one write of records by the app or an ETL, with `ctxflow.data.source`, `ctxflow.data.record_ids` and `ctxflow.data.record_versions` (the new versions, same order as the ids). Conformance vector `data-write.json`, run by the Python, JS and PHP SDKs.
 

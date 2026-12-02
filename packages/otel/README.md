@@ -95,6 +95,35 @@ with data_write_span("client.customers", ids, versions):
 
 Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead. Only source, ids and versions leave, never the content of a record.
 
+## Declared operation
+
+A tool or a call can state what it does to the client system with one of `read`, `write`, `update` or `delete`. On a tool, inside the tool:
+
+```python
+from ctxflow_otel import declare_data_operation
+
+declare_data_operation("update")  # the span of the tool
+```
+
+A call that the instrumentation cannot classify (for example a `POST /graphql` that only reads) needs the attribute on its own span. With the OpenTelemetry HTTP instrumentations, set it in their `request_hook`, which receives the span of the request:
+
+```python
+from ctxflow_otel import data_operation
+from opentelemetry.instrumentation.requests import RequestsInstrumentor
+
+
+def request_hook(span, request):
+    if request.method == "POST" and request.url.endswith("/graphql"):
+        span.set_attributes(data_operation("read"))
+
+
+RequestsInstrumentor().instrument(request_hook=request_hook)
+```
+
+`request_hook` exists in `opentelemetry-instrumentation-requests` and `opentelemetry-instrumentation-httpx` (the request object differs: check the instrumentation).
+
+`data_operation(operation)` is the pure function that returns `{"ctxflow.data.operation": operation}`; `declare_data_operation(operation)` writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
+
 ## LlamaIndex agent, LLM and tool spans
 
 `pip install "ctxflow-otel[llamaindex]"` also installs `openinference-instrumentation-llama-index`. `ctxflow-instrument` activates it when `llama-index-core` is installed, so a `FunctionAgent` (or any LlamaIndex app) exports its agent/workflow, LLM, tool and retriever spans with no manual code. ctxflow activates it itself, with `skip_dep_check`: the stock OpenInference entry point is skipped by OpenTelemetry in a normal app (it declares `llama-index-multi-modal-llms-openai` as a dependency), and ctxflow does not load it.

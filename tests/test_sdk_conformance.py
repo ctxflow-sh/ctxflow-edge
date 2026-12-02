@@ -1,4 +1,4 @@
-"""SDK conformance vectors (ctxflow-semconv): config, identity from baggage and record reads.
+"""SDK conformance vectors (ctxflow-semconv): config, identity, record reads and operations.
 
 Tier 1: the vectors are language-neutral and generated from this SDK (`make gen`); the other SDKs
 read the same files. Identity cases run through the real `IdentityProcessor` on a real span.
@@ -13,9 +13,11 @@ from ctxflow_otel import (
     Config,
     IdentityProcessor,
     conversation,
+    data_operation,
     data_read,
     data_write,
     data_write_span,
+    declare_data_operation,
     declare_data_read,
 )
 from ctxflow_otel.distro import _ENV_DEFAULTS
@@ -36,6 +38,7 @@ CONFIG = _load("config.json")
 IDENTITY = _load("identity.json")
 DATA_READ = _load("data-read.json")
 DATA_WRITE = _load("data-write.json")
+DATA_OPERATION = _load("data-operation.json")
 
 
 @pytest.mark.parametrize("case", CONFIG["cases"], ids=lambda c: c["name"])
@@ -113,3 +116,14 @@ def test_data_write(case: Case, monkeypatch: pytest.MonkeyPatch) -> None:
     assert dict(getattr(span, "attributes", None) or {}) == {
         k: tuple(v) if isinstance(v, list) else v for k, v in case["expected"].items()
     }
+
+
+@pytest.mark.parametrize("case", DATA_OPERATION["cases"], ids=lambda c: c["name"])
+def test_data_operation(case: Case) -> None:
+    """`data_operation` gives the vector's attributes; the wrapper writes them on the span."""
+    operation = case["args"]["operation"]
+    assert data_operation(operation) == case["expected"]
+    provider = TracerProvider()
+    with provider.get_tracer("conformance").start_as_current_span("call") as span:
+        declare_data_operation(operation)
+    assert dict(getattr(span, "attributes", None) or {}) == case["expected"]

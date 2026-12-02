@@ -19,6 +19,7 @@ Files:
   -> baggage, or the argument that is invalid.
 - `data-read.json`: `data_read()` arguments -> the C7 attributes of a record read.
 - `data-write.json`: `data_write()` arguments -> the C7 attributes of a record write (`data.write`).
+- `data-operation.json`: `data_operation()` argument -> the C7 attribute of a declared operation.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from typing import Any
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.conversation import conversation
+from ctxflow_otel.data_operation import data_operation
 from ctxflow_otel.data_read import data_read
 from ctxflow_otel.data_write import data_write
 from ctxflow_otel.distro import _ENV_DEFAULTS
@@ -713,9 +715,50 @@ def data_write_vectors() -> Json:
     }
 
 
+# --- data-operation.json ----------------------------------------------------------------------
+
+# The `operation` argument of `data_operation(...)`; anything that is not exactly one of the four
+# values is left out.
+DATA_OPERATION_CASES: list[tuple[str, Any]] = [
+    ("read", "read"),
+    ("write", "write"),
+    ("update", "update"),
+    ("delete", "delete"),
+    ("a value outside the four is left out", "upsert"),
+    ("the case matters", "READ"),
+    ("no trim", " read"),
+    ("an empty text is left out", ""),
+    ("a value that is not text is left out", 7),
+    ("null is left out", None),
+]
+
+
+def data_operation_vectors() -> Json:
+    """The C7 attribute of every `data_operation()` case."""
+    return {
+        "notes": [
+            "`args.operation`: the argument of `data_operation(operation)`. `expected`: the "
+            "attributes it returns. Exactly `read`, `write`, `update` or `delete` gives "
+            "`ctxflow.data.operation`; anything else (other text, other case, a padded text, "
+            "empty, not text, null) gives an empty object and is never an error.",
+            "The attribute goes on the span of the tool or of the call (for example "
+            "`POST /graphql`).",
+        ],
+        "cases": [
+            {
+                "name": name,
+                "args": {"operation": operation},
+                "expected": dict(sorted(data_operation(operation).items())),
+            }
+            for name, operation in DATA_OPERATION_CASES
+        ],
+    }
+
+
 FILES: dict[str, Any] = {
     "chunk-id.json": chunk_id_vectors,
     "config.json": config_vectors,
+    "data-operation.json": data_operation_vectors,
     "data-read.json": data_read_vectors,
     "data-write.json": data_write_vectors,
     "identity.json": identity_vectors,

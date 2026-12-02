@@ -20,6 +20,7 @@ Words: MUST, SHOULD and MAY are used as in RFC 2119.
 | MCP propagation | Trace context and baggage travel in MCP `params._meta` | MAY | `[mcp]` extra |
 | Record reads | `data_read`: the `ctxflow.data.*` attributes of a read of records, and a helper that writes them on the current span (section 4.5) | MUST | `data_read`, `declare_data_read` |
 | Record writes | `data_write`: the `ctxflow.data.*` attributes of a write of records, and a helper that runs a block inside a `data.write` span (section 4.6) | MUST | `data_write`, `data_write_span` |
+| Declared operation | `data_operation`: the `ctxflow.data.operation` attribute (`read`, `write`, `update` or `delete`) of a tool or of one call, and a helper that writes it on the current span (section 4.7) | MUST | `data_operation`, `declare_data_operation` |
 | Item identity | `ctxflow.retrieval.item_ids`, `item_hashes`, `item_verifiable` on retrieval spans | MUST NOT (left to the core) | `ItemIdentityExporter` |
 | Ingestion extras | `ingest.*` spans, chunk metadata, deterministic chunk ids | Python only | `[llamaindex]`, `[docling]`, `[unstructured]` |
 
@@ -157,6 +158,14 @@ Malformed input follows the table of section 4.5 for `source`, `ids` and `versio
 
 Privacy: the same as for reads. Source, ids and versions leave as the app declares them; the content of a record never does. If a key is personal data, pass a surrogate id.
 
+### 4.7 Declared operation (`data_operation`)
+
+A tool or a call can state what it does to the client system: `read`, `write`, `update` or `delete`. The helper of every SDK (Python `data_operation`, JS `dataOperation`, PHP `DataOperation::attributes` or the function `dataOperation()`) is a pure function that returns the `ctxflow.data.operation` attribute. A second helper (`declare_data_operation`, `declareDataOperation`, PHP `DataOperation::declare` or the function `declareDataOperation()`) writes it on the current span. It does not start a span and does not look at the call: the app says what it does.
+
+The declaration belongs to the span that carries it. On a tool it is what the tool states: the receiver shows it next to what the calls of the tool do, and the child spans do not inherit it. To state the operation of one specific call (for example a `POST /graphql` that only reads, or a tool that wraps a stored procedure), the attribute goes on that call's own span: with auto-instrumentation, through the request or span hook of the instrumentation (the READMEs show examples), or on a span the app starts.
+
+Malformed input is never an error: a value that is not exactly `read`, `write`, `update` or `delete` (other text, other case, a padded or empty text, a value that is not text, null) gives no attributes.
+
 ## 5. Export
 
 The SDK offers three levels of integration. A language offers the ones that fit it; all share one code path.
@@ -203,6 +212,7 @@ An SDK is conformant when it passes:
    | `identity.json` | Baggage to span attributes and warnings; `conversation()` arguments to baggage or error | Identity processor, `conversation()` |
    | `data-read.json` | `data_read()` arguments to the C7 attributes of a record read | `data_read` |
    | `data-write.json` | `data_write()` arguments to the C7 attributes of a record write | `data_write` |
+   | `data-operation.json` | `data_operation()` argument to the C7 attribute of a declared operation | `data_operation` |
    | `text-hash.json`, `source-hash.json`, `chunk-id.json` | Hashes and ids | Ingestion extras, collector |
 
    JSON readers MUST decode integers beyond 2^53 without loss (`ctxflow.turn` in `identity.json`, and `args.turn` of the `conversation` cases): JavaScript with a `BigInt` reviver or the source text, PHP with `JSON_BIGINT_AS_STRING`. Cases marked `int64_only` are the ones an SDK without int64 attributes drops (section 4.2). The `notes` of each file say what is not obvious.

@@ -353,6 +353,16 @@
         "ERROR"
       ]
     },
+    "ctxflow.data.operation": {
+      "description": "What a tool or a call does to the client system, as the app declares it: read, write, update or delete.",
+      "type": "string",
+      "enum": [
+        "read",
+        "write",
+        "update",
+        "delete"
+      ]
+    },
     "ctxflow.usage.record_ids": {
       "description": "Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids that the usage evaluator scored.",
       "type": "array",
@@ -419,6 +429,7 @@
           "ctxflow.chunks.text_hashes",
           "ctxflow.conversation.title",
           "ctxflow.data.kind",
+          "ctxflow.data.operation",
           "ctxflow.data.query_hash",
           "ctxflow.data.record_ids",
           "ctxflow.data.record_tags",

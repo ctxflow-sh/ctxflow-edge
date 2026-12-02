@@ -83,7 +83,9 @@ def _on_current_span[**P](build: Callable[P, dict[str, AttributeValue]]) -> Call
         if span.is_recording():
             span.set_attributes(build(*args, **kwargs))
 
-    declare.__doc__ = "Write `data_read(...)` on the current span (call it inside the tool)."
+    declare.__doc__ = (
+        "Write the attributes of `build` on the current span (call it inside the tool or the call)."
+    )
     return declare
 
 

@@ -6,6 +6,8 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ### Added
 
+- `data_operation(operation)` and `declare_data_operation(operation)`: declare what a tool or a call does to the client system (`read`, `write`, `update` or `delete`) as `ctxflow.data.operation`. `data_operation` returns the attribute; `declare_data_operation` writes it on the current span. A value outside the four gives no attributes, never an error.
+
 - `data_write(source, ids, versions=None)` and `data_write_span(...)`: declare the records an app or an ETL wrote (table or endpoint, ids, new versions; never the content) as the `ctxflow.data.*` attributes of one `data.write` span. `data_write` is a pure function that returns the attributes; `data_write_span` runs a block inside the span. Same rules as `data_read` for ids and versions.
 
 - `data_read(kind, source, ids, versions=None, *, status=None, row_count=None, truncated=None, title=None)` and `declare_data_read(...)`: declare the records a tool returned (table or endpoint, ids, versions; never the content) as the `ctxflow.data.*` attributes. `data_read` is a pure function that returns them; `declare_data_read` writes them on the current span. An id or version that is not text or an integer becomes `""` in its position; invalid optional values are left out; an empty `source` gives no attributes. Ids leave as the app declares them: pass a surrogate id if a key is personal data.

@@ -338,6 +338,9 @@ export const DATA_TRUNCATED = "ctxflow.data.truncated";
 /** Outcome of the read. */
 export const DATA_STATUS = "ctxflow.data.status";
 
+/** What a tool or a call does to the client system, as the app declares it: read, write, update or delete. */
+export const DATA_OPERATION = "ctxflow.data.operation";
+
 /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids that the usage evaluator scored. */
 export const USAGE_RECORD_IDS = "ctxflow.usage.record_ids";
 
@@ -377,6 +380,19 @@ export const DataStatus = {
   ERROR: "ERROR",
 } as const;
 export type DataStatus = (typeof DataStatus)[keyof typeof DataStatus];
+
+/** What a tool or a call does to the client system. */
+export const DataOperation = {
+  /** It only reads. */
+  READ: "read",
+  /** It creates records. */
+  WRITE: "write",
+  /** It changes records that exist. */
+  UPDATE: "update",
+  /** It removes records. */
+  DELETE: "delete",
+} as const;
+export type DataOperation = (typeof DataOperation)[keyof typeof DataOperation];
 
 /** C5 omissions of SQL and API tool results. */
 export const DataOmissionKind = {
@@ -575,12 +591,17 @@ export const DIALECTS = {
   },
   "otel-core": {
     version: "1.45.0",
-    spec: "https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/exception.md",
+    spec: "https://github.com/open-telemetry/semantic-conventions/tree/v1.45.0/docs/registry/attributes",
     content: [
       { pattern: "exception.message", regex: "^exception\\.message(?:\\..+)?$", kind: "drop" },
       { pattern: "exception.stacktrace", regex: "^exception\\.stacktrace(?:\\..+)?$", kind: "drop" },
       { pattern: "db.query.text", regex: "^db\\.query\\.text(?:\\..+)?$", kind: "drop" },
       { pattern: "db.statement", regex: "^db\\.statement(?:\\..+)?$", kind: "drop" },
+      { pattern: "url.full", regex: "^url\\.full(?:\\..+)?$", kind: "drop" },
+      { pattern: "url.query", regex: "^url\\.query(?:\\..+)?$", kind: "drop" },
+      { pattern: "http.url", regex: "^http\\.url(?:\\..+)?$", kind: "drop" },
+      { pattern: "http.target", regex: "^http\\.target(?:\\..+)?$", kind: "drop" },
+      { pattern: "graphql.document", regex: "^graphql\\.document(?:\\..+)?$", kind: "drop" },
     ],
   },
   "otel-genai": {
@@ -620,6 +641,7 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.chunks.text_hashes",
   "ctxflow.conversation.title",
   "ctxflow.data.kind",
+  "ctxflow.data.operation",
   "ctxflow.data.query_hash",
   "ctxflow.data.record_ids",
   "ctxflow.data.record_tags",
