@@ -12,7 +12,10 @@ export function setOnActiveSpan(helper: string, attributes: Record<string, AnyVa
   if (span === undefined || !span.isRecording()) {
     if (!warned.has(helper)) {
       warned.add(helper);
-      const why = span === undefined ? "there is no active span" : "the active span has ended";
+      const why =
+        span === undefined
+          ? "there is no active span"
+          : "the active span is not recording (it ended or was sampled out)";
       diag.warn(
         `ctxflow: ${helper} wrote nothing because ${why}. Call it inside the tool's execution, before the span ends.`,
       );

@@ -6,7 +6,7 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ### Changed
 
-- `declareDataRead` and `declareDataOperation` log one OpenTelemetry `diag.warn` (once per helper) when they write nothing because there is no active span or it already ended. The output is the same as before.
+- `declareDataRead` and `declareDataOperation` log one OpenTelemetry `diag.warn` (once per helper) when they write nothing because there is no active span or it is not recording (it ended or was sampled out). The output is the same as before.
 
 ## [0.2.4] - 2026-12-02
 

@@ -152,6 +152,7 @@ for (const vector of readVectors("data-read").cases) {
   });
 }
 
+// Relies on being the first call that triggers this helper's warning (module-level Set, no reset).
 test("declareDataRead warns once when the active span has ended", () => {
   const messages = [];
   diag.setLogger(
@@ -169,7 +170,10 @@ test("declareDataRead warns once when the active span has ended", () => {
     diag.disable();
   }
   assert.equal(messages.length, 1);
-  assert.match(messages[0], /declareDataRead wrote nothing because the active span has ended/);
+  assert.match(
+    messages[0],
+    /declareDataRead wrote nothing because the active span is not recording \(it ended or was sampled out\)/,
+  );
 });
 
 const writeExporter = new InMemorySpanExporter();
