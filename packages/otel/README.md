@@ -97,15 +97,32 @@ Ids leave as you declare them. If a key is personal data (an email, a national i
 
 ## Declared operation
 
-An HTTP `POST /graphql` only reads, and a tool that wraps a stored procedure may write. Say what the tool or the call does with one of `read`, `write`, `update` or `delete`:
+A tool or a call can state what it does to the client system with one of `read`, `write`, `update` or `delete`. On a tool, inside the tool:
 
 ```python
 from ctxflow_otel import declare_data_operation
 
-declare_data_operation("update")  # inside the tool, or inside the span of the call
+declare_data_operation("update")  # the span of the tool
 ```
 
-`data_operation(operation)` is the pure function that returns `{"ctxflow.data.operation": operation}`; `declare_data_operation(operation)` writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration is for the span that carries it: child spans do not inherit it.
+A call that the instrumentation cannot classify (for example a `POST /graphql` that only reads) needs the attribute on its own span. With the OpenTelemetry HTTP instrumentations, set it in their `request_hook`, which receives the span of the request:
+
+```python
+from ctxflow_otel import data_operation
+from opentelemetry.instrumentation.requests import RequestsInstrumentor
+
+
+def request_hook(span, request):
+    if request.method == "POST" and request.url.endswith("/graphql"):
+        span.set_attributes(data_operation("read"))
+
+
+RequestsInstrumentor().instrument(request_hook=request_hook)
+```
+
+`request_hook` exists in `opentelemetry-instrumentation-requests` and `opentelemetry-instrumentation-httpx` (the request object differs: check the instrumentation).
+
+`data_operation(operation)` is the pure function that returns `{"ctxflow.data.operation": operation}`; `declare_data_operation(operation)` writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
 
 ## LlamaIndex agent, LLM and tool spans
 

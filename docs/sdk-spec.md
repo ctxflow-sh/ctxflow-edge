@@ -20,7 +20,7 @@ Words: MUST, SHOULD and MAY are used as in RFC 2119.
 | MCP propagation | Trace context and baggage travel in MCP `params._meta` | MAY | `[mcp]` extra |
 | Record reads | `data_read`: the `ctxflow.data.*` attributes of a read of records, and a helper that writes them on the current span (section 4.5) | MUST | `data_read`, `declare_data_read` |
 | Record writes | `data_write`: the `ctxflow.data.*` attributes of a write of records, and a helper that runs a block inside a `data.write` span (section 4.6) | MUST | `data_write`, `data_write_span` |
-| Declared operation | `data_operation`: the `ctxflow.data.operation` attribute (`read`, `write`, `update` or `delete`) of a tool or a call, and a helper that writes it on the current span (section 4.7) | MUST | `data_operation`, `declare_data_operation` |
+| Declared operation | `data_operation`: the `ctxflow.data.operation` attribute (`read`, `write`, `update` or `delete`) of a tool or of one call, and a helper that writes it on the current span (section 4.7) | MUST | `data_operation`, `declare_data_operation` |
 | Item identity | `ctxflow.retrieval.item_ids`, `item_hashes`, `item_verifiable` on retrieval spans | MUST NOT (left to the core) | `ItemIdentityExporter` |
 | Ingestion extras | `ingest.*` spans, chunk metadata, deterministic chunk ids | Python only | `[llamaindex]`, `[docling]`, `[unstructured]` |
 
@@ -160,9 +160,9 @@ Privacy: the same as for reads. Source, ids and versions leave as the app declar
 
 ### 4.7 Declared operation (`data_operation`)
 
-A tool or a call can say what it does to the client system: `read`, `write`, `update` or `delete`. This is useful when the instrumentation cannot know it, for example `POST /graphql` (an HTTP `POST` that only reads) or a tool that wraps a stored procedure. The helper of every SDK (Python `data_operation`, JS `dataOperation`, PHP `DataOperation::attributes`, also the function `dataOperation()`) is a pure function that returns the `ctxflow.data.operation` attribute. A second helper (`declare_data_operation`, `declareDataOperation`, `DataOperation::declare`, also the function `declareDataOperation()`) writes it on the current span, which is the span of the tool or of the call. It does not start a span and does not look at the call: the app says what it does.
+A tool or a call can state what it does to the client system: `read`, `write`, `update` or `delete`. The helper of every SDK (Python `data_operation`, JS `dataOperation`, PHP `DataOperation::attributes` or the function `dataOperation()`) is a pure function that returns the `ctxflow.data.operation` attribute. A second helper (`declare_data_operation`, `declareDataOperation`, PHP `DataOperation::declare` or the function `declareDataOperation()`) writes it on the current span. It does not start a span and does not look at the call: the app says what it does.
 
-The declaration is for the span that carries it. It is not inherited by the child spans of a tool.
+The declaration belongs to the span that carries it. On a tool it is what the tool states: the receiver shows it next to what the calls of the tool do, and the child spans do not inherit it. To state the operation of one specific call (for example a `POST /graphql` that only reads, or a tool that wraps a stored procedure), the attribute goes on that call's own span: with auto-instrumentation, through the request or span hook of the instrumentation (the READMEs show examples), or on a span the app starts.
 
 Malformed input is never an error: a value that is not exactly `read`, `write`, `update` or `delete` (other text, other case, a padded or empty text, a value that is not text, null) gives no attributes.
 

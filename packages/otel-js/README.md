@@ -78,15 +78,32 @@ Ids leave as you declare them. If a key is personal data (an email, a national i
 
 ## Declared operation
 
-An HTTP `POST /graphql` only reads, and a tool that wraps a stored procedure may write. Say what the tool or the call does with one of `read`, `write`, `update` or `delete`:
+A tool or a call can state what it does to the client system with one of `read`, `write`, `update` or `delete`. On a tool, inside the tool:
 
 ```ts
 import { declareDataOperation } from "@ctxflow/otel";
 
-declareDataOperation("update"); // inside the tool, or inside the span of the call
+declareDataOperation("update"); // the span of the tool
 ```
 
-`dataOperation(operation)` is the pure function that returns `{ "ctxflow.data.operation": operation }`; `declareDataOperation(operation)` writes it on the active span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration is for the span that carries it: child spans do not inherit it.
+A call that the instrumentation cannot classify (for example a `POST /graphql` that only reads) needs the attribute on its own span. With `@opentelemetry/instrumentation-undici` (Node `fetch`), set it in the `requestHook`, which receives the span of the request:
+
+```ts
+import { dataOperation } from "@ctxflow/otel";
+import { UndiciInstrumentation } from "@opentelemetry/instrumentation-undici";
+
+new UndiciInstrumentation({
+  requestHook: (span, request) => {
+    if (request.method === "POST" && request.path === "/graphql") {
+      span.setAttributes(dataOperation("read"));
+    }
+  },
+});
+```
+
+`@opentelemetry/instrumentation-http` has a `requestHook` too.
+
+`dataOperation(operation)` is the pure function that returns `{ "ctxflow.data.operation": operation }`; `declareDataOperation(operation)` writes it on the active span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
 
 ## Wire your LLM library
 

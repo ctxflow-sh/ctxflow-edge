@@ -17,6 +17,7 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 - Conformance vector `data-operation.json`: the `ctxflow.data.operation` attribute of `data_operation()` for each case, run by the Python, JS and PHP SDKs.
 
 - `ctxflow.data.operation` (`DATA_OPERATION`, C7) and the `DataOperation` enum (`read`, `write`, `update`, `delete`): what a tool or a call does to the client system, as the app declares it.
+
 - Span `data.write` (`DATA_WRITE_SPAN`): one write of records by the app or an ETL, with `ctxflow.data.source`, `ctxflow.data.record_ids` and `ctxflow.data.record_versions` (the new versions, same order as the ids). Conformance vector `data-write.json`, run by the Python, JS and PHP SDKs.
 
 - Conformance vector `data-read.json`: the C7 attributes of `data_read()` for each case of arguments, run by the Python, JS and PHP SDKs.

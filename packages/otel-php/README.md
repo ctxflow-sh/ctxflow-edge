@@ -77,15 +77,21 @@ Ids leave as you declare them. If a key is personal data (an email, a national i
 
 ## Declared operation
 
-An HTTP `POST /graphql` only reads, and a tool that wraps a stored procedure may write. Say what the tool or the call does with one of `read`, `write`, `update` or `delete`:
+A tool or a call can state what it does to the client system with one of `read`, `write`, `update` or `delete`. On a tool, inside the tool:
 
 ```php
 use function Ctxflow\Otel\declareDataOperation;
 
-declareDataOperation('update'); // inside the tool, or inside the span of the call
+declareDataOperation('update'); // the span of the tool
 ```
 
-`DataOperation::attributes($operation)` (also `dataOperation(...)`) is the pure function that returns `['ctxflow.data.operation' => $operation]`; `DataOperation::declare($operation)` (also `declareDataOperation(...)`) writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration is for the span that carries it: child spans do not inherit it.
+To state the operation of one specific call (for example a `POST /graphql` that only reads), the attribute must be on that call's own span. If you start the span yourself, set `DataOperation::attributes('read')` on it:
+
+```php
+$span->setAttributes(\Ctxflow\Otel\DataOperation::attributes('read'));
+```
+
+`DataOperation::attributes($operation)` (also `dataOperation(...)`) is the pure function that returns `['ctxflow.data.operation' => $operation]`; `DataOperation::declare($operation)` (also `declareDataOperation(...)`) writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
 
 ## Library instrumentation
 
