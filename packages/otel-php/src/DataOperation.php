@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Ctxflow\Otel;
 
 use Ctxflow\Semconv\Semconv;
-use OpenTelemetry\API\Trace\Span;
 
 /**
  * What a tool or a call does to the client system (C7): `read`, `write`, `update` or `delete` (sdk-spec 4.7).
@@ -31,16 +30,12 @@ final class DataOperation
     }
 
     /**
-     * Write `attributes(...)` on the current span (the tool or the call). No recording span, no effect.
+     * Write `attributes(...)` on the current span (the tool or the call). No recording span: nothing is written and one warning is logged.
      *
      * @param mixed $operation see `attributes()`
      */
     public static function declare(mixed $operation): void
     {
-        $span = Span::getCurrent();
-        if (!$span->isRecording()) {
-            return;
-        }
-        $span->setAttributes(self::attributes($operation));
+        ActiveSpan::set('declareDataOperation', self::attributes($operation));
     }
 }

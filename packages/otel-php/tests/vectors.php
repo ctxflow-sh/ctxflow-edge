@@ -207,6 +207,18 @@ foreach (obj(vectors('data-read')['cases']) as $case) {
     ksort($attributes);
     $check("$name (on the span)", $case['expected'], $attributes);
 }
+// Two calls on an ended span write nothing and log one warning (the warning is once per process, and no earlier case triggers it).
+++$run;
+$logger->drain();
+$endedSpan = (new TracerProvider([]))->getTracer('vectors')->spanBuilder('tool')->startSpan();
+$endedScope = $endedSpan->activate();
+$endedSpan->end();
+DataRead::declare('sql', 'client.customers', ['1']);
+DataRead::declare('sql', 'client.customers', ['2']);
+$endedScope->detach();
+$warnings = $logger->drain();
+$check('declare: one warning on an ended span', 1, count($warnings));
+$check('declare: warning text', true, str_contains($warnings[0] ?? '', 'declareDataRead wrote nothing because the active span is not recording'));
 foreach (obj(vectors('data-write')['cases']) as $case) {
     $case = obj($case);
     ++$run;

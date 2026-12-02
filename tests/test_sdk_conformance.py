@@ -4,6 +4,7 @@ Tier 1: the vectors are language-neutral and generated from this SDK (`make gen`
 read the same files. Identity cases run through the real `IdentityProcessor` on a real span.
 """
 
+import importlib
 import json
 import logging
 from typing import Any
@@ -102,6 +103,25 @@ def test_data_read(case: Case) -> None:
     assert dict(getattr(span, "attributes", None) or {}) == {
         k: tuple(v) if isinstance(v, list) else v for k, v in case["expected"].items()
     }
+
+
+def test_declare_data_read_warns_once_when_the_span_ended(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two calls on an ended span write nothing and log one warning."""
+    # `ctxflow_otel.data_read` the attribute is the function, so load the module by name.
+    monkeypatch.setattr(importlib.import_module("ctxflow_otel.data_read"), "_warned", set())
+    provider = TracerProvider()
+    with (
+        caplog.at_level(logging.WARNING, logger="ctxflow_otel.data_read"),
+        provider.get_tracer("conformance").start_as_current_span("tool") as span,
+    ):
+        span.end()
+        declare_data_read("sql", "client.customers", ["1"])
+        declare_data_read("sql", "client.customers", ["2"])
+    messages = [r.getMessage() for r in caplog.records if r.name == "ctxflow_otel.data_read"]
+    assert len(messages) == 1
+    assert "declare_data_read wrote nothing because the active span is not recording" in messages[0]
 
 
 @pytest.mark.parametrize("case", DATA_WRITE["cases"], ids=lambda c: c["name"])

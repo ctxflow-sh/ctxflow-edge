@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Ctxflow\Otel;
 
 use Ctxflow\Semconv\Semconv;
-use OpenTelemetry\API\Trace\Span;
 
 /**
  * Record reads (C7): which records a tool returned, never their content (sdk-spec 4.5).
@@ -73,7 +72,7 @@ final class DataRead
     }
 
     /**
-     * Write `attributes(...)` on the current span (call it inside the tool). No recording span, no effect.
+     * Write `attributes(...)` on the current span (call it inside the tool). No recording span: nothing is written and one warning is logged.
      *
      * @param mixed $kind see `attributes()`
      * @param mixed $source
@@ -94,11 +93,7 @@ final class DataRead
         mixed $truncated = null,
         mixed $title = null,
     ): void {
-        $span = Span::getCurrent();
-        if (!$span->isRecording()) {
-            return;
-        }
-        $span->setAttributes(self::attributes($kind, $source, $ids, $versions, $status, $rowCount, $truncated, $title));
+        ActiveSpan::set('declareDataRead', self::attributes($kind, $source, $ids, $versions, $status, $rowCount, $truncated, $title));
     }
 
     /**
