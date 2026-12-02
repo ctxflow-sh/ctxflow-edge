@@ -73,7 +73,7 @@ def get_customer(customer_id: str) -> dict:
     return row
 ```
 
-`data_read(kind, source, ids, versions=None, *, status=None, row_count=None, truncated=None, title=None)` is the pure function that returns the `ctxflow.data.*` attributes (use it to write them on a span you own); `declare_data_read` writes them on the current span. `kind` is `"sql"` or `"api"`; `source` is a table or an endpoint template (`GET /customers/{id}`); `versions` has the same order as `ids`. An aggregate has no primary key: pass `[]`. Invalid values are left out, never raised (rules in the SDK specification, section 4.5).
+`data_read(kind, source, ids, versions=None, *, status=None, row_count=None, truncated=None, title=None)` is the pure function that returns the `ctxflow.data.*` attributes (use it to write them on a span you own); `declare_data_read` writes them on the current span, which must be the tool's own span and not a child client span such as a database call. Called with no active span, or when the current span is not recording (it ended or was sampled out), it writes nothing and logs one warning on the `ctxflow_otel.data_read` logger (once per process): call it inside the tool's execution, before the span ends. `kind` is `"sql"` or `"api"`; `source` is a table or an endpoint template (`GET /customers/{id}`); `versions` has the same order as `ids`. An aggregate has no primary key: pass `[]`. Invalid values are left out, never raised (rules in the SDK specification, section 4.5).
 
 Ids leave as you declare them, as chunk ids do. If a key is personal data (an email, a national id), pass a surrogate id instead.
 

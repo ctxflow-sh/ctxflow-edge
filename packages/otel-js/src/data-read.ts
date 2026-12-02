@@ -1,5 +1,5 @@
 /** Record reads (C7): which records a tool returned, never their content (docs/sdk-spec.md, section 4.5). */
-import { trace, type AnyValue } from "@opentelemetry/api";
+import { type AnyValue } from "@opentelemetry/api";
 import {
   DATA_KIND,
   DATA_RECORD_IDS,
@@ -12,6 +12,7 @@ import {
   DataStatus,
   SOURCE_TITLE,
 } from "@ctxflow/semconv";
+import { setOnActiveSpan } from "./active-span.js";
 import { cleanTitle } from "./identity.js";
 
 export interface DataReadOptions {
@@ -69,7 +70,7 @@ export function dataRead(
   return attrs;
 }
 
-/** Write `dataRead(...)` on the active span (call it inside the tool). No recording span, no effect. */
+/** Write `dataRead(...)` on the active span (call it inside the tool). No recording span: nothing is written and one diagnostic warning is logged. */
 export function declareDataRead(
   kind: DataKind,
   source: string,
@@ -77,7 +78,5 @@ export function declareDataRead(
   versions?: readonly IdLike[] | null,
   options: DataReadOptions = {},
 ): void {
-  const span = trace.getActiveSpan();
-  if (span === undefined || !span.isRecording()) return;
-  span.setAttributes(dataRead(kind, source, ids, versions, options));
+  setOnActiveSpan("declareDataRead", dataRead(kind, source, ids, versions, options));
 }

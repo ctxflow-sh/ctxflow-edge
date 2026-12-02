@@ -4,6 +4,14 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added
+
+- Hash helpers `sourceHash`, `textHash`, `contentHash`, `normalizeText`, `chunkTextHashes` and `asId`, with the same output as the Python SDK (`source_hash`, `text_hash`, `content_hash`, `normalize_text`, `chunk_text_hashes`, `as_id`): `ctxflow.source_hash` of a document, the text hashes of `ingest.upsert`, and the text hash to match retrieval `item_hashes`. Plain sha256, no key; they use `node:crypto` only.
+
+### Changed
+
+- `declareDataRead` and `declareDataOperation` log one OpenTelemetry `diag.warn` (once per helper) when they write nothing because there is no active span or it is not recording (it ended or was sampled out). The output is the same as before.
+
 ## [0.2.4] - 2026-12-02
 
 ### Added

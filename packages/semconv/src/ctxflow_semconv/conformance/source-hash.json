@@ -2,28 +2,33 @@
   "algorithm": "sha256 over the document bytes as they are, as lowercase hex",
   "notes": [
     "`ctxflow.source_hash`: the bytes of the original document, with no normalization (text is not NFC-normalized and whitespace is kept: a changed byte is a new document). A string input is its UTF-8 bytes. No key: a plain sha256 (ADR-016).",
-    "`data_hex` is the document as lowercase hex."
+    "`data_hex` is the document as lowercase hex. `text` is the same document as a string, present when the bytes are valid UTF-8: the hash of the string is the hash of its UTF-8 bytes, so a helper that takes a string gives `hash` too."
   ],
   "cases": [
     {
       "data_hex": "",
-      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "text": ""
     },
     {
       "data_hex": "68656c6c6f20776f726c64",
-      "hash": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+      "hash": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
+      "text": "hello world"
     },
     {
       "data_hex": "202068656c6c6f202020776f726c64200a",
-      "hash": "a753ebb269cf29d77b2ca52a435dcba55243ed343c6606d3e6af7b2f3b06c07c"
+      "hash": "a753ebb269cf29d77b2ca52a435dcba55243ed343c6606d3e6af7b2f3b06c07c",
+      "text": "  hello   world \n"
     },
     {
       "data_hex": "636166c3a9",
-      "hash": "850f7dc43910ff890f8879c0ed26fe697c93a067ad93a7d50f466a7028a9bf4e"
+      "hash": "850f7dc43910ff890f8879c0ed26fe697c93a067ad93a7d50f466a7028a9bf4e",
+      "text": "café"
     },
     {
       "data_hex": "63616665cc81",
-      "hash": "81ef060bcd98adc7824eb5c1ada83c32491b16018e11e79f00ab9d09e04b015a"
+      "hash": "81ef060bcd98adc7824eb5c1ada83c32491b16018e11e79f00ab9d09e04b015a",
+      "text": "café"
     },
     {
       "data_hex": "0001fffe2062696e617279",
@@ -31,7 +36,8 @@
     },
     {
       "data_hex": "23205469746c650a0a4120646f63756d656e742077697468207365766572616c206c696e65732e0d0a5365636f6e64206c696e652e0a",
-      "hash": "c0ea0ad89110dba4ceb07856e6c5ca358ee2c4c16b4b002784162e37594bf371"
+      "hash": "c0ea0ad89110dba4ceb07856e6c5ca358ee2c4c16b4b002784162e37594bf371",
+      "text": "# Title\n\nA document with several lines.\r\nSecond line.\n"
     }
   ]
 }

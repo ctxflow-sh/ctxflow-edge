@@ -1,0 +1,81 @@
+{
+  "notes": [
+    "`value` is the JSON value of the id field; `id` is the id as the store holds it: a string as it is (no trimming), an integer as its decimal digits, and `\"\"` (no id) for anything else: a boolean, a float, a list, an object or a missing value.",
+    "Integers beyond 2**53 must be read without loss (JavaScript `BigInt`, PHP `JSON_BIGINT_AS_STRING`).",
+    "JavaScript cannot tell the float 1.0 from the integer 1 once parsed: the cases use only non-integral floats."
+  ],
+  "cases": [
+    {
+      "value": "chunk-1",
+      "id": "chunk-1"
+    },
+    {
+      "value": "",
+      "id": ""
+    },
+    {
+      "value": "  padded  ",
+      "id": "  padded  "
+    },
+    {
+      "value": "0",
+      "id": "0"
+    },
+    {
+      "value": "café",
+      "id": "café"
+    },
+    {
+      "value": "a:b/c",
+      "id": "a:b/c"
+    },
+    {
+      "value": 42,
+      "id": "42"
+    },
+    {
+      "value": 0,
+      "id": "0"
+    },
+    {
+      "value": -7,
+      "id": "-7"
+    },
+    {
+      "value": 9007199254740993,
+      "id": "9007199254740993"
+    },
+    {
+      "value": 1.5,
+      "id": ""
+    },
+    {
+      "value": 1e+300,
+      "id": ""
+    },
+    {
+      "value": true,
+      "id": ""
+    },
+    {
+      "value": false,
+      "id": ""
+    },
+    {
+      "value": null,
+      "id": ""
+    },
+    {
+      "value": [
+        "a"
+      ],
+      "id": ""
+    },
+    {
+      "value": {
+        "id": "a"
+      },
+      "id": ""
+    }
+  ]
+}
