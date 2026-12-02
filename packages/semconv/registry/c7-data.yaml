@@ -43,6 +43,11 @@ attributes:
     type: string
     enum: DataStatus
     brief: Outcome of the read.
+  - name: DATA_OPERATION
+    key: ctxflow.data.operation
+    type: string
+    enum: DataOperation
+    brief: "What a tool or a call does to the client system, as the app declares it: read, write, update or delete."
   - name: USAGE_RECORD_IDS
     key: ctxflow.usage.record_ids
     type: string[]
@@ -91,6 +96,21 @@ enums:
       - name: ERROR
         value: ERROR
         brief: Any other failure.
+  - name: DataOperation
+    brief: What a tool or a call does to the client system.
+    members:
+      - name: READ
+        value: read
+        brief: It only reads.
+      - name: WRITE
+        value: write
+        brief: It creates records.
+      - name: UPDATE
+        value: update
+        brief: It changes records that exist.
+      - name: DELETE
+        value: delete
+        brief: It removes records.
   - name: DataOmissionKind
     brief: C5 omissions of SQL and API tool results.
     members:

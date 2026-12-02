@@ -25,6 +25,7 @@ __all__ = [
     "ContentKey",
     "ContentKind",
     "DATA_KIND",
+    "DATA_OPERATION",
     "DATA_QUERY_HASH",
     "DATA_RECORD_IDS",
     "DATA_RECORD_TAGS",
@@ -38,6 +39,7 @@ __all__ = [
     "DIALECTS",
     "DataKind",
     "DataOmissionKind",
+    "DataOperation",
     "DataStatus",
     "Dialect",
     "EMBED_MODEL",
@@ -473,6 +475,9 @@ DATA_ROW_COUNT: Final[str] = "ctxflow.data.row_count"
 DATA_TRUNCATED: Final[str] = "ctxflow.data.truncated"
 # Outcome of the read.
 DATA_STATUS: Final[str] = "ctxflow.data.status"
+# What a tool or a call does to the client system, as the app declares it: read, write, update
+# or delete.
+DATA_OPERATION: Final[str] = "ctxflow.data.operation"
 # Deprecated (context usage judgement removed): the core no longer produces or reads it. Record
 # ids that the usage evaluator scored.
 USAGE_RECORD_IDS: Final[str] = "ctxflow.usage.record_ids"
@@ -513,6 +518,19 @@ class DataStatus(StrEnum):
     DENIED = "DENIED"
     # Any other failure.
     ERROR = "ERROR"
+
+
+class DataOperation(StrEnum):
+    """What a tool or a call does to the client system."""
+
+    # It only reads.
+    READ = "read"
+    # It creates records.
+    WRITE = "write"
+    # It changes records that exist.
+    UPDATE = "update"
+    # It removes records.
+    DELETE = "delete"
 
 
 class DataOmissionKind(StrEnum):
@@ -977,12 +995,17 @@ DIALECTS: Final[tuple[Dialect, ...]] = (
     Dialect(
         name="otel-core",
         version="1.45.0",
-        spec="https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/exception.md",
+        spec="https://github.com/open-telemetry/semantic-conventions/tree/v1.45.0/docs/registry/attributes",
         content=(
             ContentKey("exception.message", "^exception\\.message(?:\\..+)?$", "drop"),
             ContentKey("exception.stacktrace", "^exception\\.stacktrace(?:\\..+)?$", "drop"),
             ContentKey("db.query.text", "^db\\.query\\.text(?:\\..+)?$", "drop"),
             ContentKey("db.statement", "^db\\.statement(?:\\..+)?$", "drop"),
+            ContentKey("url.full", "^url\\.full(?:\\..+)?$", "drop"),
+            ContentKey("url.query", "^url\\.query(?:\\..+)?$", "drop"),
+            ContentKey("http.url", "^http\\.url(?:\\..+)?$", "drop"),
+            ContentKey("http.target", "^http\\.target(?:\\..+)?$", "drop"),
+            ContentKey("graphql.document", "^graphql\\.document(?:\\..+)?$", "drop"),
         ),
     ),
     Dialect(
@@ -1042,6 +1065,7 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.chunks.text_hashes",
     "ctxflow.conversation.title",
     "ctxflow.data.kind",
+    "ctxflow.data.operation",
     "ctxflow.data.query_hash",
     "ctxflow.data.record_ids",
     "ctxflow.data.record_tags",

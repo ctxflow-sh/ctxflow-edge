@@ -476,7 +476,7 @@
     },
     "otel-core": {
       "version": "1.45.0",
-      "spec": "https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/exception.md",
+      "spec": "https://github.com/open-telemetry/semantic-conventions/tree/v1.45.0/docs/registry/attributes",
       "content": [
         {
           "pattern": "exception.message",
@@ -496,6 +496,31 @@
         {
           "pattern": "db.statement",
           "regex": "^db\\.statement(?:\\..+)?$",
+          "kind": "drop"
+        },
+        {
+          "pattern": "url.full",
+          "regex": "^url\\.full(?:\\..+)?$",
+          "kind": "drop"
+        },
+        {
+          "pattern": "url.query",
+          "regex": "^url\\.query(?:\\..+)?$",
+          "kind": "drop"
+        },
+        {
+          "pattern": "http.url",
+          "regex": "^http\\.url(?:\\..+)?$",
+          "kind": "drop"
+        },
+        {
+          "pattern": "http.target",
+          "regex": "^http\\.target(?:\\..+)?$",
+          "kind": "drop"
+        },
+        {
+          "pattern": "graphql.document",
+          "regex": "^graphql\\.document(?:\\..+)?$",
           "kind": "drop"
         }
       ]
@@ -586,6 +611,7 @@
     "ctxflow.chunks.text_hashes",
     "ctxflow.conversation.title",
     "ctxflow.data.kind",
+    "ctxflow.data.operation",
     "ctxflow.data.query_hash",
     "ctxflow.data.record_ids",
     "ctxflow.data.record_tags",

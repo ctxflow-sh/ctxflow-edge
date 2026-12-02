@@ -333,6 +333,9 @@ final class Semconv
     /** Outcome of the read. */
     public const DATA_STATUS = 'ctxflow.data.status';
 
+    /** What a tool or a call does to the client system, as the app declares it: read, write, update or delete. */
+    public const DATA_OPERATION = 'ctxflow.data.operation';
+
     /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids that the usage evaluator scored. */
     public const USAGE_RECORD_IDS = 'ctxflow.usage.record_ids';
 
@@ -368,6 +371,18 @@ final class Semconv
 
     /** DataStatus: Any other failure. */
     public const DATA_STATUS_ERROR = 'ERROR';
+
+    /** DataOperation: It only reads. */
+    public const DATA_OPERATION_READ = 'read';
+
+    /** DataOperation: It creates records. */
+    public const DATA_OPERATION_WRITE = 'write';
+
+    /** DataOperation: It changes records that exist. */
+    public const DATA_OPERATION_UPDATE = 'update';
+
+    /** DataOperation: It removes records. */
+    public const DATA_OPERATION_DELETE = 'delete';
 
     /** DataOmissionKind: The read succeeded and returned nothing. */
     public const DATA_OMISSION_KIND_EMPTY_RESULT = 'empty_result';
@@ -921,7 +936,7 @@ final class Semconv
         ],
         'otel-core' => [
             'version' => '1.45.0',
-            'spec' => 'https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/exception.md',
+            'spec' => 'https://github.com/open-telemetry/semantic-conventions/tree/v1.45.0/docs/registry/attributes',
             'content' => [
                 [
                     'pattern' => 'exception.message',
@@ -941,6 +956,31 @@ final class Semconv
                 [
                     'pattern' => 'db.statement',
                     'regex' => '^db\\.statement(?:\\..+)?$',
+                    'kind' => 'drop',
+                ],
+                [
+                    'pattern' => 'url.full',
+                    'regex' => '^url\\.full(?:\\..+)?$',
+                    'kind' => 'drop',
+                ],
+                [
+                    'pattern' => 'url.query',
+                    'regex' => '^url\\.query(?:\\..+)?$',
+                    'kind' => 'drop',
+                ],
+                [
+                    'pattern' => 'http.url',
+                    'regex' => '^http\\.url(?:\\..+)?$',
+                    'kind' => 'drop',
+                ],
+                [
+                    'pattern' => 'http.target',
+                    'regex' => '^http\\.target(?:\\..+)?$',
+                    'kind' => 'drop',
+                ],
+                [
+                    'pattern' => 'graphql.document',
+                    'regex' => '^graphql\\.document(?:\\..+)?$',
                     'kind' => 'drop',
                 ],
             ],
@@ -1033,6 +1073,7 @@ final class Semconv
         'ctxflow.chunks.text_hashes',
         'ctxflow.conversation.title',
         'ctxflow.data.kind',
+        'ctxflow.data.operation',
         'ctxflow.data.query_hash',
         'ctxflow.data.record_ids',
         'ctxflow.data.record_tags',
