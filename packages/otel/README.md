@@ -95,6 +95,18 @@ with data_write_span("client.customers", ids, versions):
 
 Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead. Only source, ids and versions leave, never the content of a record.
 
+## Declared operation
+
+An HTTP `POST /graphql` only reads, and a tool that wraps a stored procedure may write. Say what the tool or the call does with one of `read`, `write`, `update` or `delete`:
+
+```python
+from ctxflow_otel import declare_data_operation
+
+declare_data_operation("update")  # inside the tool, or inside the span of the call
+```
+
+`data_operation(operation)` is the pure function that returns `{"ctxflow.data.operation": operation}`; `declare_data_operation(operation)` writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration is for the span that carries it: child spans do not inherit it.
+
 ## LlamaIndex agent, LLM and tool spans
 
 `pip install "ctxflow-otel[llamaindex]"` also installs `openinference-instrumentation-llama-index`. `ctxflow-instrument` activates it when `llama-index-core` is installed, so a `FunctionAgent` (or any LlamaIndex app) exports its agent/workflow, LLM, tool and retriever spans with no manual code. ctxflow activates it itself, with `skip_dep_check`: the stock OpenInference entry point is skipped by OpenTelemetry in a normal app (it declares `llama-index-multi-modal-llms-openai` as a dependency), and ctxflow does not load it.

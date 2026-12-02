@@ -66,6 +66,22 @@ function declareDataRead(
 }
 
 /**
+ * The C7 attribute of a declared operation (see `DataOperation::attributes()`), for a span you write yourself.
+ *
+ * @return array<non-empty-string, string>
+ */
+function dataOperation(mixed $operation): array
+{
+    return DataOperation::attributes($operation);
+}
+
+/** Write the declared operation on the current span: call it inside the tool or the call (see `DataOperation::declare()`). */
+function declareDataOperation(mixed $operation): void
+{
+    DataOperation::declare($operation);
+}
+
+/**
  * The C7 attributes of a record write (see `DataWrite::attributes()`), for a span you write yourself.
  *
  * @return array<non-empty-string, string|list<string>>

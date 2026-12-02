@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json` and `data-write.json` against the SDK.
+ * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json`, `data-write.json` and `data-operation.json` against the SDK.
  * Usage: `php tests/vectors.php`. Exits with 1 and lists the failed cases when any case fails.
  */
 
@@ -11,6 +11,7 @@ namespace Ctxflow\Otel\Tests;
 
 use Ctxflow\Otel\Config;
 use Ctxflow\Otel\Conversation;
+use Ctxflow\Otel\DataOperation;
 use Ctxflow\Otel\DataRead;
 use Ctxflow\Otel\DataWrite;
 use Ctxflow\Otel\IdentityProcessor;
@@ -225,6 +226,27 @@ foreach (obj(vectors('data-write')['cases']) as $case) {
     ksort($attributes);
     $check("$name (on the span)", $case['expected'], $attributes);
     $check("$name (span name)", 'data.write', $written instanceof SpanDataInterface ? $written->getName() : '');
+}
+foreach (obj(vectors('data-operation')['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $operation = obj($case['args'])['operation'] ?? null;
+    $actual = DataOperation::attributes($operation);
+    ksort($actual);
+    $name = 'data_operation: ' . str($case['name']);
+    $check($name, $case['expected'], $actual);
+    // The wrapper writes the same attributes on the current span.
+    $exporter = new InMemoryExporter();
+    $provider = new TracerProvider([new SimpleSpanProcessor($exporter)]);
+    $span = $provider->getTracer('vectors')->spanBuilder('call')->startSpan();
+    $scope = $span->activate();
+    DataOperation::declare($operation);
+    $scope->detach();
+    $span->end();
+    $written = $exporter->getSpans()[0] ?? null;
+    $attributes = $written instanceof SpanDataInterface ? $written->getAttributes()->toArray() : ['no span' => true];
+    ksort($attributes);
+    $check("$name (on the span)", $case['expected'], $attributes);
 }
 $check('baggage is restored after the scope', 0, iterator_count(Baggage::getCurrent()->getAll()));
 

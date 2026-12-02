@@ -1,4 +1,4 @@
-// Tier 1: the language-neutral vectors of `config.json`, `identity.json`, `data-read.json` and `data-write.json` (docs/sdk-spec.md, section 6).
+// Tier 1: the language-neutral vectors of `config.json`, `identity.json`, `data-read.json`, `data-write.json` and `data-operation.json` (docs/sdk-spec.md, section 6).
 // Runs against the built package: `npm run build --workspaces && npm test -w @ctxflow/otel`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -17,9 +17,11 @@ import {
   OTEL_ENV_DEFAULTS,
   VERSION,
   conversationContext,
+  dataOperation,
   dataRead,
   dataWrite,
   dataWriteSpan,
+  declareDataOperation,
   declareDataRead,
 } from "@ctxflow/otel";
 
@@ -164,6 +166,25 @@ for (const vector of readVectors("data-write").cases) {
     dataWriteSpan(source, ids, versions, () => undefined);
     const [span] = writeExporter.getFinishedSpans();
     assert.equal(span.name, "data.write");
+    assert.deepEqual({ ...span.attributes }, vector.expected);
+  });
+}
+
+for (const vector of readVectors("data-operation").cases) {
+  test(`data_operation: ${vector.name}`, async () => {
+    const { operation } = vector.args;
+    assert.deepEqual(dataOperation(operation), vector.expected);
+    // The wrapper writes the same attributes on the active span.
+    const exporter = new InMemorySpanExporter();
+    const provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter })],
+    });
+    provider.getTracer("t").startActiveSpan("call", (span) => {
+      declareDataOperation(operation);
+      span.end();
+    });
+    await provider.forceFlush();
+    const [span] = exporter.getFinishedSpans();
     assert.deepEqual({ ...span.attributes }, vector.expected);
   });
 }

@@ -75,6 +75,18 @@ dataWriteSpan(
 
 Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead. Only source, ids and versions leave, never the content of a record.
 
+## Declared operation
+
+An HTTP `POST /graphql` only reads, and a tool that wraps a stored procedure may write. Say what the tool or the call does with one of `read`, `write`, `update` or `delete`:
+
+```php
+use function Ctxflow\Otel\declareDataOperation;
+
+declareDataOperation('update'); // inside the tool, or inside the span of the call
+```
+
+`DataOperation::attributes($operation)` (also `dataOperation(...)`) is the pure function that returns `['ctxflow.data.operation' => $operation]`; `DataOperation::declare($operation)` (also `declareDataOperation(...)`) writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration is for the span that carries it: child spans do not inherit it.
+
 ## Library instrumentation
 
 `agentTurn(callable $block, string $agent)` (next to `conversation()`) runs a block as one agent turn: an `invoke_agent <agent>` span that the LLM spans nest under; an exception is recorded and rethrown unchanged.
