@@ -1,6 +1,6 @@
 [project]
 name = "ctxflow-otel"
-version = "0.2.3"
+version = "0.2.4"
 description = "OpenTelemetry SDK for AI agent context observability: see what your agent retrieved, was given and did."
 readme = "README.md"
 license = "Apache-2.0"

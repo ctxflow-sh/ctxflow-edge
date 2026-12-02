@@ -278,7 +278,7 @@ The edge worker (`packages/worker/`, `ctxflow-edge-worker`) was removed before 0
 make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
 make collector-run   # runs the default config (text passes)
 make collector-validate  # validates the default config
-docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.2.3 .   # optional, distroless
+docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.2.4 .   # optional, distroless
 ```
 
 ### Compatibility and releases

@@ -22,7 +22,7 @@
         {
             "type": "path",
             "url": "../otel-php",
-            "options": {"symlink": true, "versions": {"ctxflow/otel": "0.2.3"}}
+            "options": {"symlink": true, "versions": {"ctxflow/otel": "0.2.4"}}
         },
         {
             "type": "path",
