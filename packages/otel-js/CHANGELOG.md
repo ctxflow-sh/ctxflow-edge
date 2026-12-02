@@ -4,6 +4,8 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-02
+
 ### Added
 
 - `dataOperation(operation)` and `declareDataOperation(operation)`: declare what a tool or a call does to the client system (`read`, `write`, `update` or `delete`) as `ctxflow.data.operation`, with the same output as the Python `data_operation`. A value outside the four gives no attributes, never an error.

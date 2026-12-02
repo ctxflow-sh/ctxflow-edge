@@ -1,6 +1,6 @@
 {
   "name": "@ctxflow/otel",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "ctxflow for Node.js: an OpenTelemetry distribution that puts the conversation and the user on every span and exports to ctxflow.",
   "author": "ctxflow (https://ctxflow.sh)",
   "keywords": [

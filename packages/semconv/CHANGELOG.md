@@ -4,6 +4,8 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-02
+
 ### Changed
 
 - Content keys of the `otel-core` dialect: `url.full`, `url.query`, `http.url`, `http.target` and `graphql.document` (they can hold ids, tokens, query values or user data), next to the existing `exception.*` and `db.*` keys.
