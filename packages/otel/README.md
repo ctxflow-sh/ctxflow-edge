@@ -57,6 +57,73 @@ Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `c
 
 `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ctxflow keeps no custody of the text). Hashes in the ingestion sections below are plain sha256.
 
+## Record reads
+
+A tool that returns records (rows of a table, resources of an API) declares which ones, by id and version and never by content:
+
+```python
+from ctxflow_otel import declare_data_read
+
+
+def get_customer(customer_id: str) -> dict:
+    row = db.fetch_customer(customer_id)
+    declare_data_read(
+        "sql", "client.customers", [row["id"]], [row["updated_at"].isoformat()]
+    )  # inside the tool span
+    return row
+```
+
+`data_read(kind, source, ids, versions=None, *, status=None, row_count=None, truncated=None, title=None)` is the pure function that returns the `ctxflow.data.*` attributes (use it to write them on a span you own); `declare_data_read` writes them on the current span. `kind` is `"sql"` or `"api"`; `source` is a table or an endpoint template (`GET /customers/{id}`); `versions` has the same order as `ids`. An aggregate has no primary key: pass `[]`. Invalid values are left out, never raised (rules in the SDK specification, section 4.5).
+
+Ids leave as you declare them, as chunk ids do. If a key is personal data (an email, a national id), pass a surrogate id instead.
+
+## Record writes
+
+An app or an ETL that writes records declares which ones, by id and new version and never by content. One `data.write` span carries the whole list:
+
+```python
+from ctxflow_otel import data_write_span
+
+rows = db.upsert_customers(batch)
+ids = [r["id"] for r in rows]
+versions = [r["updated_at"].isoformat() for r in rows]
+with data_write_span("client.customers", ids, versions):
+    pass  # the span marks the write; start it after the write, with the new versions
+```
+
+`data_write(source, ids, versions=None)` is the pure function that returns the `ctxflow.data.*` attributes; `data_write_span(source, ids, versions=None)` starts the `data.write` span with them. `versions` has the same order as `ids`. Invalid values are left out, never raised (same rules as the reads, SDK specification, section 4.6).
+
+Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead. Only source, ids and versions leave, never the content of a record.
+
+## Declared operation
+
+A tool or a call can state what it does to the client system with one of `read`, `write`, `update` or `delete`. On a tool, inside the tool:
+
+```python
+from ctxflow_otel import declare_data_operation
+
+declare_data_operation("update")  # the span of the tool
+```
+
+A call that the instrumentation cannot classify (for example a `POST /graphql` that only reads) needs the attribute on its own span. With the OpenTelemetry HTTP instrumentations, set it in their `request_hook`, which receives the span of the request:
+
+```python
+from ctxflow_otel import data_operation
+from opentelemetry.instrumentation.requests import RequestsInstrumentor
+
+
+def request_hook(span, request):
+    if request.method == "POST" and request.url.endswith("/graphql"):
+        span.set_attributes(data_operation("read"))
+
+
+RequestsInstrumentor().instrument(request_hook=request_hook)
+```
+
+`request_hook` exists in `opentelemetry-instrumentation-requests` and `opentelemetry-instrumentation-httpx` (the request object differs: check the instrumentation).
+
+`data_operation(operation)` is the pure function that returns `{"ctxflow.data.operation": operation}`; `declare_data_operation(operation)` writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
+
 ## LlamaIndex agent, LLM and tool spans
 
 `pip install "ctxflow-otel[llamaindex]"` also installs `openinference-instrumentation-llama-index`. `ctxflow-instrument` activates it when `llama-index-core` is installed, so a `FunctionAgent` (or any LlamaIndex app) exports its agent/workflow, LLM, tool and retriever spans with no manual code. ctxflow activates it itself, with `skip_dep_check`: the stock OpenInference entry point is skipped by OpenTelemetry in a normal app (it declares `llama-index-multi-modal-llms-openai` as a dependency), and ctxflow does not load it.

@@ -1,0 +1,277 @@
+{
+  "notes": [
+    "`args`: the arguments of `data_write(source, ids, versions)`; an absent key is not passed. `expected`: the attributes it returns (an empty object if `source` is empty or not text). The attributes go on a `data.write` span; one span carries a list of records.",
+    "Ids and versions follow the rules of `data-read.json`: a non-empty string as it is, an integer as its decimal digits, any other entry `\"\"` in its position; versions are never padded or trimmed; no `versions` argument (or null) leaves the key out.",
+    "Integers beyond 2**53 in `args` must be decoded without loss (JavaScript: a `BigInt` reviver; PHP: `JSON_BIGINT_AS_STRING`, the digits are the same)."
+  ],
+  "cases": [
+    {
+      "name": "one record with its new version",
+      "args": {
+        "source": "GET /customers/{id}",
+        "ids": [
+          "1003"
+        ],
+        "versions": [
+          "8"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.record_ids": [
+          "1003"
+        ],
+        "ctxflow.data.record_versions": [
+          "8"
+        ],
+        "ctxflow.data.source": "GET /customers/{id}"
+      }
+    },
+    {
+      "name": "a batch of records, one version each",
+      "args": {
+        "source": "client.orders",
+        "ids": [
+          "a1",
+          "b2",
+          "c3"
+        ],
+        "versions": [
+          "2026-11-30T10:00:00Z",
+          "5",
+          "\"etag-9\""
+        ]
+      },
+      "expected": {
+        "ctxflow.data.record_ids": [
+          "a1",
+          "b2",
+          "c3"
+        ],
+        "ctxflow.data.record_versions": [
+          "2026-11-30T10:00:00Z",
+          "5",
+          "\"etag-9\""
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "no versions: the key is left out",
+      "args": {
+        "source": "client.orders",
+        "ids": [
+          "a1",
+          "b2"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.record_ids": [
+          "a1",
+          "b2"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "null versions: the key is left out",
+      "args": {
+        "source": "client.orders",
+        "ids": [
+          "a1"
+        ],
+        "versions": null
+      },
+      "expected": {
+        "ctxflow.data.record_ids": [
+          "a1"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "integer ids and versions are their decimal digits",
+      "args": {
+        "source": "client.orders",
+        "ids": [
+          1003,
+          0,
+          -4
+        ],
+        "versions": [
+          8,
+          0,
+          2
+        ]
+      },
+      "expected": {
+        "ctxflow.data.record_ids": [
+          "1003",
+          "0",
+          "-4"
+        ],
+        "ctxflow.data.record_versions": [
+          "8",
+          "0",
+          "2"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "ids are kept as they are: no trim, no case change",
+      "args": {
+        "source": "client.orders",
+        "ids": [
+          " A-1 ",
+          "a-1"
+        ],
+        "versions": [
+          "1",
+          "2"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.record_ids": [
+          " A-1 ",
+          "a-1"
+        ],
+        "ctxflow.data.record_versions": [
+          "1",
+          "2"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "an entry that is not an id is empty and keeps its position",
+      "args": {
+        "source": "client.orders",
+        "ids": [
+          "a1",
+          true,
+          1.5,
+          null,
+          [
+            "x"
+          ],
+          {
+            "id": "y"
+          },
+          "",
+          "b2"
+        ],
+        "versions": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.record_ids": [
+          "a1",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "b2"
+        ],
+        "ctxflow.data.record_versions": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "versions of another length are passed as they are, never padded",
+      "args": {
+        "source": "client.orders",
+        "ids": [
+          "a1",
+          "b2",
+          "c3"
+        ],
+        "versions": [
+          "1"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.record_ids": [
+          "a1",
+          "b2",
+          "c3"
+        ],
+        "ctxflow.data.record_versions": [
+          "1"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "ids that are not a list are no ids",
+      "args": {
+        "source": "client.orders",
+        "ids": "a1",
+        "versions": [
+          "1"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.record_ids": [],
+        "ctxflow.data.record_versions": [
+          "1"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "an empty list of ids is kept",
+      "args": {
+        "source": "client.orders",
+        "ids": [],
+        "versions": []
+      },
+      "expected": {
+        "ctxflow.data.record_ids": [],
+        "ctxflow.data.record_versions": [],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "a source that is empty gives no attributes",
+      "args": {
+        "source": "",
+        "ids": [
+          "a1"
+        ],
+        "versions": [
+          "1"
+        ]
+      },
+      "expected": {}
+    },
+    {
+      "name": "a source that is not text gives no attributes",
+      "args": {
+        "source": 7,
+        "ids": [
+          "a1"
+        ]
+      },
+      "expected": {}
+    }
+  ]
+}

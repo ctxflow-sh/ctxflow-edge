@@ -40,6 +40,59 @@ Optional title: `conversation($block, 'conv-42', title: 'Alta de empleado')` als
 
 One request is one process: the spans are batched and sent when the process ends (shutdown function), also in php-fpm. Export errors are logged by the SDK and never thrown.
 
+## Record reads
+
+A tool that returns records declares which ones, by id and version and never by content:
+
+```php
+use function Ctxflow\Otel\declareDataRead;
+
+// inside the tool span
+declareDataRead('sql', 'client.customers', [$row['id']], [$row['updated_at']->format(DATE_ATOM)]);
+```
+
+`DataRead::attributes($kind, $source, $ids, $versions, $status, $rowCount, $truncated, $title)` (also `dataRead(...)`) is the pure function that returns the `ctxflow.data.*` attributes; `DataRead::declare(...)` (also `declareDataRead(...)`) writes them on the current span. `$kind` is `'sql'` or `'api'`; `$source` is a table or an endpoint template (`GET /customers/{id}`); `$versions` has the same order as `$ids`. An aggregate has no primary key: pass `[]`. Invalid values are left out, never thrown (SDK specification, section 4.5).
+
+Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead.
+
+## Record writes
+
+An app or an ETL that writes records declares which ones, by id and new version and never by content. One `data.write` span carries the whole list:
+
+```php
+use function Ctxflow\Otel\dataWriteSpan;
+
+$rows = $db->upsertCustomers($batch);
+dataWriteSpan(
+    static fn() => null, // the span marks the write; start it after the write, with the new versions
+    'client.customers',
+    array_column($rows, 'id'),
+    array_map(static fn(array $r): string => $r['updated_at']->format(DATE_ATOM), $rows),
+);
+```
+
+`DataWrite::attributes($source, $ids, $versions)` (also `dataWrite(...)`) is the pure function that returns the `ctxflow.data.*` attributes; `DataWrite::span($block, $source, $ids, $versions)` (also `dataWriteSpan(...)`) runs `$block` inside a `data.write` span with them. `$versions` has the same order as `$ids`. Invalid values are left out, never thrown (SDK specification, section 4.6).
+
+Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead. Only source, ids and versions leave, never the content of a record.
+
+## Declared operation
+
+A tool or a call can state what it does to the client system with one of `read`, `write`, `update` or `delete`. On a tool, inside the tool:
+
+```php
+use function Ctxflow\Otel\declareDataOperation;
+
+declareDataOperation('update'); // the span of the tool
+```
+
+To state the operation of one specific call (for example a `POST /graphql` that only reads), the attribute must be on that call's own span. If you start the span yourself, set `DataOperation::attributes('read')` on it:
+
+```php
+$span->setAttributes(\Ctxflow\Otel\DataOperation::attributes('read'));
+```
+
+`DataOperation::attributes($operation)` (also `dataOperation(...)`) is the pure function that returns `['ctxflow.data.operation' => $operation]`; `DataOperation::declare($operation)` (also `declareDataOperation(...)`) writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
+
 ## Library instrumentation
 
 `agentTurn(callable $block, string $agent)` (next to `conversation()`) runs a block as one agent turn: an `invoke_agent <agent>` span that the LLM spans nest under; an exception is recorded and rethrown unchanged.

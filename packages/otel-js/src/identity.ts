@@ -44,7 +44,8 @@ export function parseTurn(value: unknown): bigint | undefined {
 }
 
 /** `value` trimmed, if it is a string of 1 to 256 code points once trimmed, else `undefined`. */
-function cleanTitle(value: unknown): string | undefined {
+/** `value` trimmed, if it is a string of 1 to 256 characters once trimmed (internal: not exported from the package). */
+export function cleanTitle(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const text = pyTrim(value);
   return text !== "" && codePointLength(text) <= MAX_VALUE_LENGTH ? text : undefined;

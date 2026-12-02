@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Tier 1: runs the language-neutral vectors `config.json` and `identity.json` against the SDK.
+ * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json`, `data-write.json` and `data-operation.json` against the SDK.
  * Usage: `php tests/vectors.php`. Exits with 1 and lists the failed cases when any case fails.
  */
 
@@ -11,12 +11,16 @@ namespace Ctxflow\Otel\Tests;
 
 use Ctxflow\Otel\Config;
 use Ctxflow\Otel\Conversation;
+use Ctxflow\Otel\DataOperation;
+use Ctxflow\Otel\DataRead;
+use Ctxflow\Otel\DataWrite;
 use Ctxflow\Otel\IdentityProcessor;
 use InvalidArgumentException;
 use OpenTelemetry\API\Baggage\Baggage;
 use OpenTelemetry\API\Baggage\Entry;
 use OpenTelemetry\API\LoggerHolder;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\API\Instrumentation\ContextKeys;
 use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
@@ -163,6 +167,86 @@ foreach (obj($identity['conversation']) as $case) {
         $expected['error'] = camel(str($expected['error']));
     }
     $check('conversation: ' . str($case['name']), $expected, $actual);
+}
+foreach (obj(vectors('data-read')['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $args = obj($case['args']);
+    $actual = DataRead::attributes(
+        $args['kind'] ?? null,
+        $args['source'] ?? null,
+        $args['ids'] ?? null,
+        $args['versions'] ?? null,
+        $args['status'] ?? null,
+        $args['row_count'] ?? null,
+        $args['truncated'] ?? null,
+        $args['title'] ?? null,
+    );
+    ksort($actual);
+    $name = 'data_read: ' . str($case['name']);
+    $check($name, $case['expected'], $actual);
+    // The wrapper writes the same attributes on the current span.
+    $exporter = new InMemoryExporter();
+    $provider = new TracerProvider([new SimpleSpanProcessor($exporter)]);
+    $span = $provider->getTracer('vectors')->spanBuilder('tool')->startSpan();
+    $scope = $span->activate();
+    DataRead::declare(
+        $args['kind'] ?? null,
+        $args['source'] ?? null,
+        $args['ids'] ?? null,
+        $args['versions'] ?? null,
+        $args['status'] ?? null,
+        $args['row_count'] ?? null,
+        $args['truncated'] ?? null,
+        $args['title'] ?? null,
+    );
+    $scope->detach();
+    $span->end();
+    $written = $exporter->getSpans()[0] ?? null;
+    $attributes = $written instanceof SpanDataInterface ? $written->getAttributes()->toArray() : ['no span' => true];
+    ksort($attributes);
+    $check("$name (on the span)", $case['expected'], $attributes);
+}
+foreach (obj(vectors('data-write')['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $args = obj($case['args']);
+    $actual = DataWrite::attributes($args['source'] ?? null, $args['ids'] ?? null, $args['versions'] ?? null);
+    ksort($actual);
+    $name = 'data_write: ' . str($case['name']);
+    $check($name, $case['expected'], $actual);
+    // The span helper starts a `data.write` span with the same attributes.
+    $exporter = new InMemoryExporter();
+    $provider = new TracerProvider([new SimpleSpanProcessor($exporter)]);
+    $scope = Context::getCurrent()->with(ContextKeys::tracerProvider(), $provider)->activate();
+    DataWrite::span(static fn(): null => null, $args['source'] ?? null, $args['ids'] ?? null, $args['versions'] ?? null);
+    $scope->detach();
+    $written = $exporter->getSpans()[0] ?? null;
+    $attributes = $written instanceof SpanDataInterface ? $written->getAttributes()->toArray() : ['no span' => true];
+    ksort($attributes);
+    $check("$name (on the span)", $case['expected'], $attributes);
+    $check("$name (span name)", 'data.write', $written instanceof SpanDataInterface ? $written->getName() : '');
+}
+foreach (obj(vectors('data-operation')['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $operation = obj($case['args'])['operation'] ?? null;
+    $actual = DataOperation::attributes($operation);
+    ksort($actual);
+    $name = 'data_operation: ' . str($case['name']);
+    $check($name, $case['expected'], $actual);
+    // The wrapper writes the same attributes on the current span.
+    $exporter = new InMemoryExporter();
+    $provider = new TracerProvider([new SimpleSpanProcessor($exporter)]);
+    $span = $provider->getTracer('vectors')->spanBuilder('call')->startSpan();
+    $scope = $span->activate();
+    DataOperation::declare($operation);
+    $scope->detach();
+    $span->end();
+    $written = $exporter->getSpans()[0] ?? null;
+    $attributes = $written instanceof SpanDataInterface ? $written->getAttributes()->toArray() : ['no span' => true];
+    ksort($attributes);
+    $check("$name (on the span)", $case['expected'], $attributes);
 }
 $check('baggage is restored after the scope', 0, iterator_count(Baggage::getCurrent()->getAll()));
 

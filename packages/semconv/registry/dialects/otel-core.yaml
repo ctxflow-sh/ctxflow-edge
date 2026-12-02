@@ -1,14 +1,17 @@
 dialect: otel-core
 version: "1.45.0"
-spec: https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/exception.md
+spec: https://github.com/open-telemetry/semantic-conventions/tree/v1.45.0/docs/registry/attributes
 reviewed: >-
-  2026-11-21. OpenTelemetry semantic conventions v1.45.0 (core, not GenAI). Read the `exception.*` registry.
+  2026-11-21. OpenTelemetry semantic conventions v1.45.0 (core, not GenAI). Read the `exception.*` registry (`exception.md`).
   `exception.message` and `exception.stacktrace` are dropped: they are written by `record_exception` and can
   quote prompts, user data or secrets. They are event attributes of the `exception` event, so the core
   stores them apart there. Left out on purpose: `exception.type` and `exception.escaped` (class name and flag).
   The span name and `status.description` are not attributes and are out of scope. 2026-11-25: also
   `db.query.text` (database registry) and the deprecated `db.statement`: the query text can hold literal
-  values (user data). They are the source of `ctxflow.data.query_hash`.
+  values (user data). They are the source of `ctxflow.data.query_hash`. 2026-12-02: also the URL keys `url.full`
+  and `url.query` (and the deprecated `http.url` and `http.target`), which can carry ids, tokens or personal
+  data in the path or the query, and `graphql.document`, which holds the text of a GraphQL operation with
+  its literal values. `url.path` is not content.
 content:
   - pattern: exception.message
     brief: Exception message, may quote user data.
@@ -18,3 +21,13 @@ content:
     brief: Database query text, may hold literal values (user data).
   - pattern: db.statement
     brief: Deprecated name of db.query.text.
+  - pattern: url.full
+    brief: Full request URL, may hold userinfo, query values or ids.
+  - pattern: url.query
+    brief: Query string of the URL, may hold tokens or user data.
+  - pattern: http.url
+    brief: Deprecated name of url.full.
+  - pattern: http.target
+    brief: Deprecated path and query of the request, may hold query values.
+  - pattern: graphql.document
+    brief: GraphQL operation text, may hold literal values (user data).

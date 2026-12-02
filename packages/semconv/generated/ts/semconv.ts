@@ -320,13 +320,13 @@ export const DATA_RECORD_IDS = "ctxflow.data.record_ids";
 /** Row version or ETag of each record, same order as the ids. */
 export const DATA_RECORD_VERSIONS = "ctxflow.data.record_versions";
 
-/** JSON object {id -> tags of its values, as the app sets them}. */
+/** Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. JSON object {id -> tags of its values, as the app sets them}. */
 export const DATA_RECORD_TAGS = "ctxflow.data.record_tags";
 
-/** sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`. */
+/** Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`. */
 export const DATA_RESULT_HASH = "ctxflow.data.result_hash";
 
-/** Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same rule as ctxflow.data.result_hash. */
+/** Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same rule as ctxflow.data.result_hash. */
 export const DATA_QUERY_HASH = "ctxflow.data.query_hash";
 
 /** Rows or resources returned. */
@@ -338,16 +338,19 @@ export const DATA_TRUNCATED = "ctxflow.data.truncated";
 /** Outcome of the read. */
 export const DATA_STATUS = "ctxflow.data.status";
 
+/** What a tool or a call does to the client system, as the app declares it: read, write, update or delete. */
+export const DATA_OPERATION = "ctxflow.data.operation";
+
 /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids that the usage evaluator scored. */
 export const USAGE_RECORD_IDS = "ctxflow.usage.record_ids";
 
 /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids with a score at or above the threshold. */
 export const USAGE_USED_RECORD_IDS = "ctxflow.usage.used_record_ids";
 
-/** Records that changed before the turn ended, as <read span id>:<record id>. */
+/** Deprecated (record currency comes from versions, not from this key): no SDK emits it and the core does not read it. Records that changed before the turn ended, as <read span id>:<record id>. */
 export const USAGE_STALE_RECORDS = "ctxflow.usage.stale_records";
 
-/** Records whose currency could not be determined. */
+/** Deprecated (record currency comes from versions, not from this key): no SDK emits it and the core does not read it. Records whose currency could not be determined. */
 export const USAGE_UNKNOWN_RECORDS = "ctxflow.usage.unknown_records";
 
 /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Usage method for records. */
@@ -378,6 +381,19 @@ export const DataStatus = {
 } as const;
 export type DataStatus = (typeof DataStatus)[keyof typeof DataStatus];
 
+/** What a tool or a call does to the client system. */
+export const DataOperation = {
+  /** It only reads. */
+  READ: "read",
+  /** It creates records. */
+  WRITE: "write",
+  /** It changes records that exist. */
+  UPDATE: "update",
+  /** It removes records. */
+  DELETE: "delete",
+} as const;
+export type DataOperation = (typeof DataOperation)[keyof typeof DataOperation];
+
 /** C5 omissions of SQL and API tool results. */
 export const DataOmissionKind = {
   /** The read succeeded and returned nothing. */
@@ -386,7 +402,7 @@ export const DataOmissionKind = {
   TRUNCATED_RESULT: "truncated_result",
   /** The role cannot read what the agent asked for. */
   PERMISSION_DENIED: "permission_denied",
-  /** A record read changed before the turn ended. */
+  /** Deprecated (replaced by the `stale_context` omission): no SDK emits it and the core does not read it. A record read changed before the turn ended. */
   STALE_DATA: "stale_data",
   /** The read failed for another reason. */
   TOOL_FAILED: "tool_failed",
@@ -441,6 +457,9 @@ export const INGEST_UPSERT_SPAN = "ingest.upsert";
 
 /** Removal of the chunks of a deleted document. */
 export const INGEST_DELETE_SPAN = "ingest.delete";
+
+/** One write of records by the app or an ETL (C7): the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids. */
+export const DATA_WRITE_SPAN = "data.write";
 
 /** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the C1 keys of the chunk. A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true. */
 export const INDEX_CHANGE_SPAN = "index.change";
@@ -572,12 +591,17 @@ export const DIALECTS = {
   },
   "otel-core": {
     version: "1.45.0",
-    spec: "https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/exception.md",
+    spec: "https://github.com/open-telemetry/semantic-conventions/tree/v1.45.0/docs/registry/attributes",
     content: [
       { pattern: "exception.message", regex: "^exception\\.message(?:\\..+)?$", kind: "drop" },
       { pattern: "exception.stacktrace", regex: "^exception\\.stacktrace(?:\\..+)?$", kind: "drop" },
       { pattern: "db.query.text", regex: "^db\\.query\\.text(?:\\..+)?$", kind: "drop" },
       { pattern: "db.statement", regex: "^db\\.statement(?:\\..+)?$", kind: "drop" },
+      { pattern: "url.full", regex: "^url\\.full(?:\\..+)?$", kind: "drop" },
+      { pattern: "url.query", regex: "^url\\.query(?:\\..+)?$", kind: "drop" },
+      { pattern: "http.url", regex: "^http\\.url(?:\\..+)?$", kind: "drop" },
+      { pattern: "http.target", regex: "^http\\.target(?:\\..+)?$", kind: "drop" },
+      { pattern: "graphql.document", regex: "^graphql\\.document(?:\\..+)?$", kind: "drop" },
     ],
   },
   "otel-genai": {
@@ -617,6 +641,7 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.chunks.text_hashes",
   "ctxflow.conversation.title",
   "ctxflow.data.kind",
+  "ctxflow.data.operation",
   "ctxflow.data.query_hash",
   "ctxflow.data.record_ids",
   "ctxflow.data.record_tags",

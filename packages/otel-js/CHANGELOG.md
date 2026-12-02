@@ -6,6 +6,12 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ### Added
 
+- `dataOperation(operation)` and `declareDataOperation(operation)`: declare what a tool or a call does to the client system (`read`, `write`, `update` or `delete`) as `ctxflow.data.operation`, with the same output as the Python `data_operation`. A value outside the four gives no attributes, never an error.
+
+- `dataWrite(source, ids, versions)` and `dataWriteSpan(source, ids, versions, block)`: declare the records an app or an ETL wrote (ids and new versions; never the content) on one `data.write` span, with the same output as the Python `data_write`.
+
+- `dataRead(kind, source, ids, versions, options)` and `declareDataRead(...)`: declare the records a tool returned (table or endpoint, ids, versions; never the content) as the `ctxflow.data.*` attributes, with the same output as the Python `data_read`. `dataRead` returns the attributes; `declareDataRead` writes them on the active span. Ids leave as the app declares them: pass a surrogate id if a key is personal data.
+
 - `conversation(id, { title }, fn)`: optional readable title, set as `ctxflow.conversation.title` on every span started inside. It lives in a process-local context key and is never put in the baggage. A nested call with the same id inherits it, one with another id starts without it, and an inner `title` wins.
 
 ### Changed

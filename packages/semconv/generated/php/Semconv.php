@@ -315,13 +315,13 @@ final class Semconv
     /** Row version or ETag of each record, same order as the ids. */
     public const DATA_RECORD_VERSIONS = 'ctxflow.data.record_versions';
 
-    /** JSON object {id -> tags of its values, as the app sets them}. */
+    /** Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. JSON object {id -> tags of its values, as the app sets them}. */
     public const DATA_RECORD_TAGS = 'ctxflow.data.record_tags';
 
-    /** sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`. */
+    /** Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`. */
     public const DATA_RESULT_HASH = 'ctxflow.data.result_hash';
 
-    /** Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same rule as ctxflow.data.result_hash. */
+    /** Deprecated (records are declared by id and version, not by value): no SDK emits it and the core does not read it. Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same rule as ctxflow.data.result_hash. */
     public const DATA_QUERY_HASH = 'ctxflow.data.query_hash';
 
     /** Rows or resources returned. */
@@ -333,16 +333,19 @@ final class Semconv
     /** Outcome of the read. */
     public const DATA_STATUS = 'ctxflow.data.status';
 
+    /** What a tool or a call does to the client system, as the app declares it: read, write, update or delete. */
+    public const DATA_OPERATION = 'ctxflow.data.operation';
+
     /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids that the usage evaluator scored. */
     public const USAGE_RECORD_IDS = 'ctxflow.usage.record_ids';
 
     /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids with a score at or above the threshold. */
     public const USAGE_USED_RECORD_IDS = 'ctxflow.usage.used_record_ids';
 
-    /** Records that changed before the turn ended, as <read span id>:<record id>. */
+    /** Deprecated (record currency comes from versions, not from this key): no SDK emits it and the core does not read it. Records that changed before the turn ended, as <read span id>:<record id>. */
     public const USAGE_STALE_RECORDS = 'ctxflow.usage.stale_records';
 
-    /** Records whose currency could not be determined. */
+    /** Deprecated (record currency comes from versions, not from this key): no SDK emits it and the core does not read it. Records whose currency could not be determined. */
     public const USAGE_UNKNOWN_RECORDS = 'ctxflow.usage.unknown_records';
 
     /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Usage method for records. */
@@ -369,6 +372,18 @@ final class Semconv
     /** DataStatus: Any other failure. */
     public const DATA_STATUS_ERROR = 'ERROR';
 
+    /** DataOperation: It only reads. */
+    public const DATA_OPERATION_READ = 'read';
+
+    /** DataOperation: It creates records. */
+    public const DATA_OPERATION_WRITE = 'write';
+
+    /** DataOperation: It changes records that exist. */
+    public const DATA_OPERATION_UPDATE = 'update';
+
+    /** DataOperation: It removes records. */
+    public const DATA_OPERATION_DELETE = 'delete';
+
     /** DataOmissionKind: The read succeeded and returned nothing. */
     public const DATA_OMISSION_KIND_EMPTY_RESULT = 'empty_result';
 
@@ -378,7 +393,7 @@ final class Semconv
     /** DataOmissionKind: The role cannot read what the agent asked for. */
     public const DATA_OMISSION_KIND_PERMISSION_DENIED = 'permission_denied';
 
-    /** DataOmissionKind: A record read changed before the turn ended. */
+    /** DataOmissionKind: Deprecated (replaced by the `stale_context` omission): no SDK emits it and the core does not read it. A record read changed before the turn ended. */
     public const DATA_OMISSION_KIND_STALE_DATA = 'stale_data';
 
     /** DataOmissionKind: The read failed for another reason. */
@@ -433,6 +448,9 @@ final class Semconv
 
     /** Removal of the chunks of a deleted document. */
     public const INGEST_DELETE_SPAN = 'ingest.delete';
+
+    /** One write of records by the app or an ETL (C7): the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids. */
+    public const DATA_WRITE_SPAN = 'data.write';
 
     /** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the C1 keys of the chunk. A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true. */
     public const INDEX_CHANGE_SPAN = 'index.change';
@@ -918,7 +936,7 @@ final class Semconv
         ],
         'otel-core' => [
             'version' => '1.45.0',
-            'spec' => 'https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/exception.md',
+            'spec' => 'https://github.com/open-telemetry/semantic-conventions/tree/v1.45.0/docs/registry/attributes',
             'content' => [
                 [
                     'pattern' => 'exception.message',
@@ -938,6 +956,31 @@ final class Semconv
                 [
                     'pattern' => 'db.statement',
                     'regex' => '^db\\.statement(?:\\..+)?$',
+                    'kind' => 'drop',
+                ],
+                [
+                    'pattern' => 'url.full',
+                    'regex' => '^url\\.full(?:\\..+)?$',
+                    'kind' => 'drop',
+                ],
+                [
+                    'pattern' => 'url.query',
+                    'regex' => '^url\\.query(?:\\..+)?$',
+                    'kind' => 'drop',
+                ],
+                [
+                    'pattern' => 'http.url',
+                    'regex' => '^http\\.url(?:\\..+)?$',
+                    'kind' => 'drop',
+                ],
+                [
+                    'pattern' => 'http.target',
+                    'regex' => '^http\\.target(?:\\..+)?$',
+                    'kind' => 'drop',
+                ],
+                [
+                    'pattern' => 'graphql.document',
+                    'regex' => '^graphql\\.document(?:\\..+)?$',
                     'kind' => 'drop',
                 ],
             ],
@@ -1030,6 +1073,7 @@ final class Semconv
         'ctxflow.chunks.text_hashes',
         'ctxflow.conversation.title',
         'ctxflow.data.kind',
+        'ctxflow.data.operation',
         'ctxflow.data.query_hash',
         'ctxflow.data.record_ids',
         'ctxflow.data.record_tags',

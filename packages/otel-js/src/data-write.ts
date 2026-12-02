@@ -1,0 +1,57 @@
+/** Record writes (C7): which records an app or an ETL wrote, with their new versions, never their content (docs/sdk-spec.md, section 4.6). */
+import { SpanStatusCode, trace, type AnyValue, type Span } from "@opentelemetry/api";
+import {
+  DATA_RECORD_IDS,
+  DATA_RECORD_VERSIONS,
+  DATA_SOURCE,
+  DATA_WRITE_SPAN,
+} from "@ctxflow/semconv";
+import { asIds, type IdLike } from "./data-read.js";
+import { VERSION } from "./version.js";
+
+/**
+ * The C7 attributes of a write of the records `ids` of `source`, with their new `versions` (same
+ * output as the Python `data_write`). Ids and versions keep their positions and versions are never
+ * padded. `{}` if `source` is empty.
+ */
+export function dataWrite(
+  source: string,
+  ids: readonly IdLike[],
+  versions?: readonly IdLike[] | null,
+): Record<string, AnyValue> {
+  if (typeof source !== "string" || source === "") return {};
+  const attrs: Record<string, AnyValue> = { [DATA_SOURCE]: source, [DATA_RECORD_IDS]: asIds(ids) };
+  if (versions !== undefined && versions !== null) attrs[DATA_RECORD_VERSIONS] = asIds(versions);
+  return attrs;
+}
+
+/**
+ * Run `block` inside a `data.write` span with `dataWrite(...)` as attributes. Call it after the
+ * write, with the new versions. An error in the block marks the span and is rethrown.
+ */
+export function dataWriteSpan<T>(
+  source: string,
+  ids: readonly IdLike[],
+  versions: readonly IdLike[] | null | undefined,
+  block: (span: Span) => T,
+): T {
+  const tracer = trace.getTracer("@ctxflow/otel", VERSION);
+  return tracer.startActiveSpan(
+    DATA_WRITE_SPAN,
+    { attributes: dataWrite(source, ids, versions) },
+    (span) => {
+      try {
+        return block(span);
+      } catch (error) {
+        span.recordException(error instanceof Error ? error : String(error));
+        span.setStatus({
+          code: SpanStatusCode.ERROR,
+          message: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      } finally {
+        span.end();
+      }
+    },
+  );
+}

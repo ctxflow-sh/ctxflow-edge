@@ -1,0 +1,86 @@
+{
+  "notes": [
+    "`args.operation`: the argument of `data_operation(operation)`. `expected`: the attributes it returns. Exactly `read`, `write`, `update` or `delete` gives `ctxflow.data.operation`; anything else (other text, other case, a padded text, empty, not text, null) gives an empty object and is never an error.",
+    "The attribute goes on the span of the tool or of the call (for example `POST /graphql`)."
+  ],
+  "cases": [
+    {
+      "name": "read",
+      "args": {
+        "operation": "read"
+      },
+      "expected": {
+        "ctxflow.data.operation": "read"
+      }
+    },
+    {
+      "name": "write",
+      "args": {
+        "operation": "write"
+      },
+      "expected": {
+        "ctxflow.data.operation": "write"
+      }
+    },
+    {
+      "name": "update",
+      "args": {
+        "operation": "update"
+      },
+      "expected": {
+        "ctxflow.data.operation": "update"
+      }
+    },
+    {
+      "name": "delete",
+      "args": {
+        "operation": "delete"
+      },
+      "expected": {
+        "ctxflow.data.operation": "delete"
+      }
+    },
+    {
+      "name": "a value outside the four is left out",
+      "args": {
+        "operation": "upsert"
+      },
+      "expected": {}
+    },
+    {
+      "name": "the case matters",
+      "args": {
+        "operation": "READ"
+      },
+      "expected": {}
+    },
+    {
+      "name": "no trim",
+      "args": {
+        "operation": " read"
+      },
+      "expected": {}
+    },
+    {
+      "name": "an empty text is left out",
+      "args": {
+        "operation": ""
+      },
+      "expected": {}
+    },
+    {
+      "name": "a value that is not text is left out",
+      "args": {
+        "operation": 7
+      },
+      "expected": {}
+    },
+    {
+      "name": "null is left out",
+      "args": {
+        "operation": null
+      },
+      "expected": {}
+    }
+  ]
+}

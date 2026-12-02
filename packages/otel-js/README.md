@@ -41,6 +41,70 @@ Flush: `--import` flushes when the event loop drains and on `SIGTERM` or `SIGINT
 
 A `ctxflow.turn` above 2^53 - 1 is not copied to a span (an OpenTelemetry JS attribute cannot hold an int64): it is dropped with one warning, like an invalid turn.
 
+## Record reads
+
+A tool that returns records declares which ones, by id and version and never by content:
+
+```ts
+import { declareDataRead } from "@ctxflow/otel";
+
+// inside the tool span
+declareDataRead("sql", "client.customers", [row.id], [row.updatedAt.toISOString()]);
+```
+
+`dataRead(kind, source, ids, versions?, { status, rowCount, truncated, title })` is the pure function that returns the `ctxflow.data.*` attributes; `declareDataRead` writes them on the active span. `kind` is `"sql"` or `"api"`; `source` is a table or an endpoint template (`GET /customers/{id}`); `versions` has the same order as `ids`. An aggregate has no primary key: pass `[]`. Invalid values are left out, never thrown (SDK specification, section 4.5).
+
+Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead.
+
+## Record writes
+
+An app or an ETL that writes records declares which ones, by id and new version and never by content. One `data.write` span carries the whole list:
+
+```ts
+import { dataWriteSpan } from "@ctxflow/otel";
+
+const rows = await db.upsertCustomers(batch);
+dataWriteSpan(
+  "client.customers",
+  rows.map((r) => r.id),
+  rows.map((r) => r.updatedAt.toISOString()),
+  () => undefined, // the span marks the write; start it after the write, with the new versions
+);
+```
+
+`dataWrite(source, ids, versions?)` is the pure function that returns the `ctxflow.data.*` attributes; `dataWriteSpan(source, ids, versions, block)` runs `block` inside a `data.write` span with them. `versions` has the same order as `ids`. Invalid values are left out, never thrown (SDK specification, section 4.6).
+
+Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead. Only source, ids and versions leave, never the content of a record.
+
+## Declared operation
+
+A tool or a call can state what it does to the client system with one of `read`, `write`, `update` or `delete`. On a tool, inside the tool:
+
+```ts
+import { declareDataOperation } from "@ctxflow/otel";
+
+declareDataOperation("update"); // the span of the tool
+```
+
+A call that the instrumentation cannot classify (for example a `POST /graphql` that only reads) needs the attribute on its own span. With `@opentelemetry/instrumentation-undici` (Node `fetch`), set it in the `requestHook`, which receives the span of the request:
+
+```ts
+import { dataOperation } from "@ctxflow/otel";
+import { UndiciInstrumentation } from "@opentelemetry/instrumentation-undici";
+
+new UndiciInstrumentation({
+  requestHook: (span, request) => {
+    if (request.method === "POST" && request.path === "/graphql") {
+      span.setAttributes(dataOperation("read"));
+    }
+  },
+});
+```
+
+`@opentelemetry/instrumentation-http` has a `requestHook` too.
+
+`dataOperation(operation)` is the pure function that returns `{ "ctxflow.data.operation": operation }`; `declareDataOperation(operation)` writes it on the active span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
+
 ## Wire your LLM library
 
 The SDK does not wrap LLM libraries: it installs the OpenTelemetry pipeline, and the instrumentation of your library sends its spans through it. Call `init()` (or use `--import`) first.
