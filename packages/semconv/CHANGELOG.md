@@ -4,6 +4,19 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-02
+
+No attribute changes.
+
+### Added
+
+- Conformance vectors `as-id.json` (`as_id`: strings, integers as digits, anything else empty) and `chunk-text-hashes.json` (`chunk_text_hashes`: empty string where there is no text), generated from the Python SDK by `tools/vectors_gen.py`.
+
+### Changed
+
+- `text-hash.json`: more cases (BOM, NEL, NBSP, ideographic space, LS and PS, zero-width space, combining marks, emoji, ASCII separators).
+- `source-hash.json`: each case carries the `text` field when its bytes are valid UTF-8; new cases (BOM, emoji with Unicode spaces, NUL, invalid UTF-8).
+
 ## [0.2.4] - 2026-12-02
 
 ### Changed
