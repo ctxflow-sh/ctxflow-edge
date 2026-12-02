@@ -52,7 +52,7 @@ import { declareDataRead } from "@ctxflow/otel";
 declareDataRead("sql", "client.customers", [row.id], [row.updatedAt.toISOString()]);
 ```
 
-`dataRead(kind, source, ids, versions?, { status, rowCount, truncated, title })` is the pure function that returns the `ctxflow.data.*` attributes; `declareDataRead` writes them on the active span. `kind` is `"sql"` or `"api"`; `source` is a table or an endpoint template (`GET /customers/{id}`); `versions` has the same order as `ids`. An aggregate has no primary key: pass `[]`. Invalid values are left out, never thrown (SDK specification, section 4.5).
+`dataRead(kind, source, ids, versions?, { status, rowCount, truncated, title })` is the pure function that returns the `ctxflow.data.*` attributes; `declareDataRead` writes them on the active span, which must be the tool's own span and not a child client span such as a database call. Called with no active span, or after the span ended, it writes nothing and logs one `diag.warn` (once per process): call it inside the tool's execution, before the span ends. `kind` is `"sql"` or `"api"`; `source` is a table or an endpoint template (`GET /customers/{id}`); `versions` has the same order as `ids`. An aggregate has no primary key: pass `[]`. Invalid values are left out, never thrown (SDK specification, section 4.5).
 
 Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead.
 

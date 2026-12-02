@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { context, propagation, ROOT_CONTEXT, trace } from "@opentelemetry/api";
+import { context, diag, DiagLogLevel, propagation, ROOT_CONTEXT, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
   InMemorySpanExporter,
@@ -151,6 +151,26 @@ for (const vector of readVectors("data-read").cases) {
     assert.deepEqual({ ...span.attributes }, vector.expected);
   });
 }
+
+test("declareDataRead warns once when the active span has ended", () => {
+  const messages = [];
+  diag.setLogger(
+    { warn: (m) => messages.push(m), error() {}, info() {}, debug() {}, verbose() {} },
+    DiagLogLevel.WARN,
+  );
+  try {
+    const provider = new TracerProvider({ spanProcessors: [] });
+    provider.getTracer("t").startActiveSpan("tool", (span) => {
+      span.end();
+      declareDataRead("sql", "client.customers", ["1"]);
+      declareDataRead("sql", "client.customers", ["2"]);
+    });
+  } finally {
+    diag.disable();
+  }
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /declareDataRead wrote nothing because the active span has ended/);
+});
 
 const writeExporter = new InMemorySpanExporter();
 trace.setGlobalTracerProvider(
