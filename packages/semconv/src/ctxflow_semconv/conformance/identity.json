@@ -47,6 +47,19 @@
       }
     },
     {
+      "name": "a title in the baggage is not copied (it is never baggage)",
+      "baggage": {
+        "gen_ai.conversation.id": "c",
+        "ctxflow.conversation.title": "Alta de empleado"
+      },
+      "expected": {
+        "attributes": {
+          "gen_ai.conversation.id": "c"
+        },
+        "warnings": []
+      }
+    },
+    {
       "name": "other baggage keys are not copied",
       "baggage": {
         "tenant": "acme",
@@ -335,6 +348,18 @@
           "gen_ai.conversation.id": "c1",
           "session.id": "s1",
           "user.id": "u1"
+        }
+      }
+    },
+    {
+      "name": "title: the baggage never holds a title",
+      "args": {
+        "conversation_id": "c1",
+        "title": "Alta de empleado"
+      },
+      "expected": {
+        "baggage": {
+          "gen_ai.conversation.id": "c1"
         }
       }
     },

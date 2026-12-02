@@ -1,4 +1,4 @@
-"""SDK conformance vectors (ctxflow-semconv): config from the environment and identity from baggage.
+"""SDK conformance vectors (ctxflow-semconv): config, identity, record reads and operations.
 
 Tier 1: the vectors are language-neutral and generated from this SDK (`make gen`); the other SDKs
 read the same files. Identity cases run through the real `IdentityProcessor` on a real span.
@@ -9,10 +9,20 @@ import logging
 from typing import Any
 
 import pytest
-from ctxflow_otel import Config, IdentityProcessor, conversation
+from ctxflow_otel import (
+    Config,
+    IdentityProcessor,
+    conversation,
+    data_operation,
+    data_read,
+    data_write,
+    data_write_span,
+    declare_data_operation,
+    declare_data_read,
+)
 from ctxflow_otel.distro import _ENV_DEFAULTS
 from ctxflow_semconv import conformance_vectors
-from opentelemetry import baggage, context
+from opentelemetry import baggage, context, trace
 from opentelemetry.sdk.trace import TracerProvider
 
 Case = dict[str, Any]
@@ -26,6 +36,9 @@ def _load(name: str) -> dict[str, Any]:
 
 CONFIG = _load("config.json")
 IDENTITY = _load("identity.json")
+DATA_READ = _load("data-read.json")
+DATA_WRITE = _load("data-write.json")
+DATA_OPERATION = _load("data-operation.json")
 
 
 @pytest.mark.parametrize("case", CONFIG["cases"], ids=lambda c: c["name"])
@@ -77,3 +90,40 @@ def test_conversation_baggage(case: Case) -> None:
         return
     with conversation(**case["args"]):
         assert {k: str(v) for k, v in baggage.get_all().items()} == expected["baggage"]
+
+
+@pytest.mark.parametrize("case", DATA_READ["cases"], ids=lambda c: c["name"])
+def test_data_read(case: Case) -> None:
+    """`data_read` gives the vector's attributes; the wrapper writes the same ones on the span."""
+    assert data_read(**case["args"]) == case["expected"]
+    provider = TracerProvider()
+    with provider.get_tracer("conformance").start_as_current_span("tool") as span:
+        declare_data_read(**case["args"])
+    assert dict(getattr(span, "attributes", None) or {}) == {
+        k: tuple(v) if isinstance(v, list) else v for k, v in case["expected"].items()
+    }
+
+
+@pytest.mark.parametrize("case", DATA_WRITE["cases"], ids=lambda c: c["name"])
+def test_data_write(case: Case, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`data_write` gives the vector's attributes; the span helper writes them on a `data.write`."""
+    assert data_write(**case["args"]) == case["expected"]
+    provider = TracerProvider()
+    monkeypatch.setattr(trace, "get_tracer", lambda name, *_: provider.get_tracer(name))
+    with data_write_span(**case["args"]) as span:
+        pass
+    assert getattr(span, "name", None) == "data.write"
+    assert dict(getattr(span, "attributes", None) or {}) == {
+        k: tuple(v) if isinstance(v, list) else v for k, v in case["expected"].items()
+    }
+
+
+@pytest.mark.parametrize("case", DATA_OPERATION["cases"], ids=lambda c: c["name"])
+def test_data_operation(case: Case) -> None:
+    """`data_operation` gives the vector's attributes; the wrapper writes them on the span."""
+    operation = case["args"]["operation"]
+    assert data_operation(operation) == case["expected"]
+    provider = TracerProvider()
+    with provider.get_tracer("conformance").start_as_current_span("call") as span:
+        declare_data_operation(operation)
+    assert dict(getattr(span, "attributes", None) or {}) == case["expected"]

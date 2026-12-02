@@ -53,7 +53,76 @@ ctxflow_otel.attach(provider)
 
 Identity: `with ctxflow_otel.conversation("conv-42", user_id="u1", turn=3): ...` puts it on every span started inside.
 
+Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `ctxflow.conversation.title` on every span inside (1 to 256 characters, trimmed; a bad value raises `ValueError`). The title is not baggage: it stays in the process and is not sent to other services. A nested block with the same conversation id inherits it; one with another id starts without a title; an inner `title` always wins.
+
 `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ctxflow keeps no custody of the text). Hashes in the ingestion sections below are plain sha256.
+
+## Record reads
+
+A tool that returns records (rows of a table, resources of an API) declares which ones, by id and version and never by content:
+
+```python
+from ctxflow_otel import declare_data_read
+
+
+def get_customer(customer_id: str) -> dict:
+    row = db.fetch_customer(customer_id)
+    declare_data_read(
+        "sql", "client.customers", [row["id"]], [row["updated_at"].isoformat()]
+    )  # inside the tool span
+    return row
+```
+
+`data_read(kind, source, ids, versions=None, *, status=None, row_count=None, truncated=None, title=None)` is the pure function that returns the `ctxflow.data.*` attributes (use it to write them on a span you own); `declare_data_read` writes them on the current span. `kind` is `"sql"` or `"api"`; `source` is a table or an endpoint template (`GET /customers/{id}`); `versions` has the same order as `ids`. An aggregate has no primary key: pass `[]`. Invalid values are left out, never raised (rules in the SDK specification, section 4.5).
+
+Ids leave as you declare them, as chunk ids do. If a key is personal data (an email, a national id), pass a surrogate id instead.
+
+## Record writes
+
+An app or an ETL that writes records declares which ones, by id and new version and never by content. One `data.write` span carries the whole list:
+
+```python
+from ctxflow_otel import data_write_span
+
+rows = db.upsert_customers(batch)
+ids = [r["id"] for r in rows]
+versions = [r["updated_at"].isoformat() for r in rows]
+with data_write_span("client.customers", ids, versions):
+    pass  # the span marks the write; start it after the write, with the new versions
+```
+
+`data_write(source, ids, versions=None)` is the pure function that returns the `ctxflow.data.*` attributes; `data_write_span(source, ids, versions=None)` starts the `data.write` span with them. `versions` has the same order as `ids`. Invalid values are left out, never raised (same rules as the reads, SDK specification, section 4.6).
+
+Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead. Only source, ids and versions leave, never the content of a record.
+
+## Declared operation
+
+A tool or a call can state what it does to the client system with one of `read`, `write`, `update` or `delete`. On a tool, inside the tool:
+
+```python
+from ctxflow_otel import declare_data_operation
+
+declare_data_operation("update")  # the span of the tool
+```
+
+A call that the instrumentation cannot classify (for example a `POST /graphql` that only reads) needs the attribute on its own span. With the OpenTelemetry HTTP instrumentations, set it in their `request_hook`, which receives the span of the request:
+
+```python
+from ctxflow_otel import data_operation
+from opentelemetry.instrumentation.requests import RequestsInstrumentor
+
+
+def request_hook(span, request):
+    if request.method == "POST" and request.url.endswith("/graphql"):
+        span.set_attributes(data_operation("read"))
+
+
+RequestsInstrumentor().instrument(request_hook=request_hook)
+```
+
+`request_hook` exists in `opentelemetry-instrumentation-requests` and `opentelemetry-instrumentation-httpx` (the request object differs: check the instrumentation).
+
+`data_operation(operation)` is the pure function that returns `{"ctxflow.data.operation": operation}`; `declare_data_operation(operation)` writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
 
 ## LlamaIndex agent, LLM and tool spans
 
@@ -86,6 +155,7 @@ OpenTelemetry skips an instrumentor whose declared dependencies do not match the
 
 Each chunk carries `ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version` and `id_mode` in its metadata, hidden from embedding models and LLMs (`excluded_*_metadata_keys` of the chunk; your Documents are not changed). Spans: `ingest.run`, `ingest.parse` (`load_documents`), `ingest.chunk`, `ingest.embed`, `ingest.upsert`; they hold ids, hashes and lengths, never text.
 
+- `source_title` (optional): set `ctxflow.source_title` in the metadata of your Document (for example `"Política de vacaciones"` for `politicas/vacaciones.md`) to give the document a readable name. Text of 1 to 256 characters; anything else is ignored with a warning. It is hidden from embedding models and LLMs like the other keys, and it never changes an id, a hash or the chunker version. No title, no key.
 - `source_id`: `ctxflow.source_id` metadata, else `file_path` relative to `CTXFLOW_SOURCE_ROOT`, else the document id (warning if it is random and ids are deterministic). Never an absolute path. `load_documents(root)` sets it (and `source_hash`, the sha256 of the file) for you.
 - `source_version`: `ctxflow.source_version` metadata, else `with source_version("v2"):`, else `CTXFLOW_SOURCE_VERSION`, else the label `h:<12 hex>` of the content hash with a one-time warning. That fallback is not a corpus version label. Set the version explicitly.
 - `CTXFLOW_DETERMINISTIC_IDS=on`: chunk ids are `uuid5(source_id | source_version | chunker_version | ordinal)`. With a stable document id (`load_documents`, or your own `id_`) the ordinal is `<doc_id>:<i>`, the chunk position inside that document, so inserting page by page, `num_workers > 1` and re-ingesting after one page changed never collide. With a random document id the ordinal is `h:<16 hex>` of the sha256 of the document text plus the page occurrence and position, so the ids follow the content. Chained parsers join their chunker versions with `/`; the chunker version also holds the parameters that change the chunks (chunk size and overlap, `chunk_sizes`, window and buffer sizes, breakpoint threshold, embedding model name). Every relationship is rewritten, so none dangles.

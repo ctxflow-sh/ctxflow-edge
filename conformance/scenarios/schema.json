@@ -93,7 +93,7 @@
       "additionalProperties": { "$ref": "#/$defs/attributeValue" }
     },
     "conversation": {
-      "description": "`conversation(id, user_id, session_id, turn)` around the child steps. A field that is absent is not passed. The values are the ones of identity.json: `turn` may be above 2^53.",
+      "description": "`conversation(id, user_id, session_id, turn, title)` around the child steps. A field that is absent is not passed. The values are the ones of identity.json: `turn` may be above 2^53.",
       "type": "object",
       "required": ["op", "id", "steps"],
       "additionalProperties": false,
@@ -103,6 +103,7 @@
         "user_id": { "type": "string" },
         "session_id": { "type": "string" },
         "turn": { "type": "integer", "minimum": 0, "maximum": 9223372036854775807 },
+        "title": { "type": "string" },
         "steps": { "$ref": "#/$defs/steps" }
       }
     },

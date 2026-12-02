@@ -20,10 +20,12 @@ __all__ = [
     "CHUNKS_COUNT",
     "CHUNKS_IDS",
     "CHUNKS_TEXT_HASHES",
+    "CONVERSATION_TITLE",
     "Confidence",
     "ContentKey",
     "ContentKind",
     "DATA_KIND",
+    "DATA_OPERATION",
     "DATA_QUERY_HASH",
     "DATA_RECORD_IDS",
     "DATA_RECORD_TAGS",
@@ -33,14 +35,17 @@ __all__ = [
     "DATA_SOURCE",
     "DATA_STATUS",
     "DATA_TRUNCATED",
+    "DATA_WRITE_SPAN",
     "DIALECTS",
     "DataKind",
     "DataOmissionKind",
+    "DataOperation",
     "DataStatus",
     "Dialect",
     "EMBED_MODEL",
     "FILTER_ALLOWED_KEYS",
     "FILTER_ALLOWED_KEY_PATTERNS",
+    "GATED_KEYS",
     "GEN_AI_AGENT_ID",
     "GEN_AI_CONVERSATION_ID",
     "GEN_AI_OPERATION",
@@ -100,6 +105,7 @@ __all__ = [
     "SKIP_REASON_UNCHANGED_HASH",
     "SOURCE_HASH",
     "SOURCE_ID",
+    "SOURCE_TITLE",
     "SOURCE_VERSION",
     "SOURCE_VERSION_SPAN",
     "SQLCOMMENT_TRACEPARENT",
@@ -129,6 +135,9 @@ __all__ = [
 
 # Stable id of the document in its source system.
 SOURCE_ID: Final[str] = "ctxflow.source_id"
+# Readable title of the document in its source system. Optional text, at most 256 characters;
+# not an id.
+SOURCE_TITLE: Final[str] = "ctxflow.source_title"
 # Version in which the current content of the document first appeared. Without an explicit
 # version, a content-derived label: `h:<12 hex>` of a plain sha256.
 SOURCE_VERSION: Final[str] = "ctxflow.source_version"
@@ -186,6 +195,9 @@ SESSION_ID: Final[str] = "session.id"
 GEN_AI_CONVERSATION_ID: Final[str] = "gen_ai.conversation.id"
 # End user of the agent, as sent by the app.
 USER_ID: Final[str] = "user.id"
+# Readable title of the conversation, set by the application. Optional text, at most 256
+# characters; not an id, and never sent in baggage.
+CONVERSATION_TITLE: Final[str] = "ctxflow.conversation.title"
 # Index of the turn in the conversation.
 TURN: Final[str] = "ctxflow.turn"
 # Resource attribute. The SEMCONV_VERSION of the contract the SDK was built with.
@@ -445,13 +457,17 @@ DATA_SOURCE: Final[str] = "ctxflow.data.source"
 DATA_RECORD_IDS: Final[str] = "ctxflow.data.record_ids"
 # Row version or ETag of each record, same order as the ids.
 DATA_RECORD_VERSIONS: Final[str] = "ctxflow.data.record_versions"
-# JSON object {id -> tags of its values, as the app sets them}.
+# Deprecated (records are declared by id and version, not by value): no SDK emits it and the
+# core does not read it. JSON object {id -> tags of its values, as the app sets them}.
 DATA_RECORD_TAGS: Final[str] = "ctxflow.data.record_tags"
-# sha256 (64 hex) of the result text (`output.value` on the span), normalized as the chunk text
-# hashes (NFC, whitespace runs as one space, trim). Compute it with `ctxflow_otel.content_hash`.
+# Deprecated (records are declared by id and version, not by value): no SDK emits it and the
+# core does not read it. sha256 (64 hex) of the result text (`output.value` on the span),
+# normalized as the chunk text hashes (NFC, whitespace runs as one space, trim). Compute it with
+# `ctxflow_otel.content_hash`.
 DATA_RESULT_HASH: Final[str] = "ctxflow.data.result_hash"
-# Hash of the SQL text or the request line (`db.query.text` or `db.statement` on the span), same
-# rule as ctxflow.data.result_hash.
+# Deprecated (records are declared by id and version, not by value): no SDK emits it and the
+# core does not read it. Hash of the SQL text or the request line (`db.query.text` or
+# `db.statement` on the span), same rule as ctxflow.data.result_hash.
 DATA_QUERY_HASH: Final[str] = "ctxflow.data.query_hash"
 # Rows or resources returned.
 DATA_ROW_COUNT: Final[str] = "ctxflow.data.row_count"
@@ -459,15 +475,21 @@ DATA_ROW_COUNT: Final[str] = "ctxflow.data.row_count"
 DATA_TRUNCATED: Final[str] = "ctxflow.data.truncated"
 # Outcome of the read.
 DATA_STATUS: Final[str] = "ctxflow.data.status"
+# What a tool or a call does to the client system, as the app declares it: read, write, update
+# or delete.
+DATA_OPERATION: Final[str] = "ctxflow.data.operation"
 # Deprecated (context usage judgement removed): the core no longer produces or reads it. Record
 # ids that the usage evaluator scored.
 USAGE_RECORD_IDS: Final[str] = "ctxflow.usage.record_ids"
 # Deprecated (context usage judgement removed): the core no longer produces or reads it. Record
 # ids with a score at or above the threshold.
 USAGE_USED_RECORD_IDS: Final[str] = "ctxflow.usage.used_record_ids"
-# Records that changed before the turn ended, as <read span id>:<record id>.
+# Deprecated (record currency comes from versions, not from this key): no SDK emits it and the
+# core does not read it. Records that changed before the turn ended, as <read span id>:<record
+# id>.
 USAGE_STALE_RECORDS: Final[str] = "ctxflow.usage.stale_records"
-# Records whose currency could not be determined.
+# Deprecated (record currency comes from versions, not from this key): no SDK emits it and the
+# core does not read it. Records whose currency could not be determined.
 USAGE_UNKNOWN_RECORDS: Final[str] = "ctxflow.usage.unknown_records"
 # Deprecated (context usage judgement removed): the core no longer produces or reads it. Usage
 # method for records.
@@ -498,6 +520,19 @@ class DataStatus(StrEnum):
     ERROR = "ERROR"
 
 
+class DataOperation(StrEnum):
+    """What a tool or a call does to the client system."""
+
+    # It only reads.
+    READ = "read"
+    # It creates records.
+    WRITE = "write"
+    # It changes records that exist.
+    UPDATE = "update"
+    # It removes records.
+    DELETE = "delete"
+
+
 class DataOmissionKind(StrEnum):
     """C5 omissions of SQL and API tool results."""
 
@@ -507,7 +542,8 @@ class DataOmissionKind(StrEnum):
     TRUNCATED_RESULT = "truncated_result"
     # The role cannot read what the agent asked for.
     PERMISSION_DENIED = "permission_denied"
-    # A record read changed before the turn ended.
+    # Deprecated (replaced by the `stale_context` omission): no SDK emits it and the core does
+    # not read it. A record read changed before the turn ended.
     STALE_DATA = "stale_data"
     # The read failed for another reason.
     TOOL_FAILED = "tool_failed"
@@ -548,6 +584,10 @@ INGEST_EMBED_SPAN: Final[str] = "ingest.embed"
 INGEST_UPSERT_SPAN: Final[str] = "ingest.upsert"
 # Removal of the chunks of a deleted document.
 INGEST_DELETE_SPAN: Final[str] = "ingest.delete"
+# One write of records by the app or an ETL (C7): the records written and their new versions,
+# never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the
+# versions have the same order as the ids.
+DATA_WRITE_SPAN: Final[str] = "data.write"
 # Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
 # data from pre-release builds can be read. One change of one chunk seen by the index observer
 # (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since
@@ -955,12 +995,17 @@ DIALECTS: Final[tuple[Dialect, ...]] = (
     Dialect(
         name="otel-core",
         version="1.45.0",
-        spec="https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/registry/attributes/exception.md",
+        spec="https://github.com/open-telemetry/semantic-conventions/tree/v1.45.0/docs/registry/attributes",
         content=(
             ContentKey("exception.message", "^exception\\.message(?:\\..+)?$", "drop"),
             ContentKey("exception.stacktrace", "^exception\\.stacktrace(?:\\..+)?$", "drop"),
             ContentKey("db.query.text", "^db\\.query\\.text(?:\\..+)?$", "drop"),
             ContentKey("db.statement", "^db\\.statement(?:\\..+)?$", "drop"),
+            ContentKey("url.full", "^url\\.full(?:\\..+)?$", "drop"),
+            ContentKey("url.query", "^url\\.query(?:\\..+)?$", "drop"),
+            ContentKey("http.url", "^http\\.url(?:\\..+)?$", "drop"),
+            ContentKey("http.target", "^http\\.target(?:\\..+)?$", "drop"),
+            ContentKey("graphql.document", "^graphql\\.document(?:\\..+)?$", "drop"),
         ),
     ),
     Dialect(
@@ -1018,7 +1063,9 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.chunker_version",
     "ctxflow.chunks.count",
     "ctxflow.chunks.text_hashes",
+    "ctxflow.conversation.title",
     "ctxflow.data.kind",
+    "ctxflow.data.operation",
     "ctxflow.data.query_hash",
     "ctxflow.data.record_ids",
     "ctxflow.data.record_tags",
@@ -1055,6 +1102,7 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.semconv.version",
     "ctxflow.source_hash",
     "ctxflow.source_id",
+    "ctxflow.source_title",
     "ctxflow.source_version",
     "ctxflow.tool.status",
     "ctxflow.turn",
@@ -1070,3 +1118,9 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.usage.used_record_ids",
 )
 FILTER_ALLOWED_KEY_PATTERNS: Final[tuple[str, ...]] = ()
+
+# Keys marked `gated` in the registry: the consumer decides whether to keep them.
+GATED_KEYS: Final[tuple[str, ...]] = (
+    "ctxflow.conversation.title",
+    "ctxflow.source_title",
+)

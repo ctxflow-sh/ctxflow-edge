@@ -41,7 +41,12 @@ async function runSteps(tracer, steps) {
 
 async function runStep(tracer, step) {
   if (step.op === "conversation") {
-    const options = { userId: step.user_id, sessionId: step.session_id, turn: step.turn };
+    const options = {
+      userId: step.user_id,
+      sessionId: step.session_id,
+      turn: step.turn,
+      title: step.title,
+    };
     await conversation(step.id, options, () => runSteps(tracer, step.steps));
     return;
   }

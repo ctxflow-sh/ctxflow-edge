@@ -59,7 +59,11 @@ def _run_step(tracer: Tracer, step: Step) -> None:
     op = step["op"]
     if op == "conversation":
         with conversation(
-            step["id"], step.get("user_id"), step.get("session_id"), step.get("turn")
+            step["id"],
+            step.get("user_id"),
+            step.get("session_id"),
+            step.get("turn"),
+            step.get("title"),
         ):
             _run_steps(tracer, step["steps"])
         return

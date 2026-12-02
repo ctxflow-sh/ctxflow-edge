@@ -33,11 +33,77 @@ await sdk.shutdown(); // flush the batch before the process exits
 
 `conversation(id, options?, fn)` returns what `fn` returns. Values must be non-empty, without surrounding white space, at most 256 characters; `turn` is an integer in [0, 2^63 - 1] (a `number` up to 2^53 - 1, or a `bigint` or digit string beyond). A bad value throws a `TypeError` that names the argument. `init()` throws on `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`, and warns when `OTEL_PROPAGATORS` has no `baggage`. Export errors (core down, wrong key) are logged, never thrown into your code; `shutdown()` rejects when the last export fails.
 
+Optional title: `conversation("conv-42", { title: "Alta de empleado" }, fn)` also sets `ctxflow.conversation.title` on every span inside (1 to 256 characters, trimmed; a bad value throws `TypeError`). The title is not baggage: it stays in the process and is not sent to other services. A nested call with the same id inherits it, one with another id starts without it, and an inner `title` wins.
+
 `init()` also throws `ProviderConflictError` when another tracer provider is already registered: an OpenTelemetry JS provider takes no processors after it is built, so call `init()` first, or add `new IdentityProcessor()` as the first span processor of your own provider. The zero-code entry (`--import`) never stops the app: on any error of `init()` (that conflict) it logs one warning and lets the app run without ctxflow, and it does nothing at all with `OTEL_SDK_DISABLED=true`. `init()` in code throws.
 
 Flush: `--import` flushes when the event loop drains and on `SIGTERM` or `SIGINT` (when the app has no handler of its own; the signal then takes its default effect). `process.exit()` and an uncaught crash lose the last batch: `await shutdown()` (exported) or `sdk.shutdown()` before calling it. Export errors are shown as warnings of the OpenTelemetry diagnostics logger (set `OTEL_LOG_LEVEL` or your own logger to change that). `OTEL_BSP_*` and `OTEL_TRACES_EXPORTER` (`none`, `console`) are honoured.
 
 A `ctxflow.turn` above 2^53 - 1 is not copied to a span (an OpenTelemetry JS attribute cannot hold an int64): it is dropped with one warning, like an invalid turn.
+
+## Record reads
+
+A tool that returns records declares which ones, by id and version and never by content:
+
+```ts
+import { declareDataRead } from "@ctxflow/otel";
+
+// inside the tool span
+declareDataRead("sql", "client.customers", [row.id], [row.updatedAt.toISOString()]);
+```
+
+`dataRead(kind, source, ids, versions?, { status, rowCount, truncated, title })` is the pure function that returns the `ctxflow.data.*` attributes; `declareDataRead` writes them on the active span. `kind` is `"sql"` or `"api"`; `source` is a table or an endpoint template (`GET /customers/{id}`); `versions` has the same order as `ids`. An aggregate has no primary key: pass `[]`. Invalid values are left out, never thrown (SDK specification, section 4.5).
+
+Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead.
+
+## Record writes
+
+An app or an ETL that writes records declares which ones, by id and new version and never by content. One `data.write` span carries the whole list:
+
+```ts
+import { dataWriteSpan } from "@ctxflow/otel";
+
+const rows = await db.upsertCustomers(batch);
+dataWriteSpan(
+  "client.customers",
+  rows.map((r) => r.id),
+  rows.map((r) => r.updatedAt.toISOString()),
+  () => undefined, // the span marks the write; start it after the write, with the new versions
+);
+```
+
+`dataWrite(source, ids, versions?)` is the pure function that returns the `ctxflow.data.*` attributes; `dataWriteSpan(source, ids, versions, block)` runs `block` inside a `data.write` span with them. `versions` has the same order as `ids`. Invalid values are left out, never thrown (SDK specification, section 4.6).
+
+Ids leave as you declare them. If a key is personal data (an email, a national id), pass a surrogate id instead. Only source, ids and versions leave, never the content of a record.
+
+## Declared operation
+
+A tool or a call can state what it does to the client system with one of `read`, `write`, `update` or `delete`. On a tool, inside the tool:
+
+```ts
+import { declareDataOperation } from "@ctxflow/otel";
+
+declareDataOperation("update"); // the span of the tool
+```
+
+A call that the instrumentation cannot classify (for example a `POST /graphql` that only reads) needs the attribute on its own span. With `@opentelemetry/instrumentation-undici` (Node `fetch`), set it in the `requestHook`, which receives the span of the request:
+
+```ts
+import { dataOperation } from "@ctxflow/otel";
+import { UndiciInstrumentation } from "@opentelemetry/instrumentation-undici";
+
+new UndiciInstrumentation({
+  requestHook: (span, request) => {
+    if (request.method === "POST" && request.path === "/graphql") {
+      span.setAttributes(dataOperation("read"));
+    }
+  },
+});
+```
+
+`@opentelemetry/instrumentation-http` has a `requestHook` too.
+
+`dataOperation(operation)` is the pure function that returns `{ "ctxflow.data.operation": operation }`; `declareDataOperation(operation)` writes it on the active span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
 
 ## Wire your LLM library
 

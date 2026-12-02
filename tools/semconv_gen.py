@@ -45,6 +45,7 @@ RESERVED_NAMES = frozenset(
         "DIALECTS",
         "FILTER_ALLOWED_KEYS",
         "FILTER_ALLOWED_KEY_PATTERNS",
+        "GATED_KEYS",
         "ContentKind",
         "ContentKey",
         "Dialect",
@@ -83,6 +84,7 @@ class Attribute:
     enum: str | None
     external: str | None
     template: bool
+    gated: bool = False
 
 
 @dataclass(frozen=True)
@@ -194,9 +196,13 @@ def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribu
             "brief",
             "enum",
             "external",
+            "gated",
         },
         where,
     )
+    gated = obj.get("gated", False)
+    if not isinstance(gated, bool):
+        raise RegistryError(f"{where}.gated: expected a boolean")
     attr = Attribute(
         name=_str(obj, "name", where),
         key=_str(obj, "key", where),
@@ -205,6 +211,7 @@ def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribu
         enum=_opt_str(obj, "enum", where),
         external=_opt_str(obj, "external", where),
         template=template,
+        gated=gated,
     )
     if attr.type not in JSON_TYPES:
         raise RegistryError(f"{where}: unknown type {attr.type!r}")
@@ -218,6 +225,8 @@ def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribu
         raise RegistryError(f"{where}: {PREFIX}* keys are ours, other keys need `external`")
     if attr.enum is not None and attr.type != "string":
         raise RegistryError(f"{where}: an enum attribute must be a string")
+    if attr.gated and (attr.template or attr.external is not None):
+        raise RegistryError(f"{where}: `gated` is only for our own, non-template keys")
     return attr
 
 
@@ -409,6 +418,11 @@ def filter_allowed(sections: list[Section]) -> tuple[list[str], list[str]]:
     return sorted(keys), sorted(patterns)
 
 
+def gated_keys(sections: list[Section]) -> list[str]:
+    """Keys marked `gated`: not content, but the consumer decides whether to keep them."""
+    return sorted(a.key for s in sections for a in s.attributes if a.gated)
+
+
 # --- rendering -------------------------------------------------------------------------------
 
 
@@ -497,8 +511,14 @@ def render_python(sections: list[Section], dialects: list[Dialect]) -> str:
         "FILTER_ALLOWED_KEY_PATTERNS: Final[tuple[str, ...]] = (",
         *(f"    {json.dumps(k)}," for k in key_patterns),
         ")",
+        "",
+        "# Keys marked `gated` in the registry: the consumer decides whether to keep them.",
+        "GATED_KEYS: Final[tuple[str, ...]] = (",
+        *(f"    {json.dumps(k)}," for k in gated_keys(sections)),
+        ")",
     ]
     names += [
+        "GATED_KEYS",
         "ContentKey",
         "ContentKind",
         "Dialect",
@@ -529,6 +549,8 @@ def render_schema(sections: list[Section], dialects: list[Dialect], version: str
         schema: dict[str, object] = {"description": attr.brief, **JSON_TYPES[attr.type]}
         if attr.enum is not None:
             schema["enum"] = enums[attr.enum]
+        if attr.gated:
+            schema["x-ctxflow-gated"] = True
         if attr.template:
             head, tail = attr.key.split(TEMPLATE_INDEX)
             pattern = f"^{re.escape(head)}[0-9]+{re.escape(tail)}$"
@@ -623,6 +645,16 @@ def render_ts(sections: list[Section], dialects: list[Dialect], version: str) ->
         "export const FILTER_ALLOWED_KEY_PATTERNS: readonly string[] = [",
         *(f"  {json.dumps(k)}," for k in key_patterns),
         "];",
+        "",
+        "/** Keys marked `gated`: the consumer decides whether to keep them. */",
+        "export const GATED_KEYS: readonly string[] = [",
+        *(f"  {json.dumps(k)}," for k in gated_keys(sections)),
+        "];",
+        "",
+        "/** True if the key is marked `gated` in the registry. */",
+        "export function isGatedKey(key: string): boolean {",
+        "  return GATED_KEYS.includes(key);",
+        "}",
         "",
         "const DIALECT_LIST: readonly Dialect[] = Object.values(DIALECTS);",
         "const CONTENT_MATCHERS = DIALECT_LIST.flatMap((d) =>",
@@ -738,6 +770,15 @@ def render_php(sections: list[Section], dialects: list[Dialect], version: str) -
         "",
         *_php_array("FILTER_ALLOWED_KEY_PATTERNS", key_patterns),
         "",
+        _php_doc("Keys marked `gated`: the consumer decides whether to keep them."),
+        *_php_array("GATED_KEYS", gated_keys(sections)),
+        "",
+        _php_doc("True if the key is marked `gated` in the registry."),
+        "    public static function isGatedKey(string $key): bool",
+        "    {",
+        "        return in_array($key, self::GATED_KEYS, true);",
+        "    }",
+        "",
         _php_doc("`drop` if a drop pattern of any dialect matches, else `filter`, else `null`."),
         "    public static function contentKind(string $key): ?string",
         "    {",
@@ -801,6 +842,7 @@ def render_content_json(sections: list[Section], dialects: list[Dialect], versio
         },
         "filterAllowedKeys": keys,
         "filterAllowedKeyPatterns": key_patterns,
+        "gatedKeys": gated_keys(sections),
     }
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 

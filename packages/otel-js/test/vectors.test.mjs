@@ -1,9 +1,9 @@
-// Tier 1: the language-neutral vectors of `config.json` and `identity.json` (docs/sdk-spec.md, section 6).
+// Tier 1: the language-neutral vectors of `config.json`, `identity.json`, `data-read.json`, `data-write.json` and `data-operation.json` (docs/sdk-spec.md, section 6).
 // Runs against the built package: `npm run build --workspaces && npm test -w @ctxflow/otel`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { context, propagation, ROOT_CONTEXT } from "@opentelemetry/api";
+import { context, propagation, ROOT_CONTEXT, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
   InMemorySpanExporter,
@@ -17,6 +17,12 @@ import {
   OTEL_ENV_DEFAULTS,
   VERSION,
   conversationContext,
+  dataOperation,
+  dataRead,
+  dataWrite,
+  dataWriteSpan,
+  declareDataOperation,
+  declareDataRead,
 } from "@ctxflow/otel";
 
 /** Parse JSON keeping every integer beyond 2**53 as a `BigInt` (no loss). */
@@ -92,8 +98,14 @@ for (const vector of readVectors("identity").cases) {
 
 for (const vector of readVectors("identity").conversation) {
   test(`conversation: ${vector.name}`, () => {
-    const { conversation_id: id, user_id: userId, session_id: sessionId, turn } = vector.args;
-    const build = () => conversationContext(id, { userId, sessionId, turn }, ROOT_CONTEXT);
+    const {
+      conversation_id: id,
+      user_id: userId,
+      session_id: sessionId,
+      turn,
+      title,
+    } = vector.args;
+    const build = () => conversationContext(id, { userId, sessionId, turn, title }, ROOT_CONTEXT);
     if (vector.expected.error !== undefined) {
       assert.throws(
         build,
@@ -108,5 +120,71 @@ for (const vector of readVectors("identity").conversation) {
         .map(([key, entry]) => [key, entry.value]),
     );
     assert.deepEqual(entries, vector.expected.baggage);
+  });
+}
+
+/** The `data_read` vector arguments as the SDK takes them. */
+function dataReadArgs(args) {
+  return [
+    args.kind,
+    args.source,
+    args.ids,
+    args.versions,
+    { status: args.status, rowCount: args.row_count, truncated: args.truncated, title: args.title },
+  ];
+}
+
+for (const vector of readVectors("data-read").cases) {
+  test(`data_read: ${vector.name}`, async () => {
+    assert.deepEqual(dataRead(...dataReadArgs(vector.args)), vector.expected);
+    // The wrapper writes the same attributes on the active span.
+    const exporter = new InMemorySpanExporter();
+    const provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter })],
+    });
+    provider.getTracer("t").startActiveSpan("tool", (span) => {
+      declareDataRead(...dataReadArgs(vector.args));
+      span.end();
+    });
+    await provider.forceFlush();
+    const [span] = exporter.getFinishedSpans();
+    assert.deepEqual({ ...span.attributes }, vector.expected);
+  });
+}
+
+const writeExporter = new InMemorySpanExporter();
+trace.setGlobalTracerProvider(
+  new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter: writeExporter })] }),
+);
+
+for (const vector of readVectors("data-write").cases) {
+  test(`data_write: ${vector.name}`, () => {
+    const { source, ids, versions } = vector.args;
+    assert.deepEqual(dataWrite(source, ids, versions), vector.expected);
+    // The span helper starts a `data.write` span with the same attributes.
+    writeExporter.reset();
+    dataWriteSpan(source, ids, versions, () => undefined);
+    const [span] = writeExporter.getFinishedSpans();
+    assert.equal(span.name, "data.write");
+    assert.deepEqual({ ...span.attributes }, vector.expected);
+  });
+}
+
+for (const vector of readVectors("data-operation").cases) {
+  test(`data_operation: ${vector.name}`, async () => {
+    const { operation } = vector.args;
+    assert.deepEqual(dataOperation(operation), vector.expected);
+    // The wrapper writes the same attributes on the active span.
+    const exporter = new InMemorySpanExporter();
+    const provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter })],
+    });
+    provider.getTracer("t").startActiveSpan("call", (span) => {
+      declareDataOperation(operation);
+      span.end();
+    });
+    await provider.forceFlush();
+    const [span] = exporter.getFinishedSpans();
+    assert.deepEqual({ ...span.attributes }, vector.expected);
   });
 }

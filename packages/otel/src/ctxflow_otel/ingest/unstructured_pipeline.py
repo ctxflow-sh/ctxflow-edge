@@ -43,6 +43,7 @@ from ctxflow_semconv import (
     INGEST_UPSERT_SPAN,
     SOURCE_HASH,
     SOURCE_ID,
+    SOURCE_TITLE,
     SOURCE_VERSION,
     IdMode,
 )
@@ -53,6 +54,7 @@ from unstructured_ingest.utils.data_prep import get_json_data
 from ctxflow_otel.ingest.common import (
     ChunkSource,
     chunk_text_hashes,
+    declared_title,
     ingest_span,
     nonempty,
     set_chunks,
@@ -112,7 +114,12 @@ def _stamped_from_dicts(items: Sequence[Mapping[str, Any]]) -> list[Stamped]:
             "\n".join(str(r.get("text") or "") for r in rows)
         )
         version = nonempty(meta.get(SOURCE_VERSION)) or unversioned_label([digest])
-        source = ChunkSource(source_id, version, digest)
+        source = ChunkSource(
+            source_id,
+            version,
+            digest,
+            declared_title(*(_c1(r).get(SOURCE_TITLE) for r in rows)),
+        )
         ids = [str(r["element_id"]) for r in stored]
         hashes = chunk_text_hashes(r.get("text") for r in stored)
         out.append(Stamped(source, meta.get(CHUNKER_VERSION, ""), ids, hashes))

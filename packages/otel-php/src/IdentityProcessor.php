@@ -7,7 +7,9 @@ namespace Ctxflow\Otel;
 use Ctxflow\Semconv\Semconv;
 use OpenTelemetry\API\Baggage\Baggage;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
+use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextInterface;
+use OpenTelemetry\Context\ContextKeyInterface;
 use OpenTelemetry\SDK\Common\Future\CancellationInterface;
 use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
 use OpenTelemetry\SDK\Trace\ReadWriteSpanInterface;
@@ -26,6 +28,37 @@ final class IdentityProcessor implements SpanProcessorInterface
 
     /** @var array<string, true> */
     private array $warned = [];
+
+    /** @var ContextKeyInterface<mixed>|null */
+    private static ?ContextKeyInterface $titleKey = null;
+
+    /**
+     * Process-local context key of the conversation title. It is NOT baggage: baggage travels to other
+     * services, and a title may name a person.
+     *
+     * @internal Used by `Conversation`; not part of the public API.
+     *
+     * @return ContextKeyInterface<mixed>
+     */
+    public static function titleKey(): ContextKeyInterface
+    {
+        return self::$titleKey ??= Context::createKey(Semconv::CONVERSATION_TITLE);
+    }
+
+    /**
+     * `$value` trimmed, if it is a string of 1 to 256 characters once trimmed, else null.
+     *
+     * @internal
+     */
+    public static function cleanTitle(mixed $value): ?string
+    {
+        if (!is_string($value)) {
+            return null;
+        }
+        $text = Text::trim($value);
+
+        return $text !== '' && Text::length($text) <= self::MAX_LENGTH ? $text : null;
+    }
 
     /** Whether `$value` is a string of ASCII digits (at most 256) in [0, 2^63 - 1]. */
     public static function isTurnString(string $value): bool
@@ -63,6 +96,23 @@ final class IdentityProcessor implements SpanProcessorInterface
                 $this->warnOnce(Semconv::TURN, self::describe($raw), 'not an integer in [0, 2**63-1]');
             }
         }
+        $this->copyTitle($span, $parentContext);
+    }
+
+    private function copyTitle(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
+    {
+        $raw = $parentContext->get(self::titleKey());
+        if ($raw === null) {
+            return;
+        }
+        $title = self::cleanTitle($raw);
+        if ($title !== null) {
+            $span->setAttribute(Semconv::CONVERSATION_TITLE, $title);
+
+            return;
+        }
+        $size = is_string($raw) ? Text::length($raw) . ' characters' : get_debug_type($raw);
+        $this->warnOnce(Semconv::CONVERSATION_TITLE, "<$size>", 'not valid text', 'context');
     }
 
     private static function describe(mixed $value): string
@@ -70,13 +120,13 @@ final class IdentityProcessor implements SpanProcessorInterface
         return is_scalar($value) ? var_export($value, true) : get_debug_type($value);
     }
 
-    private function warnOnce(string $key, string $value, string $reason): void
+    private function warnOnce(string $key, string $value, string $reason, string $source = 'baggage'): void
     {
         if (isset($this->warned[$key])) {
             return;
         }
         $this->warned[$key] = true;
-        self::logWarning(sprintf('Ignoring baggage %s=%s: %s', $key, mb_substr($value, 0, 64, 'UTF-8'), $reason));
+        self::logWarning(sprintf('Ignoring %s %s=%s: %s', $source, $key, mb_substr($value, 0, 64, 'UTF-8'), $reason));
     }
 
     public function onEnd(ReadableSpanInterface $span): void {}

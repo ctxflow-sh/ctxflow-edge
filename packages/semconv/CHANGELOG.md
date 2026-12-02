@@ -4,6 +4,27 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Changed
+
+- Content keys of the `otel-core` dialect: `url.full`, `url.query`, `http.url`, `http.target` and `graphql.document` (they can hold ids, tokens, query values or user data), next to the existing `exception.*` and `db.*` keys.
+
+### Deprecated
+
+- C7 keys that no SDK emits and the core does not read, kept in the registry and the generated files; their briefs start with "Deprecated": `ctxflow.data.record_tags`, `ctxflow.data.result_hash` and `ctxflow.data.query_hash` (records are declared by id and version, not by value), `ctxflow.usage.stale_records` and `ctxflow.usage.unknown_records` (record currency comes from versions), and the `DataOmissionKind.STALE_DATA` member (replaced by the `stale_context` omission).
+
+### Added
+
+- Conformance vector `data-operation.json`: the `ctxflow.data.operation` attribute of `data_operation()` for each case, run by the Python, JS and PHP SDKs.
+
+- `ctxflow.data.operation` (`DATA_OPERATION`, C7) and the `DataOperation` enum (`read`, `write`, `update`, `delete`): what a tool or a call does to the client system, as the app declares it.
+
+- Span `data.write` (`DATA_WRITE_SPAN`): one write of records by the app or an ETL, with `ctxflow.data.source`, `ctxflow.data.record_ids` and `ctxflow.data.record_versions` (the new versions, same order as the ids). Conformance vector `data-write.json`, run by the Python, JS and PHP SDKs.
+
+- Conformance vector `data-read.json`: the C7 attributes of `data_read()` for each case of arguments, run by the Python, JS and PHP SDKs.
+- `ctxflow.source_title` (`SOURCE_TITLE`, C1): readable title of the document in its source system. Optional text, at most 256 characters.
+- `ctxflow.conversation.title` (`CONVERSATION_TITLE`, C3): readable title of the conversation, set by the application. Optional text, at most 256 characters. Do not send it in baggage.
+- Registry mark `gated` for keys that are not content but that the consumer decides whether to keep (both new keys use it). Generated as `GATED_KEYS` and `is_gated_key(key)` (Python), `GATED_KEYS` and `isGatedKey(key)` (TS), `GATED_KEYS` and `Semconv::isGatedKey($key)` (PHP), `gatedKeys` in `schema/content-keys.json` and `x-ctxflow-gated` in the attribute JSON Schema.
+
 ## [0.2.3] - 2026-11-30
 
 ### Changed

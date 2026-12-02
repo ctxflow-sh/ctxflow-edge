@@ -6,7 +6,7 @@
           {
             "key": "ctxflow.semconv.version",
             "value": {
-              "stringValue": "0.2.3"
+              "stringValue": "0.2.4"
             }
           },
           {
@@ -44,6 +44,12 @@
               "name": "outer",
               "kind": 1,
               "attributes": [
+                {
+                  "key": "ctxflow.conversation.title",
+                  "value": {
+                    "stringValue": "Alta de empleado"
+                  }
+                },
                 {
                   "key": "gen_ai.conversation.id",
                   "value": {
@@ -89,9 +95,75 @@
               "traceId": "00000000000000000000000000000002",
               "spanId": "0000000000000004",
               "parentSpanId": "0000000000000002",
+              "name": "inner-same-id",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.title",
+                  "value": {
+                    "stringValue": "Alta de empleado"
+                  }
+                },
+                {
+                  "key": "ctxflow.turn",
+                  "value": {
+                    "intValue": "4"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "conv-outer"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "user-outer"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000002",
+              "spanId": "0000000000000005",
+              "parentSpanId": "0000000000000002",
+              "name": "inner-new-title",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.title",
+                  "value": {
+                    "stringValue": "Baja de empleado"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "conv-inner2"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "user-outer"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000002",
+              "spanId": "0000000000000006",
+              "parentSpanId": "0000000000000002",
               "name": "outer-after-inner",
               "kind": 1,
               "attributes": [
+                {
+                  "key": "ctxflow.conversation.title",
+                  "value": {
+                    "stringValue": "Alta de empleado"
+                  }
+                },
                 {
                   "key": "gen_ai.conversation.id",
                   "value": {
@@ -108,7 +180,7 @@
             },
             {
               "traceId": "00000000000000000000000000000003",
-              "spanId": "0000000000000005",
+              "spanId": "0000000000000007",
               "parentSpanId": "",
               "name": "after",
               "kind": 1,

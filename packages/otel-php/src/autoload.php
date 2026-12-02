@@ -23,13 +23,84 @@ function conversation(
     ?string $userId = null,
     ?string $sessionId = null,
     mixed $turn = null,
+    ?string $title = null,
 ): mixed {
-    $scope = Conversation::start($conversationId, $userId, $sessionId, $turn);
+    $scope = Conversation::start($conversationId, $userId, $sessionId, $turn, $title);
     try {
         return $block();
     } finally {
         $scope->detach();
     }
+}
+
+/**
+ * The C7 attributes of a record read (see `DataRead::attributes()`), for a span you write yourself.
+ *
+ * @return array<non-empty-string, string|int|bool|list<string>>
+ */
+function dataRead(
+    mixed $kind,
+    mixed $source,
+    mixed $ids,
+    mixed $versions = null,
+    mixed $status = null,
+    mixed $rowCount = null,
+    mixed $truncated = null,
+    mixed $title = null,
+): array {
+    return DataRead::attributes($kind, $source, $ids, $versions, $status, $rowCount, $truncated, $title);
+}
+
+/** Write the C7 attributes of a record read on the current span: call it inside the tool (see `DataRead::declare()`). */
+function declareDataRead(
+    mixed $kind,
+    mixed $source,
+    mixed $ids,
+    mixed $versions = null,
+    mixed $status = null,
+    mixed $rowCount = null,
+    mixed $truncated = null,
+    mixed $title = null,
+): void {
+    DataRead::declare($kind, $source, $ids, $versions, $status, $rowCount, $truncated, $title);
+}
+
+/**
+ * The C7 attribute of a declared operation (see `DataOperation::attributes()`), for a span you write yourself.
+ *
+ * @return array<non-empty-string, string>
+ */
+function dataOperation(mixed $operation): array
+{
+    return DataOperation::attributes($operation);
+}
+
+/** Write the declared operation on the current span: call it inside the tool or the call (see `DataOperation::declare()`). */
+function declareDataOperation(mixed $operation): void
+{
+    DataOperation::declare($operation);
+}
+
+/**
+ * The C7 attributes of a record write (see `DataWrite::attributes()`), for a span you write yourself.
+ *
+ * @return array<non-empty-string, string|list<string>>
+ */
+function dataWrite(mixed $source, mixed $ids, mixed $versions = null): array
+{
+    return DataWrite::attributes($source, $ids, $versions);
+}
+
+/**
+ * Run `$block` inside a `data.write` span with the ids and new versions of the records it wrote (see `DataWrite::span()`).
+ *
+ * @template T
+ * @param callable(): T $block
+ * @return T
+ */
+function dataWriteSpan(callable $block, mixed $source, mixed $ids, mixed $versions = null): mixed
+{
+    return DataWrite::span($block, $source, $ids, $versions);
 }
 
 /**

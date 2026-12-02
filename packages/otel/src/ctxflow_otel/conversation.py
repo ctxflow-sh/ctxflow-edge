@@ -8,7 +8,7 @@ from ctxflow_semconv import GEN_AI_CONVERSATION_ID, SESSION_ID, TURN, USER_ID
 from opentelemetry import baggage, context
 from opentelemetry.context import Context
 
-from ctxflow_otel.identity import MAX_VALUE_LENGTH, _as_turn
+from ctxflow_otel.identity import _TITLE_CONTEXT_KEY, MAX_VALUE_LENGTH, _as_turn
 
 __all__ = ["conversation"]
 
@@ -35,6 +35,10 @@ class conversation:  # noqa: N801
     from concurrent tasks. Keys passed as `None` are left as they are. Values are validated like
     `IdentityProcessor` does (non-empty, trimmed, at most 256 characters, `turn` an int64 >= 0),
     so a bad value fails here instead of being dropped silently later.
+
+    `title` (optional) goes on every span inside as `ctxflow.conversation.title`, from a
+    process-local context key, never the baggage, so it does not leave the process. A nested block
+    with the same id inherits it, another id starts without one, an inner `title` wins.
     """
 
     def __init__(
@@ -43,6 +47,7 @@ class conversation:  # noqa: N801
         user_id: str | None = None,
         session_id: str | None = None,
         turn: int | None = None,
+        title: str | None = None,
     ) -> None:
         self._values: dict[str, str] = {
             GEN_AI_CONVERSATION_ID: _check("conversation_id", conversation_id)
@@ -55,11 +60,18 @@ class conversation:  # noqa: N801
             if _as_turn(turn) is None:
                 raise ValueError("turn must be an int in [0, 2**63-1]")
             self._values[TURN] = str(turn)
+        self._title = _check("title", title) if title is not None else None
 
     def __enter__(self) -> Self:
         ctx = context.get_current()
+        previous_id = baggage.get_baggage(GEN_AI_CONVERSATION_ID, ctx)
         for key, value in self._values.items():
             ctx = baggage.set_baggage(key, value, ctx)
+        if self._title is not None:
+            ctx = context.set_value(_TITLE_CONTEXT_KEY, self._title, ctx)
+        elif previous_id != self._values[GEN_AI_CONVERSATION_ID]:
+            # A different conversation does not inherit the title of the outer one.
+            ctx = context.set_value(_TITLE_CONTEXT_KEY, None, ctx)
         _tokens.set((*_tokens.get(()), context.attach(ctx)))
         return self
 

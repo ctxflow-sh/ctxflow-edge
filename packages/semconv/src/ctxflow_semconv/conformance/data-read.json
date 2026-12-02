@@ -1,0 +1,677 @@
+{
+  "notes": [
+    "`args`: the arguments of `data_read(kind, source, ids, versions, status, row_count, truncated, title)`; an absent key is not passed. `expected`: the attributes it returns (an empty object if `source` is empty or not text).",
+    "An id or a version is as the app gave it (no trim, no hash): a non-empty string as it is, an integer as its decimal digits. Any other entry (a boolean, a decimal, null, a list, an object) is `\"\"` and keeps its position: the core skips it and the other ranks do not move. `ids` that is not a list is `[]`.",
+    "Versions are not padded, trimmed or cut to the length of the ids: the core ignores all versions if the lengths differ. No `versions` argument (or null) leaves the key out.",
+    "`kind` and `status` outside the enums, a `row_count` that is not an integer >= 0 (a boolean is not one) and a `truncated` that is not a boolean are left out. A title is trimmed and must have 1 to 256 characters (code points).",
+    "Integers beyond 2**53 in `args` must be decoded without loss (JavaScript: a `BigInt` reviver; PHP: `JSON_BIGINT_AS_STRING`, the digits are the same)."
+  ],
+  "cases": [
+    {
+      "name": "one api record with its version",
+      "args": {
+        "kind": "api",
+        "source": "GET /customers/{id}",
+        "ids": [
+          "1003"
+        ],
+        "versions": [
+          "7"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.kind": "api",
+        "ctxflow.data.record_ids": [
+          "1003"
+        ],
+        "ctxflow.data.record_versions": [
+          "7"
+        ],
+        "ctxflow.data.source": "GET /customers/{id}"
+      }
+    },
+    {
+      "name": "three sql records, one version each",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [
+          "a1",
+          "b2",
+          "c3"
+        ],
+        "versions": [
+          "2026-11-30T10:00:00Z",
+          "5",
+          "\"etag-9\""
+        ]
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [
+          "a1",
+          "b2",
+          "c3"
+        ],
+        "ctxflow.data.record_versions": [
+          "2026-11-30T10:00:00Z",
+          "5",
+          "\"etag-9\""
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "no versions: the key is left out",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [
+          "a1",
+          "b2"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [
+          "a1",
+          "b2"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "null versions: the key is left out",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [
+          "a1"
+        ],
+        "versions": null
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [
+          "a1"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "an aggregate has no primary key: empty ids, no id is invented",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [],
+        "versions": []
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [],
+        "ctxflow.data.record_versions": [],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "integer ids and versions are their decimal digits",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [
+          1003,
+          0,
+          -4
+        ],
+        "versions": [
+          7,
+          0,
+          2
+        ]
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [
+          "1003",
+          "0",
+          "-4"
+        ],
+        "ctxflow.data.record_versions": [
+          "7",
+          "0",
+          "2"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "an integer beyond 2**53 keeps its digits",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [
+          9007199254740993
+        ]
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [
+          "9007199254740993"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "ids are kept as they are: no trim, no case change",
+      "args": {
+        "kind": "api",
+        "source": "GET /customers/{id}",
+        "ids": [
+          " A-1 ",
+          "a-1"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.kind": "api",
+        "ctxflow.data.record_ids": [
+          " A-1 ",
+          "a-1"
+        ],
+        "ctxflow.data.source": "GET /customers/{id}"
+      }
+    },
+    {
+      "name": "unicode ids",
+      "args": {
+        "kind": "api",
+        "source": "GET /customers/{id}",
+        "ids": [
+          "cliente-ñ-你好"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.kind": "api",
+        "ctxflow.data.record_ids": [
+          "cliente-ñ-你好"
+        ],
+        "ctxflow.data.source": "GET /customers/{id}"
+      }
+    },
+    {
+      "name": "an entry that is not an id is empty and keeps its position",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [
+          "a1",
+          true,
+          1.5,
+          null,
+          [
+            "x"
+          ],
+          {
+            "id": "y"
+          },
+          "",
+          "b2"
+        ],
+        "versions": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [
+          "a1",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "b2"
+        ],
+        "ctxflow.data.record_versions": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "a duplicate id is kept: the core keeps the first position",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [
+          "a1",
+          "a1"
+        ],
+        "versions": [
+          "1",
+          "2"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [
+          "a1",
+          "a1"
+        ],
+        "ctxflow.data.record_versions": [
+          "1",
+          "2"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "versions of another length are passed as they are, never padded",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [
+          "a1",
+          "b2",
+          "c3"
+        ],
+        "versions": [
+          "1"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [
+          "a1",
+          "b2",
+          "c3"
+        ],
+        "ctxflow.data.record_versions": [
+          "1"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "an empty or invalid version keeps its position",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [
+          "a1",
+          "b2",
+          "c3"
+        ],
+        "versions": [
+          "",
+          null,
+          9
+        ]
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [
+          "a1",
+          "b2",
+          "c3"
+        ],
+        "ctxflow.data.record_versions": [
+          "",
+          "",
+          "9"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "ids that are not a list are no ids",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": "a1",
+        "versions": [
+          "1"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [],
+        "ctxflow.data.record_versions": [
+          "1"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "a source that is empty gives no attributes",
+      "args": {
+        "kind": "sql",
+        "source": "",
+        "ids": [
+          "a1"
+        ],
+        "versions": [
+          "1"
+        ]
+      },
+      "expected": {}
+    },
+    {
+      "name": "a source that is not text gives no attributes",
+      "args": {
+        "kind": "sql",
+        "source": 7,
+        "ids": [
+          "a1"
+        ]
+      },
+      "expected": {}
+    },
+    {
+      "name": "a source with a slash is kept whole",
+      "args": {
+        "kind": "api",
+        "source": "GET /customers/{id}/orders",
+        "ids": [
+          "1"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.kind": "api",
+        "ctxflow.data.record_ids": [
+          "1"
+        ],
+        "ctxflow.data.source": "GET /customers/{id}/orders"
+      }
+    },
+    {
+      "name": "an unknown kind is left out",
+      "args": {
+        "kind": "graphql",
+        "source": "client.orders",
+        "ids": [
+          "a1"
+        ]
+      },
+      "expected": {
+        "ctxflow.data.record_ids": [
+          "a1"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "a kind or a status that is a list or an object is left out, never an error",
+      "args": {
+        "kind": [
+          "sql"
+        ],
+        "source": "client.orders",
+        "ids": [
+          "a1"
+        ],
+        "status": {
+          "OK": 1
+        }
+      },
+      "expected": {
+        "ctxflow.data.record_ids": [
+          "a1"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "status, row count and truncated",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [
+          "a1"
+        ],
+        "versions": [
+          "1"
+        ],
+        "status": "OK",
+        "row_count": 1,
+        "truncated": false
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [
+          "a1"
+        ],
+        "ctxflow.data.record_versions": [
+          "1"
+        ],
+        "ctxflow.data.row_count": 1,
+        "ctxflow.data.source": "client.orders",
+        "ctxflow.data.status": "OK",
+        "ctxflow.data.truncated": false
+      }
+    },
+    {
+      "name": "an empty read",
+      "args": {
+        "kind": "api",
+        "source": "GET /customers/{id}",
+        "ids": [],
+        "status": "EMPTY",
+        "row_count": 0
+      },
+      "expected": {
+        "ctxflow.data.kind": "api",
+        "ctxflow.data.record_ids": [],
+        "ctxflow.data.row_count": 0,
+        "ctxflow.data.source": "GET /customers/{id}",
+        "ctxflow.data.status": "EMPTY"
+      }
+    },
+    {
+      "name": "a truncated read",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [
+          "a1",
+          "b2"
+        ],
+        "status": "OK",
+        "row_count": 2,
+        "truncated": true
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [
+          "a1",
+          "b2"
+        ],
+        "ctxflow.data.row_count": 2,
+        "ctxflow.data.source": "client.orders",
+        "ctxflow.data.status": "OK",
+        "ctxflow.data.truncated": true
+      }
+    },
+    {
+      "name": "invalid status, row count and truncated are left out",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [
+          "a1"
+        ],
+        "status": "ok",
+        "row_count": -1,
+        "truncated": "yes"
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [
+          "a1"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "a boolean is no row count",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [
+          "a1"
+        ],
+        "row_count": true
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [
+          "a1"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "a decimal is no row count",
+      "args": {
+        "kind": "sql",
+        "source": "client.orders",
+        "ids": [
+          "a1"
+        ],
+        "row_count": 1.5
+      },
+      "expected": {
+        "ctxflow.data.kind": "sql",
+        "ctxflow.data.record_ids": [
+          "a1"
+        ],
+        "ctxflow.data.source": "client.orders"
+      }
+    },
+    {
+      "name": "title is trimmed",
+      "args": {
+        "kind": "api",
+        "source": "GET /customers/{id}",
+        "ids": [
+          "1003"
+        ],
+        "title": "  Customer 1003 "
+      },
+      "expected": {
+        "ctxflow.data.kind": "api",
+        "ctxflow.data.record_ids": [
+          "1003"
+        ],
+        "ctxflow.data.source": "GET /customers/{id}",
+        "ctxflow.source_title": "Customer 1003"
+      }
+    },
+    {
+      "name": "a title of 256 characters is kept",
+      "args": {
+        "kind": "api",
+        "source": "GET /customers/{id}",
+        "ids": [
+          "1"
+        ],
+        "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+      },
+      "expected": {
+        "ctxflow.data.kind": "api",
+        "ctxflow.data.record_ids": [
+          "1"
+        ],
+        "ctxflow.data.source": "GET /customers/{id}",
+        "ctxflow.source_title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+      }
+    },
+    {
+      "name": "a title of 257 characters is left out",
+      "args": {
+        "kind": "api",
+        "source": "GET /customers/{id}",
+        "ids": [
+          "1"
+        ],
+        "title": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+      },
+      "expected": {
+        "ctxflow.data.kind": "api",
+        "ctxflow.data.record_ids": [
+          "1"
+        ],
+        "ctxflow.data.source": "GET /customers/{id}"
+      }
+    },
+    {
+      "name": "256 astral characters are kept",
+      "args": {
+        "kind": "api",
+        "source": "GET /customers/{id}",
+        "ids": [
+          "1"
+        ],
+        "title": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "expected": {
+        "ctxflow.data.kind": "api",
+        "ctxflow.data.record_ids": [
+          "1"
+        ],
+        "ctxflow.data.source": "GET /customers/{id}",
+        "ctxflow.source_title": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      }
+    },
+    {
+      "name": "257 astral characters are left out",
+      "args": {
+        "kind": "api",
+        "source": "GET /customers/{id}",
+        "ids": [
+          "1"
+        ],
+        "title": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "expected": {
+        "ctxflow.data.kind": "api",
+        "ctxflow.data.record_ids": [
+          "1"
+        ],
+        "ctxflow.data.source": "GET /customers/{id}"
+      }
+    },
+    {
+      "name": "an empty title is left out",
+      "args": {
+        "kind": "api",
+        "source": "GET /customers/{id}",
+        "ids": [
+          "1"
+        ],
+        "title": "   "
+      },
+      "expected": {
+        "ctxflow.data.kind": "api",
+        "ctxflow.data.record_ids": [
+          "1"
+        ],
+        "ctxflow.data.source": "GET /customers/{id}"
+      }
+    }
+  ]
+}

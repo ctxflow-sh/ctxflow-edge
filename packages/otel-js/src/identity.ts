@@ -1,12 +1,24 @@
 /** Identity keys: baggage to span attributes (docs/sdk-spec.md, section 4). */
-import { propagation, type Attributes, type Context } from "@opentelemetry/api";
+import { createContextKey, propagation, type Attributes, type Context } from "@opentelemetry/api";
 import type { Span, SpanProcessor } from "@opentelemetry/sdk-trace";
-import { GEN_AI_CONVERSATION_ID, SESSION_ID, TURN, USER_ID } from "@ctxflow/semconv";
+import {
+  CONVERSATION_TITLE,
+  GEN_AI_CONVERSATION_ID,
+  SESSION_ID,
+  TURN,
+  USER_ID,
+} from "@ctxflow/semconv";
+import { pyTrim } from "./config.js";
 
 export const STRING_KEYS = [SESSION_ID, GEN_AI_CONVERSATION_ID, USER_ID] as const;
 export const MAX_VALUE_LENGTH = 256;
 /** Largest turn the SDK can put in a span attribute: an OpenTelemetry JS number is exact up to 2^53 - 1. */
 export const MAX_ATTRIBUTE_TURN = BigInt(Number.MAX_SAFE_INTEGER);
+/**
+ * Process-local context key of the conversation title. It is NOT baggage: baggage travels to other
+ * services, and a title may name a person.
+ */
+export const TITLE_CONTEXT_KEY = createContextKey(CONVERSATION_TITLE);
 const INT64_MAX = 2n ** 63n - 1n;
 const DIGITS = /^[0-9]+$/;
 
@@ -31,6 +43,14 @@ export function parseTurn(value: unknown): bigint | undefined {
   return turn >= 0n && turn <= INT64_MAX ? turn : undefined;
 }
 
+/** `value` trimmed, if it is a string of 1 to 256 code points once trimmed, else `undefined`. */
+/** `value` trimmed, if it is a string of 1 to 256 characters once trimmed (internal: not exported from the package). */
+export function cleanTitle(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = pyTrim(value);
+  return text !== "" && codePointLength(text) <= MAX_VALUE_LENGTH ? text : undefined;
+}
+
 /** On span start, copies the identity keys from the baggage to the span. Never throws. */
 export class IdentityProcessor implements SpanProcessor {
   private readonly warned = new Set<string>();
@@ -38,20 +58,19 @@ export class IdentityProcessor implements SpanProcessor {
   /** `warn` receives one message per key and processor (default: `console.warn`). */
   constructor(private readonly warn: (message: string) => void = console.warn) {}
 
-  private reject(key: string, value: string, reason: string): void {
+  private reject(key: string, value: string, reason: string, source = "baggage"): void {
     if (this.warned.has(key)) return;
     this.warned.add(key);
     this.warn(
-      `ctxflow: ignoring baggage ${key}=${JSON.stringify(Array.from(value).slice(0, 64).join(""))}: ${reason}`,
+      `ctxflow: ignoring ${source} ${key}=${JSON.stringify(Array.from(value).slice(0, 64).join(""))}: ${reason}`,
     );
   }
 
   onStart(span: Span, parentContext: Context): void {
     const baggage = propagation.getBaggage(parentContext);
-    if (baggage === undefined) return;
     const attributes: Attributes = {};
     for (const key of STRING_KEYS) {
-      const value = baggage.getEntry(key)?.value;
+      const value = baggage?.getEntry(key)?.value;
       if (value === undefined) continue;
       if (codePointLength(value) > MAX_VALUE_LENGTH) {
         this.reject(key, value, `longer than ${String(MAX_VALUE_LENGTH)} characters`);
@@ -59,7 +78,7 @@ export class IdentityProcessor implements SpanProcessor {
         attributes[key] = value;
       }
     }
-    const raw = baggage.getEntry(TURN)?.value;
+    const raw = baggage?.getEntry(TURN)?.value;
     if (raw !== undefined) {
       const turn = parseTurn(raw);
       if (turn === undefined) {
@@ -68,6 +87,21 @@ export class IdentityProcessor implements SpanProcessor {
         this.reject(TURN, raw, "above 2**53-1, which an OpenTelemetry JS attribute cannot hold");
       } else {
         attributes[TURN] = Number(turn);
+      }
+    }
+    const rawTitle: unknown = parentContext.getValue(TITLE_CONTEXT_KEY);
+    if (rawTitle !== undefined) {
+      const title = cleanTitle(rawTitle);
+      if (title !== undefined) {
+        attributes[CONVERSATION_TITLE] = title;
+      } else {
+        const size = typeof rawTitle === "string" ? codePointLength(rawTitle) : typeof rawTitle;
+        this.reject(
+          CONVERSATION_TITLE,
+          `<${String(size)} characters>`,
+          "not valid text",
+          "context",
+        );
       }
     }
     span.setAttributes(attributes);

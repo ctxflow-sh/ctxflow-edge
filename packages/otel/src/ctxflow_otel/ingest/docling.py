@@ -35,13 +35,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from ctxflow_semconv import INGEST_PARSE_SPAN, INGEST_SKIPPED, SOURCE_HASH, SOURCE_ID
+from ctxflow_semconv import (
+    INGEST_PARSE_SPAN,
+    INGEST_SKIPPED,
+    SOURCE_HASH,
+    SOURCE_ID,
+    SOURCE_TITLE,
+)
 from opentelemetry.instrumentation.utils import unwrap
 from opentelemetry.trace import Span, Status, StatusCode
 from opentelemetry.util.types import AttributeValue
 from wrapt import wrap_function_wrapper
 
 from ctxflow_otel.ingest.common import (
+    declared_title,
     fallback_source_version,
     ingest_span,
     is_random_id,
@@ -123,11 +130,12 @@ def _identity(source: object) -> _Identity | None:
     return None
 
 
-def source_metadata(source: str | Path) -> dict[str, str]:
+def source_metadata(source: str | Path, *, title: str | None = None) -> dict[str, str]:
     """C1 metadata (`ctxflow.source_id`, `ctxflow.source_hash`) of a local file, else `{}`.
 
     For code that chunks Docling output itself: put it in the metadata of your chunks. The
     source id is the path relative to `CTXFLOW_SOURCE_ROOT`, else `h:<12 hex>` of the file hash.
+    `title` (optional, 1 to 256 characters) adds `ctxflow.source_title`; an invalid one is ignored.
     """
     found = _identity(source)
     if found is None:
@@ -135,6 +143,7 @@ def source_metadata(source: str | Path) -> dict[str, str]:
     return {
         SOURCE_ID: found.source_id,
         **({SOURCE_HASH: found.source_hash} if found.source_hash else {}),
+        **({SOURCE_TITLE: valid} if (valid := declared_title(title)) else {}),
     }
 
 
@@ -273,8 +282,12 @@ def _stamped(documents: Iterator[Any], pending: _Pending) -> Iterator[Any]:
         if found is not None:
             meta = found.attributes()
             document.metadata = {**meta, **document.metadata}
-            document.excluded_embed_metadata_keys = [*document.excluded_embed_metadata_keys, *meta]
-            document.excluded_llm_metadata_keys = [*document.excluded_llm_metadata_keys, *meta]
+            hidden = [*meta, *([SOURCE_TITLE] if SOURCE_TITLE in document.metadata else [])]
+            document.excluded_embed_metadata_keys = [
+                *document.excluded_embed_metadata_keys,
+                *hidden,
+            ]
+            document.excluded_llm_metadata_keys = [*document.excluded_llm_metadata_keys, *hidden]
             # a stable id only from a stable source id: hash ids stay random (content ordinal)
             if found.stable and is_random_id(document.id_):
                 document.id_ = found.source_id

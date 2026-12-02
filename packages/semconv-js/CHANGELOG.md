@@ -6,6 +6,14 @@ The constants and the dialect maps come from the same registry as the Python pac
 
 ## [Unreleased]
 
+### Deprecated
+
+- The C7 keys and the `DataOmissionKind.STALE_DATA` member that the registry marks deprecated (see `packages/semconv/CHANGELOG.md`). They stay in the constants.
+
+### Added
+
+- `SOURCE_TITLE`, `CONVERSATION_TITLE`, `GATED_KEYS` and `isGatedKey(key)` (see `packages/semconv/CHANGELOG.md`).
+
 ## [0.2.3] - 2026-11-30
 
 ### Changed

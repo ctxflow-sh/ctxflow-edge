@@ -29,6 +29,7 @@ from ctxflow_semconv import (
     PARSE_CHARS,
     SOURCE_HASH,
     SOURCE_ID,
+    SOURCE_TITLE,
     SOURCE_VERSION,
     IdMode,
 )
@@ -36,6 +37,7 @@ from opentelemetry import trace
 from opentelemetry.trace import Span, Tracer
 from opentelemetry.util.types import AttributeValue
 
+from ctxflow_otel.identity import _clean_title
 from ctxflow_otel.text import text_hash
 
 __all__ = [
@@ -55,6 +57,7 @@ __all__ = [
     "chunk_text_hashes",
     "set_chunks",
     "content_hash",
+    "declared_title",
     "source_hash",
     "nonempty",
     "source_read_attributes",
@@ -84,6 +87,8 @@ class ChunkSource:
     source_id: str
     source_version: str
     source_hash: str
+    # Readable title of the document: optional, shown by tools, never part of an id or a hash.
+    title: str | None = None
 
 
 def sha256_hex(data: bytes | str | memoryview) -> str:
@@ -199,9 +204,29 @@ def warn_unversioned(source_id: str) -> None:
     )
 
 
+def declared_title(*candidates: object) -> str | None:
+    """The first valid `ctxflow.source_title` among `candidates` (metadata values, in precedence).
+
+    A valid title is text of 1 to 256 characters once trimmed. A value that is present but not
+    valid is skipped, with a warning logged once.
+    """
+    for value in candidates:
+        if value is None:
+            continue
+        if title := _clean_title(value):
+            return title
+        warn_once(
+            SOURCE_TITLE,
+            "Ignoring %s (%s): not 1 to 256 characters of text",
+            SOURCE_TITLE,
+            f"{len(value)} characters" if isinstance(value, str) else type(value).__name__,
+        )
+    return None
+
+
 # Keys `chunk_metadata` owns: a stamp clears them when it does not set them (an inherited hash
-# must not stay on the chunk).
-CHUNK_OWNED_KEYS: Final = (SOURCE_HASH,)
+# or an invalid title must not stay on the chunk).
+CHUNK_OWNED_KEYS: Final = (SOURCE_HASH, SOURCE_TITLE)
 
 
 def chunk_metadata(
@@ -220,6 +245,8 @@ def chunk_metadata(
     }
     if source.source_hash:
         meta[SOURCE_HASH] = source.source_hash
+    if title := _clean_title(source.title):
+        meta[SOURCE_TITLE] = title
     if embed_model is not None:
         meta[EMBED_MODEL] = embed_model
     return meta
@@ -253,6 +280,8 @@ def ingest_span(
         attrs[SOURCE_VERSION] = source.source_version
         if source.source_hash:
             attrs[SOURCE_HASH] = source.source_hash
+        if title := _clean_title(source.title):
+            attrs[SOURCE_TITLE] = title
     if chunker_version is not None:
         attrs[CHUNKER_VERSION] = chunker_version
     if embed_model is not None:

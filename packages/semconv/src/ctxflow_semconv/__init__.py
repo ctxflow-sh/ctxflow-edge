@@ -7,7 +7,7 @@ from importlib.resources.abc import Traversable
 from typing import Final
 
 from ctxflow_semconv._generated import *  # noqa: F403
-from ctxflow_semconv._generated import DIALECTS, ContentKind
+from ctxflow_semconv._generated import DIALECTS, GATED_KEYS, ContentKind
 from ctxflow_semconv._generated import __all__ as _generated_all
 
 __all__ = [
@@ -17,6 +17,7 @@ __all__ = [
     "conformance_vectors",
     "content_kind",
     "is_content_key",
+    "is_gated_key",
 ]
 
 _MATCHERS: Final[tuple[tuple[re.Pattern[str], ContentKind], ...]] = tuple(
@@ -51,3 +52,8 @@ def content_kind(key: str) -> ContentKind | None:
 def is_content_key(key: str) -> bool:
     """True if the key carries content in any dialect (`drop` or `filter`)."""
     return content_kind(key) is not None
+
+
+def is_gated_key(key: str) -> bool:
+    """True if the registry marks the key `gated` (the consumer decides whether to keep it)."""
+    return key in GATED_KEYS

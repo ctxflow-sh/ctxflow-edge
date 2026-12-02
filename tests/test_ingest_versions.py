@@ -33,11 +33,13 @@ from ctxflow_otel.ingest.docling import _Identity  # noqa: E402
 from ctxflow_otel.ingest.llamaindex import load_documents  # noqa: E402
 from ctxflow_otel.ingest.unstructured import wrap_parse  # noqa: E402
 from ctxflow_semconv import (  # noqa: E402
+    CHUNKER_VERSION,
     CHUNKS_IDS,
     INGEST_CHUNK_SPAN,
     INGEST_PARSE_SPAN,
     SOURCE_HASH,
     SOURCE_ID,
+    SOURCE_TITLE,
     SOURCE_VERSION,
 )
 from llama_index.core import Document, VectorStoreIndex  # noqa: E402
@@ -158,6 +160,27 @@ def _llamaindex_ids(text: str) -> list[str]:
     return [
         n.node_id for n in IngestionPipeline(transformations=[splitter]).run(documents=[document])
     ]
+
+
+def test_llamaindex_title_is_metadata_only(spans: InMemorySpanExporter) -> None:
+    """The title is in the chunk metadata and the chunk span, and in no id or chunker version."""
+
+    def run(metadata: dict[str, str]) -> list[Any]:
+        document = Document(text=TEXT, metadata={SOURCE_ID: "kb/a.md", **metadata})
+        splitter = SentenceSplitter(chunk_size=64, chunk_overlap=8)
+        return list(IngestionPipeline(transformations=[splitter]).run(documents=[document]))
+
+    plain, titled = run({}), run({SOURCE_TITLE: "Refund policy"})
+    assert [n.node_id for n in titled] == [n.node_id for n in plain]
+    assert all(SOURCE_TITLE not in n.metadata for n in plain)
+    assert all(n.metadata[SOURCE_TITLE] == "Refund policy" for n in titled)
+    assert all(SOURCE_TITLE in n.excluded_embed_metadata_keys for n in titled)
+    assert all(SOURCE_TITLE in n.excluded_llm_metadata_keys for n in titled)
+    assert [n.metadata[CHUNKER_VERSION] for n in titled] == [
+        n.metadata[CHUNKER_VERSION] for n in plain
+    ]
+    last = [s for s in spans.get_finished_spans() if s.name == INGEST_CHUNK_SPAN][-1]
+    assert (last.attributes or {}).get(SOURCE_TITLE) == "Refund policy"
 
 
 def test_llamaindex_ids_are_stable_and_follow_the_content(spans: InMemorySpanExporter) -> None:

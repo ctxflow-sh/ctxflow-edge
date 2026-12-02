@@ -16,6 +16,11 @@ attributes:
     type: string
     external: openinference
     brief: End user of the agent, as sent by the app.
+  - name: CONVERSATION_TITLE
+    key: ctxflow.conversation.title
+    type: string
+    gated: true
+    brief: Readable title of the conversation, set by the application. Optional text, at most 256 characters; not an id, and never sent in baggage.
   - name: TURN
     key: ctxflow.turn
     type: int
