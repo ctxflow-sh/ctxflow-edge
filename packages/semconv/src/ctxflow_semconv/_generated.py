@@ -612,6 +612,7 @@ STEP_OUTPUT_DERIVED_COUNTS: Final[str] = "ctxflow.step.output_derived_counts"
 # takes the next `output_derived_counts[i]` of them.
 STEP_OUTPUT_DERIVED_FROM: Final[str] = "ctxflow.step.output_derived_from"
 # A list of the step reached the SDK limit and the rest was left out. Only written when true.
+# The receiver must not infer dropped inputs from a truncated step.
 STEP_TRUNCATED: Final[str] = "ctxflow.step.truncated"
 # A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are
 # written when it starts; outputs and their derivation when it ends.

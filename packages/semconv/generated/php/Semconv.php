@@ -449,7 +449,7 @@ final class Semconv
     /** Indexes (from 0) into the input lists, concatenated in the order of the outputs: output i takes the next `output_derived_counts[i]` of them. */
     public const STEP_OUTPUT_DERIVED_FROM = 'ctxflow.step.output_derived_from';
 
-    /** A list of the step reached the SDK limit and the rest was left out. Only written when true. */
+    /** A list of the step reached the SDK limit and the rest was left out. Only written when true. The receiver must not infer dropped inputs from a truncated step. */
     public const STEP_TRUNCATED = 'ctxflow.step.truncated';
 
     /** A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are written when it starts; outputs and their derivation when it ends. */

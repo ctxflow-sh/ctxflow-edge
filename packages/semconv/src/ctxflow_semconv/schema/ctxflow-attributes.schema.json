@@ -492,7 +492,7 @@
       }
     },
     "ctxflow.step.truncated": {
-      "description": "A list of the step reached the SDK limit and the rest was left out. Only written when true.",
+      "description": "A list of the step reached the SDK limit and the rest was left out. Only written when true. The receiver must not infer dropped inputs from a truncated step.",
       "type": "boolean"
     }
   },

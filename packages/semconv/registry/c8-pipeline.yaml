@@ -69,7 +69,7 @@ attributes:
   - name: STEP_TRUNCATED
     key: ctxflow.step.truncated
     type: bool
-    brief: A list of the step reached the SDK limit and the rest was left out. Only written when true.
+    brief: A list of the step reached the SDK limit and the rest was left out. Only written when true. The receiver must not infer dropped inputs from a truncated step.
 spans:
   - name: STEP_SPAN_FMT
     value: step {name}
