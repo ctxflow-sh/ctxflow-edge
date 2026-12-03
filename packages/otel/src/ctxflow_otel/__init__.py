@@ -13,6 +13,7 @@ from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExport
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import ProxyTracerProvider
 
+from ctxflow_otel.agent_turn import agent_turn
 from ctxflow_otel.config import Config
 from ctxflow_otel.conversation import conversation
 from ctxflow_otel.data_operation import data_operation, declare_data_operation
@@ -27,7 +28,7 @@ from ctxflow_otel.distro import (
 )
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
-from ctxflow_otel.ingest.common import content_hash, source_hash
+from ctxflow_otel.ingest.common import chunk_id, content_hash, source_hash
 from ctxflow_otel.mcp import instrument_mcp
 from ctxflow_otel.pipeline import (
     Artifact,
@@ -46,8 +47,10 @@ __all__ = [
     "IdentityProcessor",
     "PlainValue",
     "Step",
+    "agent_turn",
     "artifact",
     "attach",
+    "chunk_id",
     "content_hash",
     "conversation",
     "data_operation",

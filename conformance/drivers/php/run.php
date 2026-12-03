@@ -343,6 +343,7 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
         return;
     }
     if ($op === 'agent_turn') {
+        usleep(CLOCK_STEP_US);
         agentTurn(static fn() => runSteps($tracer, arr($step['steps']), $openAiUri), text($step['agent']));
 
         return;

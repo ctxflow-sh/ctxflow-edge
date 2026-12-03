@@ -7,7 +7,14 @@ import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { trace } from "@opentelemetry/api";
-import { artifact, conversation, init, pipeline, step as startStep } from "@ctxflow/otel";
+import {
+  agentTurn,
+  artifact,
+  conversation,
+  init,
+  pipeline,
+  step as startStep,
+} from "@ctxflow/otel";
 
 const OI_KIND = "openinference.span.kind";
 // Spans start at least 2 ms apart, so the order of their start times survives a 1 ms clock.
@@ -94,6 +101,11 @@ async function runStep(tracer, step) {
   }
   if (step.op === "pipeline_step") {
     await runPipelineStep(tracer, step);
+    return;
+  }
+  if (step.op === "agent_turn") {
+    await sleep(CLOCK_STEP_MS);
+    await agentTurn(step.agent, () => runSteps(tracer, step.steps));
     return;
   }
   let attributes;

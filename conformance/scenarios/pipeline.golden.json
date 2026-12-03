@@ -26,12 +26,76 @@
       "scopeSpans": [
         {
           "scope": {
-            "name": "ctxflow/otel"
+            "name": "ctxflow-conformance"
           },
           "spans": [
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000001",
+              "parentSpanId": "0000000000000009",
+              "name": "summarize",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "crm-sync-1-enrich"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "enrich"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.parent_id",
+                  "value": {
+                    "stringValue": "crm-sync-1"
+                  }
+                },
+                {
+                  "key": "input.value",
+                  "value": {
+                    "stringValue": "Summarize the account."
+                  }
+                },
+                {
+                  "key": "llm.model_name",
+                  "value": {
+                    "stringValue": "conformance-model"
+                  }
+                },
+                {
+                  "key": "llm.output_messages.0.message.content",
+                  "value": {
+                    "stringValue": "A short summary."
+                  }
+                },
+                {
+                  "key": "llm.output_messages.0.message.role",
+                  "value": {
+                    "stringValue": "assistant"
+                  }
+                },
+                {
+                  "key": "openinference.span.kind",
+                  "value": {
+                    "stringValue": "LLM"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "scope": {
+            "name": "ctxflow/otel"
+          },
+          "spans": [
+            {
+              "traceId": "00000000000000000000000000000002",
+              "spanId": "0000000000000002",
               "parentSpanId": "",
               "name": "step outside",
               "kind": 1,
@@ -45,8 +109,8 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000002",
-              "spanId": "0000000000000002",
+              "traceId": "00000000000000000000000000000003",
+              "spanId": "0000000000000003",
               "parentSpanId": "",
               "name": "step ocr",
               "kind": 1,
@@ -143,8 +207,8 @@
               }
             },
             {
-              "traceId": "00000000000000000000000000000003",
-              "spanId": "0000000000000003",
+              "traceId": "00000000000000000000000000000004",
+              "spanId": "0000000000000004",
               "parentSpanId": "",
               "name": "step ocr",
               "kind": 1,
@@ -248,8 +312,8 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000004",
-              "spanId": "0000000000000004",
+              "traceId": "00000000000000000000000000000005",
+              "spanId": "0000000000000005",
               "parentSpanId": "",
               "name": "step split",
               "kind": 1,
@@ -377,8 +441,8 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000005",
-              "spanId": "0000000000000005",
+              "traceId": "00000000000000000000000000000006",
+              "spanId": "0000000000000006",
               "parentSpanId": "",
               "name": "step merge",
               "kind": 1,
@@ -506,8 +570,8 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000006",
-              "spanId": "0000000000000006",
+              "traceId": "00000000000000000000000000000007",
+              "spanId": "0000000000000007",
               "parentSpanId": "",
               "name": "step embed",
               "kind": 1,
@@ -677,8 +741,8 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000007",
-              "spanId": "0000000000000007",
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000008",
               "parentSpanId": "",
               "name": "step lookup",
               "kind": 1,
@@ -788,9 +852,48 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000007",
-              "spanId": "0000000000000008",
-              "parentSpanId": "0000000000000007",
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000009",
+              "parentSpanId": "0000000000000008",
+              "name": "invoke_agent account-enricher",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "crm-sync-1-enrich"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "enrich"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.parent_id",
+                  "value": {
+                    "stringValue": "crm-sync-1"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "account-enricher"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "000000000000000a",
+              "parentSpanId": "0000000000000008",
               "name": "step fetch",
               "kind": 1,
               "attributes": [

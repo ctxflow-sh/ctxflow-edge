@@ -220,7 +220,7 @@
       }
     },
     "agent_turn": {
-      "description": "`agentTurn(block, agent)` of the SDK (only a driver that has it plays a scenario with this step; name it in `drivers`): an `invoke_agent <agent>` span, current while the child steps run.",
+      "description": "the agent-turn helper of the SDK (Python `agent_turn(agent)`, JavaScript `agentTurn(agent, fn)`, PHP `agentTurn(block, agent)`): an `invoke_agent <agent>` span, current while the child steps run.",
       "type": "object",
       "required": ["op", "agent", "steps"],
       "additionalProperties": false,

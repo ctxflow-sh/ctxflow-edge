@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
-from ctxflow_otel import Artifact, PlainValue, artifact, conversation, init, pipeline
+from ctxflow_otel import Artifact, PlainValue, agent_turn, artifact, conversation, init, pipeline
 from ctxflow_otel import step as start_step
 from ctxflow_otel.pipeline import Step as RunningStep
 from opentelemetry import trace
@@ -134,6 +134,11 @@ async def _run_step(tracer: Tracer, step: Step) -> None:
         return
     if op == "pipeline_step":
         await _run_pipeline_step(tracer, step)
+        return
+    if op == "agent_turn":
+        await asyncio.sleep(_CLOCK_STEP_S)
+        async with agent_turn(_text(step["agent"])):
+            await _run_steps(tracer, step["steps"])
         return
     attributes: dict[str, AttributeValue]
     if op == "span":
