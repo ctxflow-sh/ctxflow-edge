@@ -4,6 +4,21 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.3.0] - YYYY-MM-DD
+
+### Added
+
+- Contract C8 (`registry/c8-pipeline.yaml`): `ctxflow.pipeline.{id,name,parent_id}` and `ctxflow.step.{name,attempt,input_*,output_*,output_derived_counts,output_derived_from,truncated}`, the enum `ArtifactBasis` (`declared`, `value`, `value_hash`) and the span name `STEP_SPAN_FMT` (`step {name}`).
+- Registry type `int[]` (JSON Schema `{"type": "array", "items": {"type": "integer"}}`), and an `enum` on a `string[]` attribute.
+- Registry field `baggage: true` (only on `string` and `int` keys) and the generated list `BAGGAGE_KEYS` (Python, TypeScript, PHP): the keys the SDKs copy from the baggage to every span. It has `session.id`, `gen_ai.conversation.id`, `user.id`, `ctxflow.turn` and the three pipeline keys.
+- Conformance vectors `plain-value.json` (the id and basis of a value of a step, and the arguments of `artifact()`) and `step.json` (the C8 attributes of a step). `identity.json` has new cases for the pipeline keys and a new section `pipeline` (`pipeline()` arguments and outer baggage to baggage, or the invalid argument). The existing cases do not change.
+
+### Changed
+
+- `SEMCONV_VERSION`, the `$id` of the schemas and `ctxflow.semconv.version` are `0.3.0`.
+- Briefs only: the `ingest.*` spans are steps with a known name that handle one document (the generic one is `step`); the `Confidence` enum is the one of the retired observer, not the confidence of the edges of a step; `ctxflow.agent.id` no longer says "workflow"; with deterministic ids a new source version gives new chunks. `registry/README.md` lists `bool[]` and `int[]` and the `baggage` field.
+- Mixed fleets: a service on an SDK older than 0.3 does not copy the `ctxflow.pipeline.*` baggage keys, so its spans lose the pipeline (no error). A receiver on an older semconv drops the `ctxflow.pipeline.*` and `ctxflow.step.*` keys: update the receiver before the SDKs.
+
 ## [0.2.5] - 2026-12-02
 
 No attribute changes.

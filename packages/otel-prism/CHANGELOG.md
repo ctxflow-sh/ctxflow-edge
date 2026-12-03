@@ -4,6 +4,10 @@ All notable changes to `ctxflow/otel-prism`. Format: [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.3.0] - YYYY-MM-DD
+
+Version aligned with the 0.3.0 release; no changes. `ctxflow/otel-prism` requires `ctxflow/otel` ^0.3.
+
 ## [0.2.5] - 2026-12-02
 
 Version aligned with the 0.2.5 release; no changes.

@@ -4,6 +4,23 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.3.0] - YYYY-MM-DD
+
+Requires `@ctxflow/semconv` 0.3.0.
+
+### Added
+
+- `pipeline(id, [options], fn)` and `pipelineContext(id, options, base)`: the pipeline id, name and parent in the baggage for a block. `step(name, [options], fn)`: a span `step <name>` with artifacts in and out; `fn` may be async, and the span ends when its promise settles. `artifact(kind, id, { hash })`, `stepAttributes()` and `plainValueId()`, with the same output as the Python SDK (`step_attributes`, `plain_value_id`).
+
+### Changed
+
+- `IdentityProcessor` copies every key of `BAGGAGE_KEYS` (the identity keys and the pipeline keys).
+
+### Fixed
+
+- `dataWriteSpan` ended the span as soon as an async block returned its promise, so the span did not cover the work after the first `await` and a rejection did not mark it as an error. It now ends when the promise settles (the same behaviour as the new `step`).
+- Mixed fleets: a service on an SDK older than 0.3 does not copy the `ctxflow.pipeline.*` baggage keys, so its spans lose the pipeline (no error). A receiver on an older semconv drops the `ctxflow.pipeline.*` and `ctxflow.step.*` keys: update the receiver before the SDKs.
+
 ## [0.2.5] - 2026-12-02
 
 ### Added
