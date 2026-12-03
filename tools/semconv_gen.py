@@ -71,7 +71,7 @@ JSON_TYPES: dict[str, dict[str, object]] = {
     "bool[]": {"type": "array", "items": {"type": "boolean"}},
     "int[]": {"type": "array", "items": {"type": "integer"}},
 }
-# Types a `baggage` key may have: baggage values are strings on the wire, and an `int` is read back as one.
+# Types a `baggage` key may have: baggage values are strings on the wire; an `int` is parsed back.
 BAGGAGE_TYPES = frozenset({"string", "int"})
 ENUM_TYPES = frozenset({"string", "string[]"})
 
@@ -434,7 +434,7 @@ def filter_allowed(sections: list[Section]) -> tuple[list[str], list[str]]:
 
 
 def baggage_keys(sections: list[Section]) -> list[str]:
-    """Keys marked `baggage`, in registry order: the SDK copies them from the baggage to the span."""
+    """Keys marked `baggage`, in registry order: the SDK copies them from baggage to span."""
     return [a.key for s in sections for a in s.attributes if a.baggage]
 
 
@@ -537,7 +537,7 @@ def render_python(sections: list[Section], dialects: list[Dialect]) -> str:
         *(f"    {json.dumps(k)}," for k in gated_keys(sections)),
         ")",
         "",
-        "# Keys marked `baggage`: the SDK copies them from the baggage to every span, in registry order.",
+        "# Keys marked `baggage`: copied from the baggage to every span, in registry order.",
         "BAGGAGE_KEYS: Final[tuple[str, ...]] = (",
         *(f"    {json.dumps(k)}," for k in baggage_keys(sections)),
         ")",
@@ -679,7 +679,7 @@ def render_ts(sections: list[Section], dialects: list[Dialect], version: str) ->
         *(f"  {json.dumps(k)}," for k in gated_keys(sections)),
         "];",
         "",
-        "/** Keys marked `baggage`: the SDK copies them from the baggage to every span, in registry order. */",
+        "/** Keys marked `baggage`: copied from the baggage to every span, in registry order. */",
         "export const BAGGAGE_KEYS: readonly string[] = [",
         *(f"  {json.dumps(k)}," for k in baggage_keys(sections)),
         "];",
@@ -806,7 +806,9 @@ def render_php(sections: list[Section], dialects: list[Dialect], version: str) -
         _php_doc("Keys marked `gated`: the consumer decides whether to keep them."),
         *_php_array("GATED_KEYS", gated_keys(sections)),
         "",
-        _php_doc("Keys marked `baggage`: the SDK copies them from the baggage to every span, in registry order."),
+        _php_doc(
+            "Keys marked `baggage`: copied from the baggage to every span, in registry order."
+        ),
         *_php_array("BAGGAGE_KEYS", baggage_keys(sections)),
         "",
         _php_doc("True if the key is marked `gated` in the registry."),

@@ -22,6 +22,10 @@ Files:
 - `data-read.json`: `data_read()` arguments -> the C7 attributes of a record read.
 - `data-write.json`: `data_write()` arguments -> the C7 attributes of a record write (`data.write`).
 - `data-operation.json`: `data_operation()` argument -> the C7 attribute of a declared operation.
+- `plain-value.json`: a value a step takes or makes -> its id and basis (`plain_value_id`), and the
+  arguments of `artifact()` -> the artifact, or the argument that is invalid.
+- `step.json`: the arguments of `step_attributes()` -> the C8 attributes of a step, or the argument
+  that is invalid.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ from ctxflow_otel.data_write import data_write
 from ctxflow_otel.distro import _ENV_DEFAULTS
 from ctxflow_otel.identity import MAX_VALUE_LENGTH, IdentityProcessor
 from ctxflow_otel.ingest.common import chunk_id, chunk_text_hashes, source_hash
+from ctxflow_otel.pipeline import artifact, pipeline, plain_value_id, step_attributes
 from ctxflow_otel.text import as_id, normalize_text, text_hash
 from opentelemetry import baggage, context
 from opentelemetry.sdk.trace import TracerProvider
@@ -368,6 +373,121 @@ IDENTITY_CASES: list[tuple[str, dict[str, str]]] = [
         "a bad turn does not drop the other keys",
         {"gen_ai.conversation.id": "c", "ctxflow.turn": "x"},
     ),
+    (
+        "pipeline keys are copied",
+        {
+            "ctxflow.pipeline.id": "run-1",
+            "ctxflow.pipeline.name": "crm-sync",
+            "ctxflow.pipeline.parent_id": "run-0",
+        },
+    ),
+    ("pipeline id only", {"ctxflow.pipeline.id": "run-1"}),
+    (
+        "pipeline and conversation keys live together",
+        {
+            "gen_ai.conversation.id": "conv-1",
+            "user.id": "user-7",
+            "ctxflow.turn": "2",
+            "ctxflow.pipeline.id": "run-1",
+            "ctxflow.pipeline.name": "crm-sync",
+        },
+    ),
+    ("an empty pipeline name is kept", {"ctxflow.pipeline.name": ""}),
+    ("a pipeline id of 256 characters is kept", {"ctxflow.pipeline.id": "p" * _MAX}),
+    (
+        "a pipeline id of 257 characters is dropped, with a warning",
+        {"ctxflow.pipeline.id": "p" * (_MAX + 1)},
+    ),
+    (
+        "pipeline name: 256 astral characters are kept, 257 are dropped",
+        {
+            "ctxflow.pipeline.name": _ASTRAL * _MAX,
+            "ctxflow.pipeline.parent_id": _ASTRAL * (_MAX + 1),
+        },
+    ),
+    (
+        "one long pipeline value does not drop the others",
+        {
+            "ctxflow.pipeline.id": "run-1",
+            "ctxflow.pipeline.name": "n" * (_MAX + 1),
+            "gen_ai.conversation.id": "c",
+        },
+    ),
+]
+
+# `pipeline(...)`: the baggage of the context it is called in, its arguments (an absent key is
+# not passed), and below the baggage it sets or the argument that is invalid.
+_OUTER = {
+    "ctxflow.pipeline.id": "outer",
+    "ctxflow.pipeline.name": "outer-job",
+    "ctxflow.pipeline.parent_id": "grand",
+}
+PIPELINE_CASES: list[tuple[str, dict[str, str], Json]] = [
+    ("no pipeline outside: id only, no parent", {}, {"pipeline_id": "run-1"}),
+    ("a name", {}, {"pipeline_id": "run-1", "name": "crm-sync"}),
+    (
+        "another pipeline outside: it is the parent, and its name is not inherited",
+        {"ctxflow.pipeline.id": "outer", "ctxflow.pipeline.name": "outer-job"},
+        {"pipeline_id": "run-2"},
+    ),
+    (
+        "an explicit parent wins over the pipeline outside",
+        {"ctxflow.pipeline.id": "outer"},
+        {"pipeline_id": "run-2", "parent": "other"},
+    ),
+    (
+        "an explicit parent without a pipeline outside",
+        {},
+        {"pipeline_id": "run-2", "parent": "run-1"},
+    ),
+    (
+        "the same id reopens the pipeline: parent and name are kept",
+        _OUTER,
+        {"pipeline_id": "outer"},
+    ),
+    (
+        "the same id with a name: the name wins, the parent is kept",
+        _OUTER,
+        {"pipeline_id": "outer", "name": "renamed"},
+    ),
+    (
+        "the same id with a parent: the parent wins, the name is kept",
+        _OUTER,
+        {"pipeline_id": "outer", "parent": "adopted"},
+    ),
+    (
+        "another id with a name",
+        {"ctxflow.pipeline.id": "outer", "ctxflow.pipeline.name": "outer-job"},
+        {"pipeline_id": "run-2", "name": "child-job"},
+    ),
+    (
+        "another id: the parent of the pipeline outside is not inherited",
+        _OUTER,
+        {"pipeline_id": "run-2"},
+    ),
+    (
+        "a parent left in the baggage without a pipeline is removed",
+        {"ctxflow.pipeline.parent_id": "stale"},
+        {"pipeline_id": "run-1"},
+    ),
+    (
+        "other baggage keys are kept",
+        {"gen_ai.conversation.id": "conv-1", "tenant": "acme"},
+        {"pipeline_id": "run-1", "name": "crm-sync"},
+    ),
+    ("a pipeline id of exactly 256 characters", {}, {"pipeline_id": "p" * _MAX}),
+    ("256 astral characters", {}, {"pipeline_id": _ASTRAL * _MAX}),
+    ("the parent is the pipeline itself: an error", {}, {"pipeline_id": "a", "parent": "a"}),
+    ("empty pipeline id is an error", {}, {"pipeline_id": ""}),
+    ("leading space is an error", {}, {"pipeline_id": " run-1"}),
+    ("trailing newline is an error", {}, {"pipeline_id": "run-1\n"}),
+    ("257 characters is an error", {}, {"pipeline_id": "p" * (_MAX + 1)}),
+    ("257 astral characters is an error", {}, {"pipeline_id": _ASTRAL * (_MAX + 1)}),
+    ("empty name is an error", {}, {"pipeline_id": "run-1", "name": ""}),
+    ("name with surrounding space is an error", {}, {"pipeline_id": "run-1", "name": "job "}),
+    ("name of 257 characters is an error", {}, {"pipeline_id": "r", "name": "n" * (_MAX + 1)}),
+    ("empty parent is an error", {}, {"pipeline_id": "run-1", "parent": ""}),
+    ("parent with surrounding space is an error", {}, {"pipeline_id": "r", "parent": " up"}),
 ]
 
 # Arguments of `conversation(...)`; an absent key is not passed.
@@ -462,6 +582,26 @@ def _conversation_expected(args: Json) -> Json:
     return {"baggage": {k: str(v) for k, v in sorted(entries.items())}}
 
 
+def _error_argument(exc: Exception) -> str:
+    """The name of the invalid argument: the message of the SDK starts with it."""
+    return str(exc).split(" ", 1)[0].rstrip(":")
+
+
+def _pipeline_expected(entries: dict[str, str], args: Json) -> Json:
+    ctx = context.get_current()
+    for key, value in entries.items():
+        ctx = baggage.set_baggage(key, value, ctx)
+    token = context.attach(ctx)
+    try:
+        with pipeline(**args):
+            result = baggage.get_all()
+    except ValueError as exc:
+        return {"error": _error_argument(exc)}
+    finally:
+        context.detach(token)
+    return {"baggage": {k: str(v) for k, v in sorted(result.items())}}
+
+
 def identity_vectors() -> Json:
     """Span attributes of every baggage case, and the baggage `conversation()` sets."""
     return {
@@ -472,7 +612,8 @@ def identity_vectors() -> Json:
             "vector has one span per case). A dropped value never drops the other keys.",
             "Length is in Unicode code points, not bytes or UTF-16 units.",
             "`ctxflow.turn` is an integer attribute in [0, 2**63-1] (beyond 2**53 a JSON reader "
-            "must keep the digits: JavaScript needs `BigInt`); the other three are strings.",
+            "must keep the digits: JavaScript needs `BigInt`); the other keys (identity and "
+            "pipeline) are strings.",
             "A JSON reader MUST decode integers beyond 2**53 without loss, both in "
             "`expected.attributes` (`ctxflow.turn`) and in `conversation[].args.turn` "
             "(JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`).",
@@ -485,6 +626,14 @@ def identity_vectors() -> Json:
             "integer or a string of ASCII digits (a boolean is not an integer; the baggage keeps "
             "the text). Unlike the span side, the helper rejects bad values (it fails where the "
             "app writes them).",
+            "`pipeline`: the baggage of the context `pipeline()` is called in, its arguments "
+            "(`pipeline_id`, `name`, `parent`; an absent key is not passed) -> the whole baggage "
+            "inside the block, or `error`: the argument that is invalid. The parent is `parent` "
+            "if given, else the pipeline id outside when it is another one, else none (a "
+            "`ctxflow.pipeline.parent_id` left in the baggage is removed). The same id as the one "
+            "outside reopens that pipeline and keeps its parent and name unless passed; the name "
+            "is not inherited by another id. The pipeline keys are baggage, so they are copied to "
+            "the spans like the identity keys (`cases`).",
         ],
         "cases": [
             {
@@ -503,6 +652,15 @@ def identity_vectors() -> Json:
                 "expected": _conversation_expected(args),
             }
             for name, args in CONVERSATION_CASES
+        ],
+        "pipeline": [
+            {
+                "name": name,
+                "baggage": entries,
+                "args": args,
+                "expected": _pipeline_expected(entries, args),
+            }
+            for name, entries, args in PIPELINE_CASES
         ],
     }
 
@@ -846,6 +1004,411 @@ def data_operation_vectors() -> Json:
     }
 
 
+# --- plain-value.json and step.json ---------------------------------------------------------
+
+# A value in a vector is JSON: text, an integer, a boolean, null, a list or an object stay as they
+# are; bytes are `{"bytes_hex": ...}` and an artifact is `{"artifact": {"kind", "id", "hash"?}}`.
+# A decimal with an integral value (1.0) is never a case: JavaScript reads it as the integer 1.
+INT64_MIN = -(2**63)
+
+
+def _bytes(data: bytes) -> Json:
+    return {"bytes_hex": data.hex()}
+
+
+def _artifact(kind: str, id_: str | int, hash_: str | None = None) -> Json:
+    return {"artifact": {"kind": kind, "id": id_, **({} if hash_ is None else {"hash": hash_})}}
+
+
+def _decode(value: Any) -> Any:
+    """The value a vector stands for, as the reference takes it."""
+    if isinstance(value, dict) and set(value) == {"bytes_hex"}:
+        return bytes.fromhex(value["bytes_hex"])
+    if isinstance(value, dict) and set(value) == {"artifact"}:
+        return artifact(**value["artifact"])
+    return value
+
+
+_LONG_WORDS = "word " * 60  # 300 characters, 299 once normalized
+PLAIN_VALUE_CASES: list[tuple[str, Any]] = [
+    ("short text is its own id", "hello"),
+    ("text is kept as it is: no trim, no case change", "  Mixed Case  "),
+    ("text of only spaces is its own id when it is short", "   "),
+    ("unicode text", "usuario-ñ-你好"),
+    ("text of exactly 256 characters", "a" * _MAX),
+    ("text of 257 characters is its content hash", "a" * (_MAX + 1)),
+    ("256 astral characters count as 256", _ASTRAL * _MAX),
+    ("257 astral characters are over the limit", _ASTRAL * (_MAX + 1)),
+    ("long text is hashed once normalized (whitespace runs, trim)", _LONG_WORDS),
+    ("long text of only spaces has nothing to hash: an error", " " * (_MAX + 1)),
+    ("empty text is an error", ""),
+    ("an integer is its digits", 42),
+    ("zero", 0),
+    ("a negative integer", -7),
+    ("an integer beyond 2**53 keeps its digits", SAFE_INT_MAX + 2),
+    ("the int64 maximum", INT64_MAX),
+    ("the int64 minimum", INT64_MIN),
+    ("bytes are their source hash", _bytes(b"hello world")),
+    ("one byte", _bytes(b"\x00")),
+    ("bytes that are not UTF-8", _bytes(b"\xff\xfe\x00")),
+    ("empty bytes are an error", _bytes(b"")),
+    ("a boolean is an error", True),
+    ("false is an error too", False),
+    ("a decimal is an error", 1.5),
+    ("null is an error", None),
+    ("a list is an error", ["a"]),
+    ("an object is an error", {"id": "a"}),
+    ("an artifact keeps its id", _artifact("chunk", "c1", "h1")),
+    ("an artifact with an integer id", _artifact("doc", 7)),
+]
+# Cases with an integer an `int` of PHP cannot hold: a JSON reader there gets text, not a number.
+BEYOND_INT64_CASES: list[tuple[str, Any]] = [
+    ("an integer above the int64 maximum is an error", INT64_MAX + 1),
+    ("an integer below the int64 minimum is an error", INT64_MIN - 1),
+]
+
+ARTIFACT_CASES: list[tuple[str, Json]] = [
+    ("kind, id and hash", {"kind": "chunk", "id": "c1", "hash": "h1"}),
+    ("no hash", {"kind": "document", "id": "d1"}),
+    ("null hash", {"kind": "document", "id": "d1", "hash": None}),
+    ("an integer id is its digits", {"kind": "record", "id": 1003}),
+    ("an id as it is: no trim", {"kind": "document", "id": " d 1 "}),
+    ("kind with dots, dashes and digits", {"kind": "a1._-z", "id": "x"}),
+    ("kind of 64 characters", {"kind": "k" * 64, "id": "x"}),
+    ("an id of exactly 1024 characters", {"kind": "doc", "id": "i" * 1024}),
+    ("1024 astral characters", {"kind": "doc", "id": _ASTRAL * 1024}),
+    ("a hash of exactly 256 characters", {"kind": "doc", "id": "d", "hash": "h" * _MAX}),
+    ("kind in capitals is an error", {"kind": "Chunk", "id": "c1"}),
+    ("kind that starts with a digit is an error", {"kind": "1chunk", "id": "c1"}),
+    ("empty kind is an error", {"kind": "", "id": "c1"}),
+    ("kind of 65 characters is an error", {"kind": "k" * 65, "id": "x"}),
+    ("empty id is an error", {"kind": "doc", "id": ""}),
+    ("an id of 1025 characters is an error", {"kind": "doc", "id": "i" * 1025}),
+    ("1025 astral characters are an error", {"kind": "doc", "id": _ASTRAL * 1025}),
+    ("a boolean id is an error", {"kind": "doc", "id": True}),
+    ("a decimal id is an error", {"kind": "doc", "id": 1.5}),
+    ("empty hash is an error", {"kind": "doc", "id": "d", "hash": ""}),
+    ("a hash of 257 characters is an error", {"kind": "doc", "id": "d", "hash": "h" * (_MAX + 1)}),
+    ("a hash that is not text is an error", {"kind": "doc", "id": "d", "hash": 7}),
+]
+BEYOND_INT64_ARTIFACT_CASES: list[tuple[str, Json]] = [
+    ("an integer id above the int64 maximum is an error", {"kind": "doc", "id": INT64_MAX + 1}),
+]
+
+
+def _plain_expected(value: Any) -> Json:
+    try:
+        id_, basis = plain_value_id(_decode(value))
+    except (ValueError, TypeError) as exc:
+        return {"error": _error_argument(exc)}
+    return {"id": id_, "basis": str(basis)}
+
+
+def _artifact_expected(args: Json) -> Json:
+    try:
+        made = artifact(**args)
+    except (ValueError, TypeError) as exc:
+        return {"error": _error_argument(exc)}
+    return {"kind": made.kind, "id": made.id, "hash": made.hash}
+
+
+def plain_value_vectors() -> Json:
+    """The id and basis of every plain value case, and the artifacts of `artifact()`."""
+    return {
+        "algorithm": "text of at most 256 characters, or an integer: its own id (`value`); longer "
+        "text: the content hash (sha256 of the normalized text); bytes: the source hash (sha256 "
+        "of the bytes); both are `value_hash`",
+        "notes": [
+            '`value` is a JSON value as the helper takes it. Bytes are `{"bytes_hex": ...}` '
+            'and an artifact is `{"artifact": {"kind", "id", "hash"?}}`; any other '
+            "object, a list, a boolean, a decimal and null are values the helper rejects. "
+            "`expected` is `{id, basis}` or `{error}`: the name of the argument that is invalid "
+            "(`value`), as the message of the SDK starts with it.",
+            "Length is in Unicode code points. Text of up to 256 characters is its own id, "
+            "without trim or change of case. Longer text is identified by `content_hash`, so it "
+            "joins `ctxflow.chunks.text_hashes` and `ctxflow.retrieval.item_hashes`; it never "
+            "joins another step by id, only by hash. Bytes are identified by `source_hash`, so "
+            "they join `ctxflow.source_hash`. To treat a text as a document, pass its bytes.",
+            "A JSON reader MUST decode integers beyond 2^53 without loss (JavaScript: a `BigInt` "
+            "reviver). A case with `beyond_int64: true` has an integer an `int` of PHP cannot "
+            "hold (a reader there gets text): PHP skips it.",
+            "`artifact`: the arguments of `artifact(kind, id, hash)` -> `{kind, id, hash}` (the "
+            "id as text, `hash` null when absent), or `{error}`: the argument that is invalid.",
+        ],
+        "cases": [
+            {"name": name, "value": value, "expected": _plain_expected(value)}
+            for name, value in PLAIN_VALUE_CASES
+        ]
+        + [
+            {"name": name, "beyond_int64": True, "value": value, "expected": _plain_expected(value)}
+            for name, value in BEYOND_INT64_CASES
+        ],
+        "artifact": [
+            {"name": name, "args": args, "expected": _artifact_expected(args)}
+            for name, args in ARTIFACT_CASES
+        ]
+        + [
+            {
+                "name": name,
+                "beyond_int64": True,
+                "args": args,
+                "expected": _artifact_expected(args),
+            }
+            for name, args in BEYOND_INT64_ARTIFACT_CASES
+        ],
+    }
+
+
+def _chunks(*ids: str) -> list[Json]:
+    return [_artifact("chunk", i) for i in ids]
+
+
+def _out(value: Any, derived_from: list[Any] | None = None) -> Json:
+    return (
+        {"value": value} if derived_from is None else {"value": value, "derived_from": derived_from}
+    )
+
+
+STEP_CASES: list[tuple[str, Json]] = [
+    ("a step with no inputs and no outputs", {"name": "noop"}),
+    (
+        "split one to many: the default derivation writes nothing",
+        {
+            "name": "split",
+            "inputs": [_artifact("document", "d1", "v1")],
+            "outputs": [_out(c) for c in _chunks("c1", "c2", "c3")],
+        },
+    ),
+    (
+        "merge many to one",
+        {
+            "name": "merge",
+            "inputs": _chunks("c1", "c2", "c3"),
+            "outputs": [_out(_artifact("document", "d1", "v2"))],
+        },
+    ),
+    (
+        "embed in pairs: each output derives from its own input",
+        {
+            "name": "embed",
+            "inputs": _chunks("c1", "c2", "c3"),
+            "outputs": [_out(c, [c]) for c in _chunks("c1", "c2", "c3")],
+        },
+    ),
+    (
+        "dedup: an input that no explicit derivation names has no output",
+        {
+            "name": "dedup",
+            "inputs": _chunks("c1", "c2", "c3"),
+            "outputs": [
+                _out(_artifact("chunk", "k1"), [_chunks("c1")[0]]),
+                _out(_artifact("chunk", "k3"), [_chunks("c3")[0]]),
+            ],
+        },
+    ),
+    (
+        "an output that is also an input",
+        {"name": "touch", "inputs": ["a", "b"], "outputs": [_out("a")]},
+    ),
+    (
+        "outputs of one input and of several",
+        {
+            "name": "mixed",
+            "inputs": ["a", "b", "c"],
+            "outputs": [_out("x", ["a", "b"]), _out("y"), _out("z", ["c"])],
+        },
+    ),
+    ("an input repeated keeps its first position", {"name": "dup", "inputs": ["a", "b", "a"]}),
+    (
+        "a text and an integer with the same digits are one input",
+        {"name": "dup", "inputs": ["5", 5, "6"]},
+    ),
+    (
+        "an input repeated with another hash is an error",
+        {"name": "dup", "inputs": [_artifact("doc", "d", "h1"), _artifact("doc", "d", "h2")]},
+    ),
+    (
+        "an input repeated with and without a hash is an error",
+        {"name": "dup", "inputs": [_artifact("doc", "d", "h1"), _artifact("doc", "d")]},
+    ),
+    (
+        "an output repeated joins its derivations, in order of first appearance",
+        {
+            "name": "union",
+            "inputs": ["a", "b", "c"],
+            "outputs": [_out("o", ["b"]), _out("o", ["a", "b"]), _out("p", ["c"])],
+        },
+    ),
+    (
+        "an output repeated with the default derivation derives from all",
+        {"name": "union", "inputs": ["a", "b"], "outputs": [_out("o", ["a"]), _out("o")]},
+    ),
+    (
+        "an output repeated with another hash is an error",
+        {
+            "name": "union",
+            "inputs": ["a"],
+            "outputs": [_out(_artifact("doc", "d", "h1")), _out(_artifact("doc", "d", "h2"))],
+        },
+    ),
+    (
+        "derived_from that is not an input is an error",
+        {"name": "bad", "inputs": ["a"], "outputs": [_out("o", ["z"])]},
+    ),
+    (
+        "derived_from with no inputs at all is an error",
+        {"name": "bad", "outputs": [_out("o", ["a"])]},
+    ),
+    (
+        "an empty derived_from is an error",
+        {"name": "bad", "inputs": ["a"], "outputs": [_out("o", [])]},
+    ),
+    (
+        "a derived_from entry that is no value is an error",
+        {"name": "bad", "inputs": ["a"], "outputs": [_out("o", [True])]},
+    ),
+    (
+        "kinds and hashes are left out when every one is empty",
+        {"name": "plain", "inputs": ["a", 7], "outputs": [_out("b")]},
+    ),
+    (
+        "kinds and hashes keep their position when some are empty",
+        {
+            "name": "partial",
+            "inputs": ["a", _artifact("chunk", "c1", "h1"), _artifact("chunk", "c2")],
+            "outputs": [_out(_artifact("chunk", "c3", "h3")), _out("b")],
+        },
+    ),
+    (
+        "long text and bytes are identified by their hash",
+        {
+            "name": "ocr",
+            "inputs": [_bytes(b"%PDF-1.7 a scanned page")],
+            "outputs": [_out("t" * (_MAX + 1))],
+        },
+    ),
+    ("attempt", {"name": "ocr", "attempt": 2}),
+    ("attempt 1", {"name": "ocr", "attempt": 1}),
+    ("attempt 0 is an error", {"name": "ocr", "attempt": 0}),
+    ("a negative attempt is an error", {"name": "ocr", "attempt": -1}),
+    ("a boolean attempt is an error", {"name": "ocr", "attempt": True}),
+    ("a text attempt is an error", {"name": "ocr", "attempt": "1"}),
+    ("a decimal attempt is an error", {"name": "ocr", "attempt": 1.5}),
+    ("an empty name is an error", {"name": ""}),
+    ("a name with surrounding space is an error", {"name": " ocr"}),
+    ("a name of 257 characters is an error", {"name": "n" * (_MAX + 1)}),
+    ("a name of 256 astral characters", {"name": _ASTRAL * _MAX}),
+    ("inputs that are text and not a list are an error", {"name": "bad", "inputs": "abc"}),
+    ("an input that is a boolean is an error", {"name": "bad", "inputs": [True]}),
+    ("an empty input is an error", {"name": "bad", "inputs": [""]}),
+    ("an output that is null is an error", {"name": "bad", "outputs": [_out(None)]}),
+    ("an empty output is an error", {"name": "bad", "outputs": [_out("")]}),
+    (
+        "max_items: inputs over the limit are left out and the step says so",
+        {"name": "cut", "max_items": 3, "inputs": ["a", "b", "c", "d", "e"]},
+    ),
+    (
+        "max_items: the limit exactly is not a cut",
+        {
+            "name": "cut",
+            "max_items": 3,
+            "inputs": ["a", "b", "c"],
+            "outputs": [_out("x"), _out("y"), _out("z")],
+        },
+    ),
+    (
+        "max_items: outputs over the limit are left out and the step says so",
+        {"name": "cut", "max_items": 3, "outputs": [_out(c) for c in "abcde"]},
+    ),
+    (
+        "max_items: an output whose derivation does not fit is left out whole, and so are the next",
+        {
+            "name": "cut",
+            "max_items": 3,
+            "inputs": ["a", "b", "c"],
+            "outputs": [_out("x", ["a", "b"]), _out("y", ["a", "b"]), _out("z", ["c"])],
+        },
+    ),
+    (
+        "max_items: derivation exactly at the limit",
+        {
+            "name": "cut",
+            "max_items": 3,
+            "inputs": ["a", "b", "c"],
+            "outputs": [_out("x", ["a", "b"]), _out("y", ["c"])],
+        },
+    ),
+    (
+        "max_items: an output that derives from an input that was left out is left out",
+        {
+            "name": "cut",
+            "max_items": 3,
+            "inputs": ["a", "b", "c", "d"],
+            "outputs": [_out("x", ["a"]), _out("y", ["d"])],
+        },
+    ),
+    ("max_items 0 is an error", {"name": "cut", "max_items": 0}),
+    ("max_items above 10000 is an error", {"name": "cut", "max_items": 10001}),
+    ("max_items of 10000", {"name": "cut", "max_items": 10000, "inputs": ["a"]}),
+]
+
+
+def _step_expected(args: Json) -> Json:
+    try:
+        attributes = step_attributes(
+            args["name"],
+            [_decode(v) for v in args["inputs"]]
+            if isinstance(args.get("inputs"), list)
+            else args.get("inputs", []),
+            [
+                (_decode(o["value"]), _decode_list(o.get("derived_from")))
+                for o in args.get("outputs", [])
+            ],
+            **{k: args[k] for k in ("attempt", "max_items") if k in args},
+        )
+    except (ValueError, TypeError) as exc:
+        return {"error": _error_argument(exc)}
+    return {"attributes": dict(sorted(attributes.items()))}
+
+
+def _decode_list(values: list[Any] | None) -> list[Any] | None:
+    return None if values is None else [_decode(v) for v in values]
+
+
+def step_vectors() -> Json:
+    """The C8 attributes of every `step_attributes()` case."""
+    return {
+        "notes": [
+            "`args`: the arguments of `step_attributes(name, inputs, outputs, attempt, "
+            "max_items)`; an absent key is not passed. `inputs` is a list of values (see "
+            "`plain-value.json`); `outputs` is a list of `{value, derived_from?}`, where "
+            "`derived_from` is a list of values that are inputs of the step (absent: every "
+            "input). `expected` is `{attributes}` or `{error}`: the name of the argument that is "
+            "invalid (`name`, `attempt`, `inputs`, `value` for an output, `derived_from`, "
+            "`max_items`).",
+            "Lists are parallel: position i of `*_ids`, `*_kinds`, `*_hashes` and `*_basis` is "
+            "the same artifact. `*_ids` and `*_basis` are written when the list is not empty; "
+            "`*_kinds` and `*_hashes` only when one entry has a value (an empty string is none). "
+            "`ctxflow.step.output_derived_counts` and `output_derived_from` (indexes of the "
+            "inputs, from 0, concatenated in the order of the outputs) are written only when an "
+            "output names its inputs; a count of 0 is every input.",
+            "Inside a step an artifact is its `(kind, id)`; a plain value has the empty kind. A "
+            "repeated input keeps its first position (another hash is an error). A repeated "
+            "output joins its derivation to the first one. An input that no explicit derivation "
+            "names is a dropped one: the receiver computes it.",
+            "A list over `max_items` (default 2000, at most 10000) is cut: the entries after the "
+            "limit are left out and `ctxflow.step.truncated` is true. An output whose whole "
+            "derivation does not fit, or that derives from an input that was left out, is left "
+            "out with every output after it: a derivation is never written in part.",
+            "A JSON reader MUST decode integers beyond 2^53 without loss.",
+        ],
+        "cases": [
+            {"name": name, "args": args, "expected": _step_expected(args)}
+            for name, args in STEP_CASES
+        ],
+    }
+
+
 FILES: dict[str, Any] = {
     "as-id.json": as_id_vectors,
     "chunk-text-hashes.json": chunk_text_hashes_vectors,
@@ -855,7 +1418,9 @@ FILES: dict[str, Any] = {
     "data-read.json": data_read_vectors,
     "data-write.json": data_write_vectors,
     "identity.json": identity_vectors,
+    "plain-value.json": plain_value_vectors,
     "source-hash.json": source_vectors,
+    "step.json": step_vectors,
     "text-hash.json": text_vectors,
 }
 

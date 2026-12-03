@@ -1212,7 +1212,7 @@ final class Semconv
         'ctxflow.source_title',
     ];
 
-    /** Keys marked `baggage`: the SDK copies them from the baggage to every span, in registry order. */
+    /** Keys marked `baggage`: copied from the baggage to every span, in registry order. */
     public const BAGGAGE_KEYS = [
         'session.id',
         'gen_ai.conversation.id',

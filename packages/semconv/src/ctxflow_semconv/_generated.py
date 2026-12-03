@@ -425,7 +425,7 @@ class OmissionKind(StrEnum):
 
 
 class Confidence(StrEnum):
-    """Confidence of a link the retired observer (ADR-013) reconstructed. Not the confidence of the lineage edges of a step, which the receiver computes (see ArtifactBasis for what a step declares)."""
+    """Confidence of a link of the retired observer (ADR-013); not that of a step edge."""
 
     # Ids match the C1 metadata of a chunk valid at t (DB log, traceparent).
     VERIFIED = "verified"
@@ -619,7 +619,7 @@ STEP_SPAN_FMT: Final[str] = "step {name}"
 
 
 class ArtifactBasis(StrEnum):
-    """How the identity of an artifact in a step was made. It says where the id comes from, not how much the link is trusted: that is computed by the receiver."""
+    """Where the id of an artifact in a step comes from, not how much its link is trusted."""
 
     # The application declared it with `artifact(kind, id, hash)`.
     DECLARED = "declared"
@@ -1220,7 +1220,7 @@ GATED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.source_title",
 )
 
-# Keys marked `baggage`: the SDK copies them from the baggage to every span, in registry order.
+# Keys marked `baggage`: copied from the baggage to every span, in registry order.
 BAGGAGE_KEYS: Final[tuple[str, ...]] = (
     "session.id",
     "gen_ai.conversation.id",

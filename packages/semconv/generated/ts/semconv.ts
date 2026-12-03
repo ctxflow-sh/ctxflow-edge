@@ -268,7 +268,7 @@ export const OmissionKind = {
 } as const;
 export type OmissionKind = (typeof OmissionKind)[keyof typeof OmissionKind];
 
-/** Confidence of a link the retired observer (ADR-013) reconstructed. Not the confidence of the lineage edges of a step, which the receiver computes (see ArtifactBasis for what a step declares). */
+/** Confidence of a link of the retired observer (ADR-013); not that of a step edge. */
 export const Confidence = {
   /** Ids match the C1 metadata of a chunk valid at t (DB log, traceparent). */
   VERIFIED: "verified",
@@ -464,7 +464,7 @@ export const STEP_TRUNCATED = "ctxflow.step.truncated";
 /** A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are written when it starts; outputs and their derivation when it ends. */
 export const STEP_SPAN_FMT = "step {name}";
 
-/** How the identity of an artifact in a step was made. It says where the id comes from, not how much the link is trusted: that is computed by the receiver. */
+/** Where the id of an artifact in a step comes from, not how much its link is trusted. */
 export const ArtifactBasis = {
   /** The application declared it with `artifact(kind, id, hash)`. */
   DECLARED: "declared",
@@ -782,7 +782,7 @@ export const GATED_KEYS: readonly string[] = [
   "ctxflow.source_title",
 ];
 
-/** Keys marked `baggage`: the SDK copies them from the baggage to every span, in registry order. */
+/** Keys marked `baggage`: copied from the baggage to every span, in registry order. */
 export const BAGGAGE_KEYS: readonly string[] = [
   "session.id",
   "gen_ai.conversation.id",

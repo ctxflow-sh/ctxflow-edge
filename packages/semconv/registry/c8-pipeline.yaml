@@ -76,7 +76,7 @@ spans:
     brief: "A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are written when it starts; outputs and their derivation when it ends."
 enums:
   - name: ArtifactBasis
-    brief: "How the identity of an artifact in a step was made. It says where the id comes from, not how much the link is trusted: that is computed by the receiver."
+    brief: "Where the id of an artifact in a step comes from, not how much its link is trusted."
     members:
       - name: DECLARED
         value: declared
