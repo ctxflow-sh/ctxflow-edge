@@ -20,11 +20,8 @@ final class StepLedger
     /** @var array<string, int> */
     private array $positions = [];
 
-    /** @var array<int, array{ref: array{kind: string, id: string, hash: string, basis: string}, derived: list<int>|null}> */
+    /** @var array<string, array{ref: array{kind: string, id: string, hash: string, basis: string}, derived: list<int>|null}> */
     private array $outputs = [];
-
-    /** @var array<string, int> */
-    private array $outputPositions = [];
 
     /** @throws InvalidArgumentException */
     public function __construct(mixed $inputs)
@@ -64,18 +61,17 @@ final class StepLedger
         $ref = self::ref($value, 'value');
         $derived = $this->derive($derivedFrom);
         $key = self::key($ref);
-        $seen = $this->outputPositions[$key] ?? null;
+        $seen = $this->outputs[$key] ?? null;
         if ($seen === null) {
-            $this->outputPositions[$key] = count($this->outputs);
-            $this->outputs[] = ['ref' => $ref, 'derived' => $derived];
+            $this->outputs[$key] = ['ref' => $ref, 'derived' => $derived];
 
             return;
         }
-        if ($this->outputs[$seen]['ref']['hash'] !== $ref['hash']) {
+        if ($seen['ref']['hash'] !== $ref['hash']) {
             throw new InvalidArgumentException('value is the same artifact as an output with another hash');
         }
-        $known = $this->outputs[$seen]['derived'];
-        $this->outputs[$seen]['derived'] = $known === null || $derived === null
+        $known = $seen['derived'];
+        $this->outputs[$key]['derived'] = $known === null || $derived === null
             ? null
             : [...$known, ...array_values(array_diff($derived, $known))];
     }
