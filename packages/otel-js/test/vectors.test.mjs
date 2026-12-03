@@ -1,4 +1,4 @@
-// Tier 1: the language-neutral vectors of `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `text-hash.json`, `source-hash.json`, `as-id.json` and `chunk-text-hashes.json` (docs/sdk-spec.md, section 6).
+// Tier 1: the language-neutral vectors of `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `text-hash.json`, `source-hash.json`, `as-id.json` and `chunk-text-hashes.json` (docs/sdk-spec.md, section 6).
 // Runs against the built package: `npm run build --workspaces && npm test -w @ctxflow/otel`.
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
@@ -25,6 +25,7 @@ import {
   IdentityProcessor,
   OTEL_ENV_DEFAULTS,
   VERSION,
+  artifact,
   asId,
   chunkTextHashes,
   contentHash,
@@ -36,7 +37,11 @@ import {
   declareDataOperation,
   declareDataRead,
   normalizeText,
+  pipelineContext,
+  plainValueId,
   sourceHash,
+  step,
+  stepAttributes,
   textHash,
 } from "@ctxflow/otel";
 
@@ -135,6 +140,116 @@ for (const vector of readVectors("identity").conversation) {
         .map(([key, entry]) => [key, entry.value]),
     );
     assert.deepEqual(entries, vector.expected.baggage);
+  });
+}
+
+for (const vector of readVectors("identity").pipeline) {
+  test(`pipeline: ${vector.name}`, () => {
+    const { pipeline_id: id, name, parent } = vector.args;
+    const base = propagation.setBaggage(
+      ROOT_CONTEXT,
+      propagation.createBaggage(
+        Object.fromEntries(Object.entries(vector.baggage).map(([k, value]) => [k, { value }])),
+      ),
+    );
+    const build = () => pipelineContext(id, { name, parent }, base);
+    if (vector.expected.error !== undefined) {
+      assert.throws(
+        build,
+        (error) => error instanceof TypeError && argumentOf(error) === vector.expected.error,
+      );
+      return;
+    }
+    const entries = Object.fromEntries(
+      propagation
+        .getBaggage(build())
+        .getAllEntries()
+        .map(([key, entry]) => [key, entry.value]),
+    );
+    assert.deepEqual(entries, vector.expected.baggage);
+  });
+}
+
+/** The name of the invalid argument: the message of the SDK starts with it. */
+function argumentOf(error) {
+  return error.message.split(" ")[0].replace(/:$/, "");
+}
+
+/** A value of a vector as the SDK takes it: bytes and artifacts are wrapped in the file. */
+function decode(raw) {
+  if (raw !== null && typeof raw === "object" && "bytes_hex" in raw) {
+    return new Uint8Array(Buffer.from(raw.bytes_hex, "hex"));
+  }
+  if (raw !== null && typeof raw === "object" && "artifact" in raw) {
+    const { kind, id, hash } = raw.artifact;
+    return artifact(kind, id, { hash });
+  }
+  return raw;
+}
+
+const plainVectors = readVectors("plain-value");
+for (const vector of plainVectors.cases) {
+  test(`plain_value_id: ${vector.name}`, () => {
+    if (vector.expected.error !== undefined) {
+      assert.throws(
+        () => plainValueId(decode(vector.value)),
+        (error) => error instanceof Error && argumentOf(error) === vector.expected.error,
+      );
+      return;
+    }
+    assert.deepEqual(plainValueId(decode(vector.value)), [
+      vector.expected.id,
+      vector.expected.basis,
+    ]);
+  });
+}
+
+for (const vector of plainVectors.artifact) {
+  test(`artifact: ${vector.name}`, () => {
+    const { kind, id, hash } = vector.args;
+    if (vector.expected.error !== undefined) {
+      assert.throws(
+        () => artifact(kind, id, { hash }),
+        (error) => error instanceof Error && argumentOf(error) === vector.expected.error,
+      );
+      return;
+    }
+    const made = artifact(kind, id, { hash });
+    assert.deepEqual({ kind: made.kind, id: made.id, hash: made.hash ?? null }, vector.expected);
+  });
+}
+
+/** The `step_attributes` vector arguments as the SDK takes them. */
+function stepArguments(args) {
+  const inputs = Array.isArray(args.inputs) ? args.inputs.map(decode) : (args.inputs ?? []);
+  const outputs = (args.outputs ?? []).map((o) => ({
+    value: decode(o.value),
+    derivedFrom: o.derived_from === undefined ? undefined : o.derived_from.map(decode),
+  }));
+  return [args.name, inputs, outputs, { attempt: args.attempt, maxItems: args.max_items }];
+}
+
+for (const vector of readVectors("step").cases) {
+  test(`step: ${vector.name}`, () => {
+    const { args, expected } = vector;
+    if (expected.error !== undefined) {
+      assert.throws(
+        () => stepAttributes(...stepArguments(args)),
+        (error) => error instanceof Error && argumentOf(error) === expected.error,
+      );
+      return;
+    }
+    assert.deepEqual(stepAttributes(...stepArguments(args)), expected.attributes);
+    if (args.max_items !== undefined) return; // `step()` always uses the default limit
+    // The helper starts a `step <name>` span with the same attributes.
+    const [name, inputs, outputs] = stepArguments(args);
+    writeExporter.reset();
+    step(name, { inputs, attempt: args.attempt }, (running) => {
+      for (const { value, derivedFrom } of outputs) running.output(value, { derivedFrom });
+    });
+    const [span] = writeExporter.getFinishedSpans();
+    assert.equal(span.name, `step ${name}`);
+    assert.deepEqual({ ...span.attributes }, expected.attributes);
   });
 }
 

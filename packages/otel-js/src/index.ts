@@ -1,5 +1,19 @@
 export { Config, ConfigError, OTEL_ENV_DEFAULTS, pyTrim, type Env } from "./config.js";
 export { conversation, conversationContext, type ConversationOptions } from "./conversation.js";
+export {
+  artifact,
+  pipeline,
+  pipelineContext,
+  plainValueId,
+  step,
+  stepAttributes,
+  type Artifact,
+  type PipelineOptions,
+  type Step,
+  type StepOptions,
+  type StepOutput,
+  type StepValue,
+} from "./pipeline.js";
 export { IdentityProcessor, MAX_ATTRIBUTE_TURN, parseTurn } from "./identity.js";
 export { DISTRO_NAME, ProviderConflictError, init, shutdown } from "./init.js";
 export { VERSION } from "./version.js";
