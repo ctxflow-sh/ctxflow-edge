@@ -192,6 +192,13 @@ def _opt_str(obj: dict[str, object], field: str, where: str) -> str | None:
     return _str(obj, field, where) if field in obj else None
 
 
+def _flag(obj: dict[str, object], field: str, where: str) -> bool:
+    value = obj.get(field, False)
+    if not isinstance(value, bool):
+        raise RegistryError(f"{where}.{field}: expected a boolean")
+    return value
+
+
 def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribute:
     _fields(
         obj,
@@ -207,12 +214,6 @@ def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribu
         },
         where,
     )
-    gated = obj.get("gated", False)
-    if not isinstance(gated, bool):
-        raise RegistryError(f"{where}.gated: expected a boolean")
-    baggage = obj.get("baggage", False)
-    if not isinstance(baggage, bool):
-        raise RegistryError(f"{where}.baggage: expected a boolean")
     attr = Attribute(
         name=_str(obj, "name", where),
         key=_str(obj, "key", where),
@@ -221,8 +222,8 @@ def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribu
         enum=_opt_str(obj, "enum", where),
         external=_opt_str(obj, "external", where),
         template=template,
-        gated=gated,
-        baggage=baggage,
+        gated=_flag(obj, "gated", where),
+        baggage=_flag(obj, "baggage", where),
     )
     if attr.type not in JSON_TYPES:
         raise RegistryError(f"{where}: unknown type {attr.type!r}")
@@ -236,13 +237,18 @@ def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribu
         raise RegistryError(f"{where}: {PREFIX}* keys are ours, other keys need `external`")
     if attr.enum is not None and attr.type not in ENUM_TYPES:
         raise RegistryError(f"{where}: an enum attribute must be a string or a string[]")
+    _check_markers(attr, where)
+    return attr
+
+
+def _check_markers(attr: Attribute, where: str) -> None:
+    """The rules of the `gated` and `baggage` marks."""
     if attr.gated and (attr.template or attr.external is not None):
         raise RegistryError(f"{where}: `gated` is only for our own, non-template keys")
     if attr.baggage and (attr.template or attr.type not in BAGGAGE_TYPES):
         raise RegistryError(f"{where}: `baggage` is only for non-template string or int keys")
     if attr.baggage and attr.gated:
         raise RegistryError(f"{where}: a `gated` key never travels in the baggage")
-    return attr
 
 
 def _constant(obj: dict[str, object], where: str) -> Constant:

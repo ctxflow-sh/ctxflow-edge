@@ -14,7 +14,7 @@ from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from importlib.metadata import version
 from types import TracebackType
-from typing import Final, Self
+from typing import Final, Protocol, Self, TypeVar
 
 from ctxflow_semconv import (
     PIPELINE_ID,
@@ -84,7 +84,44 @@ def _check(name: str, value: object) -> str:
     return value
 
 
-class pipeline:
+class _Scope(Protocol):
+    """A context manager that never blocks."""
+
+    def __enter__(self) -> Self:
+        """Open the scope."""
+        ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        """Close the scope."""
+        ...
+
+
+_S = TypeVar("_S", bound=_Scope)
+
+
+class _AsyncScope:
+    """The `async with` form of a scope whose `__enter__` and `__exit__` do not block."""
+
+    async def __aenter__(self: _S) -> _S:
+        """Open the scope."""
+        return self.__enter__()
+
+    async def __aexit__(
+        self: _S,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace_back: TracebackType | None,
+    ) -> None:
+        """Close the scope."""
+        self.__exit__(kind, error, trace_back)
+
+
+class pipeline(_AsyncScope):
     """Context manager: set `ctxflow.pipeline.id` (and name and parent) in the baggage.
 
     `IdentityProcessor` copies them to every span started inside, and the baggage propagator
@@ -101,6 +138,7 @@ class pipeline:
     def __init__(
         self, pipeline_id: str, name: str | None = None, parent: str | None = None
     ) -> None:
+        """Check the arguments here, where the call is written."""
         self._id = _check("pipeline_id", pipeline_id)
         self._name = None if name is None else _check("name", name)
         self._parent = None if parent is None else _check("parent", parent)
@@ -125,29 +163,15 @@ class pipeline:
         return baggage.remove_baggage(PIPELINE_PARENT_ID, ctx)
 
     def __enter__(self) -> Self:
+        """Put the pipeline in the baggage."""
         _tokens.set((*_tokens.get(()), context.attach(self._context())))
         return self
 
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        *rest, token = _tokens.get()
-        _tokens.set(tuple(rest))
-        context.detach(token)
-
-    async def __aenter__(self) -> Self:
-        return self.__enter__()
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        self.__exit__(exc_type, exc, tb)
+    def __exit__(self, *_: object) -> None:
+        """Restore the baggage that was there before."""
+        stack = _tokens.get()
+        _tokens.set(stack[:-1])
+        context.detach(stack[-1])
 
 
 @dataclass(frozen=True)
@@ -175,12 +199,8 @@ class Artifact:
 
 
 def artifact(kind: str, id: str | int, hash: str | None = None) -> Artifact:
-    """An artifact of `kind` (`[a-z][a-z0-9_.-]{0,63}`) with its `id` and optional `hash`.
-
-    The id is text of 1 to 1024 characters, as it is, or an integer (its digits). The hash is the
-    version of the artifact, as the application knows it. Another value is an error that names the
-    argument.
-    """
+    """An artifact: `kind` (`[a-z][a-z0-9_.-]{0,63}`), `id` (text up to 1024 characters, or an int)
+    and an optional `hash` (its version). A bad argument is an error that names it."""
     if isinstance(id, int) and not isinstance(id, bool):
         id = _int_id("id", id)
     return Artifact(kind, id if isinstance(id, str) else "", hash)
@@ -220,14 +240,9 @@ def _text_id(value: str, name: str) -> tuple[str, str]:
 
 
 def plain_value_id(value: object) -> tuple[str, str]:
-    """The `(id, basis)` of a value a step takes or makes.
-
-    Text of up to 256 characters and an integer in the int64 range are their own id (`value`).
-    Longer text is its `content_hash` and bytes are their `source_hash` (`value_hash`), so they
-    join the chunk and source hashes. An `Artifact` keeps its id (`declared`). Anything else
-    (empty text or bytes, a boolean, a decimal, `None`, a container) is an error that starts with
-    `value`.
-    """
+    """The `(id, basis)` of a value a step takes or makes: short text and ints are their own id,
+    long text is its `content_hash`, bytes their `source_hash`; an Artifact keeps its id.
+    Anything else is an error that starts with `value`."""
     if isinstance(value, Artifact):
         return value.id, ArtifactBasis.DECLARED
     return _plain(value, "value")
@@ -403,13 +418,11 @@ def step_attributes(
     attempt: int | None = None,
     max_items: int = MAX_STEP_ITEMS,
 ) -> dict[str, AttributeValue]:
-    """The C8 attributes of a step: its `inputs` and `outputs` as `(value, derived_from)` pairs.
+    """The C8 attributes of a step: `inputs` and `outputs` as `(value, derived_from)` pairs, pure.
 
-    Pure. `derived_from` is `None` (every input) or a non-empty list of inputs of the step; a
-    repeated input or output keeps its first position. A list over `max_items` is cut and
-    `ctxflow.step.truncated` is set; an output is left out whole with its derivation, never
-    cut in the middle. A bad value is an error that starts with the argument name.
-    """
+    `derived_from` is `None` (all inputs) or a non-empty list of inputs. A list over `max_items`
+    is cut and `ctxflow.step.truncated` set; an output goes with its whole derivation or not at
+    all. A bad value is an error that starts with the argument name."""
     ledger = _Ledger(inputs)
     for value, derived_from in outputs:
         ledger.add_output(value, derived_from)
@@ -431,17 +444,20 @@ _OUTPUT_KEYS: Final = frozenset(
 )
 
 
-class Step:
+class Step(_AsyncScope):
     """A running step: a context manager (`with` or `async with`) that is the span `step <name>`.
 
     Inputs go on the span when it starts. Outputs (`output()`) and what they derive from go on it
     when it ends, also with an error. An exception in the block marks the span as an error (the
-    message is the description), records it and propagates. Use it once.
+    message is the description), records it and propagates. Use it once. `attempt` (an integer
+    from 1) is written only if you pass it: the SDK does not count retries. A bad argument is an
+    error where `step()` is called. A repeated input or output keeps its first position.
     """
 
     def __init__(
         self, name: str, inputs: Sequence[PlainValue | Artifact], attempt: int | None
     ) -> None:
+        """Check the arguments here, where the call is written."""
         self._name = _check("name", name)
         self._attempt = _check_attempt(attempt)
         self._ledger = _Ledger(inputs)
@@ -468,6 +484,7 @@ class Step:
         self._ledger.add_output(value, derived_from)
 
     def __enter__(self) -> Self:
+        """Start the span with the inputs and make it the current one."""
         if self._entered:
             raise RuntimeError("a step is used once")
         self._entered = True
@@ -482,12 +499,8 @@ class Step:
         self._token = context.attach(trace.set_span_in_context(self._span))
         return self
 
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
+    def __exit__(self, kind: object, exc: BaseException | None, trace_back: object) -> None:
+        """Write the outputs, mark an error, end the span and restore the context."""
         span = self.span
         self._closed = True
         attrs = _attributes(self._name, self._attempt, self._ledger, MAX_STEP_ITEMS)
@@ -505,17 +518,6 @@ class Step:
             context.detach(self._token)
         span.end()
 
-    async def __aenter__(self) -> Self:
-        return self.__enter__()
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        self.__exit__(exc_type, exc, tb)
-
 
 def step(
     name: str,
@@ -523,9 +525,5 @@ def step(
     *,
     attempt: int | None = None,
 ) -> Step:
-    """A step called `name` with its `inputs`, to use as `with step(...) as s:` (or `async with`).
-
-    `attempt` (an integer from 1) is written only if you pass it; the SDK does not count retries.
-    A bad argument is an error here, where the call is written.
-    """
+    """A step called `name`: `with step(...) as s:` or `async with`; see `Step`."""
     return Step(name, inputs, attempt)
