@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace Ctxflow\Otel;
 
+use Ctxflow\Semconv\Semconv;
 use Normalizer;
 use RuntimeException;
 
 /**
  * Chunk and document identity: the same rules as the Python SDK (`ctxflow_otel.text` and `ctxflow_otel.ingest.common`),
- * pinned by the vectors `text-hash.json`, `source-hash.json`, `as-id.json` and `chunk-text-hashes.json`. Plain sha256, no key.
+ * pinned by the vectors `text-hash.json`, `source-hash.json`, `as-id.json`, `chunk-text-hashes.json` and `chunk-id.json`. Plain sha256, no key.
  *
  * NFC uses `Normalizer`: `ext-intl` when loaded, else the `symfony/polyfill-intl-normalizer` the package requires.
  * Invalid UTF-8 (a lone surrogate in Python) is scrubbed to U+FFFD before hashing, as Node does; the number of U+FFFD for one bad sequence is not specified.
@@ -81,6 +82,32 @@ final class Hash
         }
 
         return $hashes;
+    }
+
+    /**
+     * Deterministic chunk id (C2): uuid5 of the chunk's coordinates, as a string (same output as the Python `chunk_id`).
+     * `$ordinal` is `<doc_id>:<i>` or a plain per-source position; an int is its decimal digits.
+     */
+    public static function chunkId(string $sourceId, string $sourceVersion, string $chunkerVersion, string|int $ordinal): string
+    {
+        $namespace = self::uuid5('6ba7b810-9dad-11d1-80b4-00c04fd430c8', Semconv::NAMESPACE_NAME); // uuid5(NAMESPACE_DNS, 'ctxflow'), ADR-012
+
+        return self::uuid5($namespace, "$sourceId|$sourceVersion|$chunkerVersion|$ordinal");
+    }
+
+    /** RFC 4122 UUID version 5 (sha1) of `$name` in the namespace `$namespace` (a UUID string). */
+    private static function uuid5(string $namespace, string $name): string
+    {
+        $namespaceBytes = hex2bin(str_replace('-', '', $namespace));
+        if ($namespaceBytes === false) {
+            throw new RuntimeException('ctxflow: the UUID namespace is not valid');
+        }
+        $bytes = substr(sha1($namespaceBytes . $name, true), 0, 16);
+        $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x50);
+        $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
+        $hex = bin2hex($bytes);
+
+        return sprintf('%s-%s-%s-%s-%s', substr($hex, 0, 8), substr($hex, 8, 4), substr($hex, 12, 4), substr($hex, 16, 4), substr($hex, 20));
     }
 
     private static function validUtf8(string $text): string

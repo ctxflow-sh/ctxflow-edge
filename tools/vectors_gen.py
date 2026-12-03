@@ -234,6 +234,7 @@ ID_CASES: list[tuple[str, str, str, str]] = [
         "unstructured-by_title-0123456789",
         "h:0123456789abcdef:3",
     ),
+    ("kb/caf\u00e9-\u65e5\u672c.md", "v1", "llamaindex-sentence-1a2b3c4d5e", "kb/caf\u00e9.md:0"),
 ]
 
 

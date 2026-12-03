@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `text-hash.json`, `source-hash.json`, `as-id.json` and `chunk-text-hashes.json` against the SDK.
+ * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `text-hash.json`, `source-hash.json`, `as-id.json`, `chunk-text-hashes.json` and `chunk-id.json` against the SDK.
  * Usage: `php tests/vectors.php`. Exits with 1 and lists the failed cases when any case fails.
  */
 
@@ -422,6 +422,15 @@ foreach (obj(vectors('as-id')['cases']) as $case) {
     $case = obj($case);
     ++$run;
     $check('as_id: ' . json_encode($case['value']), $case['id'], Hash::asId($case['value']));
+}
+foreach (obj(vectors('chunk-id')['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $check(
+        'chunk_id: ' . json_encode($case),
+        $case['id'],
+        Hash::chunkId(str($case['source_id']), str($case['source_version']), str($case['chunker_version']), str($case['ordinal'])),
+    );
 }
 foreach (obj(vectors('chunk-text-hashes')['cases']) as $case) {
     $case = obj($case);

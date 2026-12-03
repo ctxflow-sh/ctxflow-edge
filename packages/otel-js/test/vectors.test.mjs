@@ -1,4 +1,4 @@
-// Tier 1: the language-neutral vectors of `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `text-hash.json`, `source-hash.json`, `as-id.json` and `chunk-text-hashes.json` (docs/sdk-spec.md, section 6).
+// Tier 1: the language-neutral vectors of `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `text-hash.json`, `source-hash.json`, `as-id.json`, `chunk-text-hashes.json` and `chunk-id.json` (docs/sdk-spec.md, section 6).
 // Runs against the built package: `npm run build --workspaces && npm test -w @ctxflow/otel`.
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
@@ -27,6 +27,7 @@ import {
   VERSION,
   artifact,
   asId,
+  chunkId,
   chunkTextHashes,
   contentHash,
   conversationContext,
@@ -441,6 +442,16 @@ test("source-hash: bytes, and the string as UTF-8", () => {
 test("as-id: the id as the store holds it", () => {
   for (const { value, id } of readVectors("as-id").cases) {
     assert.equal(asId(value), id, String(value));
+  }
+});
+
+test("chunk-id: the deterministic id of the coordinates of a chunk", () => {
+  for (const c of readVectors("chunk-id").cases) {
+    assert.equal(
+      chunkId(c.source_id, c.source_version, c.chunker_version, c.ordinal),
+      c.id,
+      `${c.source_id}|${c.source_version}|${c.ordinal}`,
+    );
   }
 });
 

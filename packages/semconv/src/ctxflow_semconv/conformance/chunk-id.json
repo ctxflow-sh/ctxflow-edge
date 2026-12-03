@@ -46,6 +46,13 @@
       "chunker_version": "unstructured-by_title-0123456789",
       "ordinal": "h:0123456789abcdef:3",
       "id": "c6599520-dd29-5abf-b8dc-2946adcab6dc"
+    },
+    {
+      "source_id": "kb/café-日本.md",
+      "source_version": "v1",
+      "chunker_version": "llamaindex-sentence-1a2b3c4d5e",
+      "ordinal": "kb/café.md:0",
+      "id": "f22a6b18-e499-5fa8-9f98-578bbda23c7c"
     }
   ]
 }

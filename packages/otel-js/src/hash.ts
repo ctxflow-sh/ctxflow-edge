@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
+import { NAMESPACE_NAME } from "@ctxflow/semconv";
 
 // Chunk and document identity: the same rules as the Python SDK (`ctxflow_otel.text` and
 // `ctxflow_otel.ingest.common`), pinned by the vectors `text-hash.json`, `source-hash.json`,
-// `as-id.json` and `chunk-text-hashes.json`. Plain sha256, no key.
+// `as-id.json`, `chunk-text-hashes.json` and `chunk-id.json`. Plain sha256, no key.
 //
 // Lone surrogates: Python encodes them (`surrogatepass`), Node hashes them as U+FFFD. A string that
 // came from valid UTF-8 never holds one, so the hashes only differ for text that is already broken;
@@ -54,4 +55,37 @@ export function sourceHash(data: string | Uint8Array): string {
 /** `textHash` of each chunk text as stored; `""` where there is none. */
 export function chunkTextHashes(texts: Iterable<string | null | undefined>): string[] {
   return Array.from(texts, (text) => textHash(text ?? "") ?? "");
+}
+
+/** RFC 4122 UUID version 5 (sha1) of `name` in `namespace` (16 bytes); returns the 16 bytes. */
+function uuid5Bytes(namespace: Uint8Array, name: string): Uint8Array {
+  const digest = createHash("sha1").update(namespace).update(name, "utf8").digest();
+  const bytes = Uint8Array.from(digest.subarray(0, 16));
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x50;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  return bytes;
+}
+
+function uuidString(bytes: Uint8Array): string {
+  const hex = Buffer.from(bytes).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+const UUID_NAMESPACE_DNS = Buffer.from("6ba7b8109dad11d180b400c04fd430c8", "hex");
+// ADR-012: the namespace of the chunk ids is uuid5(NAMESPACE_DNS, "ctxflow").
+const CHUNK_NAMESPACE = uuid5Bytes(UUID_NAMESPACE_DNS, NAMESPACE_NAME);
+
+/**
+ * Deterministic chunk id (C2): uuid5 of the chunk's coordinates, as a string (same output as the
+ * Python `chunk_id`). `ordinal` is `<doc_id>:<i>` or a plain per-source position; a number or a
+ * bigint is its decimal digits.
+ */
+export function chunkId(
+  sourceId: string,
+  sourceVersion: string,
+  chunkerVersion: string,
+  ordinal: string | number | bigint,
+): string {
+  const name = `${sourceId}|${sourceVersion}|${chunkerVersion}|${String(ordinal)}`;
+  return uuidString(uuid5Bytes(CHUNK_NAMESPACE, name));
 }

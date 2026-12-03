@@ -211,6 +211,12 @@ function sourceHash(string $data): string
     return Hash::sourceHash($data);
 }
 
+/** Deterministic chunk id (C2) of the coordinates of a chunk (see `Hash::chunkId()`). */
+function chunkId(string $sourceId, string $sourceVersion, string $chunkerVersion, string|int $ordinal): string
+{
+    return Hash::chunkId($sourceId, $sourceVersion, $chunkerVersion, $ordinal);
+}
+
 /**
  * The text hash of each chunk text, `''` where there is none (see `Hash::chunkTextHashes()`).
  *
