@@ -36,7 +36,7 @@ import json
 import logging
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from ctxflow_otel.config import Config
 from ctxflow_otel.conversation import conversation
@@ -46,7 +46,15 @@ from ctxflow_otel.data_write import data_write
 from ctxflow_otel.distro import _ENV_DEFAULTS
 from ctxflow_otel.identity import MAX_VALUE_LENGTH, IdentityProcessor
 from ctxflow_otel.ingest.common import chunk_id, chunk_text_hashes, source_hash
-from ctxflow_otel.pipeline import artifact, pipeline, plain_value_id, step_attributes
+from ctxflow_otel.pipeline import (
+    MAX_STEP_ITEMS,
+    Artifact,
+    PlainValue,
+    artifact,
+    pipeline,
+    plain_value_id,
+    step_attributes,
+)
 from ctxflow_otel.text import as_id, normalize_text, text_hash
 from opentelemetry import baggage, context
 from opentelemetry.sdk.trace import TracerProvider
@@ -1020,13 +1028,47 @@ def _artifact(kind: str, id_: str | int, hash_: str | None = None) -> Json:
     return {"artifact": {"kind": kind, "id": id_, **({} if hash_ is None else {"hash": hash_})}}
 
 
-def _decode(value: Any) -> Any:
-    """The value a vector stands for, as the reference takes it."""
-    if isinstance(value, dict) and set(value) == {"bytes_hex"}:
-        return bytes.fromhex(value["bytes_hex"])
-    if isinstance(value, dict) and set(value) == {"artifact"}:
-        return artifact(**value["artifact"])
-    return value
+def _fields(raw: object) -> dict[str, object]:
+    """The entries of a JSON object, or an error."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"expected a JSON object, got {raw!r}")
+    return {str(k): v for k, v in raw.items()}
+
+
+def _decode_artifact(raw: object) -> Artifact:
+    """An artifact of a vector: `{kind, id, hash?}`."""
+    fields = _fields(raw)
+    # A kind, id or hash of the wrong type is a deliberate case: `artifact()` must reject it.
+    return artifact(
+        cast("str", fields["kind"]),
+        cast("str | int", fields["id"]),
+        cast("str | None", fields.get("hash")),
+    )
+
+
+def _decode(raw: object) -> PlainValue | Artifact:
+    """A value of a vector as the SDK takes it: bytes and artifacts are wrapped in the file."""
+    if isinstance(raw, dict):
+        fields = _fields(raw)
+        if set(fields) == {"bytes_hex"}:
+            hex_ = fields["bytes_hex"]
+            if not isinstance(hex_, str):
+                raise ValueError("bytes_hex must be text")
+            return bytes.fromhex(hex_)
+        if set(fields) == {"artifact"}:
+            return _decode_artifact(fields["artifact"])
+    # Any other JSON value (a boolean, a decimal, null, a list) is a deliberate case: the SDK
+    # must reject it, so it goes in as it is.
+    return cast("PlainValue | Artifact", raw)
+
+
+def _decode_list(raw: object) -> list[PlainValue | Artifact] | None:
+    """A list of values, or `None` when absent."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise ValueError("expected a list of values")
+    return [_decode(v) for v in raw]
 
 
 _LONG_WORDS = "word " * 60  # 300 characters, 299 once normalized
@@ -1106,7 +1148,7 @@ def _plain_expected(value: Any) -> Json:
 
 def _artifact_expected(args: Json) -> Json:
     try:
-        made = artifact(**args)
+        made = _decode_artifact(args)
     except (ValueError, TypeError) as exc:
         return {"error": _error_argument(exc)}
     return {"kind": made.kind, "id": made.id, "hash": made.hash}
@@ -1294,6 +1336,8 @@ STEP_CASES: list[tuple[str, Json]] = [
     ("a boolean attempt is an error", {"name": "ocr", "attempt": True}),
     ("a text attempt is an error", {"name": "ocr", "attempt": "1"}),
     ("a decimal attempt is an error", {"name": "ocr", "attempt": 1.5}),
+    ("the largest attempt every SDK takes (2**53 - 1)", {"name": "ocr", "attempt": SAFE_INT_MAX}),
+    ("an attempt above int64 is an error", {"name": "ocr", "attempt": INT64_MAX + 1}),
     ("an empty name is an error", {"name": ""}),
     ("a name with surrounding space is an error", {"name": " ocr"}),
     ("a name of 257 characters is an error", {"name": "n" * (_MAX + 1)}),
@@ -1364,15 +1408,12 @@ def _step_expected(args: Json) -> Json:
                 (_decode(o["value"]), _decode_list(o.get("derived_from")))
                 for o in args.get("outputs", [])
             ],
-            **{k: args[k] for k in ("attempt", "max_items") if k in args},
+            attempt=args.get("attempt"),
+            max_items=args.get("max_items", MAX_STEP_ITEMS),
         )
     except (ValueError, TypeError) as exc:
         return {"error": _error_argument(exc)}
     return {"attributes": dict(sorted(attributes.items()))}
-
-
-def _decode_list(values: list[Any] | None) -> list[Any] | None:
-    return None if values is None else [_decode(v) for v in values]
 
 
 def step_vectors() -> Json:
@@ -1394,8 +1435,10 @@ def step_vectors() -> Json:
             "output names its inputs; a count of 0 is every input.",
             "Inside a step an artifact is its `(kind, id)`; a plain value has the empty kind. A "
             "repeated input keeps its first position (another hash is an error). A repeated "
-            "output joins its derivation to the first one. An input that no explicit derivation "
-            "names is a dropped one: the receiver computes it.",
+            "output joins its derivation to the first one. An input is dropped only if some output "
+            "has an explicit derivation and no output, explicit or by default, covers it; the "
+            "receiver computes it. With `ctxflow.step.truncated` true it MUST NOT infer dropped "
+            "inputs.",
             "A list over `max_items` (default 2000, at most 10000) is cut: the entries after the "
             "limit are left out and `ctxflow.step.truncated` is true. An output whose whole "
             "derivation does not fit, or that derives from an input that was left out, is left "

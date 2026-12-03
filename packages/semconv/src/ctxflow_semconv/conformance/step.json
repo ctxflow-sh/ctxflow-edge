@@ -2,7 +2,7 @@
   "notes": [
     "`args`: the arguments of `step_attributes(name, inputs, outputs, attempt, max_items)`; an absent key is not passed. `inputs` is a list of values (see `plain-value.json`); `outputs` is a list of `{value, derived_from?}`, where `derived_from` is a list of values that are inputs of the step (absent: every input). `expected` is `{attributes}` or `{error}`: the name of the argument that is invalid (`name`, `attempt`, `inputs`, `value` for an output, `derived_from`, `max_items`).",
     "Lists are parallel: position i of `*_ids`, `*_kinds`, `*_hashes` and `*_basis` is the same artifact. `*_ids` and `*_basis` are written when the list is not empty; `*_kinds` and `*_hashes` only when one entry has a value (an empty string is none). `ctxflow.step.output_derived_counts` and `output_derived_from` (indexes of the inputs, from 0, concatenated in the order of the outputs) are written only when an output names its inputs; a count of 0 is every input.",
-    "Inside a step an artifact is its `(kind, id)`; a plain value has the empty kind. A repeated input keeps its first position (another hash is an error). A repeated output joins its derivation to the first one. An input that no explicit derivation names is a dropped one: the receiver computes it.",
+    "Inside a step an artifact is its `(kind, id)`; a plain value has the empty kind. A repeated input keeps its first position (another hash is an error). A repeated output joins its derivation to the first one. An input is dropped only if some output has an explicit derivation and no output, explicit or by default, covers it; the receiver computes it. With `ctxflow.step.truncated` true it MUST NOT infer dropped inputs.",
     "A list over `max_items` (default 2000, at most 10000) is cut: the entries after the limit are left out and `ctxflow.step.truncated` is true. An output whose whole derivation does not fit, or that derives from an input that was left out, is left out with every output after it: a derivation is never written in part.",
     "A JSON reader MUST decode integers beyond 2^53 without loss."
   ],
@@ -1002,6 +1002,29 @@
       "args": {
         "name": "ocr",
         "attempt": 1.5
+      },
+      "expected": {
+        "error": "attempt"
+      }
+    },
+    {
+      "name": "the largest attempt every SDK takes (2**53 - 1)",
+      "args": {
+        "name": "ocr",
+        "attempt": 9007199254740991
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.attempt": 9007199254740991,
+          "ctxflow.step.name": "ocr"
+        }
+      }
+    },
+    {
+      "name": "an attempt above int64 is an error",
+      "args": {
+        "name": "ocr",
+        "attempt": 9223372036854775808
       },
       "expected": {
         "error": "attempt"

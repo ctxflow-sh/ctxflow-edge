@@ -399,6 +399,8 @@ def _check_attempt(attempt: object) -> int | None:
         return None
     if isinstance(attempt, bool) or not isinstance(attempt, int) or attempt < 1:
         raise ValueError("attempt must be an integer >= 1")
+    if attempt > _INT64_MAX:
+        raise ValueError("attempt is an integer outside the int64 range")
     return attempt
 
 

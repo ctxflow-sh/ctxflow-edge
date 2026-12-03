@@ -31,6 +31,8 @@ from ctxflow_otel.ingest.common import content_hash, source_hash
 from ctxflow_otel.mcp import instrument_mcp
 from ctxflow_otel.pipeline import (
     Artifact,
+    PlainValue,
+    Step,
     artifact,
     pipeline,
     plain_value_id,
@@ -42,6 +44,8 @@ __all__ = [
     "Artifact",
     "Config",
     "IdentityProcessor",
+    "PlainValue",
+    "Step",
     "artifact",
     "attach",
     "content_hash",

@@ -7,12 +7,14 @@ read the same files. Identity cases run through the real `IdentityProcessor` on 
 import importlib
 import json
 import logging
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from ctxflow_otel import (
+    Artifact,
     Config,
     IdentityProcessor,
+    PlainValue,
     artifact,
     conversation,
     data_operation,
@@ -27,6 +29,7 @@ from ctxflow_otel import (
     step_attributes,
 )
 from ctxflow_otel.distro import _ENV_DEFAULTS
+from ctxflow_otel.pipeline import MAX_STEP_ITEMS
 from ctxflow_semconv import conformance_vectors
 from opentelemetry import baggage, context, trace
 from opentelemetry.sdk.trace import TracerProvider
@@ -175,13 +178,47 @@ def test_pipeline_baggage(case: Case) -> None:
         context.detach(token)
 
 
-def _value(raw: Any) -> Any:
+def _fields(raw: object) -> dict[str, object]:
+    """The entries of a JSON object, or an error."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"expected a JSON object, got {raw!r}")
+    return {str(k): v for k, v in raw.items()}
+
+
+def _value_artifact(raw: object) -> Artifact:
+    """An artifact of a vector: `{kind, id, hash?}`."""
+    fields = _fields(raw)
+    # A kind, id or hash of the wrong type is a deliberate case: `artifact()` must reject it.
+    return artifact(
+        cast("str", fields["kind"]),
+        cast("str | int", fields["id"]),
+        cast("str | None", fields.get("hash")),
+    )
+
+
+def _value(raw: object) -> PlainValue | Artifact:
     """A value of a vector as the SDK takes it: bytes and artifacts are wrapped in the file."""
-    if isinstance(raw, dict) and set(raw) == {"bytes_hex"}:
-        return bytes.fromhex(raw["bytes_hex"])
-    if isinstance(raw, dict) and set(raw) == {"artifact"}:
-        return artifact(**raw["artifact"])
-    return raw
+    if isinstance(raw, dict):
+        fields = _fields(raw)
+        if set(fields) == {"bytes_hex"}:
+            hex_ = fields["bytes_hex"]
+            if not isinstance(hex_, str):
+                raise ValueError("bytes_hex must be text")
+            return bytes.fromhex(hex_)
+        if set(fields) == {"artifact"}:
+            return _value_artifact(fields["artifact"])
+    # Any other JSON value (a boolean, a decimal, null, a list) is a deliberate case: the SDK
+    # must reject it, so it goes in as it is.
+    return cast("PlainValue | Artifact", raw)
+
+
+def _value_list(raw: object) -> list[PlainValue | Artifact] | None:
+    """A list of values, or `None` when absent."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise ValueError("expected a list of values")
+    return [_value(v) for v in raw]
 
 
 @pytest.mark.parametrize("case", PLAIN_VALUE["cases"], ids=lambda c: c["name"])
@@ -201,20 +238,21 @@ def test_artifact(case: Case) -> None:
     expected = case["expected"]
     if "error" in expected:
         with pytest.raises((ValueError, TypeError), match=expected["error"]):
-            artifact(**case["args"])
+            _value_artifact(case["args"])
         return
-    made = artifact(**case["args"])
+    made = _value_artifact(case["args"])
     assert {"kind": made.kind, "id": made.id, "hash": made.hash} == expected
 
 
-def _step_arguments(args: Case) -> tuple[list[Any], list[tuple[Any, list[Any] | None]]]:
+def _step_arguments(
+    args: Case,
+) -> tuple[
+    list[PlainValue | Artifact],
+    list[tuple[PlainValue | Artifact, list[PlainValue | Artifact] | None]],
+]:
     inputs = [_value(v) for v in args["inputs"]] if isinstance(args.get("inputs"), list) else []
     outputs = [
-        (
-            _value(o["value"]),
-            None if "derived_from" not in o else [_value(v) for v in o["derived_from"]],
-        )
-        for o in args.get("outputs", [])
+        (_value(o["value"]), _value_list(o.get("derived_from"))) for o in args.get("outputs", [])
     ]
     return inputs, outputs
 
@@ -225,22 +263,27 @@ def test_step_attributes(case: Case, monkeypatch: pytest.MonkeyPatch) -> None:
     args = case["args"]
     expected = case["expected"]
     inputs, outputs = _step_arguments(args)
-    options = {k: args[k] for k in ("attempt", "max_items") if k in args}
+    attempt = args.get("attempt")
+    max_items = args.get("max_items", MAX_STEP_ITEMS)
     if "error" in expected:
         with pytest.raises((ValueError, TypeError), match=expected["error"]):
             step_attributes(
                 args["name"],
                 args["inputs"] if isinstance(args.get("inputs"), str) else inputs,
                 outputs,
-                **options,
+                attempt=attempt,
+                max_items=max_items,
             )
         return
-    assert step_attributes(args["name"], inputs, outputs, **options) == expected["attributes"]
+    assert (
+        step_attributes(args["name"], inputs, outputs, attempt=attempt, max_items=max_items)
+        == expected["attributes"]
+    )
     if "max_items" in args:
         return  # `step()` always uses the default limit
     provider = TracerProvider()
     monkeypatch.setattr(trace, "get_tracer", lambda name, *_: provider.get_tracer(name))
-    with step(args["name"], inputs, attempt=args.get("attempt")) as running:
+    with step(args["name"], inputs, attempt=attempt) as running:
         for value, derived_from in outputs:
             running.output(value, derived_from)
     span = running.span
