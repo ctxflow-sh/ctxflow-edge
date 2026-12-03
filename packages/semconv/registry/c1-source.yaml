@@ -45,11 +45,11 @@ attributes:
   - name: CHUNKS_COUNT
     key: ctxflow.chunks.count
     type: int
-    brief: Number of chunks a step produced or wrote.
+    brief: Number of chunks an ingestion span produced or wrote.
   - name: CHUNKS_IDS
     key: ctxflow.chunks.ids
     type: string[]
-    brief: "Ids of the chunks a step produced or wrote, as the vector store holds them (the same ones the read side emits)."
+    brief: "Ids of the chunks an ingestion span produced or wrote, as the vector store holds them (the same ones the read side emits)."
   - name: CHUNKS_TEXT_HASHES
     key: ctxflow.chunks.text_hashes
     type: string[]

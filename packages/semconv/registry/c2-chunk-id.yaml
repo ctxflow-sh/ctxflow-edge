@@ -19,7 +19,7 @@ enums:
         brief: Ids from the ingestion framework defaults (random).
       - name: DETERMINISTIC
         value: deterministic
-        brief: uuid5 of source id, source version, chunker version and chunk index.
+        brief: "uuid5 of source id, source version, chunker version and chunk index. The source version is part of the id: a new version of a source gives new chunks, not new versions of the same chunk."
       - name: UNSTRUCTURED
         value: unstructured
         brief: Ids from a third-party ingestion stack, not from us.

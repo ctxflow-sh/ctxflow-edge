@@ -1,0 +1,89 @@
+contract: C8
+title: Pipeline and step (artifacts in and out of a named step)
+attributes:
+  - name: PIPELINE_ID
+    key: ctxflow.pipeline.id
+    type: string
+    baggage: true
+    brief: Id of one run of a pipeline, chosen by the application.
+  - name: PIPELINE_NAME
+    key: ctxflow.pipeline.name
+    type: string
+    baggage: true
+    brief: "Readable name of the pipeline, e.g. `crm-sync`: a job name, low cardinality, never user text or PII. It travels in the baggage, unlike the title of a conversation."
+  - name: PIPELINE_PARENT_ID
+    key: ctxflow.pipeline.parent_id
+    type: string
+    baggage: true
+    brief: Id of the pipeline that started this one (a nested pipeline).
+  - name: STEP_NAME
+    key: ctxflow.step.name
+    type: string
+    brief: "Name of the step, e.g. `ocr`, `split`, `embed`. The receiver recognizes a step by this key, not by the span name."
+  - name: STEP_ATTEMPT
+    key: ctxflow.step.attempt
+    type: int
+    brief: Attempt of the step, from 1. Only written when the application gives it.
+  - name: STEP_INPUT_IDS
+    key: ctxflow.step.input_ids
+    type: string[]
+    brief: Id of each input of the step. Position i of every `ctxflow.step.input_*` list describes the same input.
+  - name: STEP_INPUT_KINDS
+    key: ctxflow.step.input_kinds
+    type: string[]
+    brief: "Kind of each input; an empty string is a plain value. Left out when every kind is empty."
+  - name: STEP_INPUT_HASHES
+    key: ctxflow.step.input_hashes
+    type: string[]
+    brief: "Hash (version) of each input; an empty string is no hash. Left out when every hash is empty."
+  - name: STEP_INPUT_BASIS
+    key: ctxflow.step.input_basis
+    type: string[]
+    enum: ArtifactBasis
+    brief: How the identity of each input was made.
+  - name: STEP_OUTPUT_IDS
+    key: ctxflow.step.output_ids
+    type: string[]
+    brief: Id of each output of the step. Position i of every `ctxflow.step.output_*` list describes the same output.
+  - name: STEP_OUTPUT_KINDS
+    key: ctxflow.step.output_kinds
+    type: string[]
+    brief: "Kind of each output; an empty string is a plain value. Left out when every kind is empty."
+  - name: STEP_OUTPUT_HASHES
+    key: ctxflow.step.output_hashes
+    type: string[]
+    brief: "Hash (version) of each output; an empty string is no hash. Left out when every hash is empty."
+  - name: STEP_OUTPUT_BASIS
+    key: ctxflow.step.output_basis
+    type: string[]
+    enum: ArtifactBasis
+    brief: How the identity of each output was made.
+  - name: STEP_OUTPUT_DERIVED_COUNTS
+    key: ctxflow.step.output_derived_counts
+    type: int[]
+    brief: "For each output, how many inputs it declares as its source. 0 means all the inputs. Left out, with `ctxflow.step.output_derived_from`, when every count is 0."
+  - name: STEP_OUTPUT_DERIVED_FROM
+    key: ctxflow.step.output_derived_from
+    type: int[]
+    brief: "Indexes (from 0) into the input lists, concatenated in the order of the outputs: output i takes the next `output_derived_counts[i]` of them."
+  - name: STEP_TRUNCATED
+    key: ctxflow.step.truncated
+    type: bool
+    brief: A list of the step reached the SDK limit and the rest was left out. Only written when true.
+spans:
+  - name: STEP_SPAN_FMT
+    value: step {name}
+    brief: "A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are written when it starts; outputs and their derivation when it ends."
+enums:
+  - name: ArtifactBasis
+    brief: "How the identity of an artifact in a step was made. It says where the id comes from, not how much the link is trusted: that is computed by the receiver."
+    members:
+      - name: DECLARED
+        value: declared
+        brief: The application declared it with `artifact(kind, id, hash)`.
+      - name: VALUE
+        value: value
+        brief: A plain value (text or integer); the id is the value as it is.
+      - name: VALUE_HASH
+        value: value_hash
+        brief: A plain value too long or too large to be an id (long text, bytes); the id is its sha256.

@@ -16,6 +16,8 @@ __all__ = [
     "AGENT_TOOL_CALL_SPAN",
     "AGENT_TURN_SPAN",
     "ActionStatus",
+    "ArtifactBasis",
+    "BAGGAGE_KEYS",
     "CHUNKER_VERSION",
     "CHUNKS_COUNT",
     "CHUNKS_IDS",
@@ -91,6 +93,9 @@ __all__ = [
     "ObserveLevel",
     "OmissionKind",
     "PARSE_CHARS",
+    "PIPELINE_ID",
+    "PIPELINE_NAME",
+    "PIPELINE_PARENT_ID",
     "REINGEST",
     "RESOURCE_SEMCONV_VERSION",
     "RETRIEVAL_DOC_ID_FMT",
@@ -109,6 +114,20 @@ __all__ = [
     "SOURCE_VERSION",
     "SOURCE_VERSION_SPAN",
     "SQLCOMMENT_TRACEPARENT",
+    "STEP_ATTEMPT",
+    "STEP_INPUT_BASIS",
+    "STEP_INPUT_HASHES",
+    "STEP_INPUT_IDS",
+    "STEP_INPUT_KINDS",
+    "STEP_NAME",
+    "STEP_OUTPUT_BASIS",
+    "STEP_OUTPUT_DERIVED_COUNTS",
+    "STEP_OUTPUT_DERIVED_FROM",
+    "STEP_OUTPUT_HASHES",
+    "STEP_OUTPUT_IDS",
+    "STEP_OUTPUT_KINDS",
+    "STEP_SPAN_FMT",
+    "STEP_TRUNCATED",
     "SourceState",
     "TOOL_NAME",
     "TOOL_STATUS",
@@ -156,10 +175,10 @@ INGEST_SKIP_REASON: Final[str] = "ctxflow.ingest.skip_reason"
 REINGEST: Final[str] = "ctxflow.reingest"
 # Length of the parsed text, in characters.
 PARSE_CHARS: Final[str] = "ctxflow.parse.chars"
-# Number of chunks a step produced or wrote.
+# Number of chunks an ingestion span produced or wrote.
 CHUNKS_COUNT: Final[str] = "ctxflow.chunks.count"
-# Ids of the chunks a step produced or wrote, as the vector store holds them (the same ones the
-# read side emits).
+# Ids of the chunks an ingestion span produced or wrote, as the vector store holds them (the
+# same ones the read side emits).
 CHUNKS_IDS: Final[str] = "ctxflow.chunks.ids"
 # Write-side chunk identity (ADR-013): sha256 (64 hex) of the normalized text of each chunk as
 # stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one
@@ -181,7 +200,9 @@ class IdMode(StrEnum):
 
     # Ids from the ingestion framework defaults (random).
     DEFAULT = "default"
-    # uuid5 of source id, source version, chunker version and chunk index.
+    # uuid5 of source id, source version, chunker version and chunk index. The source version is
+    # part of the id: a new version of a source gives new chunks, not new versions of the same
+    # chunk.
     DETERMINISTIC = "deterministic"
     # Ids from a third-party ingestion stack, not from us.
     UNSTRUCTURED = "unstructured"
@@ -214,7 +235,7 @@ ACTION_PARAMS_HASH: Final[str] = "ctxflow.action.params_hash"
 ACTION_STATUS: Final[str] = "ctxflow.action.status"
 # Outcome of the tool call (client side).
 TOOL_STATUS: Final[str] = "ctxflow.tool.status"
-# Which agent or workflow, from the MCP gateway token.
+# Which agent, from the MCP gateway token.
 AGENT_ID: Final[str] = "ctxflow.agent.id"
 # Agent id, OTel GenAI name.
 GEN_AI_AGENT_ID: Final[str] = "gen_ai.agent.id"
@@ -404,7 +425,7 @@ class OmissionKind(StrEnum):
 
 
 class Confidence(StrEnum):
-    """Confidence of a reconstructed link."""
+    """Confidence of a link the retired observer (ADR-013) reconstructed. Not the confidence of the lineage edges of a step, which the receiver computes (see ArtifactBasis for what a step declares)."""
 
     # Ids match the C1 metadata of a chunk valid at t (DB log, traceparent).
     VERIFIED = "verified"
@@ -552,6 +573,62 @@ class DataOmissionKind(StrEnum):
     CONTEXT_IGNORED = "context_ignored"
 
 
+# --- C8: Pipeline and step (artifacts in and out of a named step) ---
+
+# Id of one run of a pipeline, chosen by the application.
+PIPELINE_ID: Final[str] = "ctxflow.pipeline.id"
+# Readable name of the pipeline, e.g. `crm-sync`: a job name, low cardinality, never user text
+# or PII. It travels in the baggage, unlike the title of a conversation.
+PIPELINE_NAME: Final[str] = "ctxflow.pipeline.name"
+# Id of the pipeline that started this one (a nested pipeline).
+PIPELINE_PARENT_ID: Final[str] = "ctxflow.pipeline.parent_id"
+# Name of the step, e.g. `ocr`, `split`, `embed`. The receiver recognizes a step by this key,
+# not by the span name.
+STEP_NAME: Final[str] = "ctxflow.step.name"
+# Attempt of the step, from 1. Only written when the application gives it.
+STEP_ATTEMPT: Final[str] = "ctxflow.step.attempt"
+# Id of each input of the step. Position i of every `ctxflow.step.input_*` list describes the
+# same input.
+STEP_INPUT_IDS: Final[str] = "ctxflow.step.input_ids"
+# Kind of each input; an empty string is a plain value. Left out when every kind is empty.
+STEP_INPUT_KINDS: Final[str] = "ctxflow.step.input_kinds"
+# Hash (version) of each input; an empty string is no hash. Left out when every hash is empty.
+STEP_INPUT_HASHES: Final[str] = "ctxflow.step.input_hashes"
+# How the identity of each input was made.
+STEP_INPUT_BASIS: Final[str] = "ctxflow.step.input_basis"
+# Id of each output of the step. Position i of every `ctxflow.step.output_*` list describes the
+# same output.
+STEP_OUTPUT_IDS: Final[str] = "ctxflow.step.output_ids"
+# Kind of each output; an empty string is a plain value. Left out when every kind is empty.
+STEP_OUTPUT_KINDS: Final[str] = "ctxflow.step.output_kinds"
+# Hash (version) of each output; an empty string is no hash. Left out when every hash is empty.
+STEP_OUTPUT_HASHES: Final[str] = "ctxflow.step.output_hashes"
+# How the identity of each output was made.
+STEP_OUTPUT_BASIS: Final[str] = "ctxflow.step.output_basis"
+# For each output, how many inputs it declares as its source. 0 means all the inputs. Left out,
+# with `ctxflow.step.output_derived_from`, when every count is 0.
+STEP_OUTPUT_DERIVED_COUNTS: Final[str] = "ctxflow.step.output_derived_counts"
+# Indexes (from 0) into the input lists, concatenated in the order of the outputs: output i
+# takes the next `output_derived_counts[i]` of them.
+STEP_OUTPUT_DERIVED_FROM: Final[str] = "ctxflow.step.output_derived_from"
+# A list of the step reached the SDK limit and the rest was left out. Only written when true.
+STEP_TRUNCATED: Final[str] = "ctxflow.step.truncated"
+# A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are
+# written when it starts; outputs and their derivation when it ends.
+STEP_SPAN_FMT: Final[str] = "step {name}"
+
+
+class ArtifactBasis(StrEnum):
+    """How the identity of an artifact in a step was made. It says where the id comes from, not how much the link is trusted: that is computed by the receiver."""
+
+    # The application declared it with `artifact(kind, id, hash)`.
+    DECLARED = "declared"
+    # A plain value (text or integer); the id is the value as it is.
+    VALUE = "value"
+    # A plain value too long or too large to be an id (long text, bytes); the id is its sha256.
+    VALUE_HASH = "value_hash"
+
+
 # --- Span names emitted by ctxflow components or read by the reconciler ---
 
 # One turn of the agent.
@@ -570,9 +647,11 @@ N8N_EXECUTION_SPAN: Final[str] = "ctxflow.n8n.execution"
 N8N_NODE_SPAN: Final[str] = "node.execute"
 # n8n workflow span.
 N8N_WORKFLOW_SPAN: Final[str] = "workflow.execute"
-# One ingestion run over a corpus version.
+# One ingestion run over a corpus version. Like the other ingest.* spans it is a step with a
+# known name, not a generic one: see STEP_SPAN_FMT for the generic N:M step.
 INGEST_RUN_SPAN: Final[str] = "ingest.run"
-# Ingestion of one document.
+# Ingestion of one document. An ingest.* span is a step with a known name that handles one
+# document; a step with many inputs and outputs is a step span (STEP_SPAN_FMT).
 INGEST_DOCUMENT_SPAN: Final[str] = "ingest.document"
 # Parse of one document.
 INGEST_PARSE_SPAN: Final[str] = "ingest.parse"
@@ -1095,6 +1174,9 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.observe.text_hash",
     "ctxflow.observe.version",
     "ctxflow.parse.chars",
+    "ctxflow.pipeline.id",
+    "ctxflow.pipeline.name",
+    "ctxflow.pipeline.parent_id",
     "ctxflow.reingest",
     "ctxflow.retrieval.item_hashes",
     "ctxflow.retrieval.item_verifiable",
@@ -1104,6 +1186,19 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.source_id",
     "ctxflow.source_title",
     "ctxflow.source_version",
+    "ctxflow.step.attempt",
+    "ctxflow.step.input_basis",
+    "ctxflow.step.input_hashes",
+    "ctxflow.step.input_ids",
+    "ctxflow.step.input_kinds",
+    "ctxflow.step.name",
+    "ctxflow.step.output_basis",
+    "ctxflow.step.output_derived_counts",
+    "ctxflow.step.output_derived_from",
+    "ctxflow.step.output_hashes",
+    "ctxflow.step.output_ids",
+    "ctxflow.step.output_kinds",
+    "ctxflow.step.truncated",
     "ctxflow.tool.status",
     "ctxflow.turn",
     "ctxflow.usage.complete",
@@ -1123,4 +1218,15 @@ FILTER_ALLOWED_KEY_PATTERNS: Final[tuple[str, ...]] = ()
 GATED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.conversation.title",
     "ctxflow.source_title",
+)
+
+# Keys marked `baggage`: the SDK copies them from the baggage to every span, in registry order.
+BAGGAGE_KEYS: Final[tuple[str, ...]] = (
+    "session.id",
+    "gen_ai.conversation.id",
+    "user.id",
+    "ctxflow.turn",
+    "ctxflow.pipeline.id",
+    "ctxflow.pipeline.name",
+    "ctxflow.pipeline.parent_id",
 )

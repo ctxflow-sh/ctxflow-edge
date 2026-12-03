@@ -61,7 +61,7 @@ enums:
         value: unattributed
         brief: Retrieval or action span without session or user.
   - name: Confidence
-    brief: Confidence of a reconstructed link.
+    brief: "Confidence of a link the retired observer (ADR-013) reconstructed. Not the confidence of the lineage edges of a step, which the receiver computes (see ArtifactBasis for what a step declares)."
     members:
       - name: VERIFIED
         value: verified

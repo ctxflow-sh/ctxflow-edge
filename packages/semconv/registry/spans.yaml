@@ -26,10 +26,10 @@ spans:
     brief: n8n workflow span.
   - name: INGEST_RUN_SPAN
     value: ingest.run
-    brief: One ingestion run over a corpus version.
+    brief: "One ingestion run over a corpus version. Like the other ingest.* spans it is a step with a known name, not a generic one: see STEP_SPAN_FMT for the generic N:M step."
   - name: INGEST_DOCUMENT_SPAN
     value: ingest.document
-    brief: Ingestion of one document.
+    brief: "Ingestion of one document. An ingest.* span is a step with a known name that handles one document; a step with many inputs and outputs is a step span (STEP_SPAN_FMT)."
   - name: INGEST_PARSE_SPAN
     value: ingest.parse
     brief: Parse of one document.
