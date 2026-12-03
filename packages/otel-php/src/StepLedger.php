@@ -20,7 +20,7 @@ final class StepLedger
     /** @var array<string, int> */
     private array $positions = [];
 
-    /** @var list<array{ref: array{kind: string, id: string, hash: string, basis: string}, derived: list<int>|null}> */
+    /** @var array<int, array{ref: array{kind: string, id: string, hash: string, basis: string}, derived: list<int>|null}> */
     private array $outputs = [];
 
     /** @var array<string, int> */
@@ -51,7 +51,7 @@ final class StepLedger
     /** @return list<array{ref: array{kind: string, id: string, hash: string, basis: string}, derived: list<int>|null}> */
     public function outputs(): array
     {
-        return $this->outputs;
+        return array_values($this->outputs);
     }
 
     /**
