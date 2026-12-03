@@ -29,10 +29,20 @@ from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
 from ctxflow_otel.ingest.common import content_hash, source_hash
 from ctxflow_otel.mcp import instrument_mcp
+from ctxflow_otel.pipeline import (
+    Artifact,
+    artifact,
+    pipeline,
+    plain_value_id,
+    step,
+    step_attributes,
+)
 
 __all__ = [
+    "Artifact",
     "Config",
     "IdentityProcessor",
+    "artifact",
     "attach",
     "content_hash",
     "conversation",
@@ -43,7 +53,11 @@ __all__ = [
     "declare_data_operation",
     "declare_data_read",
     "init",
+    "pipeline",
+    "plain_value_id",
     "source_hash",
+    "step",
+    "step_attributes",
 ]
 
 _log = logging.getLogger(__name__)

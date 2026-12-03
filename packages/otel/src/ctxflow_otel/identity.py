@@ -4,7 +4,14 @@ import logging
 import re
 import threading
 
-from ctxflow_semconv import CONVERSATION_TITLE, GEN_AI_CONVERSATION_ID, SESSION_ID, TURN, USER_ID
+from ctxflow_semconv import (
+    BAGGAGE_KEYS,
+    CONVERSATION_TITLE,
+    GEN_AI_CONVERSATION_ID,
+    SESSION_ID,
+    TURN,
+    USER_ID,
+)
 from opentelemetry import baggage, context
 from opentelemetry.context import Context
 from opentelemetry.sdk.trace import Span, SpanProcessor
@@ -16,6 +23,8 @@ _log = logging.getLogger(__name__)
 
 # Baggage key == span attribute key (same constants on the wire).
 IDENTITY_STRING_KEYS: tuple[str, ...] = (SESSION_ID, GEN_AI_CONVERSATION_ID, USER_ID)
+# Every baggage key of the registry that is copied as text: the identity keys and the pipeline keys.
+_STRING_KEYS: tuple[str, ...] = tuple(key for key in BAGGAGE_KEYS if key != TURN)
 
 MAX_VALUE_LENGTH = 256
 # Process-local context key of the conversation title. It is NOT baggage: baggage travels to other
@@ -47,8 +56,9 @@ def _clean_title(value: object) -> str | None:
 
 
 class IdentityProcessor(SpanProcessor):
-    """On span start, set `session.id`, `gen_ai.conversation.id`, `user.id` and `ctxflow.turn`
-    from baggage. `ctxflow.turn` is an `int` in [0, 2**63-1]; string values longer than
+    """On span start, set every key of `BAGGAGE_KEYS` (`session.id`, `gen_ai.conversation.id`,
+    `user.id`, `ctxflow.turn` and the `ctxflow.pipeline.*` keys) from baggage. `ctxflow.turn` is
+    an `int` in [0, 2**63-1]; string values longer than
     256 characters and invalid turns are skipped, with a warning logged once per key.
     `ctxflow.conversation.title` is copied from the process-local context key that
     `conversation(title=...)` sets (never from baggage); an invalid value is skipped the same way.
@@ -70,7 +80,7 @@ class IdentityProcessor(SpanProcessor):
 
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
         attributes: dict[str, AttributeValue] = {}
-        for key in IDENTITY_STRING_KEYS:
+        for key in _STRING_KEYS:
             value = baggage.get_baggage(key, parent_context)
             if value is None:
                 continue
