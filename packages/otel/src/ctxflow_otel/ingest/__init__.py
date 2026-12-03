@@ -20,12 +20,14 @@ from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
 from opentelemetry.instrumentation.utils import unwrap
 
 from ctxflow_otel.config import Config
+from ctxflow_otel.ingest.common import delete_span
 
 __all__ = ["LlamaIndexIngestInstrumentor", "UnstructuredIngestInstrumentor", "instrument_ingest"]
 __all__ = [
     "DoclingIngestInstrumentor",
     "LlamaIndexIngestInstrumentor",
     "UnstructuredIngestInstrumentor",
+    "delete_span",
     "instrument_ingest",
 ]
 

@@ -25,6 +25,7 @@ from ctxflow_semconv import (
     CHUNKS_TEXT_HASHES,
     EMBED_MODEL,
     ID_MODE,
+    INGEST_DELETE_SPAN,
     NAMESPACE_NAME,
     PARSE_CHARS,
     SOURCE_HASH,
@@ -46,6 +47,7 @@ __all__ = [
     "SOURCE_VERSION_ENV",
     "ChunkSource",
     "chunk_id",
+    "delete_span",
     "fallback_source_version",
     "CHUNK_OWNED_KEYS",
     "chunk_metadata",
@@ -334,3 +336,11 @@ def source_read_attributes(
 def set_parse_chars(span: Span, chars: int) -> None:
     """Record the length of the parsed text (size only)."""
     span.set_attribute(PARSE_CHARS, chars)
+
+
+@contextmanager
+def delete_span(source: ChunkSource, chunk_ids: Sequence[str]) -> Iterator[Span]:
+    """Run the block in an `ingest.delete` span with the C1 identity and the ids of the chunks."""
+    with ingest_span(INGEST_DELETE_SPAN, source) as span:
+        set_chunks(span, chunk_ids)
+        yield span

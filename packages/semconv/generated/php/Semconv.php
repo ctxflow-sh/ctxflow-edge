@@ -493,7 +493,7 @@ final class Semconv
     /** One ingestion run over a corpus version. Like the other ingest.* spans it is a step with a known name, not a generic one: see STEP_SPAN_FMT for the generic N:M step. */
     public const INGEST_RUN_SPAN = 'ingest.run';
 
-    /** Ingestion of one document. An ingest.* span is a step with a known name that handles one document; a step with many inputs and outputs is a step span (STEP_SPAN_FMT). */
+    /** Ingestion of one document. An ingest.* span is a step with a known name that handles one document; a step with many inputs and outputs is a step span (STEP_SPAN_FMT). No SDK emits it. */
     public const INGEST_DOCUMENT_SPAN = 'ingest.document';
 
     /** Parse of one document. */
@@ -508,7 +508,7 @@ final class Semconv
     /** Write of the chunks of one document to the index. */
     public const INGEST_UPSERT_SPAN = 'ingest.upsert';
 
-    /** Removal of the chunks of a deleted document. */
+    /** Removal of the chunks of a deleted document. Python emits it with ctxflow_otel.ingest.delete_span; no other SDK does. */
     public const INGEST_DELETE_SPAN = 'ingest.delete';
 
     /** One write of records by the app or an ETL (C7): the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids. */

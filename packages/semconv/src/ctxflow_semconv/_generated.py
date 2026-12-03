@@ -652,7 +652,7 @@ N8N_WORKFLOW_SPAN: Final[str] = "workflow.execute"
 # known name, not a generic one: see STEP_SPAN_FMT for the generic N:M step.
 INGEST_RUN_SPAN: Final[str] = "ingest.run"
 # Ingestion of one document. An ingest.* span is a step with a known name that handles one
-# document; a step with many inputs and outputs is a step span (STEP_SPAN_FMT).
+# document; a step with many inputs and outputs is a step span (STEP_SPAN_FMT). No SDK emits it.
 INGEST_DOCUMENT_SPAN: Final[str] = "ingest.document"
 # Parse of one document.
 INGEST_PARSE_SPAN: Final[str] = "ingest.parse"
@@ -662,7 +662,8 @@ INGEST_CHUNK_SPAN: Final[str] = "ingest.chunk"
 INGEST_EMBED_SPAN: Final[str] = "ingest.embed"
 # Write of the chunks of one document to the index.
 INGEST_UPSERT_SPAN: Final[str] = "ingest.upsert"
-# Removal of the chunks of a deleted document.
+# Removal of the chunks of a deleted document. Python emits it with
+# ctxflow_otel.ingest.delete_span; no other SDK does.
 INGEST_DELETE_SPAN: Final[str] = "ingest.delete"
 # One write of records by the app or an ETL (C7): the records written and their new versions,
 # never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the

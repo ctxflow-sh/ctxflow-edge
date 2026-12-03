@@ -29,7 +29,7 @@ spans:
     brief: "One ingestion run over a corpus version. Like the other ingest.* spans it is a step with a known name, not a generic one: see STEP_SPAN_FMT for the generic N:M step."
   - name: INGEST_DOCUMENT_SPAN
     value: ingest.document
-    brief: "Ingestion of one document. An ingest.* span is a step with a known name that handles one document; a step with many inputs and outputs is a step span (STEP_SPAN_FMT)."
+    brief: "Ingestion of one document. An ingest.* span is a step with a known name that handles one document; a step with many inputs and outputs is a step span (STEP_SPAN_FMT). No SDK emits it."
   - name: INGEST_PARSE_SPAN
     value: ingest.parse
     brief: Parse of one document.
@@ -44,7 +44,7 @@ spans:
     brief: Write of the chunks of one document to the index.
   - name: INGEST_DELETE_SPAN
     value: ingest.delete
-    brief: Removal of the chunks of a deleted document.
+    brief: Removal of the chunks of a deleted document. Python emits it with ctxflow_otel.ingest.delete_span; no other SDK does.
   - name: DATA_WRITE_SPAN
     value: data.write
     brief: "One write of records by the app or an ETL (C7): the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids."
