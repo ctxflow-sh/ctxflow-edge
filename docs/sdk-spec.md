@@ -2,7 +2,7 @@
 
 What every ctxflow SDK does, whatever the language. The Python SDK (`ctxflow-otel`) is the reference: when this document and the Python code disagree, the code is the truth and this document is the bug. The executable part of the specification is the set of conformance vectors in `packages/semconv/src/ctxflow_semconv/conformance/`, generated from the Python code (`make gen`). An SDK in another language passes the same vectors.
 
-An SDK is thin. It is an OpenTelemetry distribution: it reads its configuration, declares itself in the resource, puts the conversation and the user on every span, and exports the spans to ctxflow over OTLP. It does not score or hide data, and it hashes only the plain values of a `step` (section 4.8). Prompts, answers, chunk text, tool results, ids and metadata leave as the app wrote them (ADR-016); the core computes what depends on them.
+An SDK is thin. It is an OpenTelemetry distribution: it reads its configuration, declares itself in the resource, puts the conversation, the user and the pipeline on every span, and exports the spans to ctxflow over OTLP. It does not score or hide data, and it hashes only the plain values of a `step` (section 4.8). Prompts, answers, chunk text, tool results, ids and metadata leave as the app wrote them (ADR-016); the core computes what depends on them.
 
 Words: MUST, SHOULD and MAY are used as in RFC 2119. A ctxflow *pipeline* (section 4.8) is a run of work the application names, such as an ingestion or an ETL job. It is not the `service.pipelines` of the OpenTelemetry Collector (receivers, processors and exporters), and it is not a workflow of another tool.
 

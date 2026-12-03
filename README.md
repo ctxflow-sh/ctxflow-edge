@@ -31,7 +31,7 @@
 
 ## What is ctxflow?
 
-ctxflow is an observability product for AI agents that work with retrieved context: RAG, tools and MCP servers. Your agent sends OpenTelemetry traces; ctxflow turns them into conversations and turns, and answers four questions about each turn:
+ctxflow is an observability product for AI agents that work with retrieved context: RAG, tools and MCP servers. Your code sends OpenTelemetry traces; ctxflow shows two faces of it. For agents, conversations hold turns. For data processing (ingestion, ETL, enrichment), pipelines hold steps. Artifacts, such as a document or a chunk, link the two: a step that wrote a chunk and a turn that retrieved it point to the same artifact. For each agent turn, ctxflow answers four questions:
 
 - **Retrieved**: Every retrieval call with its chunks, their scores, their source document and its version.
 - **Given**: The chunks each retrieval delivered to the model in the turn.
@@ -46,7 +46,7 @@ Everything of ctxflow that runs in your environment. All of it is Apache-2.0.
 
 | Component | What it does |
 |---|---|
-| **[`ctxflow-otel`](packages/otel)** (Python 3.12+) | OpenTelemetry distribution: conversation identity, retrieval identity, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
+| **[`ctxflow-otel`](packages/otel)** (Python 3.12+) | OpenTelemetry distribution: conversation and pipeline identity, `step` and `artifact`, retrieval identity, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
 | **[`@ctxflow/otel`](packages/otel-js)** (Node.js 22.15+) | The same SDK specification for Node.js and TypeScript. |
 | **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-prism`](packages/otel-prism)** (PHP 8.2+) | The same SDK specification for PHP, plus GenAI spans for Laravel Prism. |
 | **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions and the content-key maps of OpenInference, OTel GenAI and OpenLLMetry, generated from one registry. |

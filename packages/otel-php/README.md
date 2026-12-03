@@ -1,6 +1,6 @@
 # ctxflow/otel
 
-ctxflow for PHP: a thin OpenTelemetry distribution. It reads the `CTXFLOW_*` variables, declares itself in the resource (`telemetry.distro.name=ctxflow/otel`), puts the conversation and the user on every span, and exports the spans to ctxflow by OTLP/HTTP (protobuf). It does not hash, score or hide data. The behaviour is the SDK specification, `docs/sdk-spec.md` of the ctxflow-edge repository.
+ctxflow for PHP: a thin OpenTelemetry distribution. It reads the `CTXFLOW_*` variables, declares itself in the resource (`telemetry.distro.name=ctxflow/otel`), puts the conversation, the user and the pipeline on every span, and exports the spans to ctxflow by OTLP/HTTP (protobuf). It does not hash, score or hide data. The behaviour is the SDK specification, `docs/sdk-spec.md` of the ctxflow-edge repository.
 
 Needs PHP 8.2+ and `ext-mbstring`. It needs `open-telemetry/sdk` and `exporter-otlp` 1.3 or later (older versions miss APIs it uses or drop `user.id`); `make test-php-lowest` checks the floors. HTTP goes through Guzzle 7.15.2+ or 8.0.1+ (any PSR-18 client that `php-http/discovery` finds works). `ext-protobuf` is optional and makes the encoding faster.
 
@@ -35,6 +35,24 @@ conversation(function () use ($tracer) {
 ```
 
 `conversation($block, $conversationId, $userId, $sessionId, $turn, $title)` runs the block with the identity in the baggage, so every span started inside carries it, and restores the context on exit. `Conversation::start(...)` returns the scope to `detach()` yourself. Values must be non-empty, trimmed, at most 256 characters; `$turn` is an int (or a string of digits) from 0 to 2^63 - 1. A bad value throws `InvalidArgumentException`.
+
+Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out, which link it to the conversations that read its output.
+
+```php
+use Ctxflow\Otel\Hash;
+use function Ctxflow\Otel\artifact;
+use function Ctxflow\Otel\pipeline;
+use function Ctxflow\Otel\step;
+
+pipeline(function () {
+    $doc = artifact('document', 'crm/42', 'v7');
+    step(function ($s) use ($doc) {
+        $s->output(artifact('chunk', Hash::chunkId('crm/42', 'v7', 'splitter-1', 0)), [$doc]);
+    }, 'split', [$doc]);
+}, 'sync-2026-12-03', 'crm-sync');
+```
+
+`pipeline` makes no span; `step` makes a span `step <name>` and marks an error. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
 
 Optional title: `conversation($block, 'conv-42', title: 'Alta de empleado')` also sets `ctxflow.conversation.title` on every span inside (1 to 256 characters, trimmed; a bad value throws `InvalidArgumentException`). The title is not baggage: it stays in the process and is not sent to other services. A nested block with the same id inherits it, one with another id starts without it, and an inner `$title` wins.
 

@@ -1,6 +1,6 @@
 # ctxflow-otel
 
-ctxflow OpenTelemetry distribution for Python: identity from baggage and the read-side item identity on top of the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them, with chunk ids as stored and plain sha256 hashes (see [What is sent](https://docs.ctxflow.sh/data-and-privacy/what-is-sent/); if your data must not leave your network, run ctxflow self-hosted). The extras activate the instrumentations they need (`[mcp]`, `[llamaindex]`); any other one (OpenInference, Traceloop...) you install yourself.
+ctxflow OpenTelemetry distribution for Python: conversation and pipeline identity from baggage and the read-side item identity on top of the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them, with chunk ids as stored and plain sha256 hashes (see [What is sent](https://docs.ctxflow.sh/data-and-privacy/what-is-sent/); if your data must not leave your network, run ctxflow self-hosted). The extras activate the instrumentations they need (`[mcp]`, `[llamaindex]`); any other one (OpenInference, Traceloop...) you install yourself.
 
 ## Quickstart
 
@@ -52,6 +52,22 @@ ctxflow_otel.attach(provider)
 ```
 
 Identity: `with ctxflow_otel.conversation("conv-42", user_id="u1", turn=3): ...` puts it on every span started inside.
+
+Agent turn: `with ctxflow_otel.agent_turn("support-bot"): ...` runs a block as one turn, an `invoke_agent support-bot` span (use it when no instrumented framework makes one).
+
+Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out. Artifacts are the link between a pipeline and the conversations that later read its output.
+
+```python
+from ctxflow_otel import artifact, chunk_id, pipeline, step
+
+with pipeline("sync-2026-12-03", name="crm-sync"):
+    doc = artifact("document", "crm/42", hash="v7")
+    with step("split", inputs=[doc]) as s:
+        for i, text in enumerate(split(doc)):
+            s.output(artifact("chunk", chunk_id("crm/42", "v7", "splitter-1", i)), derived_from=[doc])
+```
+
+The step is a span `step <name>`; an error marks it and propagates, and the outputs declared before it are kept. `pipeline` makes no span. `chunk_id` gives the deterministic chunk id, and `delete_span` marks the deletion of a document in an ingestion. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
 
 Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `ctxflow.conversation.title` on every span inside (1 to 256 characters, trimmed; a bad value raises `ValueError`). The title is not baggage: it stays in the process and is not sent to other services. A nested block with the same conversation id inherits it; one with another id starts without a title; an inner `title` always wins.
 
