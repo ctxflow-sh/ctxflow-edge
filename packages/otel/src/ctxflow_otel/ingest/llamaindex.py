@@ -48,7 +48,10 @@ processes) and calling `parser.get_nodes_from_documents(docs)` directly (it is n
 span; `parser(docs)` is). Use level 1 for the first two; call `parser(docs)` for the third. ANY
 `IngestionCache`, including the default in-memory one of each pipeline, keeps the chunks (and the
 source version) of its first run at level 0, because the cache key knows nothing about the
-version: use level 1 when the version changes while a cache lives.
+version: use level 1 when the version changes while a cache lives. `ingest.embed` has no
+`ctxflow.chunks.ids`: `get_text_embedding_batch` receives the texts, not the nodes. A span the
+app starts inside a parser (a `step()` or a turn) does not nest under `ingest.chunk`: that span is
+made after the parser returns, one per source, with a back-dated start, and is never current.
 
 Level 1 (explicit, one line). `ctxflow_transformations(transformations)` returns a new list with a
 `CtxflowChunkMetadata` stage after each `NodeParser`. The stage is a picklable
