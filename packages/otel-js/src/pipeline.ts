@@ -44,10 +44,19 @@ const INT64_MAX = 2n ** 63n - 1n;
 const KIND = /^[a-z][a-z0-9_.-]{0,63}$/;
 
 /** A thing a step takes or makes, declared by the application. Build it with `artifact()`. */
-export interface Artifact {
-  readonly kind: string;
-  readonly id: string;
-  readonly hash: string | undefined;
+export type Artifact = ArtifactValue;
+
+class ArtifactValue {
+  // A private field makes the type nominal: only `artifact()` constructs one.
+  readonly #brand = true;
+  constructor(
+    readonly kind: string,
+    readonly id: string,
+    readonly hash: string | undefined,
+  ) {}
+  static is(value: unknown): value is ArtifactValue {
+    return typeof value === "object" && value !== null && #brand in value;
+  }
 }
 
 /** What a step takes or makes: a plain value (text, integer, bytes) or an artifact. */
@@ -76,10 +85,8 @@ export interface Step {
   output(value: StepValue, options?: { derivedFrom?: readonly StepValue[] }): void;
 }
 
-const ARTIFACTS = new WeakSet();
-
 function isArtifact(value: unknown): value is Artifact {
-  return typeof value === "object" && value !== null && ARTIFACTS.has(value);
+  return ArtifactValue.is(value);
 }
 
 function intId(name: string, value: number | bigint): string {
@@ -126,9 +133,7 @@ export function artifact(
   if (typeof kind !== "string" || !KIND.test(kind)) {
     throw new TypeError("kind must match [a-z][a-z0-9_.-]{0,63}");
   }
-  const made: Artifact = { kind, id: artifactId(id), hash: artifactHash(options.hash) };
-  ARTIFACTS.add(made);
-  return made;
+  return new ArtifactValue(kind, artifactId(id), artifactHash(options.hash));
 }
 
 function textId(value: string, name: string): [string, ArtifactBasis] {

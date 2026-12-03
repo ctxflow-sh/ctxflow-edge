@@ -1,15 +1,6 @@
 /** Run a block inside a span that ends when the block is done, also when it returns a promise. */
 import { SpanStatusCode, type Span } from "@opentelemetry/api";
 
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    (typeof value === "object" || typeof value === "function") &&
-    value !== null &&
-    "then" in value &&
-    typeof value.then === "function"
-  );
-}
-
 function markError(span: Span, error: unknown): void {
   span.recordException(error instanceof Error ? error : String(error));
   span.setStatus({
@@ -34,7 +25,10 @@ export function runInSpan(
   block: (span: Span) => unknown,
   beforeEnd?: () => void,
 ): unknown {
+  let done = false;
   const finish = (failure?: { error: unknown }): void => {
+    if (done) return;
+    done = true;
     try {
       beforeEnd?.();
     } finally {
@@ -43,24 +37,35 @@ export function runInSpan(
     }
   };
   let result: unknown;
+  let then: unknown;
   try {
     result = block(span);
+    if ((typeof result === "object" || typeof result === "function") && result !== null) {
+      then = (result as { then?: unknown }).then;
+    }
   } catch (error) {
     finish({ error });
     throw error;
   }
-  if (!isThenable(result)) {
+  if (typeof then !== "function") {
     finish();
     return result;
   }
-  return result.then(
-    (value) => {
-      finish();
-      return value;
-    },
-    (error: unknown) => {
-      finish({ error });
-      throw error;
-    },
-  );
+  try {
+    return (then as PromiseLike<unknown>["then"]).call(
+      result,
+      (value: unknown) => {
+        finish();
+        return value;
+      },
+      (error: unknown) => {
+        finish({ error });
+        throw error;
+      },
+    );
+  } catch (error) {
+    // `then` itself threw: the block did not settle through its callbacks.
+    finish({ error });
+    throw error;
+  }
 }

@@ -356,6 +356,52 @@ test("dataWriteSpan: a rejected async block marks the span as an error and rejec
   assert.equal(span.status.message, "write failed");
 });
 
+/** A thenable that throws when its `then` is read, or when it is called. */
+const throwingThenables = {
+  "a getter that throws": {
+    get then() {
+      throw new Error("then getter failed");
+    },
+  },
+  "a then that throws": {
+    then() {
+      throw new Error("then failed");
+    },
+  },
+};
+
+for (const [label, thenable] of Object.entries(throwingThenables)) {
+  test(`step: a block that returns a thenable with ${label} ends the span once as an error`, () => {
+    writeExporter.reset();
+    let running;
+    assert.throws(
+      () =>
+        step("ocr", {}, (current) => {
+          running = current;
+          return thenable;
+        }),
+      /then (getter )?failed/,
+    );
+    const spans = writeExporter.getFinishedSpans();
+    assert.equal(spans.length, 1);
+    assert.equal(spans[0].status.code, SpanStatusCode.ERROR);
+    assert.equal(spans[0].ended, true);
+    assert.equal(running.span.isRecording(), false);
+    assert.throws(() => running.output("late"));
+  });
+
+  test(`dataWriteSpan: a block that returns a thenable with ${label} ends the span once as an error`, () => {
+    writeExporter.reset();
+    assert.throws(
+      () => dataWriteSpan("client.orders", ["1"], ["2"], () => thenable),
+      /then (getter )?failed/,
+    );
+    const spans = writeExporter.getFinishedSpans();
+    assert.equal(spans.length, 1);
+    assert.equal(spans[0].status.code, SpanStatusCode.ERROR);
+  });
+}
+
 for (const vector of readVectors("data-operation").cases) {
   test(`data_operation: ${vector.name}`, async () => {
     const { operation } = vector.args;
