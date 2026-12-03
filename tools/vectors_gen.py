@@ -222,7 +222,7 @@ def chunk_text_hashes_vectors() -> Json:
     }
 
 
-ID_CASES: list[tuple[str, str, str, str]] = [
+ID_CASES: list[tuple[str, str, str, str | int]] = [
     ("kb/refund-policy.md", "v2", "llamaindex-sentence-1a2b3c4d5e", "kb/refund-policy.md:0"),
     ("kb/refund-policy.md", "v2", "llamaindex-sentence-1a2b3c4d5e", "kb/refund-policy.md:1"),
     ("kb/refund-policy.md", "v3", "llamaindex-sentence-1a2b3c4d5e", "kb/refund-policy.md:0"),
@@ -235,7 +235,16 @@ ID_CASES: list[tuple[str, str, str, str]] = [
         "h:0123456789abcdef:3",
     ),
     ("kb/caf\u00e9-\u65e5\u672c.md", "v1", "llamaindex-sentence-1a2b3c4d5e", "kb/caf\u00e9.md:0"),
+    # Integer ordinals are their decimal digits (a safe integer in JavaScript, an int in PHP).
+    ("doc.txt", "v1", "fixed-size-512", 0),
+    ("doc.txt", "v1", "fixed-size-512", 7),
+    ("doc.txt", "v1", "fixed-size-512", 9007199254740991),
+    # Past 2**53 an ordinal is a string (or a bigint in JavaScript): the same id as the integer.
+    ("doc.txt", "v1", "fixed-size-512", "1000000000000000000000"),
 ]
+# Numbers that JavaScript rejects as an ordinal (not a safe integer): the caller passes a string or
+# a bigint. Python and PHP take an int of any size, so no case of the cases above is one of these.
+JS_REJECTED_ORDINALS: list[float] = [1.5, 9007199254740992, 1e21]
 
 
 def chunk_id_vectors() -> Json:
@@ -248,7 +257,11 @@ def chunk_id_vectors() -> Json:
             "the sha256 of the text>` (same rule as `source-hash.json`). Other ordinals in the "
             "cases are inputs, not rules.",
             "The ids leave the process as the vector store holds them (ADR-016): no pseudonym.",
+            "An integer `ordinal` is its decimal digits, as is the same number as a string. "
+            "`js_rejected_ordinals` are JavaScript numbers that are not safe integers: "
+            "`chunkId` throws a `TypeError` for them (pass a string or a bigint instead).",
         ],
+        "js_rejected_ordinals": JS_REJECTED_ORDINALS,
         "cases": [
             {
                 "source_id": s,

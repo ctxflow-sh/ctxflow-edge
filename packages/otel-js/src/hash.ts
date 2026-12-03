@@ -77,8 +77,9 @@ const CHUNK_NAMESPACE = uuid5Bytes(UUID_NAMESPACE_DNS, NAMESPACE_NAME);
 
 /**
  * Deterministic chunk id (C2): uuid5 of the chunk's coordinates, as a string (same output as the
- * Python `chunk_id`). `ordinal` is `<doc_id>:<i>` or a plain per-source position; a number or a
- * bigint is its decimal digits.
+ * Python `chunk_id`). `ordinal` is `<doc_id>:<i>` or a plain per-source position; a bigint is its
+ * decimal digits, and so is a number that is a safe integer. Any other number (a fraction, `NaN`,
+ * or an integer too large to be exact) throws a `TypeError`: pass it as a string or a bigint.
  */
 export function chunkId(
   sourceId: string,
@@ -86,6 +87,9 @@ export function chunkId(
   chunkerVersion: string,
   ordinal: string | number | bigint,
 ): string {
+  if (typeof ordinal === "number" && !Number.isSafeInteger(ordinal)) {
+    throw new TypeError("ordinal must be a safe integer, a string or a bigint");
+  }
   const name = `${sourceId}|${sourceVersion}|${chunkerVersion}|${String(ordinal)}`;
   return uuidString(uuid5Bytes(CHUNK_NAMESPACE, name));
 }

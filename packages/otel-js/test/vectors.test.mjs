@@ -455,6 +455,21 @@ test("chunk-id: the deterministic id of the coordinates of a chunk", () => {
   }
 });
 
+test("chunk-id: a number past the safe integers is rejected, its digits as a string or bigint are not", () => {
+  const { js_rejected_ordinals: rejected } = readVectors("chunk-id");
+  assert.ok(rejected.length > 0);
+  // readVectors makes an integer past 2**53 a BigInt: the vector means the JavaScript number.
+  for (const ordinal of [...rejected.map(Number), Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(
+      () => chunkId("doc.txt", "v1", "fixed-size-512", ordinal),
+      TypeError,
+      String(ordinal),
+    );
+  }
+  const big = readVectors("chunk-id").cases.find((c) => c.ordinal === "1000000000000000000000");
+  assert.equal(chunkId("doc.txt", "v1", "fixed-size-512", 10n ** 21n), big.id);
+});
+
 test("chunk-text-hashes: one hash per text, empty where there is none", () => {
   for (const { texts, hashes } of readVectors("chunk-text-hashes").cases) {
     assert.deepEqual(chunkTextHashes(texts), hashes, JSON.stringify(texts));

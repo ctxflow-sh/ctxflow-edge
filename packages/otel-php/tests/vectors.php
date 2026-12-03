@@ -429,7 +429,7 @@ foreach (obj(vectors('chunk-id')['cases']) as $case) {
     $check(
         'chunk_id: ' . json_encode($case),
         $case['id'],
-        Hash::chunkId(str($case['source_id']), str($case['source_version']), str($case['chunker_version']), str($case['ordinal'])),
+        Hash::chunkId(str($case['source_id']), str($case['source_version']), str($case['chunker_version']), is_int($case['ordinal']) ? $case['ordinal'] : str($case['ordinal'])),
     );
 }
 foreach (obj(vectors('chunk-text-hashes')['cases']) as $case) {
