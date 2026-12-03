@@ -16,8 +16,8 @@ use OpenTelemetry\SDK\Trace\ReadWriteSpanInterface;
 use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
 
 /**
- * On span start, copies the identity keys from the baggage of the parent context to the span
- * (sdk-spec 4.2). Never throws: a bad value is dropped, with one warning per key and instance.
+ * On span start, copies the keys of `Semconv::BAGGAGE_KEYS` (the identity and pipeline keys) from the baggage of
+ * the parent context to the span (sdk-spec 4.2). Never throws: a bad value is dropped, with one warning per key and instance.
  */
 final class IdentityProcessor implements SpanProcessorInterface
 {
@@ -74,7 +74,10 @@ final class IdentityProcessor implements SpanProcessorInterface
     public function onStart(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
     {
         $baggage = Baggage::fromContext($parentContext);
-        foreach ([Semconv::SESSION_ID, Semconv::GEN_AI_CONVERSATION_ID, Semconv::USER_ID] as $key) {
+        foreach (Semconv::BAGGAGE_KEYS as $key) {
+            if ($key === Semconv::TURN) {
+                continue; // an integer: read below
+            }
             $text = $baggage->getValue($key);
             if ($text === null) {
                 continue;

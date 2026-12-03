@@ -3,19 +3,23 @@
 declare(strict_types=1);
 
 /**
- * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `text-hash.json`, `source-hash.json`, `as-id.json` and `chunk-text-hashes.json` against the SDK.
+ * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `text-hash.json`, `source-hash.json`, `as-id.json` and `chunk-text-hashes.json` against the SDK.
  * Usage: `php tests/vectors.php`. Exits with 1 and lists the failed cases when any case fails.
  */
 
 namespace Ctxflow\Otel\Tests;
 
 use Ctxflow\Otel\Config;
+use Ctxflow\Otel\Artifact;
+use Ctxflow\Otel\Bytes;
 use Ctxflow\Otel\Conversation;
 use Ctxflow\Otel\DataOperation;
 use Ctxflow\Otel\DataRead;
 use Ctxflow\Otel\DataWrite;
 use Ctxflow\Otel\Hash;
 use Ctxflow\Otel\IdentityProcessor;
+use Ctxflow\Otel\Pipeline;
+use Ctxflow\Otel\Step;
 use InvalidArgumentException;
 use OpenTelemetry\API\Baggage\Baggage;
 use OpenTelemetry\API\Baggage\Entry;
@@ -168,6 +172,141 @@ foreach (obj($identity['conversation']) as $case) {
         $expected['error'] = camel(str($expected['error']));
     }
     $check('conversation: ' . str($case['name']), $expected, $actual);
+}
+foreach (obj($identity['pipeline']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $args = obj($case['args']);
+    $builder = Baggage::getEmpty()->toBuilder();
+    foreach (obj($case['baggage']) as $key => $value) {
+        $builder->set((string) $key, str($value));
+    }
+    $outer = $builder->build()->storeInContext(Context::getCurrent())->activate();
+    try {
+        $scope = Pipeline::start(
+            str($args['pipeline_id']),
+            isset($args['name']) ? str($args['name']) : null,
+            isset($args['parent']) ? str($args['parent']) : null,
+        );
+        $entries = [];
+        foreach (Baggage::getCurrent()->getAll() as $key => $entry) {
+            if ($entry instanceof Entry && is_string($key)) {
+                $entries[$key] = $entry->getValue();
+            }
+        }
+        $scope->detach();
+        ksort($entries);
+        $actual = ['baggage' => $entries];
+    } catch (InvalidArgumentException $e) {
+        $actual = ['error' => explode(' ', $e->getMessage())[0]];
+    } finally {
+        $outer->detach();
+    }
+    $expected = obj($case['expected']);
+    if (isset($expected['error'])) {
+        $expected['error'] = camel(str($expected['error']));
+    }
+    $check('pipeline: ' . str($case['name']), $expected, $actual);
+}
+
+/** A value of a vector as the SDK takes it: bytes and artifacts are wrapped in the file. */
+function decode(mixed $raw): mixed
+{
+    if (is_array($raw) && array_keys($raw) === ['bytes_hex']) {
+        return new Bytes((string) hex2bin(str($raw['bytes_hex'])));
+    }
+    if (is_array($raw) && array_keys($raw) === ['artifact']) {
+        $artifact = obj($raw['artifact']);
+
+        return new Artifact(str($artifact['kind']), $artifact['id'], $artifact['hash'] ?? null);
+    }
+
+    return $raw;
+}
+
+/** The name of the invalid argument: the message of the SDK starts with it. */
+function argumentOf(InvalidArgumentException $e): string
+{
+    return rtrim(explode(' ', $e->getMessage())[0], ':');
+}
+
+/**
+ * A list of values of a vector, decoded; null stays null.
+ *
+ * @return list<mixed>|null
+ */
+function decodeList(mixed $raw): ?array
+{
+    return $raw === null ? null : array_map(decode(...), array_values(obj($raw)));
+}
+
+$plainValue = vectors('plain-value');
+foreach (obj($plainValue['cases']) as $case) {
+    $case = obj($case);
+    if (($case['beyond_int64'] ?? false) === true) {
+        continue; // a reader of PHP gets text, not an int
+    }
+    ++$run;
+    try {
+        [$id, $basis] = Step::plainValueId(decode($case['value']));
+        $actual = ['id' => $id, 'basis' => $basis];
+    } catch (InvalidArgumentException $e) {
+        $actual = ['error' => argumentOf($e)];
+    }
+    $check('plain_value_id: ' . str($case['name']), $case['expected'], $actual);
+}
+foreach (obj($plainValue['artifact']) as $case) {
+    $case = obj($case);
+    if (($case['beyond_int64'] ?? false) === true) {
+        continue;
+    }
+    ++$run;
+    $args = obj($case['args']);
+    try {
+        $artifact = new Artifact(str($args['kind']), $args['id'], $args['hash'] ?? null);
+        $actual = ['kind' => $artifact->kind, 'id' => $artifact->id, 'hash' => $artifact->hash];
+    } catch (InvalidArgumentException $e) {
+        $actual = ['error' => argumentOf($e)];
+    }
+    $check('artifact: ' . str($case['name']), $case['expected'], $actual);
+}
+foreach (obj(vectors('step')['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $args = obj($case['args']);
+    $inputs = isset($args['inputs']) && is_array($args['inputs']) ? decodeList($args['inputs']) : ($args['inputs'] ?? []);
+    $outputs = [];
+    foreach (obj($args['outputs'] ?? []) as $output) {
+        $output = obj($output);
+        $outputs[] = ['value' => decode($output['value']), 'derivedFrom' => decodeList($output['derived_from'] ?? null)];
+    }
+    $name = 'step: ' . str($case['name']);
+    try {
+        $actual = ['attributes' => Step::attributes(str($args['name']), $inputs, $outputs, $args['attempt'] ?? null, $args['max_items'] ?? Step::MAX_ITEMS)];
+        ksort($actual['attributes']);
+    } catch (InvalidArgumentException $e) {
+        $actual = ['error' => argumentOf($e)];
+    }
+    $check($name, $case['expected'], $actual);
+    if (!isset($actual['attributes']) || isset($args['max_items'])) {
+        continue; // the helper always uses the default limit
+    }
+    // The helper starts a `step <name>` span with the same attributes.
+    $exporter = new InMemoryExporter();
+    $provider = new TracerProvider([new SimpleSpanProcessor($exporter)]);
+    $scope = Context::getCurrent()->with(ContextKeys::tracerProvider(), $provider)->activate();
+    $attempt = $args['attempt'] ?? null;
+    $running = Step::start(str($args['name']), is_array($inputs) ? $inputs : [], is_int($attempt) ? $attempt : null);
+    foreach ($outputs as $output) {
+        $running->output($output['value'], $output['derivedFrom']);
+    }
+    $running->end();
+    $scope->detach();
+    $written = $exporter->getSpans()[0] ?? null;
+    $attributes = $written instanceof SpanDataInterface ? $written->getAttributes()->toArray() : ['no span' => true];
+    ksort($attributes);
+    $check("$name (on the span)", obj($case['expected'])['attributes'], $attributes);
+    $check("$name (span name)", 'step ' . str($args['name']), $written instanceof SpanDataInterface ? $written->getName() : '');
 }
 foreach (obj(vectors('data-read')['cases']) as $case) {
     $case = obj($case);

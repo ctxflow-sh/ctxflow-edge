@@ -60,7 +60,14 @@ final class Conversation
         return $context->activate();
     }
 
-    private static function text(string $name, string $value): string
+    /**
+     * `$value` if it is non-empty, trimmed and at most 256 characters, else an exception that starts with `$name`.
+     *
+     * @internal Used by `Pipeline` and `Step`; not part of the public API.
+     *
+     * @return non-empty-string
+     */
+    public static function text(string $name, string $value): string
     {
         if ($value === '' || $value !== Text::trim($value)) {
             throw new InvalidArgumentException("$name must be non-empty, without leading or trailing whitespace");

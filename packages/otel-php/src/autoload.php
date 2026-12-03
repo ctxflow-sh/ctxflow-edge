@@ -134,6 +134,53 @@ function agentTurn(callable $block, string $agent): mixed
     }
 }
 
+/**
+ * Run `$block` with the pipeline in the baggage: every span started inside carries it. Returns what
+ * `$block` returns and restores the context on exit (see `Pipeline::start()`).
+ *
+ * @template T
+ * @param callable(): T $block
+ * @return T
+ */
+function pipeline(callable $block, string $pipelineId, ?string $name = null, ?string $parent = null): mixed
+{
+    $scope = Pipeline::start($pipelineId, $name, $parent);
+    try {
+        return $block();
+    } finally {
+        $scope->detach();
+    }
+}
+
+/**
+ * Run `$block(Step $s)` as the step `$name`: a span `step <name>` with the inputs, current while the block
+ * runs. The outputs declared with `$s->output()` go on it when the block ends. An exception marks the span as
+ * an error (the message is the description), is recorded and rethrown (see `Step::start()`).
+ *
+ * @template T
+ * @param callable(Step): T $block
+ * @param iterable<mixed> $inputs
+ * @return T
+ */
+function step(callable $block, string $name, iterable $inputs = [], ?int $attempt = null): mixed
+{
+    $step = Step::start($name, $inputs, $attempt);
+    try {
+        return $block($step);
+    } catch (\Throwable $e) {
+        $step->end($e);
+        throw $e;
+    } finally {
+        $step->end();
+    }
+}
+
+/** An artifact of a step: its kind, id and optional hash (see `Artifact`). */
+function artifact(string $kind, string|int $id, ?string $hash = null): Artifact
+{
+    return new Artifact($kind, $id, $hash);
+}
+
 /** Unicode NFC, white space runs as one space, trimmed (see `Hash::normalizeText()`). */
 function normalizeText(string $text): string
 {
