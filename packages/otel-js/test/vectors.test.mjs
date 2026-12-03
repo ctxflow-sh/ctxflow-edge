@@ -4,7 +4,15 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { context, diag, DiagLogLevel, propagation, ROOT_CONTEXT, trace } from "@opentelemetry/api";
+import {
+  context,
+  diag,
+  DiagLogLevel,
+  propagation,
+  ROOT_CONTEXT,
+  SpanStatusCode,
+  trace,
+} from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
   InMemorySpanExporter,
@@ -200,6 +208,38 @@ for (const vector of readVectors("data-write").cases) {
     assert.deepEqual({ ...span.attributes }, vector.expected);
   });
 }
+
+test("dataWriteSpan: an async block ends the span after its await", async () => {
+  writeExporter.reset();
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const done = dataWriteSpan("client.orders", ["1"], ["2"], async () => {
+    await gate;
+    return "written";
+  });
+  assert.equal(writeExporter.getFinishedSpans().length, 0, "the span ended before the await");
+  release();
+  assert.equal(await done, "written");
+  const [span] = writeExporter.getFinishedSpans();
+  assert.equal(span.name, "data.write");
+  assert.equal(span.status.code, SpanStatusCode.UNSET);
+});
+
+test("dataWriteSpan: a rejected async block marks the span as an error and rejects", async () => {
+  writeExporter.reset();
+  await assert.rejects(
+    dataWriteSpan("client.orders", ["1"], ["2"], async () => {
+      await Promise.resolve();
+      throw new Error("write failed");
+    }),
+    /write failed/,
+  );
+  const [span] = writeExporter.getFinishedSpans();
+  assert.equal(span.status.code, SpanStatusCode.ERROR);
+  assert.equal(span.status.message, "write failed");
+});
 
 for (const vector of readVectors("data-operation").cases) {
   test(`data_operation: ${vector.name}`, async () => {

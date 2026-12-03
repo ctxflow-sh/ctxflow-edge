@@ -1,5 +1,5 @@
 /** Record writes (C7): which records an app or an ETL wrote, with their new versions, never their content (docs/sdk-spec.md, section 4.6). */
-import { SpanStatusCode, trace, type AnyValue, type Span } from "@opentelemetry/api";
+import { trace, type AnyValue, type Span } from "@opentelemetry/api";
 import {
   DATA_RECORD_IDS,
   DATA_RECORD_VERSIONS,
@@ -7,6 +7,7 @@ import {
   DATA_WRITE_SPAN,
 } from "@ctxflow/semconv";
 import { asIds, type IdLike } from "./data-read.js";
+import { runInSpan } from "./span-block.js";
 import { VERSION } from "./version.js";
 
 /**
@@ -27,7 +28,8 @@ export function dataWrite(
 
 /**
  * Run `block` inside a `data.write` span with `dataWrite(...)` as attributes. Call it after the
- * write, with the new versions. An error in the block marks the span and is rethrown.
+ * write, with the new versions. An error in the block marks the span and is rethrown. If `block`
+ * returns a promise, the span ends when it settles.
  */
 export function dataWriteSpan<T>(
   source: string,
@@ -39,19 +41,6 @@ export function dataWriteSpan<T>(
   return tracer.startActiveSpan(
     DATA_WRITE_SPAN,
     { attributes: dataWrite(source, ids, versions) },
-    (span) => {
-      try {
-        return block(span);
-      } catch (error) {
-        span.recordException(error instanceof Error ? error : String(error));
-        span.setStatus({
-          code: SpanStatusCode.ERROR,
-          message: error instanceof Error ? error.message : String(error),
-        });
-        throw error;
-      } finally {
-        span.end();
-      }
-    },
+    (span) => runInSpan(span, block),
   );
 }
