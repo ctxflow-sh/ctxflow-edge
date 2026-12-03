@@ -3,10 +3,11 @@
 // Usage: `node run.mjs <scenario.json>`. The harness sets the environment (the scenario `env` and
 // `OTEL_EXPORTER_OTLP_ENDPOINT`); this script only reads the scenario. See `docs/sdk-spec.md`,
 // section 7. Needs `npm ci` and `npm run build --workspaces` (the SDK is imported from its dist).
+import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { trace } from "@opentelemetry/api";
-import { conversation, init } from "@ctxflow/otel";
+import { artifact, conversation, init, pipeline, step as startStep } from "@ctxflow/otel";
 
 const OI_KIND = "openinference.span.kind";
 // Spans start at least 2 ms apart, so the order of their start times survives a 1 ms clock.
@@ -35,6 +36,41 @@ function llmAttributes(step) {
   return attributes;
 }
 
+/** A value of a scenario as the SDK takes it: bytes and artifacts are wrapped in the file. */
+function decode(raw) {
+  if (typeof raw === "object" && "bytes_hex" in raw) {
+    return new Uint8Array(Buffer.from(raw.bytes_hex, "hex"));
+  }
+  if (typeof raw === "object" && "artifact" in raw) {
+    const { kind, id, hash } = raw.artifact;
+    return artifact(kind, id, { hash });
+  }
+  return raw;
+}
+
+/** The error a `pipeline_step` throws inside the step, for the driver to swallow. */
+class ScenarioError extends Error {}
+
+/** The children, then the outputs, then the error of a `pipeline_step`. */
+async function playPipelineStep(tracer, running, spec) {
+  if (spec.async) await sleep(CLOCK_STEP_MS);
+  await runSteps(tracer, spec.steps ?? []);
+  for (const output of spec.outputs ?? []) {
+    running.output(decode(output.value), { derivedFrom: output.derived_from?.map(decode) });
+  }
+  if (spec.error !== undefined) throw new ScenarioError(spec.error);
+}
+
+async function runPipelineStep(tracer, spec) {
+  const options = { inputs: (spec.inputs ?? []).map(decode), attempt: spec.attempt };
+  await sleep(CLOCK_STEP_MS);
+  try {
+    await startStep(spec.name, options, (running) => playPipelineStep(tracer, running, spec));
+  } catch (error) {
+    if (!(error instanceof ScenarioError)) throw error; // the step ended with the error; the scenario goes on
+  }
+}
+
 async function runSteps(tracer, steps) {
   for (const step of steps) await runStep(tracer, step);
 }
@@ -48,6 +84,16 @@ async function runStep(tracer, step) {
       title: step.title,
     };
     await conversation(step.id, options, () => runSteps(tracer, step.steps));
+    return;
+  }
+  if (step.op === "pipeline") {
+    await pipeline(step.id, { name: step.name, parent: step.parent }, () =>
+      runSteps(tracer, step.steps),
+    );
+    return;
+  }
+  if (step.op === "pipeline_step") {
+    await runPipelineStep(tracer, step);
     return;
   }
   let attributes;

@@ -5,13 +5,16 @@ Usage: `python run.py <scenario.json>`. The harness sets the environment (the sc
 section 7.
 """
 
+import asyncio
 import json
 import sys
 import time
 from pathlib import Path
 from typing import Any, cast
 
-from ctxflow_otel import conversation, init
+from ctxflow_otel import artifact, conversation, init, pipeline
+from ctxflow_otel import step as start_step
+from ctxflow_otel.pipeline import Step as RunningStep
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import Tracer
@@ -55,6 +58,50 @@ def _llm_attributes(step: Step) -> dict[str, AttributeValue]:
     return attrs
 
 
+def _value(raw: Any) -> Any:
+    """A value of a scenario as the SDK takes it: bytes and artifacts are wrapped in the file."""
+    if isinstance(raw, dict) and "bytes_hex" in raw:
+        return bytes.fromhex(raw["bytes_hex"])
+    if isinstance(raw, dict) and "artifact" in raw:
+        return artifact(**raw["artifact"])
+    return raw
+
+
+class _ScenarioError(Exception):
+    """The error a `pipeline_step` throws inside the step, for the driver to swallow."""
+
+
+def _play_pipeline_step(tracer: Tracer, running: RunningStep, spec: Step) -> None:
+    """The children, then the outputs, then the error of a `pipeline_step`."""
+    _run_steps(tracer, spec.get("steps", []))
+    for output in spec.get("outputs", []):
+        derived = output.get("derived_from")
+        running.output(
+            _value(output["value"]), None if derived is None else [_value(v) for v in derived]
+        )
+    if "error" in spec:
+        raise _ScenarioError(spec["error"])
+
+
+async def _play_async_step(tracer: Tracer, spec: Step, inputs: list[Any]) -> None:
+    async with start_step(spec["name"], inputs, attempt=spec.get("attempt")) as running:
+        await asyncio.sleep(_CLOCK_STEP_S)
+        _play_pipeline_step(tracer, running, spec)
+
+
+def _run_pipeline_step(tracer: Tracer, spec: Step) -> None:
+    inputs = [_value(v) for v in spec.get("inputs", [])]
+    time.sleep(_CLOCK_STEP_S)
+    try:
+        if spec.get("async"):
+            asyncio.run(_play_async_step(tracer, spec, inputs))
+        else:
+            with start_step(spec["name"], inputs, attempt=spec.get("attempt")) as running:
+                _play_pipeline_step(tracer, running, spec)
+    except _ScenarioError:
+        pass  # the step ended with the error; the scenario goes on
+
+
 def _run_step(tracer: Tracer, step: Step) -> None:
     op = step["op"]
     if op == "conversation":
@@ -66,6 +113,13 @@ def _run_step(tracer: Tracer, step: Step) -> None:
             step.get("title"),
         ):
             _run_steps(tracer, step["steps"])
+        return
+    if op == "pipeline":
+        with pipeline(step["id"], step.get("name"), step.get("parent")):
+            _run_steps(tracer, step["steps"])
+        return
+    if op == "pipeline_step":
+        _run_pipeline_step(tracer, step)
         return
     attributes: dict[str, AttributeValue]
     if op == "span":

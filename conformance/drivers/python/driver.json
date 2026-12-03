@@ -1,5 +1,6 @@
 {
   "command": ["{python}", "run.py"],
   "distro": "ctxflow-otel",
+  "scope": "ctxflow_otel",
   "profile": "full"
 }

@@ -11,9 +11,12 @@ declare(strict_types=1);
  * a local stub of the OpenAI API (`openai-stub.php`) for its `openai_chat`, `llphant_chat` and `prism_text` steps (`prism.php` plays the latter).
  */
 
+use Ctxflow\Otel\Artifact;
+use Ctxflow\Otel\Bytes;
 use Ctxflow\Otel\Ctxflow;
 use Ctxflow\Otel\Instrumentation\LLPhant\LlphantInstrumentation;
 use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
+use Ctxflow\Otel\Step;
 use LLPhant\Chat\FunctionInfo\FunctionInfo;
 use LLPhant\Chat\FunctionInfo\Parameter;
 use LLPhant\Chat\OpenAIChat;
@@ -23,6 +26,8 @@ use OpenTelemetry\API\Trace\TracerInterface;
 
 use function Ctxflow\Otel\agentTurn;
 use function Ctxflow\Otel\conversation;
+use function Ctxflow\Otel\pipeline;
+use function Ctxflow\Otel\step;
 
 require __DIR__ . '/../../../packages/otel-php/vendor/autoload.php';
 
@@ -245,6 +250,59 @@ function llphantCall(array $step, ?string $baseUri): void
     }
 }
 
+/** A value of a scenario as the SDK takes it: bytes and artifacts are wrapped in the file. */
+function stepValue(mixed $raw): mixed
+{
+    if (!is_array($raw)) {
+        return $raw;
+    }
+    if (isset($raw['bytes_hex'])) {
+        return new Bytes((string) hex2bin(text($raw['bytes_hex'])));
+    }
+    if (isset($raw['artifact'])) {
+        $artifact = arr($raw['artifact']);
+
+        return new Artifact(text($artifact['kind']), $artifact['id'], optionalText($artifact, 'hash'));
+    }
+
+    return $raw;
+}
+
+/** The error a `pipeline_step` throws inside the step, for the driver to swallow. */
+final class ScenarioError extends RuntimeException {}
+
+/**
+ * Play a `pipeline_step` with the real `step()` of the SDK: the children, then the outputs, then the error. PHP has no
+ * async form of a step, so `async` is played as a normal step.
+ *
+ * @param array<mixed> $spec
+ */
+function pipelineStep(TracerInterface $tracer, array $spec, ?string $openAiUri): void
+{
+    usleep(CLOCK_STEP_US);
+    $inputs = array_map(stepValue(...), arr($spec['inputs'] ?? []));
+    $attempt = $spec['attempt'] ?? null;
+    try {
+        step(
+            static function (Step $running) use ($tracer, $spec, $openAiUri): void {
+                runSteps($tracer, arr($spec['steps'] ?? []), $openAiUri);
+                foreach (arr($spec['outputs'] ?? []) as $output) {
+                    $output = arr($output);
+                    $running->output(stepValue($output['value']), isset($output['derived_from']) ? array_map(stepValue(...), arr($output['derived_from'])) : null);
+                }
+                if (isset($spec['error'])) {
+                    throw new ScenarioError(text($spec['error']));
+                }
+            },
+            text($spec['name']),
+            $inputs,
+            is_int($attempt) ? $attempt : null,
+        );
+    } catch (ScenarioError) {
+        // the step ended with the error; the scenario goes on
+    }
+}
+
 /** @param array<mixed> $steps */
 function runSteps(TracerInterface $tracer, array $steps, ?string $openAiUri = null): void
 {
@@ -266,6 +324,21 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
             $step['turn'] ?? null,
             optionalText($step, 'title'),
         );
+
+        return;
+    }
+    if ($op === 'pipeline') {
+        pipeline(
+            static fn() => runSteps($tracer, arr($step['steps']), $openAiUri),
+            text($step['id']),
+            optionalText($step, 'name'),
+            optionalText($step, 'parent'),
+        );
+
+        return;
+    }
+    if ($op === 'pipeline_step') {
+        pipelineStep($tracer, $step, $openAiUri);
 
         return;
     }

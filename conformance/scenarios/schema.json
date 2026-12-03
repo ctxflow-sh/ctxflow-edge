@@ -63,6 +63,8 @@
           { "$ref": "#/$defs/retrieval" },
           { "$ref": "#/$defs/llm" },
           { "$ref": "#/$defs/agent_turn" },
+          { "$ref": "#/$defs/pipeline" },
+          { "$ref": "#/$defs/pipeline_step" },
           { "$ref": "#/$defs/openai_chat" },
           { "$ref": "#/$defs/llphant_chat" },
           { "$ref": "#/$defs/prism_text" },
@@ -141,6 +143,80 @@
             }
           }
         }
+      }
+    },
+    "stepValue": {
+      "description": "A value a step takes or makes: a string, an integer, bytes as `{\"bytes_hex\": ...}` or an artifact as `{\"artifact\": {kind, id, hash?}}` (see plain-value.json).",
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+        {
+          "type": "object",
+          "required": ["bytes_hex"],
+          "additionalProperties": false,
+          "properties": { "bytes_hex": { "type": "string", "pattern": "^([0-9a-f]{2})+$" } }
+        },
+        {
+          "type": "object",
+          "required": ["artifact"],
+          "additionalProperties": false,
+          "properties": {
+            "artifact": {
+              "type": "object",
+              "required": ["kind", "id"],
+              "additionalProperties": false,
+              "properties": {
+                "kind": { "type": "string" },
+                "id": { "type": ["string", "integer"] },
+                "hash": { "type": "string" }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "pipeline": {
+      "description": "`pipeline(id, name, parent)` around the child steps (sdk-spec 4.8). A field that is absent is not passed. It makes no span: it puts the pipeline in the baggage.",
+      "type": "object",
+      "required": ["op", "id", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "pipeline" },
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "parent": { "type": "string" },
+        "steps": { "$ref": "#/$defs/steps" }
+      }
+    },
+    "pipeline_step": {
+      "description": "`step(name, inputs, attempt)` of the SDK: the child steps run inside it, then it declares the `outputs` (each with the inputs it derives from, absent: all of them), then, with `error`, the driver throws an exception with that message inside the step and swallows it after the step ended (the step must end with status ERROR and the outputs written). With `async` the driver plays the step in the async form of its language (Python `async with`, JavaScript an async block that awaits); PHP has no async form and plays it as a normal one.",
+      "type": "object",
+      "required": ["op", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "pipeline_step" },
+        "name": { "type": "string", "minLength": 1 },
+        "inputs": { "type": "array", "items": { "$ref": "#/$defs/stepValue" } },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["value"],
+            "additionalProperties": false,
+            "properties": {
+              "value": { "$ref": "#/$defs/stepValue" },
+              "derived_from": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "$ref": "#/$defs/stepValue" }
+              }
+            }
+          }
+        },
+        "attempt": { "type": "integer", "minimum": 1 },
+        "async": { "type": "boolean", "default": false },
+        "error": { "type": "string", "minLength": 1 },
+        "steps": { "$ref": "#/$defs/steps" }
       }
     },
     "agent_turn": {
