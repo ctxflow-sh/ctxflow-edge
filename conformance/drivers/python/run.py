@@ -85,8 +85,14 @@ def _value(raw: object) -> PlainValue | Artifact:
     return artifact(_text(made["kind"]), id_, None if hash_ is None else _text(hash_))
 
 
-class _ScenarioError(Exception):
+class ScenarioError(Exception):
     """The error a `pipeline_step` throws inside the step, for the driver to swallow."""
+
+
+def _fail_with(spec: Step) -> None:
+    """Raise the `error` of a step, if it has one."""
+    if "error" in spec:
+        raise ScenarioError(spec["error"])
 
 
 async def _play_pipeline_step(tracer: Tracer, running: RunningStep, spec: Step) -> None:
@@ -98,7 +104,7 @@ async def _play_pipeline_step(tracer: Tracer, running: RunningStep, spec: Step) 
             _value(output["value"]), None if derived is None else [_value(v) for v in derived]
         )
     if "error" in spec:
-        raise _ScenarioError(spec["error"])
+        raise ScenarioError(spec["error"])
 
 
 async def _run_pipeline_step(tracer: Tracer, spec: Step) -> None:
@@ -112,7 +118,7 @@ async def _run_pipeline_step(tracer: Tracer, spec: Step) -> None:
         else:
             with start_step(spec["name"], inputs, attempt=spec.get("attempt")) as running:
                 await _play_pipeline_step(tracer, running, spec)
-    except _ScenarioError:
+    except ScenarioError:
         pass  # the step ended with the error; the scenario goes on
 
 
@@ -137,8 +143,17 @@ async def _run_step(tracer: Tracer, step: Step) -> None:
         return
     if op == "agent_turn":
         await asyncio.sleep(_CLOCK_STEP_S)
-        async with agent_turn(_text(step["agent"])):
-            await _run_steps(tracer, step["steps"])
+        try:
+            if step.get("async"):
+                async with agent_turn(_text(step["agent"])):
+                    await _run_steps(tracer, step["steps"])
+                    _fail_with(step)
+            else:
+                with agent_turn(_text(step["agent"])):
+                    await _run_steps(tracer, step["steps"])
+                    _fail_with(step)
+        except ScenarioError:
+            pass  # the turn ended with the error; the scenario goes on
         return
     attributes: dict[str, AttributeValue]
     if op == "span":

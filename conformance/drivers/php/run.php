@@ -344,7 +344,16 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     }
     if ($op === 'agent_turn') {
         usleep(CLOCK_STEP_US);
-        agentTurn(static fn() => runSteps($tracer, arr($step['steps']), $openAiUri), text($step['agent']));
+        try {
+            agentTurn(static function () use ($tracer, $step, $openAiUri): void {
+                runSteps($tracer, arr($step['steps']), $openAiUri);
+                if (isset($step['error'])) {
+                    throw new ScenarioError(text($step['error']));
+                }
+            }, text($step['agent']));
+        } catch (ScenarioError) {
+            // the turn ended with the error; the scenario goes on
+        }
 
         return;
     }

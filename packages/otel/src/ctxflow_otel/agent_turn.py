@@ -19,11 +19,20 @@ from ctxflow_otel.pipeline import _AsyncScope
 __all__ = ["agent_turn"]
 
 
+def _error_type(exc: BaseException) -> str:
+    """The class of `exc` as `module.Name` (bare name for built-ins and classes of a script)."""
+    cls = type(exc)
+    if cls.__module__ in ("builtins", "__main__"):
+        return cls.__qualname__
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
 class agent_turn(_AsyncScope):
     """Context manager (`with` or `async with`): the span `invoke_agent <agent>` is current inside.
 
-    An exception in the block is recorded (exception event, ERROR status) and propagates unchanged.
-    Use it once.
+    An exception in the block is recorded (exception event, ERROR status, `error.type`) and
+    propagates unchanged. `error.type` is the class of the exception: its module and name
+    (`pkg.mod.Error`), or the bare name for a built-in class. Use it once.
     """
 
     def __init__(self, agent: str) -> None:
@@ -63,6 +72,7 @@ class agent_turn(_AsyncScope):
         if span is None:
             raise RuntimeError("the agent turn has not started")
         if exc is not None:
+            span.set_attribute("error.type", _error_type(exc))
             span.record_exception(exc)
             span.set_status(Status(StatusCode.ERROR, str(exc)))
         if isinstance(self._token, Token):
