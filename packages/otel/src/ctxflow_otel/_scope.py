@@ -1,0 +1,67 @@
+"""Shared parts of the span scopes (`step`, `agent_turn`) and the pipeline scope."""
+
+from contextvars import Token
+from importlib.metadata import version
+from types import TracebackType
+from typing import Protocol, Self, TypeVar
+
+from opentelemetry import context, trace
+from opentelemetry.context import Context
+from opentelemetry.trace import Span, SpanKind
+from opentelemetry.util.types import Attributes
+
+
+class _Scope(Protocol):
+    """A context manager that never blocks."""
+
+    def __enter__(self) -> Self:
+        """Open the scope."""
+        ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        """Close the scope."""
+        ...
+
+
+_S = TypeVar("_S", bound=_Scope)
+
+
+class AsyncScope:
+    """The `async with` form of a scope whose `__enter__` and `__exit__` do not block."""
+
+    async def __aenter__(self: _S) -> _S:
+        """Open the scope."""
+        return self.__enter__()
+
+    async def __aexit__(
+        self: _S,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace_back: TracebackType | None,
+    ) -> None:
+        """Close the scope."""
+        self.__exit__(kind, error, trace_back)
+
+
+def start_current_span(name: str, attributes: Attributes) -> tuple[Span, Token[Context]]:
+    """Start an internal span (errors are marked by the caller) and make it the current one."""
+    tracer = trace.get_tracer("ctxflow_otel", version("ctxflow-otel"))
+    span = tracer.start_span(
+        name,
+        kind=SpanKind.INTERNAL,
+        attributes=attributes,
+        record_exception=False,
+        set_status_on_exception=False,
+    )
+    return span, context.attach(trace.set_span_in_context(span))
+
+
+def end_current_span(span: Span, token: Token[Context]) -> None:
+    """Restore the context that was current before `start_current_span` and end the span."""
+    context.detach(token)
+    span.end()

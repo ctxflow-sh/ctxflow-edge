@@ -12,9 +12,7 @@ import re
 from collections.abc import Sequence
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
-from importlib.metadata import version
-from types import TracebackType
-from typing import Final, Protocol, Self, TypeVar
+from typing import Final, Self
 
 from ctxflow_semconv import (
     PIPELINE_ID,
@@ -36,11 +34,12 @@ from ctxflow_semconv import (
     STEP_TRUNCATED,
     ArtifactBasis,
 )
-from opentelemetry import baggage, context, trace
+from opentelemetry import baggage, context
 from opentelemetry.context import Context
-from opentelemetry.trace import Span, SpanKind, Status, StatusCode
+from opentelemetry.trace import Span, Status, StatusCode
 from opentelemetry.util.types import AttributeValue
 
+from ctxflow_otel._scope import AsyncScope, end_current_span, start_current_span
 from ctxflow_otel.identity import MAX_VALUE_LENGTH
 from ctxflow_otel.ingest.common import content_hash, source_hash
 
@@ -84,44 +83,7 @@ def _check(name: str, value: object) -> str:
     return value
 
 
-class _Scope(Protocol):
-    """A context manager that never blocks."""
-
-    def __enter__(self) -> Self:
-        """Open the scope."""
-        ...
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        """Close the scope."""
-        ...
-
-
-_S = TypeVar("_S", bound=_Scope)
-
-
-class _AsyncScope:
-    """The `async with` form of a scope whose `__enter__` and `__exit__` do not block."""
-
-    async def __aenter__(self: _S) -> _S:
-        """Open the scope."""
-        return self.__enter__()
-
-    async def __aexit__(
-        self: _S,
-        kind: type[BaseException] | None,
-        error: BaseException | None,
-        trace_back: TracebackType | None,
-    ) -> None:
-        """Close the scope."""
-        self.__exit__(kind, error, trace_back)
-
-
-class pipeline(_AsyncScope):
+class pipeline(AsyncScope):
     """Context manager: set `ctxflow.pipeline.id` (and name and parent) in the baggage.
 
     `IdentityProcessor` copies them to every span started inside, and the baggage propagator
@@ -299,8 +261,7 @@ class _Ledger:
                 self.inputs.append(ref)
             elif self.inputs[seen].hash != ref.hash:
                 raise ValueError("inputs has the same artifact twice with another hash")
-        self.outputs: list[_Output] = []
-        self._outputs: dict[tuple[str, str], _Output] = {}
+        self.outputs: dict[tuple[str, str], _Output] = {}
 
     def _derived(self, derived_from: object) -> list[int] | None:
         if derived_from is None:
@@ -321,10 +282,9 @@ class _Ledger:
         """Declare an output. A repeated output merges its derivation into the first one."""
         ref = _ref(value, "value")
         derived = self._derived(derived_from)
-        seen = self._outputs.get(ref.key)
+        seen = self.outputs.get(ref.key)
         if seen is None:
-            self._outputs[ref.key] = _Output(ref, derived)
-            self.outputs.append(self._outputs[ref.key])
+            self.outputs[ref.key] = _Output(ref, derived)
             return
         if seen.ref.hash != ref.hash:
             raise ValueError("value is the same artifact as an output with another hash")
@@ -387,7 +347,7 @@ def _attributes(
         attrs[STEP_ATTEMPT] = attempt
     kept_inputs = ledger.inputs[:max_items]
     attrs.update(_lists("input", kept_inputs))
-    outputs, cut = _outputs_attributes(ledger.outputs, len(kept_inputs), max_items)
+    outputs, cut = _outputs_attributes(list(ledger.outputs.values()), len(kept_inputs), max_items)
     attrs.update(outputs)
     if cut or len(ledger.inputs) > max_items:
         attrs[STEP_TRUNCATED] = True
@@ -446,7 +406,7 @@ _OUTPUT_KEYS: Final = frozenset(
 )
 
 
-class Step(_AsyncScope):
+class Step(AsyncScope):
     """A running step: a context manager (`with` or `async with`) that is the span `step <name>`.
 
     Inputs go on the span when it starts. Outputs (`output()`) and what they derive from go on it
@@ -464,7 +424,7 @@ class Step(_AsyncScope):
         self._attempt = _check_attempt(attempt)
         self._ledger = _Ledger(inputs)
         self._span: Span | None = None
-        self._token: object = None
+        self._token: Token[Context] | None = None
         self._entered = False
         self._closed = False
 
@@ -490,15 +450,10 @@ class Step(_AsyncScope):
         if self._entered:
             raise RuntimeError("a step is used once")
         self._entered = True
-        tracer = trace.get_tracer("ctxflow_otel", version("ctxflow-otel"))
-        self._span = tracer.start_span(
+        self._span, self._token = start_current_span(
             STEP_SPAN_FMT.format(name=self._name),
-            kind=SpanKind.INTERNAL,
-            attributes=_attributes(self._name, self._attempt, self._ledger, MAX_STEP_ITEMS),
-            record_exception=False,
-            set_status_on_exception=False,
+            _attributes(self._name, self._attempt, self._ledger, MAX_STEP_ITEMS),
         )
-        self._token = context.attach(trace.set_span_in_context(self._span))
         return self
 
     def __exit__(self, kind: object, exc: BaseException | None, trace_back: object) -> None:
@@ -516,9 +471,8 @@ class Step(_AsyncScope):
         if exc is not None:
             span.set_status(Status(StatusCode.ERROR, str(exc)))
             span.record_exception(exc)
-        if isinstance(self._token, Token):
-            context.detach(self._token)
-        span.end()
+        if self._token is not None:
+            end_current_span(span, self._token)
 
 
 def step(

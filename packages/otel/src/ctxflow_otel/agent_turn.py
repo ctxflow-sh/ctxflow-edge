@@ -6,15 +6,14 @@ framework makes one for you.
 """
 
 from contextvars import Token
-from importlib.metadata import version
 from types import TracebackType
 from typing import Self
 
 from ctxflow_semconv import GEN_AI_OPERATION, OPERATION_INVOKE_AGENT
-from opentelemetry import context, trace
-from opentelemetry.trace import Span, SpanKind, Status, StatusCode
+from opentelemetry.context import Context
+from opentelemetry.trace import Span, Status, StatusCode
 
-from ctxflow_otel.pipeline import _AsyncScope
+from ctxflow_otel._scope import AsyncScope, end_current_span, start_current_span
 
 __all__ = ["agent_turn"]
 
@@ -27,7 +26,7 @@ def _error_type(exc: BaseException) -> str:
     return f"{cls.__module__}.{cls.__qualname__}"
 
 
-class agent_turn(_AsyncScope):
+class agent_turn(AsyncScope):
     """Context manager (`with` or `async with`): the span `invoke_agent <agent>` is current inside.
 
     An exception in the block is recorded (exception event, ERROR status, `error.type`) and
@@ -41,24 +40,16 @@ class agent_turn(_AsyncScope):
             raise ValueError("agent must be a non-empty string")
         self._agent = agent
         self._span: Span | None = None
-        self._token: object = None
+        self._token: Token[Context] | None = None
 
     def __enter__(self) -> Self:
         """Start the span and make it the current one."""
         if self._span is not None:
             raise RuntimeError("an agent turn is used once")
-        tracer = trace.get_tracer("ctxflow_otel", version("ctxflow-otel"))
-        self._span = tracer.start_span(
+        self._span, self._token = start_current_span(
             f"invoke_agent {self._agent}",
-            kind=SpanKind.INTERNAL,
-            attributes={
-                GEN_AI_OPERATION: OPERATION_INVOKE_AGENT,
-                "gen_ai.agent.name": self._agent,
-            },
-            record_exception=False,
-            set_status_on_exception=False,
+            {GEN_AI_OPERATION: OPERATION_INVOKE_AGENT, "gen_ai.agent.name": self._agent},
         )
-        self._token = context.attach(trace.set_span_in_context(self._span))
         return self
 
     def __exit__(
@@ -75,6 +66,5 @@ class agent_turn(_AsyncScope):
             span.set_attribute("error.type", _error_type(exc))
             span.record_exception(exc)
             span.set_status(Status(StatusCode.ERROR, str(exc)))
-        if isinstance(self._token, Token):
-            context.detach(self._token)
-        span.end()
+        if self._token is not None:
+            end_current_span(span, self._token)
