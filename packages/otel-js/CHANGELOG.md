@@ -11,6 +11,7 @@ Requires `@ctxflow/semconv` 0.3.0.
 ### Added
 
 - `pipeline(id, [options], fn)` and `pipelineContext(id, options, base)`: the pipeline id, name and parent in the baggage for a block. `step(name, [options], fn)`: a span `step <name>` with artifacts in and out; `fn` may be async, and the span ends when its promise settles. `artifact(kind, id, { hash })`, `stepAttributes()` and `plainValueId()`, with the same output as the Python SDK (`step_attributes`, `plain_value_id`).
+- `agentTurn(agent, fn)`: runs `fn` (sync or async) as one `invoke_agent <agent>` span, the same span as the PHP `agentTurn()`. `chunkId(sourceId, sourceVersion, chunkerVersion, ordinal)`: the deterministic chunk id (C2), same output as the Python `chunk_id` (vector `chunk-id.json`).
 
 ### Changed
 

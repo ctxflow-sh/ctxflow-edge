@@ -11,6 +11,7 @@ Requires `ctxflow-semconv>=0.3.0,<0.4`.
 ### Added
 
 - `pipeline(id, name=None, parent=None)`: puts the pipeline id, name and parent in the baggage for a block (`with` and `async with`). `step(name, inputs, attempt=)`: a span `step <name>` with artifacts in and out (`with` and `async with`), with `s.output(value, derived_from)`. `artifact(kind, id, hash)`, and the pure helpers `step_attributes()` and `plain_value_id()` (text of more than 256 characters is identified by its `content_hash`, bytes by their `source_hash`). Up to 2000 entries per list (`MAX_STEP_ITEMS`); more are left out and `ctxflow.step.truncated` is set.
+- `agent_turn(agent)`: runs a block (`with` and `async with`) as one `invoke_agent <agent>` span, the same span as the PHP `agentTurn()`. `chunk_id` is exported from `ctxflow_otel`. `ctxflow_otel.ingest.delete_span(source, chunk_ids)`: an `ingest.delete` span with the C1 identity of the document and `ctxflow.chunks.ids`.
 
 ### Changed
 

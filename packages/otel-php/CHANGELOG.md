@@ -11,6 +11,7 @@ Requires `ctxflow/semconv` ^0.3.0.
 ### Added
 
 - `pipeline($block, $pipelineId, $name, $parent)` and `Pipeline::start()`: the pipeline id, name and parent in the baggage for a block. `step($block, $name, $inputs, $attempt)` and `Step::start()`: a span `step <name>` with artifacts in and out, with `$s->output($value, $derivedFrom)` and `$s->end($error)` (idempotent). `artifact()`, `Bytes` (a PHP string does not say whether it is text or bytes; a string that is not valid UTF-8 is an error), `Step::attributes()` and `Step::plainValueId()`, with the same output as the Python SDK.
+- `chunkId()` and `Hash::chunkId()`: the deterministic chunk id (C2), same output as the Python `chunk_id` (vector `chunk-id.json`).
 
 ### Changed
 
