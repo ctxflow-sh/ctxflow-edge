@@ -73,7 +73,11 @@ jobs:
                   repos = json.load(f).get("repositories", [])
               return {k: v for r in repos for k, v in r.get("options", {}).get("versions", {}).items()}
           otel_js = package_json("packages/otel-js/package.json")
+          with open("VERSION") as f:
+              release_version = f.read().strip()
           found = {
+              # The only hand-edited copy; tools/version_gen.py writes the others (make gen-check in CI).
+              "VERSION": release_version,
               "packages/semconv": project_version("packages/semconv/pyproject.toml"),
               "collector (dist.version)": dist[1] if dist else "missing",
               "SEMCONV_VERSION (generated/ts)": ts[1] if ts else "missing",

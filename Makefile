@@ -1,4 +1,4 @@
-.PHONY: test-php test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check check collector collector-validate collector-run quality quality-ci quality-update
+.PHONY: test-php test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check lock check collector collector-validate collector-run quality quality-ci quality-update
 
 install: install-js install-php
 	uv sync --all-packages
@@ -27,11 +27,19 @@ fmt:
 	uv run ruff format .
 
 gen:
+	uv run python tools/version_gen.py
 	uv run python tools/semconv_gen.py
 	uv run python tools/vectors_gen.py
 	uv run python conformance/harness.py gen
 
+lock:
+	uv lock
+	npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+	cd packages/otel-php && composer update --no-install --no-scripts --no-interaction 'ctxflow/*'
+	cd packages/otel-prism && composer update --no-install --no-scripts --no-interaction 'ctxflow/*'
+
 gen-check:
+	uv run python tools/version_gen.py --check
 	uv run python tools/semconv_gen.py --check
 	uv run python tools/vectors_gen.py --check
 	uv run python conformance/harness.py gen --check

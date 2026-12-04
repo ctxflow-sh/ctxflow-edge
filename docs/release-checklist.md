@@ -111,20 +111,7 @@ Releases are tagged on **`main`**. Work lands on `integration/f1` through pull r
 ## 2. Pre-flight (on the release pull request, then on `main`)
 
 - [ ] The release branch (`chore/release-0.2.0`) is merged into `integration/f1`, and the pull request `integration/f1` > `main` is open with **CI green** (jobs `gates` 3.12 and 3.13, `collector`, `quality`, `collector-image`).
-- [ ] Versions agree (`verify` checks the same thing after you tag):
-
-  ```sh
-  grep -n '^version' packages/semconv/pyproject.toml packages/otel/pyproject.toml   # 0.2.0, 0.2.0
-  grep -n '^  version' collector/builder-config.yaml                                # 0.2.0
-  grep -n 'ctxflow-semconv>=' packages/otel/pyproject.toml                          # >=0.2,<0.3
-  grep -n '"version"' packages/semconv-js/package.json packages/otel-js/package.json      # 0.2.0, 0.2.0 (@ctxflow/otel must equal the tag)
-  grep -n '"@ctxflow/semconv"' packages/otel-js/package.json                         # "0.2.0" (exact pin)
-  grep -n 'SEMCONV_VERSION =' packages/semconv/generated/ts/semconv.ts              # 0.2.0
-  grep -n 'SEMCONV_VERSION =' packages/semconv/generated/php/Semconv.php             # 0.2.0
-  grep -n '"ctxflow/' packages/otel-php/composer.json packages/otel-prism/composer.json   # path versions "0.2.0" (Packagist takes the version from the tag)
-  grep -n '^ARG VERSION' collector/Dockerfile                                       # 0.2.0 (default only; the workflow passes the tag)
-  ```
-
+- [ ] **Versions agree.** `VERSION` holds `0.2.0` and `make gen-check` passes: `tools/version_gen.py` checks every copy of the version (manifests, ranges, collector, examples, goldens), and `verify` checks them again against the tag. To change the version, edit `VERSION` only, then run `make gen lock` and commit.
 - [ ] **CHANGELOG dates.** Every CHANGELOG of the release carries `## [0.2.0] - YYYY-MM-DD` (from 0.2.1 on, also the JS packages, `packages/semconv-js` and `packages/otel-js`, and the PHP package). Put the release date in the last commit before the tag (on the release pull request branch, or as a commit on `main`):
 
   ```sh
