@@ -4,6 +4,10 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Fixed
+
+- One parse, one `ingest.parse`: the Unstructured extra no longer opens a second `ingest.parse` when `partition*` runs inside an `ingest.parse` span that the app (or another extra) already opened. It joins that span, leaves its attributes as they are, and still writes the C1 keys into the returned elements. `ctxflow_otel.ingest.common.open_parse_span()` returns the open span.
+
 ## [0.3.0] - 2026-12-04
 
 Requires `ctxflow-semconv>=0.3.0,<0.4`.
