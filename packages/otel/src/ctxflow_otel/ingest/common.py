@@ -26,6 +26,7 @@ from ctxflow_semconv import (
     EMBED_MODEL,
     ID_MODE,
     INGEST_DELETE_SPAN,
+    INGEST_PARSE_SPAN,
     NAMESPACE_NAME,
     PARSE_CHARS,
     SOURCE_HASH,
@@ -55,6 +56,7 @@ __all__ = [
     "is_random_id",
     "ingest_span",
     "ingest_tracer",
+    "open_parse_span",
     "relative_source",
     "chunk_text_hashes",
     "set_chunks",
@@ -259,6 +261,15 @@ def ingest_tracer() -> Tracer:
     return trace.get_tracer("ctxflow_otel.ingest", version("ctxflow-otel"))
 
 
+# One parse is one span: an extra that finds one open joins it instead of opening its own.
+_open_parse: ContextVar[Span | None] = ContextVar("ctxflow_open_parse_span", default=None)
+
+
+def open_parse_span() -> Span | None:
+    """The `ingest.parse` span open around this code (opened by `ingest_span`), if any."""
+    return _open_parse.get()
+
+
 @contextmanager
 def ingest_span(
     name: str,
@@ -297,7 +308,12 @@ def ingest_span(
         start_time=start_time,
         context=trace.set_span_in_context(parent) if parent is not None else None,
     ) as span:
-        yield span
+        token = _open_parse.set(span) if name == INGEST_PARSE_SPAN else None
+        try:
+            yield span
+        finally:
+            if token is not None:
+                _open_parse.reset(token)
 
 
 def chunk_text_hashes(texts: Iterable[str | None]) -> list[str]:
