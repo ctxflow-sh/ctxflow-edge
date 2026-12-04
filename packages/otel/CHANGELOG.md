@@ -11,6 +11,7 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 ### Changed
 
 - `conversation(title=...)` trims the title (it is free text) instead of raising when it has surrounding white space. An empty title (after trimming) or one longer than 256 characters still raises `ValueError`. The ids and the other keys stay strict.
+- The installed version of `ctxflow-otel` is read once, not on every span. `agent_turn`, `step` and the other scopes no longer read package metadata on the caller's thread or event loop.
 
 ### Fixed
 
