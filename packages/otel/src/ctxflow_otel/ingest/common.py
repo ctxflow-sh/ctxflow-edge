@@ -14,7 +14,6 @@ from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from importlib.metadata import version
 from pathlib import Path
 from typing import Final
 
@@ -38,6 +37,7 @@ from opentelemetry import trace
 from opentelemetry.trace import Span, Tracer
 from opentelemetry.util.types import AttributeValue
 
+from ctxflow_otel._version import dist_version
 from ctxflow_otel.identity import _clean_title
 from ctxflow_otel.text import text_hash
 
@@ -256,7 +256,7 @@ def chunk_metadata(
 
 def ingest_tracer() -> Tracer:
     """Tracer of the ingestion extras (resolved on use, so it follows the global provider)."""
-    return trace.get_tracer("ctxflow_otel.ingest", version("ctxflow-otel"))
+    return trace.get_tracer("ctxflow_otel.ingest", dist_version("ctxflow-otel"))
 
 
 @contextmanager

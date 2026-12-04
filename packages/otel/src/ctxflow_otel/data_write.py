@@ -9,13 +9,13 @@ Ids go out as the app declares them. If a key is personal data, pass a surrogate
 
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from importlib.metadata import version
 
 from ctxflow_semconv import DATA_RECORD_IDS, DATA_RECORD_VERSIONS, DATA_SOURCE, DATA_WRITE_SPAN
 from opentelemetry import trace
 from opentelemetry.trace import Span
 from opentelemetry.util.types import AttributeValue
 
+from ctxflow_otel._version import dist_version
 from ctxflow_otel.data_read import _ids
 
 __all__ = ["data_write", "data_write_span"]
@@ -50,7 +50,7 @@ def data_write_span(
     Call it after the write, with the new versions. An exception inside the block marks the span
     as an error and propagates.
     """
-    tracer = trace.get_tracer("ctxflow_otel", version("ctxflow-otel"))
+    tracer = trace.get_tracer("ctxflow_otel", dist_version("ctxflow-otel"))
     with tracer.start_as_current_span(
         DATA_WRITE_SPAN, attributes=data_write(source, ids, versions)
     ) as span:

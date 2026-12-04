@@ -1,7 +1,6 @@
 """Shared parts of the span scopes (`step`, `agent_turn`) and the pipeline scope."""
 
 from contextvars import Token
-from importlib.metadata import version
 from types import TracebackType
 from typing import Protocol, Self, TypeVar
 
@@ -9,6 +8,8 @@ from opentelemetry import context, trace
 from opentelemetry.context import Context
 from opentelemetry.trace import Span, SpanKind
 from opentelemetry.util.types import Attributes
+
+from ctxflow_otel._version import dist_version
 
 
 class _Scope(Protocol):
@@ -50,7 +51,7 @@ class AsyncScope:
 
 def start_current_span(name: str, attributes: Attributes) -> tuple[Span, Token[Context]]:
     """Start an internal span (errors are marked by the caller) and make it the current one."""
-    tracer = trace.get_tracer("ctxflow_otel", version("ctxflow-otel"))
+    tracer = trace.get_tracer("ctxflow_otel", dist_version("ctxflow-otel"))
     span = tracer.start_span(
         name,
         kind=SpanKind.INTERNAL,

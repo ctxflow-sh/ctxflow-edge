@@ -4,6 +4,10 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- The installed version of `ctxflow-otel` is read once, not on every span. `agent_turn`, `step` and the other scopes no longer read package metadata on the caller's thread or event loop.
+
 ## [0.3.0] - 2026-12-04
 
 Requires `ctxflow-semconv>=0.3.0,<0.4`.
