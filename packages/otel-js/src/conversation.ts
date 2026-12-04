@@ -16,7 +16,7 @@ export interface ConversationOptions {
   title?: string;
 }
 
-function checked(name: string, value: string): string {
+export function checked(name: string, value: string): string {
   if (
     typeof value !== "string" ||
     value === "" ||

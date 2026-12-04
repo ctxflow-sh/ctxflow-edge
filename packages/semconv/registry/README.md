@@ -1,19 +1,19 @@
 # ctxflow semantic conventions registry
 
-Single source of truth for the contracts C1-C7 and the dialect maps. `tools/semconv_gen.py` reads every `*.yaml` here and `dialects/*.yaml` and
+Single source of truth for the contracts C1-C8 and the dialect maps. `tools/semconv_gen.py` reads every `*.yaml` here and `dialects/*.yaml` and
 writes the Python constants, the JSON Schema and the TS constants. Run `make gen` after a change.
 
 Every file has the same optional sections:
 
 | Section | Entry | Generates |
 |---|---|---|
-| `attributes` | `name`, `key`, `type`, `brief`, optional `enum`, `external`, `gated` | constant + JSON Schema property |
+| `attributes` | `name`, `key`, `type`, `brief`, optional `enum`, `external`, `gated`, `baggage` | constant + JSON Schema property |
 | `templates` | same as `attributes`; `key` has an `{i}` placeholder | constant + JSON Schema pattern |
 | `values` | `name`, `value`, `brief` | constant (attribute values, header names, seeds) |
 | `spans` | `name`, `value`, `brief` | constant (span names; `{name}` placeholder allowed) |
 | `enums` | `name`, `brief`, `members` (`name`, `value`, `brief`) | `StrEnum` / TS `as const` object |
 
-- `type`: `string`, `int`, `double`, `bool`, `string[]`, `double[]`.
+- `type`: `string`, `int`, `double`, `bool`, `string[]`, `double[]`, `bool[]`, `int[]`. An `enum` goes on a `string` or a `string[]` (every item is a member).
 - `external`: the convention that owns the key (`openinference`, `otel-genai`, `n8n`). Keys without
   it use the `ctxflow.` prefix (ADR-012).
 - `name` is the constant name in Python and TS. Keep the existing names.
@@ -22,6 +22,8 @@ Every file has the same optional sections:
   never clashes with the rule below. The generator emits `GATED_KEYS` and `is_gated_key(key)` (Python),
   `isGatedKey(key)` (TS and PHP), `gatedKeys` in `schema/content-keys.json` and `x-ctxflow-gated` in the JSON
   Schema. It only declares the mark; applying it is up to the consumer.
+- `baggage`: `true` marks a `string` or `int` key that travels in the W3C baggage and that every SDK copies from the baggage to each span at start (`session.id`, `gen_ai.conversation.id`, `user.id`, `ctxflow.turn` and the `ctxflow.pipeline.*` keys). The generator emits `BAGGAGE_KEYS` (a flat list in registry order) in Python, TS and PHP, so a new baggage key needs no code in the SDKs, except for the validation of an `int` key. It is not allowed on templates, on other types or on a `gated` key.
+- A ctxflow pipeline (C8, `ctxflow.pipeline.*` and `ctxflow.step.*`) is not a workflow of another tool: n8n workflows (`workflow.execute`) and the GenAI `invoke_workflow` operation are other concepts, and they do not use these keys.
 - No attribute here carries content (P1). Content attributes of other conventions live in
   `dialects/`.
 

@@ -4,6 +4,20 @@ All notable changes to `ctxflow/otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.3.0] - YYYY-MM-DD
+
+Requires `ctxflow/semconv` ^0.3.0.
+
+### Added
+
+- `pipeline($block, $pipelineId, $name, $parent)` and `Pipeline::start()`: the pipeline id, name and parent in the baggage for a block. `step($block, $name, $inputs, $attempt)` and `Step::start()`: a span `step <name>` with artifacts in and out, with `$s->output($value, $derivedFrom)` and `$s->end($error)` (idempotent). `artifact()`, `Bytes` (a PHP string does not say whether it is text or bytes; a string that is not valid UTF-8 is an error), `Step::attributes()` and `Step::plainValueId()`, with the same output as the Python SDK.
+- `chunkId()` and `Hash::chunkId()`: the deterministic chunk id (C2), same output as the Python `chunk_id` (vector `chunk-id.json`).
+
+### Changed
+
+- `IdentityProcessor` copies every key of `Semconv::BAGGAGE_KEYS` (the identity keys and the pipeline keys).
+- Mixed fleets: a service on an SDK older than 0.3 does not copy the `ctxflow.pipeline.*` baggage keys, so its spans lose the pipeline (no error). A receiver on an older semconv drops the `ctxflow.pipeline.*` and `ctxflow.step.*` keys: update the receiver before the SDKs.
+
 ## [0.2.5] - 2026-12-02
 
 ### Added

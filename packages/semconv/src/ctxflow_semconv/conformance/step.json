@@ -1,0 +1,1470 @@
+{
+  "notes": [
+    "`args`: the arguments of `step_attributes(name, inputs, outputs, attempt, max_items)`; an absent key is not passed. `inputs` is a list of values (see `plain-value.json`); `outputs` is a list of `{value, derived_from?}`, where `derived_from` is a list of values that are inputs of the step (absent: every input). `expected` is `{attributes}` or `{error}`: the name of the argument that is invalid (`name`, `attempt`, `inputs`, `value` for an output, `derived_from`, `max_items`).",
+    "Lists are parallel: position i of `*_ids`, `*_kinds`, `*_hashes` and `*_basis` is the same artifact. `*_ids` and `*_basis` are written when the list is not empty; `*_kinds` and `*_hashes` only when one entry has a value (an empty string is none). `ctxflow.step.output_derived_counts` and `output_derived_from` (indexes of the inputs, from 0, concatenated in the order of the outputs) are written only when an output names its inputs; a count of 0 is every input.",
+    "Inside a step an artifact is its `(kind, id)`; a plain value has the empty kind. A repeated input keeps its first position (another hash is an error). A repeated output joins its derivation to the first one. An input is dropped only if some output has an explicit derivation and no output, explicit or by default, covers it; the receiver computes it. With `ctxflow.step.truncated` true it MUST NOT infer dropped inputs.",
+    "A list over `max_items` (default 2000, at most 10000) is cut: the entries after the limit are left out and `ctxflow.step.truncated` is true. An output whose whole derivation does not fit, or that derives from an input that was left out, is left out with every output after it: a derivation is never written in part.",
+    "A JSON reader MUST decode integers beyond 2^53 without loss."
+  ],
+  "cases": [
+    {
+      "name": "a step with no inputs and no outputs",
+      "args": {
+        "name": "noop"
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.name": "noop"
+        }
+      }
+    },
+    {
+      "name": "split one to many: the default derivation writes nothing",
+      "args": {
+        "name": "split",
+        "inputs": [
+          {
+            "artifact": {
+              "kind": "document",
+              "id": "d1",
+              "hash": "v1"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "value": {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c1"
+              }
+            }
+          },
+          {
+            "value": {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c2"
+              }
+            }
+          },
+          {
+            "value": {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c3"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "declared"
+          ],
+          "ctxflow.step.input_hashes": [
+            "v1"
+          ],
+          "ctxflow.step.input_ids": [
+            "d1"
+          ],
+          "ctxflow.step.input_kinds": [
+            "document"
+          ],
+          "ctxflow.step.name": "split",
+          "ctxflow.step.output_basis": [
+            "declared",
+            "declared",
+            "declared"
+          ],
+          "ctxflow.step.output_ids": [
+            "c1",
+            "c2",
+            "c3"
+          ],
+          "ctxflow.step.output_kinds": [
+            "chunk",
+            "chunk",
+            "chunk"
+          ]
+        }
+      }
+    },
+    {
+      "name": "merge many to one",
+      "args": {
+        "name": "merge",
+        "inputs": [
+          {
+            "artifact": {
+              "kind": "chunk",
+              "id": "c1"
+            }
+          },
+          {
+            "artifact": {
+              "kind": "chunk",
+              "id": "c2"
+            }
+          },
+          {
+            "artifact": {
+              "kind": "chunk",
+              "id": "c3"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "value": {
+              "artifact": {
+                "kind": "document",
+                "id": "d1",
+                "hash": "v2"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "declared",
+            "declared",
+            "declared"
+          ],
+          "ctxflow.step.input_ids": [
+            "c1",
+            "c2",
+            "c3"
+          ],
+          "ctxflow.step.input_kinds": [
+            "chunk",
+            "chunk",
+            "chunk"
+          ],
+          "ctxflow.step.name": "merge",
+          "ctxflow.step.output_basis": [
+            "declared"
+          ],
+          "ctxflow.step.output_hashes": [
+            "v2"
+          ],
+          "ctxflow.step.output_ids": [
+            "d1"
+          ],
+          "ctxflow.step.output_kinds": [
+            "document"
+          ]
+        }
+      }
+    },
+    {
+      "name": "embed in pairs: each output derives from its own input",
+      "args": {
+        "name": "embed",
+        "inputs": [
+          {
+            "artifact": {
+              "kind": "chunk",
+              "id": "c1"
+            }
+          },
+          {
+            "artifact": {
+              "kind": "chunk",
+              "id": "c2"
+            }
+          },
+          {
+            "artifact": {
+              "kind": "chunk",
+              "id": "c3"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "value": {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c1"
+              }
+            },
+            "derived_from": [
+              {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c1"
+                }
+              }
+            ]
+          },
+          {
+            "value": {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c2"
+              }
+            },
+            "derived_from": [
+              {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c2"
+                }
+              }
+            ]
+          },
+          {
+            "value": {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c3"
+              }
+            },
+            "derived_from": [
+              {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c3"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "declared",
+            "declared",
+            "declared"
+          ],
+          "ctxflow.step.input_ids": [
+            "c1",
+            "c2",
+            "c3"
+          ],
+          "ctxflow.step.input_kinds": [
+            "chunk",
+            "chunk",
+            "chunk"
+          ],
+          "ctxflow.step.name": "embed",
+          "ctxflow.step.output_basis": [
+            "declared",
+            "declared",
+            "declared"
+          ],
+          "ctxflow.step.output_derived_counts": [
+            1,
+            1,
+            1
+          ],
+          "ctxflow.step.output_derived_from": [
+            0,
+            1,
+            2
+          ],
+          "ctxflow.step.output_ids": [
+            "c1",
+            "c2",
+            "c3"
+          ],
+          "ctxflow.step.output_kinds": [
+            "chunk",
+            "chunk",
+            "chunk"
+          ]
+        }
+      }
+    },
+    {
+      "name": "dedup: an input that no explicit derivation names has no output",
+      "args": {
+        "name": "dedup",
+        "inputs": [
+          {
+            "artifact": {
+              "kind": "chunk",
+              "id": "c1"
+            }
+          },
+          {
+            "artifact": {
+              "kind": "chunk",
+              "id": "c2"
+            }
+          },
+          {
+            "artifact": {
+              "kind": "chunk",
+              "id": "c3"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "value": {
+              "artifact": {
+                "kind": "chunk",
+                "id": "k1"
+              }
+            },
+            "derived_from": [
+              {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c1"
+                }
+              }
+            ]
+          },
+          {
+            "value": {
+              "artifact": {
+                "kind": "chunk",
+                "id": "k3"
+              }
+            },
+            "derived_from": [
+              {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c3"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "declared",
+            "declared",
+            "declared"
+          ],
+          "ctxflow.step.input_ids": [
+            "c1",
+            "c2",
+            "c3"
+          ],
+          "ctxflow.step.input_kinds": [
+            "chunk",
+            "chunk",
+            "chunk"
+          ],
+          "ctxflow.step.name": "dedup",
+          "ctxflow.step.output_basis": [
+            "declared",
+            "declared"
+          ],
+          "ctxflow.step.output_derived_counts": [
+            1,
+            1
+          ],
+          "ctxflow.step.output_derived_from": [
+            0,
+            2
+          ],
+          "ctxflow.step.output_ids": [
+            "k1",
+            "k3"
+          ],
+          "ctxflow.step.output_kinds": [
+            "chunk",
+            "chunk"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an output that is also an input",
+      "args": {
+        "name": "touch",
+        "inputs": [
+          "a",
+          "b"
+        ],
+        "outputs": [
+          {
+            "value": "a"
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value",
+            "value"
+          ],
+          "ctxflow.step.input_ids": [
+            "a",
+            "b"
+          ],
+          "ctxflow.step.name": "touch",
+          "ctxflow.step.output_basis": [
+            "value"
+          ],
+          "ctxflow.step.output_ids": [
+            "a"
+          ]
+        }
+      }
+    },
+    {
+      "name": "outputs of one input and of several",
+      "args": {
+        "name": "mixed",
+        "inputs": [
+          "a",
+          "b",
+          "c"
+        ],
+        "outputs": [
+          {
+            "value": "x",
+            "derived_from": [
+              "a",
+              "b"
+            ]
+          },
+          {
+            "value": "y"
+          },
+          {
+            "value": "z",
+            "derived_from": [
+              "c"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value",
+            "value",
+            "value"
+          ],
+          "ctxflow.step.input_ids": [
+            "a",
+            "b",
+            "c"
+          ],
+          "ctxflow.step.name": "mixed",
+          "ctxflow.step.output_basis": [
+            "value",
+            "value",
+            "value"
+          ],
+          "ctxflow.step.output_derived_counts": [
+            2,
+            0,
+            1
+          ],
+          "ctxflow.step.output_derived_from": [
+            0,
+            1,
+            2
+          ],
+          "ctxflow.step.output_ids": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an input repeated keeps its first position",
+      "args": {
+        "name": "dup",
+        "inputs": [
+          "a",
+          "b",
+          "a"
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value",
+            "value"
+          ],
+          "ctxflow.step.input_ids": [
+            "a",
+            "b"
+          ],
+          "ctxflow.step.name": "dup"
+        }
+      }
+    },
+    {
+      "name": "a text and an integer with the same digits are one input",
+      "args": {
+        "name": "dup",
+        "inputs": [
+          "5",
+          5,
+          "6"
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value",
+            "value"
+          ],
+          "ctxflow.step.input_ids": [
+            "5",
+            "6"
+          ],
+          "ctxflow.step.name": "dup"
+        }
+      }
+    },
+    {
+      "name": "an input repeated with another hash is an error",
+      "args": {
+        "name": "dup",
+        "inputs": [
+          {
+            "artifact": {
+              "kind": "doc",
+              "id": "d",
+              "hash": "h1"
+            }
+          },
+          {
+            "artifact": {
+              "kind": "doc",
+              "id": "d",
+              "hash": "h2"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "inputs"
+      }
+    },
+    {
+      "name": "an input repeated with and without a hash is an error",
+      "args": {
+        "name": "dup",
+        "inputs": [
+          {
+            "artifact": {
+              "kind": "doc",
+              "id": "d",
+              "hash": "h1"
+            }
+          },
+          {
+            "artifact": {
+              "kind": "doc",
+              "id": "d"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "inputs"
+      }
+    },
+    {
+      "name": "an output repeated joins its derivations, in order of first appearance",
+      "args": {
+        "name": "union",
+        "inputs": [
+          "a",
+          "b",
+          "c"
+        ],
+        "outputs": [
+          {
+            "value": "o",
+            "derived_from": [
+              "b"
+            ]
+          },
+          {
+            "value": "o",
+            "derived_from": [
+              "a",
+              "b"
+            ]
+          },
+          {
+            "value": "p",
+            "derived_from": [
+              "c"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value",
+            "value",
+            "value"
+          ],
+          "ctxflow.step.input_ids": [
+            "a",
+            "b",
+            "c"
+          ],
+          "ctxflow.step.name": "union",
+          "ctxflow.step.output_basis": [
+            "value",
+            "value"
+          ],
+          "ctxflow.step.output_derived_counts": [
+            2,
+            1
+          ],
+          "ctxflow.step.output_derived_from": [
+            1,
+            0,
+            2
+          ],
+          "ctxflow.step.output_ids": [
+            "o",
+            "p"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an output repeated with the default derivation derives from all",
+      "args": {
+        "name": "union",
+        "inputs": [
+          "a",
+          "b"
+        ],
+        "outputs": [
+          {
+            "value": "o",
+            "derived_from": [
+              "a"
+            ]
+          },
+          {
+            "value": "o"
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value",
+            "value"
+          ],
+          "ctxflow.step.input_ids": [
+            "a",
+            "b"
+          ],
+          "ctxflow.step.name": "union",
+          "ctxflow.step.output_basis": [
+            "value"
+          ],
+          "ctxflow.step.output_ids": [
+            "o"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an output repeated with another hash is an error",
+      "args": {
+        "name": "union",
+        "inputs": [
+          "a"
+        ],
+        "outputs": [
+          {
+            "value": {
+              "artifact": {
+                "kind": "doc",
+                "id": "d",
+                "hash": "h1"
+              }
+            }
+          },
+          {
+            "value": {
+              "artifact": {
+                "kind": "doc",
+                "id": "d",
+                "hash": "h2"
+              }
+            }
+          }
+        ]
+      },
+      "expected": {
+        "error": "value"
+      }
+    },
+    {
+      "name": "derived_from that is not an input is an error",
+      "args": {
+        "name": "bad",
+        "inputs": [
+          "a"
+        ],
+        "outputs": [
+          {
+            "value": "o",
+            "derived_from": [
+              "z"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "error": "derived_from"
+      }
+    },
+    {
+      "name": "derived_from with no inputs at all is an error",
+      "args": {
+        "name": "bad",
+        "outputs": [
+          {
+            "value": "o",
+            "derived_from": [
+              "a"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "error": "derived_from"
+      }
+    },
+    {
+      "name": "an empty derived_from is an error",
+      "args": {
+        "name": "bad",
+        "inputs": [
+          "a"
+        ],
+        "outputs": [
+          {
+            "value": "o",
+            "derived_from": []
+          }
+        ]
+      },
+      "expected": {
+        "error": "derived_from"
+      }
+    },
+    {
+      "name": "a derived_from entry that is no value is an error",
+      "args": {
+        "name": "bad",
+        "inputs": [
+          "a"
+        ],
+        "outputs": [
+          {
+            "value": "o",
+            "derived_from": [
+              true
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "error": "derived_from"
+      }
+    },
+    {
+      "name": "kinds and hashes are left out when every one is empty",
+      "args": {
+        "name": "plain",
+        "inputs": [
+          "a",
+          7
+        ],
+        "outputs": [
+          {
+            "value": "b"
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value",
+            "value"
+          ],
+          "ctxflow.step.input_ids": [
+            "a",
+            "7"
+          ],
+          "ctxflow.step.name": "plain",
+          "ctxflow.step.output_basis": [
+            "value"
+          ],
+          "ctxflow.step.output_ids": [
+            "b"
+          ]
+        }
+      }
+    },
+    {
+      "name": "kinds and hashes keep their position when some are empty",
+      "args": {
+        "name": "partial",
+        "inputs": [
+          "a",
+          {
+            "artifact": {
+              "kind": "chunk",
+              "id": "c1",
+              "hash": "h1"
+            }
+          },
+          {
+            "artifact": {
+              "kind": "chunk",
+              "id": "c2"
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "value": {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c3",
+                "hash": "h3"
+              }
+            }
+          },
+          {
+            "value": "b"
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value",
+            "declared",
+            "declared"
+          ],
+          "ctxflow.step.input_hashes": [
+            "",
+            "h1",
+            ""
+          ],
+          "ctxflow.step.input_ids": [
+            "a",
+            "c1",
+            "c2"
+          ],
+          "ctxflow.step.input_kinds": [
+            "",
+            "chunk",
+            "chunk"
+          ],
+          "ctxflow.step.name": "partial",
+          "ctxflow.step.output_basis": [
+            "declared",
+            "value"
+          ],
+          "ctxflow.step.output_hashes": [
+            "h3",
+            ""
+          ],
+          "ctxflow.step.output_ids": [
+            "c3",
+            "b"
+          ],
+          "ctxflow.step.output_kinds": [
+            "chunk",
+            ""
+          ]
+        }
+      }
+    },
+    {
+      "name": "long text and bytes are identified by their hash",
+      "args": {
+        "name": "ocr",
+        "inputs": [
+          {
+            "bytes_hex": "255044462d312e372061207363616e6e65642070616765"
+          }
+        ],
+        "outputs": [
+          {
+            "value": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value_hash"
+          ],
+          "ctxflow.step.input_ids": [
+            "a9d4d80d67a9b04f46678a4a969a863b8d4f3b3ea1aaa1d18bd11e4bde667588"
+          ],
+          "ctxflow.step.name": "ocr",
+          "ctxflow.step.output_basis": [
+            "value_hash"
+          ],
+          "ctxflow.step.output_ids": [
+            "e3df393973f5098c4b2c29cd51154cd107ea31a000214e1ec42dc9b2bfd1b3b3"
+          ]
+        }
+      }
+    },
+    {
+      "name": "attempt",
+      "args": {
+        "name": "ocr",
+        "attempt": 2
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.attempt": 2,
+          "ctxflow.step.name": "ocr"
+        }
+      }
+    },
+    {
+      "name": "attempt 1",
+      "args": {
+        "name": "ocr",
+        "attempt": 1
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.attempt": 1,
+          "ctxflow.step.name": "ocr"
+        }
+      }
+    },
+    {
+      "name": "attempt 0 is an error",
+      "args": {
+        "name": "ocr",
+        "attempt": 0
+      },
+      "expected": {
+        "error": "attempt"
+      }
+    },
+    {
+      "name": "a negative attempt is an error",
+      "args": {
+        "name": "ocr",
+        "attempt": -1
+      },
+      "expected": {
+        "error": "attempt"
+      }
+    },
+    {
+      "name": "a boolean attempt is an error",
+      "args": {
+        "name": "ocr",
+        "attempt": true
+      },
+      "expected": {
+        "error": "attempt"
+      }
+    },
+    {
+      "name": "a text attempt is an error",
+      "args": {
+        "name": "ocr",
+        "attempt": "1"
+      },
+      "expected": {
+        "error": "attempt"
+      }
+    },
+    {
+      "name": "a decimal attempt is an error",
+      "args": {
+        "name": "ocr",
+        "attempt": 1.5
+      },
+      "expected": {
+        "error": "attempt"
+      }
+    },
+    {
+      "name": "the largest attempt every SDK takes (2**53 - 1)",
+      "args": {
+        "name": "ocr",
+        "attempt": 9007199254740991
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.attempt": 9007199254740991,
+          "ctxflow.step.name": "ocr"
+        }
+      }
+    },
+    {
+      "name": "an attempt above int64 is an error",
+      "args": {
+        "name": "ocr",
+        "attempt": 9223372036854775808
+      },
+      "expected": {
+        "error": "attempt"
+      }
+    },
+    {
+      "name": "an empty name is an error",
+      "args": {
+        "name": ""
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "a name with surrounding space is an error",
+      "args": {
+        "name": " ocr"
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "a name of 257 characters is an error",
+      "args": {
+        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "a name of 256 astral characters",
+      "args": {
+        "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        }
+      }
+    },
+    {
+      "name": "inputs that are text and not a list are an error",
+      "args": {
+        "name": "bad",
+        "inputs": "abc"
+      },
+      "expected": {
+        "error": "inputs"
+      }
+    },
+    {
+      "name": "an input that is a boolean is an error",
+      "args": {
+        "name": "bad",
+        "inputs": [
+          true
+        ]
+      },
+      "expected": {
+        "error": "inputs"
+      }
+    },
+    {
+      "name": "an empty input is an error",
+      "args": {
+        "name": "bad",
+        "inputs": [
+          ""
+        ]
+      },
+      "expected": {
+        "error": "inputs"
+      }
+    },
+    {
+      "name": "an output that is null is an error",
+      "args": {
+        "name": "bad",
+        "outputs": [
+          {
+            "value": null
+          }
+        ]
+      },
+      "expected": {
+        "error": "value"
+      }
+    },
+    {
+      "name": "an empty output is an error",
+      "args": {
+        "name": "bad",
+        "outputs": [
+          {
+            "value": ""
+          }
+        ]
+      },
+      "expected": {
+        "error": "value"
+      }
+    },
+    {
+      "name": "max_items: inputs over the limit are left out and the step says so",
+      "args": {
+        "name": "cut",
+        "max_items": 3,
+        "inputs": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value",
+            "value",
+            "value"
+          ],
+          "ctxflow.step.input_ids": [
+            "a",
+            "b",
+            "c"
+          ],
+          "ctxflow.step.name": "cut",
+          "ctxflow.step.truncated": true
+        }
+      }
+    },
+    {
+      "name": "max_items: the limit exactly is not a cut",
+      "args": {
+        "name": "cut",
+        "max_items": 3,
+        "inputs": [
+          "a",
+          "b",
+          "c"
+        ],
+        "outputs": [
+          {
+            "value": "x"
+          },
+          {
+            "value": "y"
+          },
+          {
+            "value": "z"
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value",
+            "value",
+            "value"
+          ],
+          "ctxflow.step.input_ids": [
+            "a",
+            "b",
+            "c"
+          ],
+          "ctxflow.step.name": "cut",
+          "ctxflow.step.output_basis": [
+            "value",
+            "value",
+            "value"
+          ],
+          "ctxflow.step.output_ids": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      }
+    },
+    {
+      "name": "max_items: outputs over the limit are left out and the step says so",
+      "args": {
+        "name": "cut",
+        "max_items": 3,
+        "outputs": [
+          {
+            "value": "a"
+          },
+          {
+            "value": "b"
+          },
+          {
+            "value": "c"
+          },
+          {
+            "value": "d"
+          },
+          {
+            "value": "e"
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.name": "cut",
+          "ctxflow.step.output_basis": [
+            "value",
+            "value",
+            "value"
+          ],
+          "ctxflow.step.output_ids": [
+            "a",
+            "b",
+            "c"
+          ],
+          "ctxflow.step.truncated": true
+        }
+      }
+    },
+    {
+      "name": "max_items: an output whose derivation does not fit is left out whole, and so are the next",
+      "args": {
+        "name": "cut",
+        "max_items": 3,
+        "inputs": [
+          "a",
+          "b",
+          "c"
+        ],
+        "outputs": [
+          {
+            "value": "x",
+            "derived_from": [
+              "a",
+              "b"
+            ]
+          },
+          {
+            "value": "y",
+            "derived_from": [
+              "a",
+              "b"
+            ]
+          },
+          {
+            "value": "z",
+            "derived_from": [
+              "c"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value",
+            "value",
+            "value"
+          ],
+          "ctxflow.step.input_ids": [
+            "a",
+            "b",
+            "c"
+          ],
+          "ctxflow.step.name": "cut",
+          "ctxflow.step.output_basis": [
+            "value"
+          ],
+          "ctxflow.step.output_derived_counts": [
+            2
+          ],
+          "ctxflow.step.output_derived_from": [
+            0,
+            1
+          ],
+          "ctxflow.step.output_ids": [
+            "x"
+          ],
+          "ctxflow.step.truncated": true
+        }
+      }
+    },
+    {
+      "name": "max_items: derivation exactly at the limit",
+      "args": {
+        "name": "cut",
+        "max_items": 3,
+        "inputs": [
+          "a",
+          "b",
+          "c"
+        ],
+        "outputs": [
+          {
+            "value": "x",
+            "derived_from": [
+              "a",
+              "b"
+            ]
+          },
+          {
+            "value": "y",
+            "derived_from": [
+              "c"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value",
+            "value",
+            "value"
+          ],
+          "ctxflow.step.input_ids": [
+            "a",
+            "b",
+            "c"
+          ],
+          "ctxflow.step.name": "cut",
+          "ctxflow.step.output_basis": [
+            "value",
+            "value"
+          ],
+          "ctxflow.step.output_derived_counts": [
+            2,
+            1
+          ],
+          "ctxflow.step.output_derived_from": [
+            0,
+            1,
+            2
+          ],
+          "ctxflow.step.output_ids": [
+            "x",
+            "y"
+          ]
+        }
+      }
+    },
+    {
+      "name": "max_items: an output that derives from an input that was left out is left out",
+      "args": {
+        "name": "cut",
+        "max_items": 3,
+        "inputs": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ],
+        "outputs": [
+          {
+            "value": "x",
+            "derived_from": [
+              "a"
+            ]
+          },
+          {
+            "value": "y",
+            "derived_from": [
+              "d"
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value",
+            "value",
+            "value"
+          ],
+          "ctxflow.step.input_ids": [
+            "a",
+            "b",
+            "c"
+          ],
+          "ctxflow.step.name": "cut",
+          "ctxflow.step.output_basis": [
+            "value"
+          ],
+          "ctxflow.step.output_derived_counts": [
+            1
+          ],
+          "ctxflow.step.output_derived_from": [
+            0
+          ],
+          "ctxflow.step.output_ids": [
+            "x"
+          ],
+          "ctxflow.step.truncated": true
+        }
+      }
+    },
+    {
+      "name": "max_items 0 is an error",
+      "args": {
+        "name": "cut",
+        "max_items": 0
+      },
+      "expected": {
+        "error": "max_items"
+      }
+    },
+    {
+      "name": "max_items above 10000 is an error",
+      "args": {
+        "name": "cut",
+        "max_items": 10001
+      },
+      "expected": {
+        "error": "max_items"
+      }
+    },
+    {
+      "name": "max_items of 10000",
+      "args": {
+        "name": "cut",
+        "max_items": 10000,
+        "inputs": [
+          "a"
+        ]
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value"
+          ],
+          "ctxflow.step.input_ids": [
+            "a"
+          ],
+          "ctxflow.step.name": "cut"
+        }
+      }
+    }
+  ]
+}

@@ -5,13 +5,15 @@ Usage: `python run.py <scenario.json>`. The harness sets the environment (the sc
 section 7.
 """
 
+import asyncio
 import json
 import sys
-import time
 from pathlib import Path
 from typing import Any, cast
 
-from ctxflow_otel import conversation, init
+from ctxflow_otel import Artifact, PlainValue, agent_turn, artifact, conversation, init, pipeline
+from ctxflow_otel import step as start_step
+from ctxflow_otel.pipeline import Step as RunningStep
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import Tracer
@@ -24,9 +26,9 @@ _OI_KIND = "openinference.span.kind"
 _CLOCK_STEP_S = 0.002
 
 
-def _run_steps(tracer: Tracer, steps: list[Step]) -> None:
+async def _run_steps(tracer: Tracer, steps: list[Step]) -> None:
     for step in steps:
-        _run_step(tracer, step)
+        await _run_step(tracer, step)
 
 
 def _retrieval_attributes(step: Step) -> dict[str, AttributeValue]:
@@ -55,7 +57,72 @@ def _llm_attributes(step: Step) -> dict[str, AttributeValue]:
     return attrs
 
 
-def _run_step(tracer: Tracer, step: Step) -> None:
+def _fields(raw: object) -> dict[str, object]:
+    """The entries of a JSON object, or an error."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"expected a JSON object, got {raw!r}")
+    return {str(k): v for k, v in raw.items()}
+
+
+def _text(raw: object) -> str:
+    if not isinstance(raw, str):
+        raise ValueError(f"expected text, got {raw!r}")
+    return raw
+
+
+def _value(raw: object) -> PlainValue | Artifact:
+    """A value of a scenario as the SDK takes it: bytes and artifacts are wrapped in the file."""
+    if isinstance(raw, str) or (isinstance(raw, int) and not isinstance(raw, bool)):
+        return raw
+    fields = _fields(raw)
+    if "bytes_hex" in fields:
+        return bytes.fromhex(_text(fields["bytes_hex"]))
+    made = _fields(fields["artifact"])
+    id_ = made["id"]
+    if not isinstance(id_, (str, int)):
+        raise ValueError(f"artifact id must be text or an integer, got {id_!r}")
+    hash_ = made.get("hash")
+    return artifact(_text(made["kind"]), id_, None if hash_ is None else _text(hash_))
+
+
+class ScenarioError(Exception):
+    """The error a `pipeline_step` throws inside the step, for the driver to swallow."""
+
+
+def _fail_with(spec: Step) -> None:
+    """Raise the `error` of a step, if it has one."""
+    if "error" in spec:
+        raise ScenarioError(spec["error"])
+
+
+async def _play_pipeline_step(tracer: Tracer, running: RunningStep, spec: Step) -> None:
+    """The children, then the outputs, then the error of a `pipeline_step`."""
+    await _run_steps(tracer, spec.get("steps", []))
+    for output in spec.get("outputs", []):
+        derived = output.get("derived_from")
+        running.output(
+            _value(output["value"]), None if derived is None else [_value(v) for v in derived]
+        )
+    if "error" in spec:
+        raise ScenarioError(spec["error"])
+
+
+async def _run_pipeline_step(tracer: Tracer, spec: Step) -> None:
+    inputs = [_value(v) for v in spec.get("inputs", [])]
+    await asyncio.sleep(_CLOCK_STEP_S)
+    try:
+        if spec.get("async"):
+            async with start_step(spec["name"], inputs, attempt=spec.get("attempt")) as running:
+                await asyncio.sleep(_CLOCK_STEP_S)
+                await _play_pipeline_step(tracer, running, spec)
+        else:
+            with start_step(spec["name"], inputs, attempt=spec.get("attempt")) as running:
+                await _play_pipeline_step(tracer, running, spec)
+    except ScenarioError:
+        pass  # the step ended with the error; the scenario goes on
+
+
+async def _run_step(tracer: Tracer, step: Step) -> None:
     op = step["op"]
     if op == "conversation":
         with conversation(
@@ -65,7 +132,28 @@ def _run_step(tracer: Tracer, step: Step) -> None:
             step.get("turn"),
             step.get("title"),
         ):
-            _run_steps(tracer, step["steps"])
+            await _run_steps(tracer, step["steps"])
+        return
+    if op == "pipeline":
+        with pipeline(step["id"], step.get("name"), step.get("parent")):
+            await _run_steps(tracer, step["steps"])
+        return
+    if op == "pipeline_step":
+        await _run_pipeline_step(tracer, step)
+        return
+    if op == "agent_turn":
+        await asyncio.sleep(_CLOCK_STEP_S)
+        try:
+            if step.get("async"):
+                async with agent_turn(_text(step["agent"])):
+                    await _run_steps(tracer, step["steps"])
+                    _fail_with(step)
+            else:
+                with agent_turn(_text(step["agent"])):
+                    await _run_steps(tracer, step["steps"])
+                    _fail_with(step)
+        except ScenarioError:
+            pass  # the turn ended with the error; the scenario goes on
         return
     attributes: dict[str, AttributeValue]
     if op == "span":
@@ -77,9 +165,9 @@ def _run_step(tracer: Tracer, step: Step) -> None:
     else:
         raise ValueError(f"unknown step {op!r}")
     default_name = {"retrieval": "retrieve", "llm": "generate"}.get(op, "")
-    time.sleep(_CLOCK_STEP_S)
+    await asyncio.sleep(_CLOCK_STEP_S)
     with tracer.start_as_current_span(step.get("name", default_name), attributes=attributes):
-        _run_steps(tracer, step.get("steps", []))
+        await _run_steps(tracer, step.get("steps", []))
 
 
 def main(argv: list[str]) -> int:
@@ -87,7 +175,7 @@ def main(argv: list[str]) -> int:
     scenario = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
     provider = init()
     assert isinstance(provider, TracerProvider)
-    _run_steps(trace.get_tracer("ctxflow-conformance"), scenario["steps"])
+    asyncio.run(_run_steps(trace.get_tracer("ctxflow-conformance"), scenario["steps"]))
     provider.shutdown()
     return 0
 

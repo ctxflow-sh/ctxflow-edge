@@ -2,10 +2,11 @@
   "notes": [
     "`cases`: the baggage entries in the context a span starts in (all values are strings, as on the wire) -> the identity attributes of the span. `warnings` lists the baggage keys the SDK warns about (one warning per key and process: the vector has one span per case). A dropped value never drops the other keys.",
     "Length is in Unicode code points, not bytes or UTF-16 units.",
-    "`ctxflow.turn` is an integer attribute in [0, 2**63-1] (beyond 2**53 a JSON reader must keep the digits: JavaScript needs `BigInt`); the other three are strings.",
+    "`ctxflow.turn` is an integer attribute in [0, 2**63-1] (beyond 2**53 a JSON reader must keep the digits: JavaScript needs `BigInt`); the other keys (identity and pipeline) are strings.",
     "A JSON reader MUST decode integers beyond 2**53 without loss, both in `expected.attributes` (`ctxflow.turn`) and in `conversation[].args.turn` (JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`).",
     "A case with `int64_only: true` has a valid turn above 2**53-1. An SDK whose OpenTelemetry attribute API cannot hold an int64 (JavaScript) does not copy it: the attribute is absent and the SDK warns about the key, as for an invalid turn; it may also skip the case. The scenarios (tier 2) never use such a turn.",
-    "`conversation`: the arguments of the `conversation()` helper -> the baggage it sets (values as strings), or `error`: the argument that is invalid. `turn` may be an integer or a string of ASCII digits (a boolean is not an integer; the baggage keeps the text). Unlike the span side, the helper rejects bad values (it fails where the app writes them)."
+    "`conversation`: the arguments of the `conversation()` helper -> the baggage it sets (values as strings), or `error`: the argument that is invalid. `turn` may be an integer or a string of ASCII digits (a boolean is not an integer; the baggage keeps the text). Unlike the span side, the helper rejects bad values (it fails where the app writes them).",
+    "`pipeline`: the baggage of the context `pipeline()` is called in, its arguments (`pipeline_id`, `name`, `parent`; an absent key is not passed) -> the whole baggage inside the block, or `error`: the argument that is invalid. The parent is `parent` if given, else the pipeline id outside when it is another one, else none (a `ctxflow.pipeline.parent_id` left in the baggage is removed). The same id as the one outside reopens that pipeline and keeps its parent and name unless passed; the name is not inherited by another id. The pipeline keys are baggage, so they are copied to the spans like the identity keys (`cases`)."
   ],
   "cases": [
     {
@@ -320,6 +321,122 @@
           "ctxflow.turn"
         ]
       }
+    },
+    {
+      "name": "pipeline keys are copied",
+      "baggage": {
+        "ctxflow.pipeline.id": "run-1",
+        "ctxflow.pipeline.name": "crm-sync",
+        "ctxflow.pipeline.parent_id": "run-0"
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.pipeline.id": "run-1",
+          "ctxflow.pipeline.name": "crm-sync",
+          "ctxflow.pipeline.parent_id": "run-0"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "pipeline id only",
+      "baggage": {
+        "ctxflow.pipeline.id": "run-1"
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.pipeline.id": "run-1"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "pipeline and conversation keys live together",
+      "baggage": {
+        "gen_ai.conversation.id": "conv-1",
+        "user.id": "user-7",
+        "ctxflow.turn": "2",
+        "ctxflow.pipeline.id": "run-1",
+        "ctxflow.pipeline.name": "crm-sync"
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.pipeline.id": "run-1",
+          "ctxflow.pipeline.name": "crm-sync",
+          "ctxflow.turn": 2,
+          "gen_ai.conversation.id": "conv-1",
+          "user.id": "user-7"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "an empty pipeline name is kept",
+      "baggage": {
+        "ctxflow.pipeline.name": ""
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.pipeline.name": ""
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "a pipeline id of 256 characters is kept",
+      "baggage": {
+        "ctxflow.pipeline.id": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.pipeline.id": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "a pipeline id of 257 characters is dropped, with a warning",
+      "baggage": {
+        "ctxflow.pipeline.id": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+      },
+      "expected": {
+        "attributes": {},
+        "warnings": [
+          "ctxflow.pipeline.id"
+        ]
+      }
+    },
+    {
+      "name": "pipeline name: 256 astral characters are kept, 257 are dropped",
+      "baggage": {
+        "ctxflow.pipeline.name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "ctxflow.pipeline.parent_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.pipeline.name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        },
+        "warnings": [
+          "ctxflow.pipeline.parent_id"
+        ]
+      }
+    },
+    {
+      "name": "one long pipeline value does not drop the others",
+      "baggage": {
+        "ctxflow.pipeline.id": "run-1",
+        "ctxflow.pipeline.name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "gen_ai.conversation.id": "c"
+      },
+      "expected": {
+        "attributes": {
+          "ctxflow.pipeline.id": "run-1",
+          "gen_ai.conversation.id": "c"
+        },
+        "warnings": [
+          "ctxflow.pipeline.name"
+        ]
+      }
     }
   ],
   "conversation": [
@@ -567,6 +684,344 @@
       },
       "expected": {
         "error": "turn"
+      }
+    }
+  ],
+  "pipeline": [
+    {
+      "name": "no pipeline outside: id only, no parent",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "run-1"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.pipeline.id": "run-1"
+        }
+      }
+    },
+    {
+      "name": "a name",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "run-1",
+        "name": "crm-sync"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.pipeline.id": "run-1",
+          "ctxflow.pipeline.name": "crm-sync"
+        }
+      }
+    },
+    {
+      "name": "another pipeline outside: it is the parent, and its name is not inherited",
+      "baggage": {
+        "ctxflow.pipeline.id": "outer",
+        "ctxflow.pipeline.name": "outer-job"
+      },
+      "args": {
+        "pipeline_id": "run-2"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.pipeline.id": "run-2",
+          "ctxflow.pipeline.parent_id": "outer"
+        }
+      }
+    },
+    {
+      "name": "an explicit parent wins over the pipeline outside",
+      "baggage": {
+        "ctxflow.pipeline.id": "outer"
+      },
+      "args": {
+        "pipeline_id": "run-2",
+        "parent": "other"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.pipeline.id": "run-2",
+          "ctxflow.pipeline.parent_id": "other"
+        }
+      }
+    },
+    {
+      "name": "an explicit parent without a pipeline outside",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "run-2",
+        "parent": "run-1"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.pipeline.id": "run-2",
+          "ctxflow.pipeline.parent_id": "run-1"
+        }
+      }
+    },
+    {
+      "name": "the same id reopens the pipeline: parent and name are kept",
+      "baggage": {
+        "ctxflow.pipeline.id": "outer",
+        "ctxflow.pipeline.name": "outer-job",
+        "ctxflow.pipeline.parent_id": "grand"
+      },
+      "args": {
+        "pipeline_id": "outer"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.pipeline.id": "outer",
+          "ctxflow.pipeline.name": "outer-job",
+          "ctxflow.pipeline.parent_id": "grand"
+        }
+      }
+    },
+    {
+      "name": "the same id with a name: the name wins, the parent is kept",
+      "baggage": {
+        "ctxflow.pipeline.id": "outer",
+        "ctxflow.pipeline.name": "outer-job",
+        "ctxflow.pipeline.parent_id": "grand"
+      },
+      "args": {
+        "pipeline_id": "outer",
+        "name": "renamed"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.pipeline.id": "outer",
+          "ctxflow.pipeline.name": "renamed",
+          "ctxflow.pipeline.parent_id": "grand"
+        }
+      }
+    },
+    {
+      "name": "the same id with a parent: the parent wins, the name is kept",
+      "baggage": {
+        "ctxflow.pipeline.id": "outer",
+        "ctxflow.pipeline.name": "outer-job",
+        "ctxflow.pipeline.parent_id": "grand"
+      },
+      "args": {
+        "pipeline_id": "outer",
+        "parent": "adopted"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.pipeline.id": "outer",
+          "ctxflow.pipeline.name": "outer-job",
+          "ctxflow.pipeline.parent_id": "adopted"
+        }
+      }
+    },
+    {
+      "name": "another id with a name",
+      "baggage": {
+        "ctxflow.pipeline.id": "outer",
+        "ctxflow.pipeline.name": "outer-job"
+      },
+      "args": {
+        "pipeline_id": "run-2",
+        "name": "child-job"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.pipeline.id": "run-2",
+          "ctxflow.pipeline.name": "child-job",
+          "ctxflow.pipeline.parent_id": "outer"
+        }
+      }
+    },
+    {
+      "name": "another id: the parent of the pipeline outside is not inherited",
+      "baggage": {
+        "ctxflow.pipeline.id": "outer",
+        "ctxflow.pipeline.name": "outer-job",
+        "ctxflow.pipeline.parent_id": "grand"
+      },
+      "args": {
+        "pipeline_id": "run-2"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.pipeline.id": "run-2",
+          "ctxflow.pipeline.parent_id": "outer"
+        }
+      }
+    },
+    {
+      "name": "a parent left in the baggage without a pipeline is removed",
+      "baggage": {
+        "ctxflow.pipeline.parent_id": "stale"
+      },
+      "args": {
+        "pipeline_id": "run-1"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.pipeline.id": "run-1"
+        }
+      }
+    },
+    {
+      "name": "other baggage keys are kept",
+      "baggage": {
+        "gen_ai.conversation.id": "conv-1",
+        "tenant": "acme"
+      },
+      "args": {
+        "pipeline_id": "run-1",
+        "name": "crm-sync"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.pipeline.id": "run-1",
+          "ctxflow.pipeline.name": "crm-sync",
+          "gen_ai.conversation.id": "conv-1",
+          "tenant": "acme"
+        }
+      }
+    },
+    {
+      "name": "a pipeline id of exactly 256 characters",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.pipeline.id": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+        }
+      }
+    },
+    {
+      "name": "256 astral characters",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "expected": {
+        "baggage": {
+          "ctxflow.pipeline.id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        }
+      }
+    },
+    {
+      "name": "the parent is the pipeline itself: an error",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "a",
+        "parent": "a"
+      },
+      "expected": {
+        "error": "parent"
+      }
+    },
+    {
+      "name": "empty pipeline id is an error",
+      "baggage": {},
+      "args": {
+        "pipeline_id": ""
+      },
+      "expected": {
+        "error": "pipeline_id"
+      }
+    },
+    {
+      "name": "leading space is an error",
+      "baggage": {},
+      "args": {
+        "pipeline_id": " run-1"
+      },
+      "expected": {
+        "error": "pipeline_id"
+      }
+    },
+    {
+      "name": "trailing newline is an error",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "run-1\n"
+      },
+      "expected": {
+        "error": "pipeline_id"
+      }
+    },
+    {
+      "name": "257 characters is an error",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+      },
+      "expected": {
+        "error": "pipeline_id"
+      }
+    },
+    {
+      "name": "257 astral characters is an error",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "expected": {
+        "error": "pipeline_id"
+      }
+    },
+    {
+      "name": "empty name is an error",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "run-1",
+        "name": ""
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "name with surrounding space is an error",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "run-1",
+        "name": "job "
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "name of 257 characters is an error",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "r",
+        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "empty parent is an error",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "run-1",
+        "parent": ""
+      },
+      "expected": {
+        "error": "parent"
+      }
+    },
+    {
+      "name": "parent with surrounding space is an error",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "r",
+        "parent": " up"
+      },
+      "expected": {
+        "error": "parent"
       }
     }
   ]

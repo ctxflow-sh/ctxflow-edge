@@ -1,16 +1,11 @@
 /** Identity keys: baggage to span attributes (docs/sdk-spec.md, section 4). */
 import { createContextKey, propagation, type Attributes, type Context } from "@opentelemetry/api";
 import type { Span, SpanProcessor } from "@opentelemetry/sdk-trace";
-import {
-  CONVERSATION_TITLE,
-  GEN_AI_CONVERSATION_ID,
-  SESSION_ID,
-  TURN,
-  USER_ID,
-} from "@ctxflow/semconv";
+import { BAGGAGE_KEYS, CONVERSATION_TITLE, TURN } from "@ctxflow/semconv";
 import { pyTrim } from "./config.js";
 
-export const STRING_KEYS = [SESSION_ID, GEN_AI_CONVERSATION_ID, USER_ID] as const;
+/** The baggage keys of the registry copied as text: the identity keys and the pipeline keys (`ctxflow.turn` is an integer). */
+export const STRING_KEYS: readonly string[] = BAGGAGE_KEYS.filter((key) => key !== TURN);
 export const MAX_VALUE_LENGTH = 256;
 /** Largest turn the SDK can put in a span attribute: an OpenTelemetry JS number is exact up to 2^53 - 1. */
 export const MAX_ATTRIBUTE_TURN = BigInt(Number.MAX_SAFE_INTEGER);

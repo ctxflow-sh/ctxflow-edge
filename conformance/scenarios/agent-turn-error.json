@@ -1,0 +1,39 @@
+{
+  "$schema": "schema.json",
+  "name": "agent-turn-error",
+  "description": "agent_turn() that fails: the span `invoke_agent <agent>` has the ERROR status, the exception message and `error.type` (the class of the exception, `ScenarioError` in every driver); the error propagates and the driver swallows it. One turn in the sync form and one in the async form, each with an LLM call inside that ends before the failure.",
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-agent-turn-error"
+  },
+  "steps": [
+    {
+      "op": "agent_turn",
+      "agent": "sync-agent",
+      "error": "the turn failed",
+      "steps": [
+        {
+          "op": "llm",
+          "name": "generate",
+          "model": "conformance-model",
+          "prompt": "Answer.",
+          "output": "An answer."
+        }
+      ]
+    },
+    {
+      "op": "agent_turn",
+      "agent": "async-agent",
+      "async": true,
+      "error": "the async turn failed",
+      "steps": [
+        {
+          "op": "llm",
+          "name": "generate",
+          "model": "conformance-model",
+          "prompt": "Answer.",
+          "output": "An answer."
+        }
+      ]
+    }
+  ]
+}

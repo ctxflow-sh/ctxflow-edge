@@ -3,17 +3,19 @@
 Hooks the public pipeline classes (wrapt, installed when `unstructured_ingest` is imported):
 
 - `Pipeline.run` -> `ingest.run` (root span of one run).
-- `PipelineStep.run_async` (every sync `run` goes through it), step `partition`: labels the file
-  with its C1 identity: `source_id`
+- `PipelineStep.run_async` (every sync `run` goes through it), the Unstructured step `partition`:
+  labels the file with its C1 identity: `source_id`
   is the connector's `rel_path` (relative to the source root, extension kept; the bare file name if
   the connector gives none; never the absolute path) and `source_hash` the `source_hash` (plain
   sha256) of the downloaded file's bytes. The
   `partition()` call inside emits `ingest.parse` and writes the
-  origin keys into the elements, which travel through the pipeline's ndjson files to the chunk step.
+  origin keys into the elements, which travel through the pipeline's ndjson files to the
+  Unstructured chunk `PipelineStep`.
 - `Chunker.run` -> `ingest.chunk` (see `ctxflow_otel.ingest.unstructured`). With deterministic ids
   on, the ids are redone after the library's own re-hash (`assign_and_map_hash_ids`) and the span
   carries the final ids.
-- `Embedder.run` -> `ingest.embed`; records `ctxflow.embed_model` in each chunk's metadata.
+- `Embedder.run` -> `ingest.embed` (with `ctxflow.chunks.ids`, the element ids in input order);
+  records `ctxflow.embed_model` in each chunk's metadata.
 - `PipelineStep.run_async` / `BatchPipelineStep.run_batch`, `identifier == "upload"` ->
   `ingest.upsert` (the whole destination write of one file; chunk ids read from the staged file
   when it is JSON or ndjson, nested or flattened by the destination's stager).
@@ -22,8 +24,9 @@ Hooks the public pipeline classes (wrapt, installed when `unstructured_ingest` i
 
 Not covered: the Unstructured API partition/chunk (`partition_by_api`, `chunk_by_api`: remote, no
 local C1) and `ingest.delete` (the pipeline does not propagate deletions). With
-`num_processes > 1` the steps run in forked worker processes, whose spans are lost (the exporter
-thread does not survive the fork): run with `num_processes=1` (`--num-processes 1`) to trace.
+`num_processes > 1` the Unstructured `PipelineStep`s run in forked worker processes, whose spans
+are lost (the exporter thread does not survive the fork): run with `num_processes=1`
+(`--num-processes 1`) to trace.
 """
 
 import contextlib
@@ -74,7 +77,7 @@ __all__ = ["make_pipeline_wrappers"]
 
 
 def _file_identity(path: str | None, file_data_path: str | None) -> Identity:
-    """C1 identity of the downloaded file a step works on."""
+    """C1 identity of the downloaded file an Unstructured `PipelineStep` works on."""
     source_id: str | None = None
     if file_data_path:
         data: FileData = file_data_from_file(path=file_data_path)
@@ -99,8 +102,9 @@ def _c1(item: Mapping[str, Any]) -> Mapping[str, Any]:
 def _stamped_from_dicts(items: Sequence[Mapping[str, Any]]) -> list[Stamped]:
     """One `Stamped` per source, read from the C1 keys and `element_id` of serialized elements.
 
-    Works on elements as the chunk and embed steps write them and on the rows a destination's
-    stager flattens them into (SQL, vector stores: C1 keys and `element_id` at the top level).
+    Works on elements as the Unstructured chunk and embed `PipelineStep`s write them and on the
+    rows a destination's stager flattens them into (SQL, vector stores: C1 keys and `element_id`
+    at the top level).
     """
     groups: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for item in items:
@@ -249,7 +253,7 @@ def _embed_model(config: Any) -> str:
 
 
 def _step_failed(instance: Any, file_data_path: str | None) -> bool:
-    """True if the library recorded a failure of this step (it does when `raise_on_error=False`)."""
+    """True if Unstructured recorded a failure of this `PipelineStep` (`raise_on_error=False`)."""
     status = getattr(instance.context, "status", None) or {}
     entry = status.get(file_data_path) if file_data_path else None
     return (isinstance(entry, Mapping) and instance.identifier in entry) or (

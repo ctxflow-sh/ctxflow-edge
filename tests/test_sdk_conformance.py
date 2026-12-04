@@ -1,4 +1,4 @@
-"""SDK conformance vectors (ctxflow-semconv): config, identity, record reads and operations.
+"""SDK conformance vectors (ctxflow-semconv): config, identity, record reads, operations and steps.
 
 Tier 1: the vectors are language-neutral and generated from this SDK (`make gen`); the other SDKs
 read the same files. Identity cases run through the real `IdentityProcessor` on a real span.
@@ -7,12 +7,15 @@ read the same files. Identity cases run through the real `IdentityProcessor` on 
 import importlib
 import json
 import logging
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from ctxflow_otel import (
+    Artifact,
     Config,
     IdentityProcessor,
+    PlainValue,
+    artifact,
     conversation,
     data_operation,
     data_read,
@@ -20,8 +23,13 @@ from ctxflow_otel import (
     data_write_span,
     declare_data_operation,
     declare_data_read,
+    pipeline,
+    plain_value_id,
+    step,
+    step_attributes,
 )
 from ctxflow_otel.distro import _ENV_DEFAULTS
+from ctxflow_otel.pipeline import MAX_STEP_ITEMS
 from ctxflow_semconv import conformance_vectors
 from opentelemetry import baggage, context, trace
 from opentelemetry.sdk.trace import TracerProvider
@@ -40,6 +48,8 @@ IDENTITY = _load("identity.json")
 DATA_READ = _load("data-read.json")
 DATA_WRITE = _load("data-write.json")
 DATA_OPERATION = _load("data-operation.json")
+PLAIN_VALUE = _load("plain-value.json")
+STEP = _load("step.json")
 
 
 @pytest.mark.parametrize("case", CONFIG["cases"], ids=lambda c: c["name"])
@@ -147,3 +157,137 @@ def test_data_operation(case: Case) -> None:
     with provider.get_tracer("conformance").start_as_current_span("call") as span:
         declare_data_operation(operation)
     assert dict(getattr(span, "attributes", None) or {}) == case["expected"]
+
+
+@pytest.mark.parametrize("case", IDENTITY["pipeline"], ids=lambda c: c["name"])
+def test_pipeline_baggage(case: Case) -> None:
+    """`pipeline()` sets the vector's baggage over the one around it, or rejects an argument."""
+    ctx = context.get_current()
+    for key, value in case["baggage"].items():
+        ctx = baggage.set_baggage(key, value, ctx)
+    token = context.attach(ctx)
+    try:
+        expected = case["expected"]
+        if "error" in expected:
+            with pytest.raises(ValueError, match=expected["error"]):
+                pipeline(**case["args"])
+            return
+        with pipeline(**case["args"]):
+            assert {k: str(v) for k, v in baggage.get_all().items()} == expected["baggage"]
+    finally:
+        context.detach(token)
+
+
+def _fields(raw: object) -> dict[str, object]:
+    """The entries of a JSON object, or an error."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"expected a JSON object, got {raw!r}")
+    return {str(k): v for k, v in raw.items()}
+
+
+def _value_artifact(raw: object) -> Artifact:
+    """An artifact of a vector: `{kind, id, hash?}`."""
+    fields = _fields(raw)
+    # A kind, id or hash of the wrong type is a deliberate case: `artifact()` must reject it.
+    return artifact(
+        cast("str", fields["kind"]),
+        cast("str | int", fields["id"]),
+        cast("str | None", fields.get("hash")),
+    )
+
+
+def _value(raw: object) -> PlainValue | Artifact:
+    """A value of a vector as the SDK takes it: bytes and artifacts are wrapped in the file."""
+    if isinstance(raw, dict):
+        fields = _fields(raw)
+        if set(fields) == {"bytes_hex"}:
+            hex_ = fields["bytes_hex"]
+            if not isinstance(hex_, str):
+                raise ValueError("bytes_hex must be text")
+            return bytes.fromhex(hex_)
+        if set(fields) == {"artifact"}:
+            return _value_artifact(fields["artifact"])
+    # Any other JSON value (a boolean, a decimal, null, a list) is a deliberate case: the SDK
+    # must reject it, so it goes in as it is.
+    return cast("PlainValue | Artifact", raw)
+
+
+def _value_list(raw: object) -> list[PlainValue | Artifact] | None:
+    """A list of values, or `None` when absent."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise ValueError("expected a list of values")
+    return [_value(v) for v in raw]
+
+
+@pytest.mark.parametrize("case", PLAIN_VALUE["cases"], ids=lambda c: c["name"])
+def test_plain_value_id(case: Case) -> None:
+    """`plain_value_id` gives the vector's id and basis, or rejects the value."""
+    expected = case["expected"]
+    if "error" in expected:
+        with pytest.raises((ValueError, TypeError), match=expected["error"]):
+            plain_value_id(_value(case["value"]))
+        return
+    assert plain_value_id(_value(case["value"])) == (expected["id"], expected["basis"])
+
+
+@pytest.mark.parametrize("case", PLAIN_VALUE["artifact"], ids=lambda c: c["name"])
+def test_artifact(case: Case) -> None:
+    """`artifact` gives the vector's artifact, or rejects the invalid argument."""
+    expected = case["expected"]
+    if "error" in expected:
+        with pytest.raises((ValueError, TypeError), match=expected["error"]):
+            _value_artifact(case["args"])
+        return
+    made = _value_artifact(case["args"])
+    assert {"kind": made.kind, "id": made.id, "hash": made.hash} == expected
+
+
+def _step_arguments(
+    args: Case,
+) -> tuple[
+    list[PlainValue | Artifact],
+    list[tuple[PlainValue | Artifact, list[PlainValue | Artifact] | None]],
+]:
+    inputs = [_value(v) for v in args["inputs"]] if isinstance(args.get("inputs"), list) else []
+    outputs = [
+        (_value(o["value"]), _value_list(o.get("derived_from"))) for o in args.get("outputs", [])
+    ]
+    return inputs, outputs
+
+
+@pytest.mark.parametrize("case", STEP["cases"], ids=lambda c: c["name"])
+def test_step_attributes(case: Case, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`step_attributes` gives the vector's attributes; `step()` writes them on its span."""
+    args = case["args"]
+    expected = case["expected"]
+    inputs, outputs = _step_arguments(args)
+    attempt = args.get("attempt")
+    max_items = args.get("max_items", MAX_STEP_ITEMS)
+    if "error" in expected:
+        with pytest.raises((ValueError, TypeError), match=expected["error"]):
+            step_attributes(
+                args["name"],
+                args["inputs"] if isinstance(args.get("inputs"), str) else inputs,
+                outputs,
+                attempt=attempt,
+                max_items=max_items,
+            )
+        return
+    assert (
+        step_attributes(args["name"], inputs, outputs, attempt=attempt, max_items=max_items)
+        == expected["attributes"]
+    )
+    if "max_items" in args:
+        return  # `step()` always uses the default limit
+    provider = TracerProvider()
+    monkeypatch.setattr(trace, "get_tracer", lambda name, *_: provider.get_tracer(name))
+    with step(args["name"], inputs, attempt=attempt) as running:
+        for value, derived_from in outputs:
+            running.output(value, derived_from)
+    span = running.span
+    assert getattr(span, "name", None) == f"step {args['name']}"
+    assert dict(getattr(span, "attributes", None) or {}) == {
+        k: tuple(v) if isinstance(v, list) else v for k, v in expected["attributes"].items()
+    }

@@ -4,16 +4,19 @@ attributes:
   - name: SESSION_ID
     key: session.id
     type: string
+    baggage: true
     external: openinference
     brief: Conversation id.
   - name: GEN_AI_CONVERSATION_ID
     key: gen_ai.conversation.id
     type: string
+    baggage: true
     external: otel-genai
     brief: Conversation id, OTel GenAI name.
   - name: USER_ID
     key: user.id
     type: string
+    baggage: true
     external: openinference
     brief: End user of the agent, as sent by the app.
   - name: CONVERSATION_TITLE
@@ -24,6 +27,7 @@ attributes:
   - name: TURN
     key: ctxflow.turn
     type: int
+    baggage: true
     brief: Index of the turn in the conversation.
   - name: RESOURCE_SEMCONV_VERSION
     key: ctxflow.semconv.version
@@ -55,7 +59,7 @@ attributes:
   - name: AGENT_ID
     key: ctxflow.agent.id
     type: string
-    brief: Which agent or workflow, from the MCP gateway token.
+    brief: Which agent, from the MCP gateway token.
   - name: GEN_AI_AGENT_ID
     key: gen_ai.agent.id
     type: string

@@ -1,0 +1,255 @@
+{
+  "$schema": "schema.json",
+  "name": "pipeline",
+  "description": "pipeline() and step(): a named pipeline with an OCR step that fails and is retried (attempt 1 and 2, bytes as input, the output declared before the failure is kept), a split 1 to 3, a merge 3 to 1, an embed in pairs in the async form, and a child pipeline whose spans carry the id of the outer one as parent, with a step nested in a step that also holds an agent turn (`agent_turn`, with an LLM call inside). A step outside any pipeline has no pipeline keys.",
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-pipeline"
+  },
+  "steps": [
+    {
+      "op": "pipeline_step",
+      "name": "outside"
+    },
+    {
+      "op": "pipeline",
+      "id": "crm-sync-1",
+      "name": "crm-sync",
+      "steps": [
+        {
+          "op": "pipeline_step",
+          "name": "ocr",
+          "attempt": 1,
+          "inputs": [
+            {
+              "bytes_hex": "255044462d312e37207363616e6e65642070616765"
+            }
+          ],
+          "outputs": [
+            {
+              "value": "partial text of the first page"
+            }
+          ],
+          "error": "ocr engine timed out"
+        },
+        {
+          "op": "pipeline_step",
+          "name": "ocr",
+          "attempt": 2,
+          "inputs": [
+            {
+              "bytes_hex": "255044462d312e37207363616e6e65642070616765"
+            }
+          ],
+          "outputs": [
+            {
+              "value": {
+                "artifact": {
+                  "kind": "document",
+                  "id": "doc-1",
+                  "hash": "v1"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "op": "pipeline_step",
+          "name": "split",
+          "inputs": [
+            {
+              "artifact": {
+                "kind": "document",
+                "id": "doc-1",
+                "hash": "v1"
+              }
+            }
+          ],
+          "outputs": [
+            {
+              "value": {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c1"
+                }
+              }
+            },
+            {
+              "value": {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c2"
+                }
+              }
+            },
+            {
+              "value": {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c3"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "op": "pipeline_step",
+          "name": "merge",
+          "inputs": [
+            {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c1"
+              }
+            },
+            {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c2"
+              }
+            },
+            {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c3"
+              }
+            }
+          ],
+          "outputs": [
+            {
+              "value": {
+                "artifact": {
+                  "kind": "document",
+                  "id": "doc-1",
+                  "hash": "v2"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "op": "pipeline_step",
+          "name": "embed",
+          "async": true,
+          "inputs": [
+            {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c1"
+              }
+            },
+            {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c2"
+              }
+            },
+            {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c3"
+              }
+            }
+          ],
+          "outputs": [
+            {
+              "value": {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c1"
+                }
+              },
+              "derived_from": [
+                {
+                  "artifact": {
+                    "kind": "chunk",
+                    "id": "c1"
+                  }
+                }
+              ]
+            },
+            {
+              "value": {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c2"
+                }
+              },
+              "derived_from": [
+                {
+                  "artifact": {
+                    "kind": "chunk",
+                    "id": "c2"
+                  }
+                }
+              ]
+            },
+            {
+              "value": {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c3"
+                }
+              },
+              "derived_from": [
+                {
+                  "artifact": {
+                    "kind": "chunk",
+                    "id": "c3"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "op": "pipeline",
+          "id": "crm-sync-1-enrich",
+          "name": "enrich",
+          "steps": [
+            {
+              "op": "pipeline_step",
+              "name": "lookup",
+              "inputs": ["acct-7", 7],
+              "outputs": [
+                {
+                  "value": {
+                    "artifact": {
+                      "kind": "account",
+                      "id": "acct-7",
+                      "hash": "r3"
+                    }
+                  }
+                }
+              ],
+              "steps": [
+                {
+                  "op": "agent_turn",
+                  "agent": "account-enricher",
+                  "steps": [
+                    {
+                      "op": "llm",
+                      "name": "summarize",
+                      "model": "conformance-model",
+                      "prompt": "Summarize the account.",
+                      "output": "A short summary."
+                    }
+                  ]
+                },
+                {
+                  "op": "pipeline_step",
+                  "name": "fetch",
+                  "inputs": ["acct-7"],
+                  "outputs": [
+                    {
+                      "value": 42
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

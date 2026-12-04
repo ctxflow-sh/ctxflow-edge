@@ -8,7 +8,7 @@ namespace Ctxflow\Semconv;
 
 final class Semconv
 {
-    public const SEMCONV_VERSION = '0.2.5';
+    public const SEMCONV_VERSION = '0.3.0';
 
     // --- C1: Source identity and version (ingest spans and chunk metadata) ---
 
@@ -42,10 +42,10 @@ final class Semconv
     /** Length of the parsed text, in characters. */
     public const PARSE_CHARS = 'ctxflow.parse.chars';
 
-    /** Number of chunks a step produced or wrote. */
+    /** Number of chunks an ingestion span produced or wrote. */
     public const CHUNKS_COUNT = 'ctxflow.chunks.count';
 
-    /** Ids of the chunks a step produced or wrote, as the vector store holds them (the same ones the read side emits). */
+    /** Ids of the chunks an ingestion span produced or wrote, as the vector store holds them (the same ones the read side emits). */
     public const CHUNKS_IDS = 'ctxflow.chunks.ids';
 
     /** Write-side chunk identity (ADR-013): sha256 (64 hex) of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text. */
@@ -65,7 +65,7 @@ final class Semconv
     /** IdMode: Ids from the ingestion framework defaults (random). */
     public const ID_MODE_DEFAULT = 'default';
 
-    /** IdMode: uuid5 of source id, source version, chunker version and chunk index. */
+    /** IdMode: uuid5 of source id, source version, chunker version and chunk index. The source version is part of the id: a new version of a source gives new chunks, not new versions of the same chunk. */
     public const ID_MODE_DETERMINISTIC = 'deterministic';
 
     /** IdMode: Ids from a third-party ingestion stack, not from us. */
@@ -106,7 +106,7 @@ final class Semconv
     /** Outcome of the tool call (client side). */
     public const TOOL_STATUS = 'ctxflow.tool.status';
 
-    /** Which agent or workflow, from the MCP gateway token. */
+    /** Which agent, from the MCP gateway token. */
     public const AGENT_ID = 'ctxflow.agent.id';
 
     /** Agent id, OTel GenAI name. */
@@ -402,6 +402,68 @@ final class Semconv
     /** DataOmissionKind: Deprecated (context usage judgement removed): the core no longer produces or reads it. A record read whose values the answer never uses. */
     public const DATA_OMISSION_KIND_CONTEXT_IGNORED = 'context_ignored';
 
+    // --- C8: Pipeline and step (artifacts in and out of a named step) ---
+
+    /** Id of one run of a pipeline, chosen by the application. */
+    public const PIPELINE_ID = 'ctxflow.pipeline.id';
+
+    /** Readable name of the pipeline, e.g. `crm-sync`: a job name, low cardinality, never user text or PII. It travels in the baggage, unlike the title of a conversation. */
+    public const PIPELINE_NAME = 'ctxflow.pipeline.name';
+
+    /** Id of the pipeline that started this one (a nested pipeline). */
+    public const PIPELINE_PARENT_ID = 'ctxflow.pipeline.parent_id';
+
+    /** Name of the step, e.g. `ocr`, `split`, `embed`. The receiver recognizes a step by this key, not by the span name. */
+    public const STEP_NAME = 'ctxflow.step.name';
+
+    /** Attempt of the step, from 1. Only written when the application gives it. */
+    public const STEP_ATTEMPT = 'ctxflow.step.attempt';
+
+    /** Id of each input of the step. Position i of every `ctxflow.step.input_*` list describes the same input. */
+    public const STEP_INPUT_IDS = 'ctxflow.step.input_ids';
+
+    /** Kind of each input; an empty string is a plain value. Left out when every kind is empty. */
+    public const STEP_INPUT_KINDS = 'ctxflow.step.input_kinds';
+
+    /** Hash (version) of each input; an empty string is no hash. Left out when every hash is empty. */
+    public const STEP_INPUT_HASHES = 'ctxflow.step.input_hashes';
+
+    /** How the identity of each input was made. */
+    public const STEP_INPUT_BASIS = 'ctxflow.step.input_basis';
+
+    /** Id of each output of the step. Position i of every `ctxflow.step.output_*` list describes the same output. */
+    public const STEP_OUTPUT_IDS = 'ctxflow.step.output_ids';
+
+    /** Kind of each output; an empty string is a plain value. Left out when every kind is empty. */
+    public const STEP_OUTPUT_KINDS = 'ctxflow.step.output_kinds';
+
+    /** Hash (version) of each output; an empty string is no hash. Left out when every hash is empty. */
+    public const STEP_OUTPUT_HASHES = 'ctxflow.step.output_hashes';
+
+    /** How the identity of each output was made. */
+    public const STEP_OUTPUT_BASIS = 'ctxflow.step.output_basis';
+
+    /** For each output, how many inputs it declares as its source. 0 means all the inputs. Left out, with `ctxflow.step.output_derived_from`, when every count is 0. */
+    public const STEP_OUTPUT_DERIVED_COUNTS = 'ctxflow.step.output_derived_counts';
+
+    /** Indexes (from 0) into the input lists, concatenated in the order of the outputs: output i takes the next `output_derived_counts[i]` of them. */
+    public const STEP_OUTPUT_DERIVED_FROM = 'ctxflow.step.output_derived_from';
+
+    /** A list of the step reached the SDK limit and the rest was left out. Only written when true. The receiver must not infer dropped inputs from a truncated step. */
+    public const STEP_TRUNCATED = 'ctxflow.step.truncated';
+
+    /** A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are written when it starts; outputs and their derivation when it ends. */
+    public const STEP_SPAN_FMT = 'step {name}';
+
+    /** ArtifactBasis: The application declared it with `artifact(kind, id, hash)`. */
+    public const ARTIFACT_BASIS_DECLARED = 'declared';
+
+    /** ArtifactBasis: A plain value (text or integer); the id is the value as it is. */
+    public const ARTIFACT_BASIS_VALUE = 'value';
+
+    /** ArtifactBasis: A plain value too long or too large to be an id (long text, bytes); the id is its sha256. */
+    public const ARTIFACT_BASIS_VALUE_HASH = 'value_hash';
+
     // --- Span names emitted by ctxflow components or read by the reconciler ---
 
     /** One turn of the agent. */
@@ -428,10 +490,10 @@ final class Semconv
     /** n8n workflow span. */
     public const N8N_WORKFLOW_SPAN = 'workflow.execute';
 
-    /** One ingestion run over a corpus version. */
+    /** One ingestion run over a corpus version. Like the other ingest.* spans it is a step with a known name, not a generic one: see STEP_SPAN_FMT for the generic N:M step. */
     public const INGEST_RUN_SPAN = 'ingest.run';
 
-    /** Ingestion of one document. */
+    /** Ingestion of one document. An ingest.* span is a step with a known name that handles one document; a step with many inputs and outputs is a step span (STEP_SPAN_FMT). No SDK emits it. */
     public const INGEST_DOCUMENT_SPAN = 'ingest.document';
 
     /** Parse of one document. */
@@ -446,7 +508,7 @@ final class Semconv
     /** Write of the chunks of one document to the index. */
     public const INGEST_UPSERT_SPAN = 'ingest.upsert';
 
-    /** Removal of the chunks of a deleted document. */
+    /** Removal of the chunks of a deleted document. Python emits it with ctxflow_otel.ingest.delete_span; no other SDK does. */
     public const INGEST_DELETE_SPAN = 'ingest.delete';
 
     /** One write of records by the app or an ETL (C7): the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids. */
@@ -1103,6 +1165,9 @@ final class Semconv
         'ctxflow.observe.text_hash',
         'ctxflow.observe.version',
         'ctxflow.parse.chars',
+        'ctxflow.pipeline.id',
+        'ctxflow.pipeline.name',
+        'ctxflow.pipeline.parent_id',
         'ctxflow.reingest',
         'ctxflow.retrieval.item_hashes',
         'ctxflow.retrieval.item_verifiable',
@@ -1112,6 +1177,19 @@ final class Semconv
         'ctxflow.source_id',
         'ctxflow.source_title',
         'ctxflow.source_version',
+        'ctxflow.step.attempt',
+        'ctxflow.step.input_basis',
+        'ctxflow.step.input_hashes',
+        'ctxflow.step.input_ids',
+        'ctxflow.step.input_kinds',
+        'ctxflow.step.name',
+        'ctxflow.step.output_basis',
+        'ctxflow.step.output_derived_counts',
+        'ctxflow.step.output_derived_from',
+        'ctxflow.step.output_hashes',
+        'ctxflow.step.output_ids',
+        'ctxflow.step.output_kinds',
+        'ctxflow.step.truncated',
         'ctxflow.tool.status',
         'ctxflow.turn',
         'ctxflow.usage.complete',
@@ -1132,6 +1210,17 @@ final class Semconv
     public const GATED_KEYS = [
         'ctxflow.conversation.title',
         'ctxflow.source_title',
+    ];
+
+    /** Keys marked `baggage`: copied from the baggage to every span, in registry order. */
+    public const BAGGAGE_KEYS = [
+        'session.id',
+        'gen_ai.conversation.id',
+        'user.id',
+        'ctxflow.turn',
+        'ctxflow.pipeline.id',
+        'ctxflow.pipeline.name',
+        'ctxflow.pipeline.parent_id',
     ];
 
     /** True if the key is marked `gated` in the registry. */

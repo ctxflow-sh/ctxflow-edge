@@ -24,6 +24,7 @@ MANUAL_SPAN_CALLS = re.compile(
     r"|ctxflow\.source_|SOURCE_ID|\.id_\s*="
 )
 INGEST_SCOPE = "ctxflow_otel.ingest"  # the tracer of the extras: no other tracer may emit ingest.*
+# Only spans named `ingest.*` are checked: a `step <name>` of the SDK (scope `ctxflow_otel`) is not.
 
 
 def run(script: str, *args: str) -> dict[str, Any]:

@@ -31,7 +31,7 @@
 
 ## What is ctxflow?
 
-ctxflow is an observability product for AI agents that work with retrieved context: RAG, tools and MCP servers. Your agent sends OpenTelemetry traces; ctxflow turns them into conversations and turns, and answers four questions about each turn:
+ctxflow is an observability product for AI agents that work with retrieved context: RAG, tools and MCP servers. Your code sends OpenTelemetry traces; ctxflow shows two faces of it. For agents, conversations hold turns. For data processing (ingestion, ETL, enrichment), pipelines hold steps. Artifacts, such as a document or a chunk, link the two: a step that wrote a chunk and a turn that retrieved it point to the same artifact. For each agent turn, ctxflow answers four questions:
 
 - **Retrieved**: Every retrieval call with its chunks, their scores, their source document and its version.
 - **Given**: The chunks each retrieval delivered to the model in the turn.
@@ -46,7 +46,7 @@ Everything of ctxflow that runs in your environment. All of it is Apache-2.0.
 
 | Component | What it does |
 |---|---|
-| **[`ctxflow-otel`](packages/otel)** (Python 3.12+) | OpenTelemetry distribution: conversation identity, retrieval identity, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
+| **[`ctxflow-otel`](packages/otel)** (Python 3.12+) | OpenTelemetry distribution: conversation and pipeline identity, `step` and `artifact`, retrieval identity, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
 | **[`@ctxflow/otel`](packages/otel-js)** (Node.js 22.15+) | The same SDK specification for Node.js and TypeScript. |
 | **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-prism`](packages/otel-prism)** (PHP 8.2+) | The same SDK specification for PHP, plus GenAI spans for Laravel Prism. |
 | **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions and the content-key maps of OpenInference, OTel GenAI and OpenLLMetry, generated from one registry. |
@@ -278,7 +278,7 @@ The edge worker (`packages/worker/`, `ctxflow-edge-worker`) was removed before 0
 make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
 make collector-run   # runs the default config (text passes)
 make collector-validate  # validates the default config
-docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.2.5 .   # optional, distroless
+docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.3.0 .   # optional, distroless
 ```
 
 ### Compatibility and releases
@@ -309,7 +309,7 @@ Ingestion extras, tested on 2026-11-22 the same way (built wheels, clean `uv` ve
 | `[docling]` | 3.13 | not tested | not tested |
 | `[docling]` | any | docling older than 2.151.1 | not tested |
 
-The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once, on Python 3.12, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.2.5,<0.3`; the version of each package is only in its `pyproject.toml`, and `make gen` writes the `ctxflow-semconv` version into the generated files (`SEMCONV_VERSION` in TS, schema `$id`, `content-keys.json`). Bump it, run `make gen` and commit both.
+The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once, on Python 3.12, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.3.0,<0.4`; the version of each package is only in its `pyproject.toml`, and `make gen` writes the `ctxflow-semconv` version into the generated files (`SEMCONV_VERSION` in TS, schema `$id`, `content-keys.json`). Bump it, run `make gen` and commit both.
 
 Release: push a tag `vX.Y.Z` on `main`; `.github/workflows/release.yml` checks it against the versions and the CHANGELOG dates, pushes the collector image to GHCR, then publishes the wheels and sdists to PyPI with trusted publishing (OIDC): `ctxflow-semconv` from the environment `pypi`, then `ctxflow-otel` from `pypi-otel`. From `v0.2.2` it also publishes `@ctxflow/semconv` and `@ctxflow/otel` to npm with trusted publishing and provenance (environment `npm`; provenance needs the repository to be public). The one-time setup, the steps, what to do when a job fails and the rollback are in [docs/release-checklist.md](docs/release-checklist.md). Optional rehearsal on TestPyPI:
 

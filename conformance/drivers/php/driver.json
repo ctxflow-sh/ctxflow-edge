@@ -1,5 +1,6 @@
 {
   "command": ["php", "run.php"],
   "distro": "ctxflow/otel",
+  "scope": "ctxflow/otel",
   "profile": "common"
 }

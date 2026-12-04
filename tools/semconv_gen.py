@@ -43,6 +43,7 @@ RESERVED_NAMES = frozenset(
     {
         "SEMCONV_VERSION",
         "DIALECTS",
+        "BAGGAGE_KEYS",
         "FILTER_ALLOWED_KEYS",
         "FILTER_ALLOWED_KEY_PATTERNS",
         "GATED_KEYS",
@@ -68,7 +69,11 @@ JSON_TYPES: dict[str, dict[str, object]] = {
     "string[]": {"type": "array", "items": {"type": "string"}},
     "double[]": {"type": "array", "items": {"type": "number"}},
     "bool[]": {"type": "array", "items": {"type": "boolean"}},
+    "int[]": {"type": "array", "items": {"type": "integer"}},
 }
+# Types a `baggage` key may have: baggage values are strings on the wire; an `int` is parsed back.
+BAGGAGE_TYPES = frozenset({"string", "int"})
+ENUM_TYPES = frozenset({"string", "string[]"})
 
 
 class RegistryError(Exception):
@@ -85,6 +90,7 @@ class Attribute:
     external: str | None
     template: bool
     gated: bool = False
+    baggage: bool = False
 
 
 @dataclass(frozen=True)
@@ -186,6 +192,13 @@ def _opt_str(obj: dict[str, object], field: str, where: str) -> str | None:
     return _str(obj, field, where) if field in obj else None
 
 
+def _flag(obj: dict[str, object], field: str, where: str) -> bool:
+    value = obj.get(field, False)
+    if not isinstance(value, bool):
+        raise RegistryError(f"{where}.{field}: expected a boolean")
+    return value
+
+
 def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribute:
     _fields(
         obj,
@@ -197,12 +210,10 @@ def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribu
             "enum",
             "external",
             "gated",
+            "baggage",
         },
         where,
     )
-    gated = obj.get("gated", False)
-    if not isinstance(gated, bool):
-        raise RegistryError(f"{where}.gated: expected a boolean")
     attr = Attribute(
         name=_str(obj, "name", where),
         key=_str(obj, "key", where),
@@ -211,7 +222,8 @@ def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribu
         enum=_opt_str(obj, "enum", where),
         external=_opt_str(obj, "external", where),
         template=template,
-        gated=gated,
+        gated=_flag(obj, "gated", where),
+        baggage=_flag(obj, "baggage", where),
     )
     if attr.type not in JSON_TYPES:
         raise RegistryError(f"{where}: unknown type {attr.type!r}")
@@ -223,11 +235,20 @@ def _attribute(obj: dict[str, object], where: str, *, template: bool) -> Attribu
         raise RegistryError(f"{where}: unknown external {attr.external!r}")
     if (attr.external is None) != attr.key.startswith(PREFIX):
         raise RegistryError(f"{where}: {PREFIX}* keys are ours, other keys need `external`")
-    if attr.enum is not None and attr.type != "string":
-        raise RegistryError(f"{where}: an enum attribute must be a string")
+    if attr.enum is not None and attr.type not in ENUM_TYPES:
+        raise RegistryError(f"{where}: an enum attribute must be a string or a string[]")
+    _check_markers(attr, where)
+    return attr
+
+
+def _check_markers(attr: Attribute, where: str) -> None:
+    """The rules of the `gated` and `baggage` marks."""
     if attr.gated and (attr.template or attr.external is not None):
         raise RegistryError(f"{where}: `gated` is only for our own, non-template keys")
-    return attr
+    if attr.baggage and (attr.template or attr.type not in BAGGAGE_TYPES):
+        raise RegistryError(f"{where}: `baggage` is only for non-template string or int keys")
+    if attr.baggage and attr.gated:
+        raise RegistryError(f"{where}: a `gated` key never travels in the baggage")
 
 
 def _constant(obj: dict[str, object], where: str) -> Constant:
@@ -418,6 +439,11 @@ def filter_allowed(sections: list[Section]) -> tuple[list[str], list[str]]:
     return sorted(keys), sorted(patterns)
 
 
+def baggage_keys(sections: list[Section]) -> list[str]:
+    """Keys marked `baggage`, in registry order: the SDK copies them from baggage to span."""
+    return [a.key for s in sections for a in s.attributes if a.baggage]
+
+
 def gated_keys(sections: list[Section]) -> list[str]:
     """Keys marked `gated`: not content, but the consumer decides whether to keep them."""
     return sorted(a.key for s in sections for a in s.attributes if a.gated)
@@ -516,8 +542,14 @@ def render_python(sections: list[Section], dialects: list[Dialect]) -> str:
         "GATED_KEYS: Final[tuple[str, ...]] = (",
         *(f"    {json.dumps(k)}," for k in gated_keys(sections)),
         ")",
+        "",
+        "# Keys marked `baggage`: copied from the baggage to every span, in registry order.",
+        "BAGGAGE_KEYS: Final[tuple[str, ...]] = (",
+        *(f"    {json.dumps(k)}," for k in baggage_keys(sections)),
+        ")",
     ]
     names += [
+        "BAGGAGE_KEYS",
         "GATED_KEYS",
         "ContentKey",
         "ContentKind",
@@ -547,7 +579,9 @@ def render_schema(sections: list[Section], dialects: list[Dialect], version: str
     own_patterns: list[str] = []
     for attr in (a for s in sections for a in s.attributes):
         schema: dict[str, object] = {"description": attr.brief, **JSON_TYPES[attr.type]}
-        if attr.enum is not None:
+        if attr.enum is not None and attr.type == "string[]":
+            schema["items"] = {"type": "string", "enum": enums[attr.enum]}
+        elif attr.enum is not None:
             schema["enum"] = enums[attr.enum]
         if attr.gated:
             schema["x-ctxflow-gated"] = True
@@ -649,6 +683,11 @@ def render_ts(sections: list[Section], dialects: list[Dialect], version: str) ->
         "/** Keys marked `gated`: the consumer decides whether to keep them. */",
         "export const GATED_KEYS: readonly string[] = [",
         *(f"  {json.dumps(k)}," for k in gated_keys(sections)),
+        "];",
+        "",
+        "/** Keys marked `baggage`: copied from the baggage to every span, in registry order. */",
+        "export const BAGGAGE_KEYS: readonly string[] = [",
+        *(f"  {json.dumps(k)}," for k in baggage_keys(sections)),
         "];",
         "",
         "/** True if the key is marked `gated` in the registry. */",
@@ -772,6 +811,11 @@ def render_php(sections: list[Section], dialects: list[Dialect], version: str) -
         "",
         _php_doc("Keys marked `gated`: the consumer decides whether to keep them."),
         *_php_array("GATED_KEYS", gated_keys(sections)),
+        "",
+        _php_doc(
+            "Keys marked `baggage`: copied from the baggage to every span, in registry order."
+        ),
+        *_php_array("BAGGAGE_KEYS", baggage_keys(sections)),
         "",
         _php_doc("True if the key is marked `gated` in the registry."),
         "    public static function isGatedKey(string $key): bool",

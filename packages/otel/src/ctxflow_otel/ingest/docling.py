@@ -22,7 +22,8 @@ that never converts):
 `llamaindex-docling-<chunker kind>-<hash>` (the hash covers the chunker's fields: `max_tokens`,
 tokenizer model, `merge_peers`...). Not covered: Docling used without LlamaIndex (no chunk
 stamping; use `source_metadata()` to get C1 for your own chunks), `convert_string`, and ZIP
-archives (members and everything after them in that call get no identity).
+archives (members and everything after them in that call get no identity). `ingest.embed` of a
+`DoclingNodeParser` run has no `ctxflow.chunks.ids` (the embedding call receives texts, not nodes).
 """
 
 import logging

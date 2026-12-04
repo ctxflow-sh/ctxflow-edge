@@ -58,6 +58,9 @@ PYTHON_ONLY_ATTRIBUTES: Final = frozenset(
 )
 PROFILES: Final = ("full", "common")
 DISTRO_PLACEHOLDER: Final = "<distro>"
+# Instrumentation scope of the spans an SDK makes itself (`step`). Each language names it its own
+# way (`scope` in `driver.json`); the goldens write this one.
+SDK_SCOPE: Final = "ctxflow/otel"
 
 Json = dict[str, Any]
 
@@ -225,7 +228,10 @@ def _neutral_distro(resource: Json, distro: str) -> None:
 
 
 def normalize(
-    requests: list[ExportTraceServiceRequest], profile: str = "full", distro: str | None = None
+    requests: list[ExportTraceServiceRequest],
+    profile: str = "full",
+    distro: str | None = None,
+    scope: str | None = None,
 ) -> Json:
     """The canonical JSON of what a driver exported (sdk-spec section 7.4).
 
@@ -233,7 +239,8 @@ def normalize(
     renumbered by order of appearance, no time fields and sorted attributes. `profile` `common`
     also drops what only the Python SDK produces (the item identity attributes). With `distro`,
     the resource MUST carry that `telemetry.distro.name`; it is then written as
-    `DISTRO_PLACEHOLDER`, so goldens are the same for every SDK.
+    `DISTRO_PLACEHOLDER`, so goldens are the same for every SDK. With `scope`, a scope of that
+    name (the one the SDK uses for its own spans) is written as `SDK_SCOPE`.
     """
     groups: dict[str, tuple[Json, dict[str, list[Json]]]] = {}
     for request in requests:
@@ -251,7 +258,8 @@ def normalize(
             _sort_attributes(resource)
             _, scopes = groups.setdefault(json.dumps(resource, sort_keys=True), (resource, {}))
             for ss in rs.get("scopeSpans", []):
-                spans = scopes.setdefault(ss.get("scope", {}).get("name", ""), [])
+                name = ss.get("scope", {}).get("name", "")
+                spans = scopes.setdefault(SDK_SCOPE if name == scope else name, [])
                 spans.extend(ss.get("spans", []))
     traces, span_ids = _Ids(32), _Ids(16)
     resource_spans: list[Json] = []
@@ -282,6 +290,11 @@ def _finish(span: Json, profile: str, span_ids: _Ids, traces: _Ids) -> None:
         span["attributes"] = [
             a for a in span.get("attributes", []) if a["key"] not in PYTHON_ONLY_ATTRIBUTES
         ]
+    for event in span.get("events", []):
+        if event.get("name") == "exception":  # type, stacktrace and escaped depend on the language
+            event["attributes"] = [
+                a for a in event.get("attributes", []) if a["key"] == "exception.message"
+            ]
     for owner in (span, *span.get("events", []), *span.get("links", [])):
         _sort_attributes(owner)
         for key in [k for k in owner if _is_noise(k)]:
@@ -305,10 +318,11 @@ class Played:
     requests: list[ExportTraceServiceRequest]
     profile: str
     distro: str
+    scope: str | None = None
 
     def normalized(self, profile: str | None = None) -> Json:
         """The normalized JSON, in `profile` (default: the driver's)."""
-        return normalize(self.requests, profile or self.profile, self.distro)
+        return normalize(self.requests, profile or self.profile, self.distro, self.scope)
 
 
 def play(scenario: Path, driver: str = REFERENCE_DRIVER) -> Played:
@@ -344,7 +358,7 @@ def play(scenario: Path, driver: str = REFERENCE_DRIVER) -> Played:
             raise RuntimeError(f"driver {driver} failed on {scenario.name}:\n{done.stderr[-2000:]}")
         if not any(rs.scope_spans for r in stub.requests for rs in r.resource_spans):
             raise RuntimeError(f"driver {driver} exported no span for {scenario.name}")
-        return Played(stub.requests, config["profile"], config["distro"])
+        return Played(stub.requests, config["profile"], config["distro"], config.get("scope"))
 
 
 def run_driver(scenario: Path, driver: str = REFERENCE_DRIVER, profile: str | None = None) -> Json:

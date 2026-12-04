@@ -2,9 +2,9 @@
 
 What every ctxflow SDK does, whatever the language. The Python SDK (`ctxflow-otel`) is the reference: when this document and the Python code disagree, the code is the truth and this document is the bug. The executable part of the specification is the set of conformance vectors in `packages/semconv/src/ctxflow_semconv/conformance/`, generated from the Python code (`make gen`). An SDK in another language passes the same vectors.
 
-An SDK is thin. It is an OpenTelemetry distribution: it reads its configuration, declares itself in the resource, puts the conversation and the user on every span, and exports the spans to ctxflow over OTLP. It does not hash, score or hide data. Prompts, answers, chunk text, tool results, ids and metadata leave as the app wrote them (ADR-016); the core computes what depends on them.
+An SDK is thin. It is an OpenTelemetry distribution: it reads its configuration, declares itself in the resource, puts the conversation, the user and the pipeline on every span, and exports the spans to ctxflow over OTLP. It does not score or hide data, and it hashes only the plain values of a `step` (section 4.8). Prompts, answers, chunk text, tool results, ids and metadata leave as the app wrote them (ADR-016); the core computes what depends on them.
 
-Words: MUST, SHOULD and MAY are used as in RFC 2119.
+Words: MUST, SHOULD and MAY are used as in RFC 2119. A ctxflow *pipeline* (section 4.8) is a run of work the application names, such as an ingestion or an ETL job. It is not the `service.pipelines` of the OpenTelemetry Collector (receivers, processors and exporters), and it is not a workflow of another tool.
 
 ## 1. Parts
 
@@ -13,7 +13,7 @@ Words: MUST, SHOULD and MAY are used as in RFC 2119.
 | Config | Reads `CTXFLOW_*` from the environment and fails at start-up on an invalid value (section 2) | MUST | `Config.from_env` |
 | Exporter defaults | Sets the `OTEL_*` exporter defaults that the user did not set (section 2.2) | MUST | `apply_env_defaults` |
 | Resource | Adds `telemetry.distro.name`, `telemetry.distro.version` and `ctxflow.semconv.version` (section 3) | MUST | `CtxflowConfigurator` |
-| Identity processor | Copies the identity keys from the baggage to every span at start (section 4.2) | MUST | `IdentityProcessor` |
+| Identity processor | Copies the identity and pipeline keys (`BAGGAGE_KEYS`) from the baggage to every span at start (section 4.2) | MUST | `IdentityProcessor` |
 | `conversation()` | Puts the identity keys in the baggage for a block of code (section 4.3) | MUST | `conversation` |
 | Exporter | Sends the spans by OTLP/HTTP protobuf, batched (section 5) | MUST | `init`, `attach`, `ctxflow-instrument` |
 | Baggage propagation | The W3C `baggage` propagator is on, so the identity crosses service boundaries (section 4.4) | MUST | `OTEL_PROPAGATORS` warning |
@@ -21,12 +21,18 @@ Words: MUST, SHOULD and MAY are used as in RFC 2119.
 | Record reads | `data_read`: the `ctxflow.data.*` attributes of a read of records, and a helper that writes them on the current span (section 4.5) | MUST | `data_read`, `declare_data_read` |
 | Record writes | `data_write`: the `ctxflow.data.*` attributes of a write of records, and a helper that runs a block inside a `data.write` span (section 4.6) | MUST | `data_write`, `data_write_span` |
 | Declared operation | `data_operation`: the `ctxflow.data.operation` attribute (`read`, `write`, `update` or `delete`) of a tool or of one call, and a helper that writes it on the current span (section 4.7) | MUST | `data_operation`, `declare_data_operation` |
+| `pipeline()` | Puts the pipeline id, name and parent in the baggage for a block of code (section 4.8) | MUST | `pipeline` |
+| Step | `step()`, `artifact()` and the rules of the values: a span `step <name>` with artifacts in and out, and the pure `step_attributes` and `plain_value_id` (section 4.8) | MUST | `step`, `artifact`, `step_attributes`, `plain_value_id` |
+| Chunk id | `chunk_id` / `chunkId`: the deterministic chunk id (C2), uuid5 of `source_id\|source_version\|chunker_version\|ordinal`; vector `chunk-id.json` | MUST | `chunk_id`, `chunkId`, `Hash::chunkId` |
+| Agent turn | A helper that runs a block as one agent turn: a span `invoke_agent <agent>` (`gen_ai.operation.name`, `gen_ai.agent.name`) that is current inside; an error marks the span and is rethrown | MUST | `agent_turn`, `agentTurn` |
 | Item identity | `ctxflow.retrieval.item_ids`, `item_hashes`, `item_verifiable` on retrieval spans | MUST NOT (left to the core) | `ItemIdentityExporter` |
-| Ingestion extras | `ingest.*` spans, chunk metadata, deterministic chunk ids | Python only | `[llamaindex]`, `[docling]`, `[unstructured]` |
+| Ingestion extras | `ingest.*` spans, chunk metadata, `delete_span` (the `ingest.delete` span of a deleted document, with C1 and `ctxflow.chunks.ids`); no SDK emits `ingest.document` | Python only | `[llamaindex]`, `[docling]`, `[unstructured]` |
+
+An `ingest.*` span is a step with a known name that handles one document. The generic step, with many inputs and outputs, is the `step` span of section 4.8. With deterministic ids the source version is part of the chunk id (C2): a new version of a source gives new chunks, not new versions of the same chunk. The LlamaIndex extra makes one `ingest.chunk` span per source, after the parser returns and with a back-dated start, and it is never the current span: a `step` or a turn the application starts inside a parser does not nest under it.
 
 Instrumentation of third-party libraries (an LLM client, a vector store, a framework) is outside this document: each SDK decides which libraries it covers. It MUST emit the attributes of `packages/semconv/registry` and MUST NOT invent attribute names.
 
-An SDK reads a value of the wire (a baggage entry, an environment variable) with the rules of this document. It never throws from inside a span start or an export: a bad value there is dropped with a warning (section 4.2). Only the `conversation()` helper and start-up conflicts (for example a tracer provider that is already registered) fail loudly, because the developer wrote those calls.
+An SDK reads a value of the wire (a baggage entry, an environment variable) with the rules of this document. It never throws from inside a span start or an export: a bad value there is dropped with a warning (section 4.2). Only the `conversation()`, `pipeline()`, `step()`, `artifact()` and `output()` helpers and start-up conflicts (for example a tracer provider that is already registered) fail loudly, because the developer wrote those calls.
 
 ## 2. Configuration
 
@@ -85,14 +91,17 @@ The SDK adds no resource detector (host, process, OS, container, cloud). The res
 | `session.id` | `SESSION_ID` | string | Conversation id (OpenInference name) |
 | `user.id` | `USER_ID` | string | End user of the agent, as the app sends it |
 | `ctxflow.turn` | `TURN` | int | Index of the turn in the conversation, 0 or more |
+| `ctxflow.pipeline.id` | `PIPELINE_ID` | string | Id of one run of a pipeline (section 4.8) |
+| `ctxflow.pipeline.name` | `PIPELINE_NAME` | string | Name of the pipeline: a job name, never user text |
+| `ctxflow.pipeline.parent_id` | `PIPELINE_PARENT_ID` | string | Id of the pipeline that started this one |
 
-The baggage key and the span attribute have the same name. The constants come from the generated semconv of the language.
+The baggage key and the span attribute have the same name. The constants come from the generated semconv of the language. The keys of this table are the ones marked `baggage: true` in the registry, in the order of the registry: the generated list `BAGGAGE_KEYS` has them, so a new baggage key needs no change in the code of the SDKs (an integer key such as `ctxflow.turn` still needs its own validation).
 
 ### 4.2 Identity processor
 
-A span processor. On the provider the SDK creates it is installed before every other processor, so that the processors and the exporter see the identity; on a provider the app owns (`attach()`, or `init()` finding an SDK provider) it is added after the processors that are already there (section 5). On span start, it reads the four keys from the baggage of the parent context and sets them as attributes of the span:
+A span processor. On the provider the SDK creates it is installed before every other processor, so that the processors and the exporter see the identity; on a provider the app owns (`attach()`, or `init()` finding an SDK provider) it is added after the processors that are already there (section 5). On span start, it reads every key of `BAGGAGE_KEYS` (the seven keys of section 4.1) from the baggage of the parent context and sets them as attributes of the span:
 
-- A string key is copied as it is: no trim, empty strings are kept. A value longer than 256 characters is not copied.
+- A string key (every key but `ctxflow.turn`) is copied as it is: no trim, empty strings are kept. A value longer than 256 characters is not copied.
 - The length is counted in Unicode code points, not in bytes or in UTF-16 units. A value of 256 emoji is valid in every language.
 - `ctxflow.turn` is copied as an integer attribute when the baggage value is a string of ASCII digits (`[0-9]+`, at most 256 characters, leading zeros allowed) whose value is in [0, 2^63 - 1]. Any other value (sign, space, decimal point, non-ASCII digits, empty, too large) is not copied.
 - Other baggage keys are never copied.
@@ -118,6 +127,8 @@ Optional title (`ctxflow.conversation.title`). The helper of every SDK (Python, 
 ### 4.4 Propagation
 
 The baggage propagator MUST be active, so that an HTTP call (the `baggage` header) or an MCP call carries the identity to the next service, which copies it with its own identity processor. If `OTEL_PROPAGATORS` is set without `baggage`, the SDK warns (section 2.2).
+
+Mixed fleets. A service on an SDK older than 0.3 does not copy the `ctxflow.pipeline.*` keys: it takes no error, and its spans lose the pipeline. The pipeline id is not put in `session.id` or `gen_ai.conversation.id`, so the older SDK cannot confuse it with a conversation.
 
 The baggage decoders differ in a detail: Python decodes a value with `unquote_plus().strip()`, so the header `baggage: user.id=John+Smith` gives `John Smith`; the OpenTelemetry PHP propagator uses `rawurldecode` and does not strip, so the same header gives `John+Smith` (a `+` stays a plus, and spaces at the ends stay). The vectors start from the decoded baggage, so they do not cover this; it is a platform difference of the OpenTelemetry propagators, not something the SDK changes.
 
@@ -166,6 +177,51 @@ The declaration belongs to the span that carries it. On a tool it is what the to
 
 Malformed input is never an error: a value that is not exactly `read`, `write`, `update` or `delete` (other text, other case, a padded or empty text, a value that is not text, null) gives no attributes.
 
+### 4.8 Pipelines and steps
+
+A step is one named unit of work of a job that has artifacts in and out: an OCR, a split of a document into chunks, a merge, an embedding in pairs. A pipeline groups the steps of one run. Both have the shape of `conversation()` and of the turn: a baggage scope and a span. The helpers (Python `pipeline`, `step`, `artifact`; JS `pipeline`, `step`, `artifact`; PHP `pipeline()`, `Pipeline::start`, `step()`, `Step::start`, `artifact()`) are MUST for every SDK.
+
+`pipeline(id, name, parent)` makes no span. Like `conversation()`, it only changes the baggage of a block: `ctxflow.pipeline.id`, `ctxflow.pipeline.name` and `ctxflow.pipeline.parent_id` (section 4.1), which the identity processor copies to every span started inside. The start and end of a pipeline are those of its steps.
+
+- `id` is required; `name` and `parent` are optional. Every value is validated like the strings of `conversation()` (non-empty, equal to its trimmed form, at most 256 code points); `parent` equal to `id` is an error that names `parent`.
+- The parent is `parent` if given; else the pipeline id of the baggage outside the block, when it is another id; else none (a `ctxflow.pipeline.parent_id` in the baggage is removed). The same id as the one outside reopens that pipeline: it keeps its parent and its name unless they are passed. The name is kept only with the same id; another id starts without one.
+- Between processes the application passes the pipeline id in the payload of the job and opens `pipeline(id)` in the worker, or `pipeline(child_id, parent=id)` for a child pipeline.
+- The name travels in the baggage, unlike `ctxflow.conversation.title` (section 4.3). The title of a conversation may name a person, so it stays in the process. The name of a pipeline is the name of a job (`crm-sync`), with low cardinality: it is never user text or personal data, and it has to reach the worker that opens the pipeline in another service.
+
+`step(name, inputs, attempt)` runs a block inside a span `step <name>` (kind INTERNAL, tracer of the SDK) that is current while the block runs. `name` is validated like the pipeline name and goes in `ctxflow.step.name`; the receiver recognizes a step by that attribute, not by the name of the span.
+
+- Inputs go on the span when it starts. The block declares the outputs with `output(value, derived_from)`; the outputs and their derivation go on the span when it ends, also when the block fails.
+- An exception in the block marks the span as an error (the description is the message of the exception, without its type), records an `exception` event and propagates. The outputs declared before the failure are written.
+- `output()` after the step ended is an error that names `output`. In JavaScript the step ends when a block that returns a promise settles, so it is an error after that too.
+- `attempt` is an integer from 1 and is written only if the application passes it; the SDK does not count retries. Temporal gives it as `attempt`, Celery as `request.retries + 1`.
+- Python: `with step(...) as s:` and `async with`; JavaScript: a block that returns a value or a promise; PHP: a callable, or `Step::start()` and `end()` (`end($error)` marks the error, the second call does nothing). A bad argument fails where the call is written, not when the step ends.
+
+A value of a step (an input, an output or an element of `derived_from`) is a plain value or an artifact:
+
+| Value | Id | `basis` |
+|---|---|---|
+| Text of 1 to 256 code points | The text as it is: no trim, no change of case | `value` |
+| Text of more than 256 code points | `content_hash(text)` (64 hex) | `value_hash` |
+| Bytes of 1 byte or more (`bytes`, `bytearray`, `memoryview`; JS `Uint8Array`; PHP `Bytes`) | `source_hash(bytes)` (64 hex) | `value_hash` |
+| Integer in [-2^63, 2^63 - 1] (JS: a safe integer `number` or a `bigint`) | Its decimal digits | `value` |
+| `artifact(kind, id, hash)` | The `id` as declared; `kind` and `hash` go to their lists | `declared` |
+
+Anything else is an error that names the argument: empty text or bytes, text of more than 256 code points that normalizes to nothing, a boolean, a decimal, null, a list, an object, an integer outside int64. A PHP `string` that is not valid UTF-8 is an error too: wrap bytes in `Bytes`, because a PHP string does not say whether it is text or bytes. `kind` is `[a-z][a-z0-9_.-]{0,63}` (a change of case would split one artifact in two); `id` is text of 1 to 1024 code points, as it is, or an integer; `hash` is the version of the artifact, text of 1 to 256 code points.
+
+A text of more than 256 code points is never joined by id, only by hash: `content_hash` is the hash of `ctxflow.chunks.text_hashes` and `ctxflow.retrieval.item_hashes`. Bytes join `ctxflow.source_hash`. To treat a text as a document, pass its bytes. These are the only hashes the SDK computes, and they are of a value the application passed to `step`; the text itself never leaves.
+
+Inside a step an artifact is its `(kind, id)`, and a plain value has the empty kind. A repeated input keeps its first position; a repeated input with another hash is an error that names `inputs`. A repeated output merges its derivation into the first one (the union, in order of first appearance); with another hash it is an error that names `value`. `derived_from` is a non-empty list of inputs of the step (the same `(kind, id)`), or absent for every input; a value that is not an input, or an empty list, is an error that names `derived_from`. An output may be an input too (an embedding in pairs).
+
+Wire. The attributes are in `registry/c8-pipeline.yaml`. The lists are parallel arrays: position `i` of `ctxflow.step.input_ids`, `input_kinds`, `input_hashes` and `input_basis` is the same input, and the same for the `output_*` lists.
+
+- `*_ids` and `*_basis` are written whenever the list is not empty. `*_kinds` and `*_hashes` are left out when every entry is empty. An empty list is not written.
+- The derivation uses two `int[]` attributes: `ctxflow.step.output_derived_counts[i] = k` means that output `i` takes the next `k` indexes of `ctxflow.step.output_derived_from`, which holds indexes into the input lists (from 0) in the order of the outputs. A count of 0 is every input. When every count is 0, neither attribute is written.
+- There is no `drop()` call: the receiver computes the dropped inputs (a deduplication). An input is dropped only if some output has an explicit derivation and no output, explicit or by default, covers it.
+
+Limit. A list has at most `MAX_STEP_ITEMS` entries (2000), which includes the total of `output_derived_from`: a step with 10000 hashed artifacts per side is about 3 MB, and the receiver refuses an OTLP body of 5 MiB, which loses the whole batch. When a list reaches the limit, the SDK leaves out the entries after it, writes `ctxflow.step.truncated = true` and logs one warning per step; it never raises an error. An output whose whole derivation does not fit, or that derives from an input that was left out, is left out with the outputs after it: a derivation is never written in part. Only the pure `step_attributes` builders take `max_items` (smaller, or larger up to 10000 at the risk of the caller); the live step helpers always use `MAX_STEP_ITEMS`. With `ctxflow.step.truncated` true the receiver must not infer dropped inputs, because the inputs that only covered the outputs left out look uncovered. A larger job is split by the application into several steps with the same name, in batches (for example an embedding of 2048 texts at a time). A `413` from the receiver is fixed with smaller steps or a smaller `maxExportBatchSize` of the batch processor. Span events are not used: they have the same limit per span, and the receiver does not read them.
+
+The vectors of this section are `plain-value.json`, `step.json` and the `pipeline` cases of `identity.json` (section 6); the scenario is `pipeline` (section 7.5).
+
 ## 5. Export
 
 The SDK offers three levels of integration. A language offers the ones that fit it; all share one code path.
@@ -209,14 +265,16 @@ An SDK is conformant when it passes:
    | File | Cases | SDK part |
    |---|---|---|
    | `config.json` | Environment to config, or the variable that is invalid; `otel_env_defaults` | Config, exporter defaults |
-   | `identity.json` | Baggage to span attributes and warnings; `conversation()` arguments to baggage or error | Identity processor, `conversation()` |
+   | `identity.json` | Baggage to span attributes and warnings; `conversation()` arguments to baggage or error; `pipeline()` arguments and outer baggage to baggage or error | Identity processor, `conversation()`, `pipeline()` |
    | `data-read.json` | `data_read()` arguments to the C7 attributes of a record read | `data_read` |
    | `data-write.json` | `data_write()` arguments to the C7 attributes of a record write | `data_write` |
    | `data-operation.json` | `data_operation()` argument to the C7 attribute of a declared operation | `data_operation` |
+   | `plain-value.json` | A value of a step to its id and basis, or the error; `artifact()` arguments to the artifact or the error | `plain_value_id`, `artifact` |
+   | `step.json` | `step_attributes()` arguments to the C8 attributes of a step, or the invalid argument | `step_attributes`, `step` |
    | `text-hash.json`, `source-hash.json`, `chunk-id.json` | Hashes and ids | Ingestion extras, collector |
    | `as-id.json`, `chunk-text-hashes.json` | A chunk id field to the id; chunk texts to their text hashes | Hash helpers (`as_id`, `chunk_text_hashes`) |
 
-   JSON readers MUST decode integers beyond 2^53 without loss (`ctxflow.turn` in `identity.json`, and `args.turn` of the `conversation` cases): JavaScript with a `BigInt` reviver or the source text, PHP with `JSON_BIGINT_AS_STRING`. Cases marked `int64_only` are the ones an SDK without int64 attributes drops (section 4.2). The `notes` of each file say what is not obvious.
+   JSON readers MUST decode integers beyond 2^53 without loss (`ctxflow.turn` in `identity.json`, `args.turn` of the `conversation` cases and the integers of `plain-value.json` and `step.json`): JavaScript with a `BigInt` reviver or the source text, PHP with `JSON_BIGINT_AS_STRING`. A case of `plain-value.json` marked `beyond_int64` has an integer that a PHP `int` cannot hold: PHP skips it. Cases marked `int64_only` are the ones an SDK without int64 attributes drops (section 4.2). The `notes` of each file say what is not obvious.
 
    A vector file changes only for a reason in the behaviour of the reference, never to make an implementation pass.
 
@@ -263,9 +321,13 @@ A UTF-8 JSON file that follows `schema.json`. Top level: `name` (the file name w
 | `span` | `name`, `attributes` (object, optional), `steps` (optional) | Starts a span (kind INTERNAL) with these attributes, makes it the current span while the child steps run, ends it after them. |
 | `retrieval` | `name` (default `retrieve`), `query` (optional), `documents`: list of `{id, text, score?}` | A span that is a leaf: attributes `openinference.span.kind` = `RETRIEVER`, `input.value` = `query`, and for the document at index `i` (from 0) `retrieval.documents.<i>.document.id`, `.document.content` and, if `score` is there, `.document.score` (a double). |
 | `llm` | `name` (default `generate`), `model`, `prompt` (optional), `output` | A leaf span: `openinference.span.kind` = `LLM`, `llm.model_name` = `model` (optional), `input.value` = `prompt` (optional), `llm.output_messages.0.message.role` = `assistant` and `llm.output_messages.0.message.content` = `output`. An absent optional field gives no attribute. |
-
+| `agent_turn` | `agent`, `steps` | Runs the child steps inside the agent-turn helper of the SDK (Python `agent_turn`, JavaScript `agentTurn`, PHP `agentTurn`): a span `invoke_agent <agent>` with `gen_ai.operation.name` and `gen_ai.agent.name`, current while they run. |
 | `openai_chat` | `api` (`chat`, default, or `responses`), `model`, `system` (optional), `prompt`, `expect_error` (optional) | A call with the real `openai-php/client`, built by the SDK instrumentation, to the stub of the scenario: `chat()->create()` or `responses()->create()` with the messages `system` and `prompt`. The span is made by the instrumentation, not by the driver. With `expect_error` the call MUST throw an exception of the library, which the driver swallows. Only for a scenario with `drivers` and `stub`. |
 | `llphant_chat` | `model`, `system` (optional), `prompt`, `tools` (optional list of `{name, description, parameters: [{name, type, description}], result}`), `expect_error` (optional) | A call with the real LLPhant `OpenAIChat`, built by the SDK instrumentation, to the stub of the scenario: `generateText(prompt)`. LLPhant runs the tool calls of the answer itself (a tool answers with its canned `result`); the stub answers a request whose last message is a tool result with `stub.openai["<model>+tool_result"]` when it exists. The spans (a chat per request, an `execute_tool` per tool call) are made by the instrumentation. With `expect_error` the call MUST throw LLPhant's `HttpException`. Only for a scenario with `drivers` and `stub`. |
+| `prism_text` | `structured`, `with_tool` (optional booleans), `model`, `system` (optional), `prompt`, `expect_error` (optional) | A call with the real Laravel Prism (`Prism::text()`, or `Prism::structured()`) built by the SDK instrumentation, to the OpenAI stub of the scenario; with `with_tool` the call has a tool and Prism may loop. The spans are made by the instrumentation. With `expect_error` the call MUST throw a Prism exception. Only for a scenario with `drivers` and `stub`. |
+| `neuron_agent` | `agent` (optional), `model`, `system` (optional), `prompt`, `tool` (optional `{name, description, result}`), `expect_error` (optional) | One run of a real Neuron AI agent against the OpenAI stub of the scenario. The spans (`invoke_agent`, `chat`, `execute_tool`) are made by the instrumentation. With `expect_error` the run MUST fail with the HTTP exception of the library. Only for a scenario with `drivers` and `stub`. |
+| `pipeline` | `id`, `name`, `parent` (optional), `steps` | Runs the child steps inside `pipeline(id, name, parent)` (section 4.8). A field that is absent is not passed. It makes no span. |
+| `pipeline_step` | `name`, `inputs`, `outputs` (optional lists of `{value, derived_from?}`), `attempt`, `async`, `error` (optional), `steps` (optional) | Runs a `step(name, inputs, attempt)` of the SDK (section 4.8). Inside it: the child steps, then the outputs (each with the inputs it derives from; absent: every input), then, if `error` is given, an exception with that message. The driver swallows it after the step ended, which MUST end with the status ERROR and the outputs written. With `async` the driver plays the async form of its language (Python `async with`, JavaScript a block that awaits); PHP has none and plays a normal step. A value is a string, an integer, `{"bytes_hex": ...}` or `{"artifact": {kind, id, hash?}}`. |
 
 `drivers` (optional) lists the drivers that play the scenario; without it every driver plays it. A scenario that needs a library of one language (tier 2 of the instrumentations, T5-T8 of M14b) names its driver, for example `["php"]`: the other drivers, the Python one included, skip it (`compare` prints `skip`), `make gen` writes no golden for it, and `make gen-check` accepts the golden of the named driver profile (`<name>.common.golden.json` for PHP), which is written by hand from the GenAI attributes (OpenTelemetry GenAI semantic conventions: `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens`/`output_tokens`, `gen_ai.input.messages`, `gen_ai.output.messages`, `error.type`), not generated. `stub.openai` maps a request `model` to the `status` and `body` that the local stub of the OpenAI API answers; the driver starts that stub, no mock of an internal module is involved.
 
@@ -281,6 +343,7 @@ A driver is a program in `conformance/drivers/<language>/` described by `driver.
 
 - `command`: the program and its arguments. The harness appends the absolute path of the scenario as the last argument and runs the command with the driver directory as the working directory. The token `{python}` is the interpreter of the harness.
 - `distro`: the `telemetry.distro.name` the SDK emits (Python: `ctxflow-otel`). The harness fails the run when the resource has another value or none, and writes the placeholder `<distro>` in its place, so goldens are the same for every SDK (decision: user, 2026-11-28).
+- `scope`: the name of the instrumentation scope that the SDK uses for the spans it makes itself (the `step` spans). It is language specific (Python `ctxflow_otel`, JavaScript `@ctxflow/otel`, PHP `ctxflow/otel`); the harness writes it as `ctxflow/otel` (section 7.4). Optional: without it nothing is renamed.
 - `profile`: the normalization profile (section 7.4) the output of this driver is compared in: `full` for the reference (Python), `common` for an SDK that does not do what section 1 marks as Python only.
 
 What the harness does for one run: it starts the stub on a free `127.0.0.1` port; it builds the environment of the driver as the environment of the harness without every variable whose name starts with `CTXFLOW_` or `OTEL_` and without the proxy variables (`http_proxy`, `https_proxy`, `all_proxy`, any case), sets `NO_PROXY` and `no_proxy` to `127.0.0.1,localhost`, then adds the scenario `env`, then sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the stub (`http://127.0.0.1:<port>`, without `/v1/traces`); it runs the driver (60 s limit); it normalizes the spans the stub received. A driver that exits with a code other than 0 fails the run and its standard error is shown. A run in which the stub received no span fails too (an exporter that cannot reach the stub is an error, not an empty golden).
@@ -301,10 +364,10 @@ Standalone: `python conformance/harness.py run conformance/scenarios/rag-turn.js
 The output is the OTLP/JSON `ExportTraceServiceRequest` (protobuf JSON mapping; field names in lowerCamelCase, 64-bit integers as decimal strings, enums as numbers) of all requests merged, with these rules, applied in this order:
 
 1. **Resource.** Requests are merged by identical resource. Dropped from the resource attributes: every `telemetry.sdk.*`, `telemetry.distro.version` (it changes with each release) and `service.instance.id` (random). `ctxflow.semconv.version` stays. `telemetry.distro.name` stays, but its value is checked against `distro` of `driver.json` and written as `<distro>`.
-2. **Scope.** Only the scope `name` is kept (no version, no attributes). Scopes of a resource are sorted by name. A scope with no span left (see 3) is removed, and so is a resource with no scope.
+2. **Scope.** Only the scope `name` is kept (no version, no attributes). A scope with the `scope` name of `driver.json` is written as `ctxflow/otel`, so the spans that every SDK makes itself are in the same scope in every golden. Scopes of a resource are sorted by name. A scope with no span left (see 3) is removed, and so is a resource with no scope.
 3. **Profile `common`** drops the attributes `ctxflow.retrieval.item_ids`, `ctxflow.retrieval.item_hashes` and `ctxflow.retrieval.item_verifiable` (section 1: Python only). `full` drops nothing.
 4. **Span order.** Within a scope, structural: a parent comes before its children (depth first), and siblings (and the spans whose parent is in another scope or absent) are ordered by start time, then name. The start times are used only for this, then dropped; because drivers wait 2 ms between spans (section 7.3) the order is the same on a clock of 1 ms.
-5. **Time and noise.** Dropped everywhere: `startTimeUnixNano`, `endTimeUnixNano`, event `timeUnixNano`, every `dropped*Count`, `flags` and `traceState`.
+5. **Time and noise.** Dropped everywhere: `startTimeUnixNano`, `endTimeUnixNano`, event `timeUnixNano`, every `dropped*Count`, `flags` and `traceState`. An event named `exception` keeps only the attribute `exception.message`: `exception.type`, `exception.stacktrace` and `exception.escaped` depend on the language.
 6. **Ids.** Walking `resourceSpans`, `scopeSpans` and `spans` in the order of the output (after 1 to 4): each span's `traceId` is replaced by the order of first appearance as 32 lowercase hex digits (`00000000000000000000000000000001`, `...02`), and each `spanId` by its position as 16 hex digits (`0000000000000001`, `...02`). `parentSpanId` and the `traceId` and `spanId` of links are mapped with the same tables (an id that is not the id of an exported span gets the next number when first seen); a span with no parent has `"parentSpanId": ""`.
 7. **Attributes** of every span, event and link are sorted by key (byte order of the UTF-8 key). Values keep their OTLP type: `intValue` and `doubleValue` are different, arrays keep their order.
 8. **Fields.** A span has, in this order: `traceId`, `spanId`, `parentSpanId`, `name`, `kind` (number), `attributes`, `events`, `links`, `status` (the last three only when there is something to say; `status` is absent for UNSET).
@@ -319,6 +382,7 @@ Two runs of one driver give identical output. The output of the `full` profile i
 | `rag-turn` | A turn with a retrieval of three documents and an LLM answer; text attributes |
 | `conversation` | Scopes: no identity outside, inner overrides outer and keeps the rest, identity gone after |
 | `identity` | All four identity keys, the turn 2^53 - 1, a non-ASCII user id, children inherit |
+| `pipeline` | `pipeline()` and `step()`: an OCR step that fails and is retried (attempt 1 and 2, bytes as an input, the outputs declared before the failure are written), a split 1 to 3, a merge 3 to 1, an embedding in pairs in the async form, a child pipeline whose spans have the outer pipeline as their parent, and a step inside a step |
 | `resource` | `telemetry.distro.name` wins over `OTEL_RESOURCE_ATTRIBUTES`; service name and other attributes are the user's |
 | `openai-php-chat` | PHP only. The real `openai-php/client` against a local stub: a chat completion, a Responses API call and a call refused with HTTP 429, each with its GenAI span under an `invoke_agent` span |
 | `llphant-chat` | PHP only. The real LLPhant `OpenAIChat` against a local stub: a chat whose model calls a tool (two chat spans and an `execute_tool` span) and a call refused with HTTP 429, under an `invoke_agent` span |

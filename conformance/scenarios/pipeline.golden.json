@@ -1,0 +1,979 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "ctxflow.semconv.version",
+            "value": {
+              "stringValue": "0.3.0"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "conformance-pipeline"
+            }
+          },
+          {
+            "key": "telemetry.distro.name",
+            "value": {
+              "stringValue": "<distro>"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "ctxflow-conformance"
+          },
+          "spans": [
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000001",
+              "parentSpanId": "0000000000000009",
+              "name": "summarize",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "crm-sync-1-enrich"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "enrich"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.parent_id",
+                  "value": {
+                    "stringValue": "crm-sync-1"
+                  }
+                },
+                {
+                  "key": "input.value",
+                  "value": {
+                    "stringValue": "Summarize the account."
+                  }
+                },
+                {
+                  "key": "llm.model_name",
+                  "value": {
+                    "stringValue": "conformance-model"
+                  }
+                },
+                {
+                  "key": "llm.output_messages.0.message.content",
+                  "value": {
+                    "stringValue": "A short summary."
+                  }
+                },
+                {
+                  "key": "llm.output_messages.0.message.role",
+                  "value": {
+                    "stringValue": "assistant"
+                  }
+                },
+                {
+                  "key": "openinference.span.kind",
+                  "value": {
+                    "stringValue": "LLM"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "scope": {
+            "name": "ctxflow/otel"
+          },
+          "spans": [
+            {
+              "traceId": "00000000000000000000000000000002",
+              "spanId": "0000000000000002",
+              "parentSpanId": "",
+              "name": "step outside",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.step.name",
+                  "value": {
+                    "stringValue": "outside"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000003",
+              "spanId": "0000000000000003",
+              "parentSpanId": "",
+              "name": "step ocr",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "crm-sync-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "crm-sync"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.attempt",
+                  "value": {
+                    "intValue": "1"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "value_hash"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "0ccb4e6cb1888dadd8b3cead90f7884a15d7efd903fc874926fc2bb831eb392e"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.name",
+                  "value": {
+                    "stringValue": "ocr"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "value"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "partial text of the first page"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "name": "exception",
+                  "attributes": [
+                    {
+                      "key": "exception.message",
+                      "value": {
+                        "stringValue": "ocr engine timed out"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "status": {
+                "message": "ocr engine timed out",
+                "code": 2
+              }
+            },
+            {
+              "traceId": "00000000000000000000000000000004",
+              "spanId": "0000000000000004",
+              "parentSpanId": "",
+              "name": "step ocr",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "crm-sync-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "crm-sync"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.attempt",
+                  "value": {
+                    "intValue": "2"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "value_hash"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "0ccb4e6cb1888dadd8b3cead90f7884a15d7efd903fc874926fc2bb831eb392e"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.name",
+                  "value": {
+                    "stringValue": "ocr"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "declared"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "v1"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "doc-1"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_kinds",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "document"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000005",
+              "spanId": "0000000000000005",
+              "parentSpanId": "",
+              "name": "step split",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "crm-sync-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "crm-sync"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "declared"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "v1"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "doc-1"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_kinds",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "document"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.name",
+                  "value": {
+                    "stringValue": "split"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "declared"
+                        },
+                        {
+                          "stringValue": "declared"
+                        },
+                        {
+                          "stringValue": "declared"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "c1"
+                        },
+                        {
+                          "stringValue": "c2"
+                        },
+                        {
+                          "stringValue": "c3"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_kinds",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "chunk"
+                        },
+                        {
+                          "stringValue": "chunk"
+                        },
+                        {
+                          "stringValue": "chunk"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000006",
+              "spanId": "0000000000000006",
+              "parentSpanId": "",
+              "name": "step merge",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "crm-sync-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "crm-sync"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "declared"
+                        },
+                        {
+                          "stringValue": "declared"
+                        },
+                        {
+                          "stringValue": "declared"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "c1"
+                        },
+                        {
+                          "stringValue": "c2"
+                        },
+                        {
+                          "stringValue": "c3"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_kinds",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "chunk"
+                        },
+                        {
+                          "stringValue": "chunk"
+                        },
+                        {
+                          "stringValue": "chunk"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.name",
+                  "value": {
+                    "stringValue": "merge"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "declared"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "v2"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "doc-1"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_kinds",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "document"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000007",
+              "spanId": "0000000000000007",
+              "parentSpanId": "",
+              "name": "step embed",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "crm-sync-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "crm-sync"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "declared"
+                        },
+                        {
+                          "stringValue": "declared"
+                        },
+                        {
+                          "stringValue": "declared"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "c1"
+                        },
+                        {
+                          "stringValue": "c2"
+                        },
+                        {
+                          "stringValue": "c3"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_kinds",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "chunk"
+                        },
+                        {
+                          "stringValue": "chunk"
+                        },
+                        {
+                          "stringValue": "chunk"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.name",
+                  "value": {
+                    "stringValue": "embed"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "declared"
+                        },
+                        {
+                          "stringValue": "declared"
+                        },
+                        {
+                          "stringValue": "declared"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_derived_counts",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "intValue": "1"
+                        },
+                        {
+                          "intValue": "1"
+                        },
+                        {
+                          "intValue": "1"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_derived_from",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "intValue": "0"
+                        },
+                        {
+                          "intValue": "1"
+                        },
+                        {
+                          "intValue": "2"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "c1"
+                        },
+                        {
+                          "stringValue": "c2"
+                        },
+                        {
+                          "stringValue": "c3"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_kinds",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "chunk"
+                        },
+                        {
+                          "stringValue": "chunk"
+                        },
+                        {
+                          "stringValue": "chunk"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000008",
+              "parentSpanId": "",
+              "name": "step lookup",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "crm-sync-1-enrich"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "enrich"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.parent_id",
+                  "value": {
+                    "stringValue": "crm-sync-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "value"
+                        },
+                        {
+                          "stringValue": "value"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "acct-7"
+                        },
+                        {
+                          "stringValue": "7"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.name",
+                  "value": {
+                    "stringValue": "lookup"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "declared"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "r3"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "acct-7"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_kinds",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "account"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000009",
+              "parentSpanId": "0000000000000008",
+              "name": "invoke_agent account-enricher",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "crm-sync-1-enrich"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "enrich"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.parent_id",
+                  "value": {
+                    "stringValue": "crm-sync-1"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "account-enricher"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "000000000000000a",
+              "parentSpanId": "0000000000000008",
+              "name": "step fetch",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "crm-sync-1-enrich"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "enrich"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.parent_id",
+                  "value": {
+                    "stringValue": "crm-sync-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "value"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "acct-7"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.name",
+                  "value": {
+                    "stringValue": "fetch"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "value"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.output_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "42"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

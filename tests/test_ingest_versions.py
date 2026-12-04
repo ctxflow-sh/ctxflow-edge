@@ -37,6 +37,8 @@ from ctxflow_semconv import (  # noqa: E402
     CHUNKS_IDS,
     INGEST_CHUNK_SPAN,
     INGEST_PARSE_SPAN,
+    INGEST_RUN_SPAN,
+    PIPELINE_ID,
     SOURCE_HASH,
     SOURCE_ID,
     SOURCE_TITLE,
@@ -284,10 +286,14 @@ def test_our_spans_never_stay_the_current_span_next_to_another_handler(
     try:
         document = Document(text=TEXT * 5, metadata={SOURCE_ID: "kb/a.md"})
         VectorStoreIndex.from_documents([document], embed_model=MockEmbedding(embed_dim=8))
-        pipeline = IngestionPipeline(
+        ingestion = IngestionPipeline(
             transformations=[SentenceSplitter(chunk_size=64, chunk_overlap=8)]
         )
-        pipeline.run(documents=[document])
+        with ctxflow_otel.pipeline("run-1"):
+            ingestion.run(documents=[document])
     finally:
         get_dispatcher().span_handlers.remove(handler)
     assert not trace.get_current_span().get_span_context().is_valid
+    runs = [s for s in spans.get_finished_spans() if s.name == INGEST_RUN_SPAN]
+    assert runs, "no ingest.run span"
+    assert all((s.attributes or {}).get(PIPELINE_ID) == "run-1" for s in runs)

@@ -2,7 +2,13 @@
   "algorithm": "uuid5(NAMESPACE, 'source_id|source_version|chunker_version|ordinal'), NAMESPACE = uuid5(NAMESPACE_DNS, 'ctxflow')",
   "notes": [
     "The ordinal of a document without a stable id is content-derived: `h:<first 16 hex of the sha256 of the text>` (same rule as `source-hash.json`). Other ordinals in the cases are inputs, not rules.",
-    "The ids leave the process as the vector store holds them (ADR-016): no pseudonym."
+    "The ids leave the process as the vector store holds them (ADR-016): no pseudonym.",
+    "An integer `ordinal` is its decimal digits, as is the same number as a string. `js_rejected_ordinals` are JavaScript numbers that are not safe integers: `chunkId` throws a `TypeError` for them (pass a string or a bigint instead)."
+  ],
+  "js_rejected_ordinals": [
+    1.5,
+    9007199254740992,
+    1e+21
   ],
   "cases": [
     {
@@ -46,6 +52,41 @@
       "chunker_version": "unstructured-by_title-0123456789",
       "ordinal": "h:0123456789abcdef:3",
       "id": "c6599520-dd29-5abf-b8dc-2946adcab6dc"
+    },
+    {
+      "source_id": "kb/café-日本.md",
+      "source_version": "v1",
+      "chunker_version": "llamaindex-sentence-1a2b3c4d5e",
+      "ordinal": "kb/café.md:0",
+      "id": "f22a6b18-e499-5fa8-9f98-578bbda23c7c"
+    },
+    {
+      "source_id": "doc.txt",
+      "source_version": "v1",
+      "chunker_version": "fixed-size-512",
+      "ordinal": 0,
+      "id": "226090ed-cc07-5c2f-a388-d9b3b30c2d7b"
+    },
+    {
+      "source_id": "doc.txt",
+      "source_version": "v1",
+      "chunker_version": "fixed-size-512",
+      "ordinal": 7,
+      "id": "928972f0-ab83-5987-867f-a80468cdc269"
+    },
+    {
+      "source_id": "doc.txt",
+      "source_version": "v1",
+      "chunker_version": "fixed-size-512",
+      "ordinal": 9007199254740991,
+      "id": "463a38df-c11c-5c58-9672-252330b29bef"
+    },
+    {
+      "source_id": "doc.txt",
+      "source_version": "v1",
+      "chunker_version": "fixed-size-512",
+      "ordinal": "1000000000000000000000",
+      "id": "af3dfcab-9273-5bb8-a4cf-9ff4dd91a1c9"
     }
   ]
 }
