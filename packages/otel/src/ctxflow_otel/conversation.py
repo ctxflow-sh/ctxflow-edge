@@ -25,6 +25,16 @@ def _check(name: str, value: str) -> str:
     return value
 
 
+def _check_title(value: str) -> str:
+    """The title trimmed (free text, often user input); only empty or too long is an error."""
+    title = value.strip()
+    if not title:
+        raise ValueError("title must be non-empty after trimming")
+    if len(title) > MAX_VALUE_LENGTH:
+        raise ValueError(f"title is longer than {MAX_VALUE_LENGTH} characters")
+    return title
+
+
 class conversation:  # noqa: N801
     """Context manager: set `gen_ai.conversation.id` (and the optional identity keys) in the
     baggage. `IdentityProcessor` copies them to every span started inside, and the baggage
@@ -36,9 +46,10 @@ class conversation:  # noqa: N801
     `IdentityProcessor` does (non-empty, trimmed, at most 256 characters, `turn` an int64 >= 0),
     so a bad value fails here instead of being dropped silently later.
 
-    `title` (optional) goes on every span inside as `ctxflow.conversation.title`, from a
-    process-local context key, never the baggage, so it does not leave the process. A nested block
-    with the same id inherits it, another id starts without one, an inner `title` wins.
+    `title` (optional, trimmed here: only an empty or over-long one is rejected) goes on every
+    span inside as `ctxflow.conversation.title`, from a process-local context key, never the
+    baggage. A nested block with the same id inherits it, another id starts without one, an inner
+    `title` wins.
     """
 
     def __init__(
@@ -60,7 +71,7 @@ class conversation:  # noqa: N801
             if _as_turn(turn) is None:
                 raise ValueError("turn must be an int in [0, 2**63-1]")
             self._values[TURN] = str(turn)
-        self._title = _check("title", title) if title is not None else None
+        self._title = _check_title(title) if title is not None else None
 
     def __enter__(self) -> Self:
         ctx = context.get_current()

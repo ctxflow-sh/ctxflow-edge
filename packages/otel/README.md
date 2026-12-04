@@ -53,7 +53,7 @@ ctxflow_otel.attach(provider)
 
 Identity: `with ctxflow_otel.conversation("conv-42", user_id="u1", turn=3): ...` puts it on every span started inside.
 
-Agent turn: `with ctxflow_otel.agent_turn("support-bot"): ...` runs a block as one turn, an `invoke_agent support-bot` span (use it when no instrumented framework makes one).
+Agent turn: `with ctxflow_otel.agent_turn("support-bot") as turn: ...` runs a block as one turn, an `invoke_agent support-bot` span (use it when no instrumented framework makes one). `turn.set_input(question)` and `turn.set_output(answer)` set `input.value` and `output.value` as plain text; they raise `RuntimeError` outside the block and `ValueError` for a non-string.
 
 Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out. Artifacts are the link between a pipeline and the conversations that later read its output.
 
@@ -71,7 +71,7 @@ with pipeline("sync-2026-12-03", name="crm-sync"):
 
 The step is a span `step <name>`; an error marks it and propagates, and the outputs declared before it are kept. `pipeline` makes no span. `chunk_id` gives the deterministic chunk id, and `delete_span` marks the deletion of a document in an ingestion. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
 
-Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `ctxflow.conversation.title` on every span inside (1 to 256 characters, trimmed; a bad value raises `ValueError`). The title is not baggage: it stays in the process and is not sent to other services. A nested block with the same conversation id inherits it; one with another id starts without a title; an inner `title` always wins.
+Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it raises `ValueError`). The title is not baggage: it stays in the process and is not sent to other services. A nested block with the same conversation id inherits it; one with another id starts without a title; an inner `title` always wins.
 
 `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ctxflow keeps no custody of the text). Hashes in the ingestion sections below are plain sha256.
 

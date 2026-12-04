@@ -106,8 +106,10 @@ async function runStep(tracer, step) {
   if (step.op === "agent_turn") {
     await sleep(CLOCK_STEP_MS);
     try {
-      await agentTurn(step.agent, async () => {
+      await agentTurn(step.agent, async (turn) => {
+        if (step.input !== undefined) turn.setInput(step.input);
         await runSteps(tracer, step.steps);
+        if (step.output !== undefined) turn.setOutput(step.output);
         if (step.error !== undefined) throw new ScenarioError(step.error);
       });
     } catch (error) {

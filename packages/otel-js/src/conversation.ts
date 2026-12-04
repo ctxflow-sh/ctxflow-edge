@@ -11,7 +11,8 @@ export interface ConversationOptions {
   turn?: number | bigint | string;
   /**
    * Readable title of the conversation, set as `ctxflow.conversation.title` on the spans started
-   * inside. Never put in the baggage: it stays in the process.
+   * inside. Free text: it is trimmed, and only an empty one (after trimming) or one longer than
+   * 256 characters throws. Never put in the baggage: it stays in the process.
    */
   title?: string;
 }
@@ -28,6 +29,17 @@ export function checked(name: string, value: string): string {
     );
   }
   return value;
+}
+
+/** The title trimmed: free text, so surrounding white space is not an error; empty or over the limit is. */
+export function checkedTitle(value: string): string {
+  const title = typeof value === "string" ? pyTrim(value) : "";
+  if (title === "" || codePointLength(title) > MAX_VALUE_LENGTH) {
+    throw new TypeError(
+      `title must be a non-empty string, at most ${String(MAX_VALUE_LENGTH)} characters after trimming`,
+    );
+  }
+  return title;
 }
 
 /** The context with the identity in its baggage (and the title, if any, in a local key). Throws `TypeError` naming the invalid argument. */
@@ -47,7 +59,7 @@ export function conversationContext(
     if (turn === undefined) throw new TypeError("turn must be an integer in [0, 2**63-1]");
     entries[TURN] = typeof options.turn === "string" ? options.turn : String(turn);
   }
-  const title = options.title === undefined ? undefined : checked("title", options.title);
+  const title = options.title === undefined ? undefined : checkedTitle(options.title);
   let baggage = propagation.getBaggage(base) ?? propagation.createBaggage();
   for (const [key, value] of Object.entries(entries)) baggage = baggage.setEntry(key, { value });
   const previousId = (propagation.getBaggage(base) ?? propagation.createBaggage()).getEntry(

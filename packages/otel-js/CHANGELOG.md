@@ -4,6 +4,14 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added
+
+- `agentTurn(agent, fn)`: `fn` receives the turn (`AgentTurn`), with `setInput(text)` and `setOutput(text)`, which set `input.value` and `output.value` (the question and the answer of the turn, plain text) on the span. A non-string throws `TypeError`. A function without parameter still works.
+
+### Changed
+
+- `conversation()` trims the `title` option (it is free text) instead of throwing when it has surrounding white space. An empty title (after trimming) or one longer than 256 characters still throws `TypeError`. The ids and the other keys stay strict.
+
 ## [0.3.0] - 2026-12-04
 
 Requires `@ctxflow/semconv` 0.3.0.
