@@ -4,7 +4,7 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
-## [0.3.0] - YYYY-MM-DD
+## [0.3.0] - 2026-12-04
 
 Requires `@ctxflow/semconv` 0.3.0.
 
