@@ -1,4 +1,4 @@
-.PHONY: test-php test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check lock check collector collector-validate collector-run quality quality-ci quality-update
+.PHONY: stamp test-php test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check lock check collector collector-validate collector-run quality quality-ci quality-update
 
 install: install-js install-php
 	uv sync --all-packages
@@ -37,6 +37,14 @@ lock:
 	npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 	cd packages/otel-php && composer update --no-install --no-scripts --no-interaction 'ctxflow/*'
 	cd packages/otel-prism && composer update --no-install --no-scripts --no-interaction 'ctxflow/*'
+
+# CI only, on a -dev VERSION (staging): writes the build number N into every copy of the version, so each
+# publish has a unique pre-release (0.3.1-alpha.N). Never commit the result. Run it after `uv sync` and `npm ci`.
+#   make stamp DEV=7
+stamp:
+	@test -n "$(DEV)" || { echo "DEV is empty: make stamp DEV=<build number>"; exit 1; }
+	uv run --frozen python tools/version_gen.py --dev $(DEV)
+	uv run --frozen python tools/semconv_gen.py
 
 gen-check:
 	uv run python tools/version_gen.py --check
