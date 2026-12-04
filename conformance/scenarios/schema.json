@@ -220,13 +220,15 @@
       }
     },
     "agent_turn": {
-      "description": "the agent-turn helper of the SDK (Python `agent_turn(agent)`, JavaScript `agentTurn(agent, fn)`, PHP `agentTurn(block, agent)`): an `invoke_agent <agent>` span, current while the child steps run. With `error` the turn ends with that error (a `ScenarioError` thrown after the child steps, which the driver swallows). `async` is the `async with` form in Python (the other drivers have one form).",
+      "description": "the agent-turn helper of the SDK (Python `agent_turn(agent)`, JavaScript `agentTurn(agent, fn)`, PHP `agentTurn(block, agent)`): an `invoke_agent <agent>` span, current while the child steps run. With `error` the turn ends with that error (a `ScenarioError` thrown after the child steps, which the driver swallows). `async` is the `async with` form in Python (the other drivers have one form). `input` and `output` are set on the turn with its public API (`set_input`/`set_output`, `setInput`/`setOutput`): `input.value` before the child steps, `output.value` after them.",
       "type": "object",
       "required": ["op", "agent", "steps"],
       "additionalProperties": false,
       "properties": {
         "op": { "const": "agent_turn" },
         "agent": { "type": "string", "minLength": 1 },
+        "input": { "type": "string" },
+        "output": { "type": "string" },
         "async": { "type": "boolean", "default": false },
         "error": { "type": "string", "minLength": 1 },
         "steps": { "$ref": "#/$defs/steps" }

@@ -1,0 +1,39 @@
+{
+  "$schema": "schema.json",
+  "name": "agent-turn",
+  "description": "agent_turn() with the question and the answer of the turn set through the public API of the helper: the span `invoke_agent <agent>` has `input.value` and `output.value` as plain text. One turn in the sync form and one in the async form (Python), each with an LLM call inside; a third turn sets only the answer.",
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-agent-turn"
+  },
+  "steps": [
+    {
+      "op": "agent_turn",
+      "agent": "sync-agent",
+      "input": "What is the vacation policy?",
+      "output": "Employees have 23 vacation days.",
+      "steps": [
+        {
+          "op": "llm",
+          "name": "generate",
+          "model": "conformance-model",
+          "prompt": "What is the vacation policy?",
+          "output": "Employees have 23 vacation days."
+        }
+      ]
+    },
+    {
+      "op": "agent_turn",
+      "agent": "async-agent",
+      "async": true,
+      "input": "How do I request a day off?",
+      "output": "Use the HR portal.",
+      "steps": []
+    },
+    {
+      "op": "agent_turn",
+      "agent": "output-only-agent",
+      "output": "Done.",
+      "steps": []
+    }
+  ]
+}

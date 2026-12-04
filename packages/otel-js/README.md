@@ -33,9 +33,9 @@ await sdk.shutdown(); // flush the batch before the process exits
 
 `conversation(id, options?, fn)` returns what `fn` returns. Values must be non-empty, without surrounding white space, at most 256 characters; `turn` is an integer in [0, 2^63 - 1] (a `number` up to 2^53 - 1, or a `bigint` or digit string beyond). A bad value throws a `TypeError` that names the argument. `init()` throws on `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`, and warns when `OTEL_PROPAGATORS` has no `baggage`. Export errors (core down, wrong key) are logged, never thrown into your code; `shutdown()` rejects when the last export fails.
 
-Optional title: `conversation("conv-42", { title: "Alta de empleado" }, fn)` also sets `ctxflow.conversation.title` on every span inside (1 to 256 characters, trimmed; a bad value throws `TypeError`). The title is not baggage: it stays in the process and is not sent to other services. A nested call with the same id inherits it, one with another id starts without it, and an inner `title` wins.
+Optional title: `conversation("conv-42", { title: "Alta de empleado" }, fn)` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it throws `TypeError`). The title is not baggage: it stays in the process and is not sent to other services. A nested call with the same id inherits it, one with another id starts without it, and an inner `title` wins.
 
-Agent turn: `agentTurn("support-bot", fn)` runs `fn` as one turn, an `invoke_agent support-bot` span.
+Agent turn: `agentTurn("support-bot", (turn) => { turn.setInput(question); ...; turn.setOutput(answer); })` runs the function as one turn, an `invoke_agent support-bot` span. `setInput` and `setOutput` set `input.value` and `output.value` as plain text (a non-string throws `TypeError`); a function without parameter works too.
 
 Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out, which link it to the conversations that read its output.
 

@@ -122,6 +122,16 @@ async def _run_pipeline_step(tracer: Tracer, spec: Step) -> None:
         pass  # the step ended with the error; the scenario goes on
 
 
+async def _run_turn(tracer: Tracer, step: Step, turn: agent_turn) -> None:
+    """The body of an `agent_turn` step: input, child steps, output, and the error if any."""
+    if "input" in step:
+        turn.set_input(_text(step["input"]))
+    await _run_steps(tracer, step["steps"])
+    if "output" in step:
+        turn.set_output(_text(step["output"]))
+    _fail_with(step)
+
+
 async def _run_step(tracer: Tracer, step: Step) -> None:
     op = step["op"]
     if op == "conversation":
@@ -145,13 +155,11 @@ async def _run_step(tracer: Tracer, step: Step) -> None:
         await asyncio.sleep(_CLOCK_STEP_S)
         try:
             if step.get("async"):
-                async with agent_turn(_text(step["agent"])):
-                    await _run_steps(tracer, step["steps"])
-                    _fail_with(step)
+                async with agent_turn(_text(step["agent"])) as turn:
+                    await _run_turn(tracer, step, turn)
             else:
-                with agent_turn(_text(step["agent"])):
-                    await _run_steps(tracer, step["steps"])
-                    _fail_with(step)
+                with agent_turn(_text(step["agent"])) as turn:
+                    await _run_turn(tracer, step, turn)
         except ScenarioError:
             pass  # the turn ended with the error; the scenario goes on
         return

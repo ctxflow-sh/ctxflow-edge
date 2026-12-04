@@ -12,6 +12,7 @@ declare(strict_types=1);
  */
 
 use Ctxflow\Otel\Artifact;
+use Ctxflow\Otel\AgentTurn;
 use Ctxflow\Otel\Bytes;
 use Ctxflow\Otel\Ctxflow;
 use Ctxflow\Otel\Instrumentation\LLPhant\LlphantInstrumentation;
@@ -345,8 +346,14 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     if ($op === 'agent_turn') {
         usleep(CLOCK_STEP_US);
         try {
-            agentTurn(static function () use ($tracer, $step, $openAiUri): void {
+            agentTurn(static function (AgentTurn $turn) use ($tracer, $step, $openAiUri): void {
+                if (isset($step['input'])) {
+                    $turn->setInput(text($step['input']));
+                }
                 runSteps($tracer, arr($step['steps']), $openAiUri);
+                if (isset($step['output'])) {
+                    $turn->setOutput(text($step['output']));
+                }
                 if (isset($step['error'])) {
                     throw new ScenarioError(text($step['error']));
                 }

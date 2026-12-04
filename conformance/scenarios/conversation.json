@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "conversation",
-  "description": "conversation() scopes: a span outside any scope has no identity; an inner scope overrides the keys it sets and keeps the others; after the scopes end the identity is gone again. The title is not in the baggage: an inner scope with the same conversation id inherits the title of the outer one, one with another id starts without it.",
+  "description": "conversation() scopes: a span outside any scope has no identity; an inner scope overrides the keys it sets and keeps the others; after the scopes end the identity is gone again. The title is trimmed (a title with surrounding white space gets the trimmed value). The title is not in the baggage: an inner scope with the same conversation id inherits the title of the outer one, one with another id starts without it.",
   "env": {
     "OTEL_SERVICE_NAME": "conformance-conversation"
   },
@@ -34,6 +34,12 @@
               "id": "conv-inner2",
               "title": "Baja de empleado",
               "steps": [{ "op": "span", "name": "inner-new-title" }]
+            },
+            {
+              "op": "conversation",
+              "id": "conv-inner3",
+              "title": "  Cambio de puesto \t\n",
+              "steps": [{ "op": "span", "name": "inner-padded-title" }]
             },
             { "op": "span", "name": "outer-after-inner" }
           ]
