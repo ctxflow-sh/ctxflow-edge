@@ -1,6 +1,6 @@
 {
   "name": "@ctxflow/otel",
-  "version": "0.3.1-alpha.0",
+  "version": "0.3.1",
   "description": "ctxflow for Node.js: an OpenTelemetry distribution that puts the conversation (agent turns) and the pipeline (data-processing steps) on every span and exports to ctxflow.",
   "author": "ctxflow (https://ctxflow.sh)",
   "keywords": [
@@ -55,7 +55,7 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@ctxflow/semconv": "0.3.1-alpha.0",
+    "@ctxflow/semconv": "0.3.1",
     "@opentelemetry/exporter-trace-otlp-proto": "0.301.2",
     "@opentelemetry/resources": "3.1.1",
     "@opentelemetry/sdk-node": "0.301.2",

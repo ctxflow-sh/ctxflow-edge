@@ -6,6 +6,10 @@ The constants and the dialect maps come from the same registry as the Python pac
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-05
+
+Version aligned with the 0.3.1 release; no changes.
+
 ## [0.3.0] - 2026-12-04
 
 Version aligned with the 0.3.0 release. The generated constants add the C8 keys, `ArtifactBasis`, `STEP_SPAN_FMT` and `BAGGAGE_KEYS` (see `packages/semconv/CHANGELOG.md`).

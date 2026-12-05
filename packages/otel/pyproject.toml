@@ -1,6 +1,6 @@
 [project]
 name = "ctxflow-otel"
-version = "0.3.1a0"
+version = "0.3.1"
 description = "OpenTelemetry SDK for AI agent context observability: see what your agent retrieved, was given and did."
 readme = "README.md"
 license = "Apache-2.0"
@@ -21,7 +21,7 @@ classifiers = [
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "ctxflow-semconv>=0.3.1a0,<0.4",
+    "ctxflow-semconv>=0.3.1,<0.4",
     "opentelemetry-sdk>=1.40,<2",
     "opentelemetry-exporter-otlp-proto-http>=1.40,<2",
     "opentelemetry-instrumentation>=0.61b0,<1",
