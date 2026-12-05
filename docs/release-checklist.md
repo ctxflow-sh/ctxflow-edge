@@ -115,7 +115,7 @@ Packagist reads one package per repository, from the `composer.json` at its root
 
 ## 2. Pre-flight (on the release pull request, then on `main`)
 
-- [ ] The pull request `staging` > `main` is open with **CI green** (jobs `gates` 3.12 and 3.13, `conformance`, `collector`, `quality`, `collector-image`).
+- [ ] The pull request `staging` > `main` is open with **CI green** (jobs `gates` 3.11, 3.12 and 3.13, `conformance`, `collector`, `quality`, `collector-image`).
 - [ ] **Versions agree.** `VERSION` holds `0.2.0` and `make gen-check` passes: `tools/version_gen.py` checks every copy of the version (manifests, ranges, collector, examples, goldens), and `verify` checks them again against the tag. To change the version, edit `VERSION` only, then run `make gen lock` and commit.
 - [ ] **CHANGELOG dates.** Every CHANGELOG of the release carries `## [0.2.0] - YYYY-MM-DD` (from 0.2.1 on, also the JS packages, `packages/semconv-js` and `packages/otel-js`, and the PHP package). Put the release date in the last commit before the tag (on the release pull request branch, or as a commit on `main`):
 
@@ -203,9 +203,11 @@ unset UV_PUBLISH_TOKEN
 
 ## 6. Post-release checks
 
+The Python 3.11 venv below applies from the first release that supports Python 3.11; for earlier releases use `--python 3.12`.
+
 ```sh
 V=/tmp/ctxflow-v020
-rm -rf $V && uv venv --python 3.12 $V
+rm -rf $V && uv venv --python 3.11 $V
 uv pip install --python $V/bin/python ctxflow-otel==0.2.0   # from PyPI only, no extra index
 uv pip list --python $V/bin/python | grep ctxflow           # ctxflow-otel 0.2.0, ctxflow-semconv 0.2.0
 $V/bin/ctxflow-otel check --help

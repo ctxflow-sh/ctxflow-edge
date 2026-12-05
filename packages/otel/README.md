@@ -4,7 +4,7 @@ ctxflow OpenTelemetry distribution for Python: conversation and pipeline identit
 
 ## Quickstart
 
-Requires Python 3.12 or later.
+Requires Python 3.11 or later.
 
 ```sh
 pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP (mcp 1.x and 2.x)

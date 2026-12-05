@@ -9,6 +9,7 @@ Ids go out as the app declares them. If a key is personal data, pass a surrogate
 
 import logging
 from collections.abc import Callable, Sequence
+from typing import ParamSpec
 
 from ctxflow_semconv import (
     DATA_KIND,
@@ -79,7 +80,10 @@ def data_read(  # noqa: PLR0913 - the signature of the C7 read: one argument per
     return attrs
 
 
-def _on_current_span[**P](build: Callable[P, dict[str, AttributeValue]]) -> Callable[P, None]:
+_P = ParamSpec("_P")
+
+
+def _on_current_span(build: Callable[_P, dict[str, AttributeValue]]) -> Callable[_P, None]:
     """A function with the arguments of `build` that writes its result on the current span.
 
     With no active span, or one that is not recording (it ended or was sampled out), nothing is
@@ -87,7 +91,7 @@ def _on_current_span[**P](build: Callable[P, dict[str, AttributeValue]]) -> Call
     """
     helper = f"declare_{build.__name__}"
 
-    def declare(*args: P.args, **kwargs: P.kwargs) -> None:
+    def declare(*args: _P.args, **kwargs: _P.kwargs) -> None:
         span = trace.get_current_span()
         if span.is_recording():
             span.set_attributes(build(*args, **kwargs))

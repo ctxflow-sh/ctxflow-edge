@@ -4,6 +4,10 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Changed
+
+- Requires Python 3.11 or later (was 3.12).
+
 ## [0.3.1] - 2026-12-05
 
 Version aligned with the 0.3.1 release; no changes.
