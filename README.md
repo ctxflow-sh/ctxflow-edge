@@ -46,7 +46,7 @@ Everything of ctxflow that runs in your environment. All of it is Apache-2.0.
 
 | Component | What it does |
 |---|---|
-| **[`ctxflow-otel`](packages/otel)** (Python 3.12+) | OpenTelemetry distribution: conversation and pipeline identity, `step` and `artifact`, retrieval identity, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
+| **[`ctxflow-otel`](packages/otel)** (Python 3.11+) | OpenTelemetry distribution: conversation and pipeline identity, `step` and `artifact`, retrieval identity, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
 | **[`@ctxflow/otel`](packages/otel-js)** (Node.js 22.15+) | The same SDK specification for Node.js and TypeScript. |
 | **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-prism`](packages/otel-prism)** (PHP 8.2+) | The same SDK specification for PHP, plus GenAI spans for Laravel Prism. |
 | **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions and the content-key maps of OpenInference, OTel GenAI and OpenLLMetry, generated from one registry. |
@@ -283,33 +283,41 @@ docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.3
 
 ### Compatibility and releases
 
-Tested on 2026-11-27: install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, and `ctxflow_otel.init()`. The matrix checks the install, not the propagation: MCP propagation is checked by `examples/agent-mcp/run_check.py` (repository only). Every row had the `[mcp]` extra installed; versions are the ones the resolver picked, except the last row, which pins every minimum.
+Tested on 2026-11-27 (Python 3.12 and 3.13) and, with wheels built from this repository version, on 2026-12-05 (Python 3.11): install of the built wheels in a clean `uv` venv, `ctxflow_semconv.SOURCE_ID` import, and `ctxflow_otel.init()`. The matrix checks the install, not the propagation: MCP propagation is checked by `examples/agent-mcp/run_check.py` (repository only). Every row had the `[mcp]` extra installed; versions are the ones the resolver picked, except the last row, which pins every minimum.
 
 | Python | opentelemetry-sdk | opentelemetry-instrumentation | mcp | openinference-instrumentation-mcp | Result |
 |---|---|---|---|---|---|
+| 3.11 | 1.40.0 | 0.61b0 | 2.3.0 | 2.1.9 | pass |
+| 3.11 | 1.46.1 | 0.67b1 | 2.3.0 | 2.1.9 | pass |
+| 3.11 | 1.40.0 | 0.61b0 | 1.24.0 | 2.0.0 | pass (all minimums) |
 | 3.12 | 1.40.0 | 0.61b0 | 2.3.0 | 2.1.8 | pass |
 | 3.12 | 1.45.2 | 0.66b2 | 2.3.0 | 2.1.8 | pass |
 | 3.13 | 1.40.0 | 0.61b0 | 2.3.0 | 2.1.8 | pass |
 | 3.13 | 1.45.2 | 0.66b2 | 2.3.0 | 2.1.8 | pass |
 | 3.13 | 1.40.0 | 0.61b0 | 1.24.0 | 2.0.0 | pass (all minimums) |
 
-Ingestion extras, tested on 2026-11-22 the same way (built wheels, clean `uv` venv, `ctxflow_otel.init()`, then the `examples/ingest` scenario (repository only): v1, v1 again, v2, v3, in default and deterministic id mode, with the `ctxflow_semconv` and `ctxflow-otel` 0.2.0 wheels; `opentelemetry-sdk` 1.45.2, `opentelemetry-instrumentation` 0.66b2). Pass means: C1 (`source_id` and `source_version`) on 100 % of the chunks, 100 % of the re-ingested chunks keep their id in deterministic mode, no content in any span (content check) and no ingest span from another tracer.
+Ingestion extras, tested on 2026-11-22 (Python 3.12 and 3.13) the same way (built wheels, clean `uv` venv, `ctxflow_otel.init()`, then the `examples/ingest` scenario (repository only): v1, v1 again, v2, v3, in default and deterministic id mode, with the `ctxflow_semconv` and `ctxflow-otel` 0.2.0 wheels; `opentelemetry-sdk` 1.45.2, `opentelemetry-instrumentation` 0.66b2). The Python 3.11 rows were run on 2026-12-05 the same way, with wheels built from this repository version (the 0.2.0 wheels require Python 3.12) and `opentelemetry-sdk` 1.46.1, `opentelemetry-instrumentation` 0.67b1. Pass means: C1 (`source_id` and `source_version`) on 100 % of the chunks, 100 % of the re-ingested chunks keep their id in deterministic mode, no content in any span (content check) and no ingest span from another tracer.
 
 | Extra | Python | Library versions | Result |
 |---|---|---|---|
+| `[llamaindex]` | 3.11 | llama-index-core 0.14.19 (minimum) | pass |
+| `[llamaindex]` | 3.11 | llama-index-core 0.14.26 (latest) | pass |
 | `[llamaindex]` | 3.12 | llama-index-core 0.14.0 (minimum) | pass |
 | `[llamaindex]` | 3.12 | llama-index-core 0.14.26 (latest) | pass |
 | `[llamaindex]` | 3.13 | llama-index-core 0.14.0 (minimum) | pass |
 | `[llamaindex]` | 3.13 | llama-index-core 0.14.26 (latest) | pass |
+| `[unstructured]` | 3.11 | unstructured 0.27.1 (minimum published), unstructured-ingest 1.12.0 (minimum) | pass |
+| `[unstructured]` | 3.11 | unstructured 0.27.39, unstructured-ingest 1.12.11 (latest) | pass |
 | `[unstructured]` | 3.12 | unstructured 0.27.1 (minimum published), unstructured-ingest 1.12.0 (minimum) | pass |
 | `[unstructured]` | 3.12 | unstructured 0.27.37, unstructured-ingest 1.12.11 (latest) | pass |
 | `[unstructured]` | 3.13 | unstructured 0.27.1 (minimum published), unstructured-ingest 1.12.0 (minimum) | pass |
 | `[unstructured]` | 3.13 | unstructured 0.27.37, unstructured-ingest 1.12.11 (latest) | pass |
+| `[docling]` | 3.11 | docling 2.156.0, llama-index-core 0.14.26, llama-index-readers-docling 0.6.0, llama-index-node-parser-docling 0.6.0 (latest) | pass |
 | `[docling]` | 3.12 | docling 2.151.1, llama-index-core 0.14.26, llama-index-readers-docling 0.6.0, llama-index-node-parser-docling 0.6.0 (latest) | pass |
 | `[docling]` | 3.13 | not tested | not tested |
 | `[docling]` | any | docling older than 2.151.1 | not tested |
 
-The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once, on Python 3.12, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.3.2a0,<0.4`; all packages share one version, written by hand only in `VERSION` (repository root). `make gen` writes it into the manifests, the ranges between the packages, the collector build, the examples and the generated files (`SEMCONV_VERSION` in TS and PHP, schema `$id`, `content-keys.json`, goldens); `make gen-check` (CI) fails when a copy differs. To change it, edit `VERSION`, run `make gen lock` and commit the result.
+The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once on Python 3.12 and once on Python 3.11, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.3.2a0,<0.4`; all packages share one version, written by hand only in `VERSION` (repository root). `make gen` writes it into the manifests, the ranges between the packages, the collector build, the examples and the generated files (`SEMCONV_VERSION` in TS and PHP, schema `$id`, `content-keys.json`, goldens); `make gen-check` (CI) fails when a copy differs. To change it, edit `VERSION`, run `make gen lock` and commit the result.
 
 Branches: `main` is what is released; `staging` is the integration branch. Open `fix/*` and `feature/*` pull requests against `staging`. On `staging`, `VERSION` holds the next patch with `-dev` (`0.3.1-dev`), and every push to `staging` publishes a dev pre-release of every artifact (same workflow, after the CI jobs): `ctxflow-semconv` and `ctxflow-otel` `0.3.1aN` on PyPI (`pip install --pre`, or pin the version), `@ctxflow/semconv` and `@ctxflow/otel` `0.3.1-alpha.N` on npm under the dist-tag `dev` (`npm i @ctxflow/otel@dev`), `ctxflow/*` `0.3.1-alpha.N` on Packagist (stability `alpha`: the root `composer.json` needs `"minimum-stability": "alpha"` with `"prefer-stable": true`), and the collector image `0.3.1-alpha.N` and `dev` on GHCR. N is the run number of the workflow, written into the build (`make stamp`) and never committed. A release is a pull request `staging` > `main` that sets `VERSION` to the release, then the tag (below); `main` is then merged back into `staging`, which moves to the next `-dev` version. Details: [docs/release-checklist.md](docs/release-checklist.md).
 
@@ -339,7 +347,7 @@ make fmt         # fix lint and format
 make gen         # regenerate the semconv outputs from the registry
 ```
 
-CI runs `make check` (with Node 22 and PHP 8.4) on Python 3.12 and 3.13 on every push to `main` and on every pull request, plus the collector validation.
+CI runs `make check` (with Node 22 and PHP 8.4) on Python 3.11, 3.12 and 3.13 on every push to `main` and on every pull request, plus the collector validation.
 
 ### Code quality
 

@@ -4,6 +4,10 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Changed
+
+- Requires Python 3.11 or later (was 3.12).
+
 ## [0.3.1] - 2026-12-05
 
 ### Added
