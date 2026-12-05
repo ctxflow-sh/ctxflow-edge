@@ -1,6 +1,6 @@
 # Release checklist
 
-For the maintainer. Agents prepare a release on a branch; **you** merge and push the tag. `.github/workflows/release.yml` runs on the tag: it checks the versions, pushes the collector image to GHCR, publishes the packages to PyPI and npm with trusted publishing (no token) and pushes the PHP packages to their read-only mirrors, where Packagist reads them. Example values are for `v0.2.0`; replace them for the next release. npm starts with `v0.2.2`: its steps use that version. The commands are POSIX shell: run them in `bash` (not fish).
+For the maintainer. Agents prepare a release on a branch; **you** merge and push the tag. `.github/workflows/release.yml` runs on the tag `vX.Y.Z` (and on every push to `staging`, for the dev pre-releases of section 8): it checks the versions, pushes the collector image to GHCR, publishes the packages to PyPI and npm with trusted publishing (no token) and pushes the PHP packages to their read-only mirrors, where Packagist reads them. Example values are for `v0.2.0`; replace them for the next release. npm starts with `v0.2.2`: its steps use that version. The commands are POSIX shell: run them in `bash` (not fish).
 
 What one release publishes:
 
@@ -40,8 +40,8 @@ After the first release the two entries move to each project (Manage > Publishin
 
 Repository `ctxflow-edge` > Settings > Environments > **New environment**, twice: names `pypi` and `pypi-otel` (exactly the names in the pending publishers). For **each** of them:
 
-- **Deployment branches and tags**: "Selected branches and tags" > Add deployment branch or tag rule > Ref type **Tag**, pattern `v*`. Only release tags can then publish.
-- **Required reviewers** (optional, recommended for the first release): add yourself. Each publish job then waits on the run page ("Review deployments" > Approve) until you approve: first `pypi` (ctxflow-semconv), then `pypi-otel` (ctxflow-otel). You can check the image before the first approval.
+- **Deployment branches and tags**: "Selected branches and tags" > Add deployment branch or tag rule > Ref type **Tag**, pattern `v*`; and a second rule, Ref type **Branch**, name `staging` (the dev pre-releases, section 8). Only release tags and `staging` can then publish.
+- **Required reviewers** (optional, recommended for the first release): add yourself. A reviewer applies to every run of that environment, so each push to `staging` also waits for your approval; remove the reviewer once the flow is trusted. Each publish job then waits on the run page ("Review deployments" > Approve) until you approve: first `pypi` (ctxflow-semconv), then `pypi-otel` (ctxflow-otel). You can check the image before the first approval.
 - No secrets in the environments: trusted publishing needs none.
 
 ### 0.3 npm: the packages, their trusted publishers and the environment `npm`
@@ -49,7 +49,7 @@ Repository `ctxflow-edge` > Settings > Environments > **New environment**, twice
 npm has no pending publisher: a trusted publisher can only be added to a package that exists. And a new trusted publisher that has not published within **48 hours** expires (delete it and add a new one). So the first time:
 
 1. **The repository `ctxflow-edge` is public.** npm makes provenance only from a public repository, and the `npm` job publishes with `--provenance`: from a private repository the publish fails.
-2. **GitHub environment `npm`**: create it **before the first npm release**, as in 0.2 (Tag rule `v*`, optional required reviewer, no secrets). If it does not exist, GitHub creates it on first use **without any protection** (no tag rule, no reviewer).
+2. **GitHub environment `npm`**: create it **before the first npm release**, as in 0.2 (Tag rule `v*`, Branch rule `staging`, optional required reviewer, no secrets). If it does not exist, GitHub creates it on first use **without any protection** (no tag rule, no reviewer).
 3. **Create the two packages with a placeholder `0.0.0`**, by hand, from an account in the org `ctxflow` with 2FA. Nothing of the real package is in it:
 
    ```sh
@@ -94,9 +94,10 @@ Packagist reads one package per repository, from the `composer.json` at its root
    done
    ```
 
-   Create the environment `packagist` first, as in 0.2 (Tag rule `v*`, optional required reviewer); the secrets are `MIRROR_KEY_SEMCONV`, `MIRROR_KEY_OTEL` and `MIRROR_KEY_OTEL_PRISM`.
+   Create the environment `packagist` first, as in 0.2 (Tag rule `v*`, Branch rule `staging`, optional required reviewer); the secrets are `MIRROR_KEY_SEMCONV`, `MIRROR_KEY_OTEL` and `MIRROR_KEY_OTEL_PRISM`.
 3. **Packagist, after the first release** (the mirrors are empty before it, and Packagist refuses a repository without `composer.json`): log in to https://packagist.org with GitHub (account in the org `ctxflow-sh`), **Submit** each mirror URL (`https://github.com/ctxflow-sh/ctxflow-php-semconv`, then `-otel`, then `-otel-prism`). The vendor `ctxflow` is taken by the first submit. With the GitHub login, Packagist adds its webhook to each mirror: later tags update the packages without anything to do (check Profile > "Your packages": no "not auto-updated" warning).
 4. Pull requests cannot be disabled on GitHub: close any on a mirror with a pointer to `ctxflow-edge`.
+5. Dev pre-releases (section 8) push the mirror branch `staging` and tags `vX.Y.Z-alpha.N`; releases push `main` and `vX.Y.Z`. If the first push to an empty mirror is a dev pre-release, GitHub makes `staging` its default branch: after the first release, set it back with `gh repo edit ctxflow-sh/ctxflow-php-<m> --default-branch main`.
 
 ### 0.5 GitHub Actions and GHCR
 
@@ -104,13 +105,17 @@ Packagist reads one package per repository, from the `composer.json` at its root
 - [ ] **GHCR visibility** is set after the first image push (section 4): a new package is private, and customers then need a login to pull.
 - [ ] Optional: a TestPyPI account and token for a rehearsal (`make publish-test`, see the README).
 
-## 1. Which branch is tagged
+## 1. Branches and which one is tagged
 
-Releases are tagged on **`main`**. Work lands on `integration/f1` through pull requests; `integration/f1` reaches `main` through one pull request per release (as with #37 and #39). CI (`ci.yml`) runs on that pull request and again on the push to `main`. Do not tag `integration/f1` or a feature branch: `verify` fails when the tagged commit is not on `origin/main`.
+- `main`: what is released. Releases are tagged on **`main`**.
+- `staging`: integration. `fix/*` and `feature/*` pull requests target `staging`; `VERSION` there is the next patch with `-dev` (`0.3.1-dev`), and every push publishes a dev pre-release (section 8).
+- A release is one pull request `staging` > `main` that sets `VERSION` to the release (`0.3.1`, then `make gen lock`) and dates the CHANGELOGs (section 2). CI (`ci.yml`) runs on that pull request and again on the push to `main`. Then the tag (section 3). Do not tag `staging` or a feature branch: `verify` fails when the tagged commit is not on `origin/main`.
+- After the tag, merge `main` back into `staging` and move `staging` to the next dev line in the same pull request: `VERSION` = `0.3.2-dev`, `make gen lock`.
+- The workflow publishes for tags `vMAJOR.MINOR.PATCH` only (the trigger is `v[0-9]+.[0-9]+.[0-9]+`); the dev tags `vX.Y.Z-alpha.N` live only on the PHP mirrors, never on this repository.
 
 ## 2. Pre-flight (on the release pull request, then on `main`)
 
-- [ ] The release branch (`chore/release-0.2.0`) is merged into `integration/f1`, and the pull request `integration/f1` > `main` is open with **CI green** (jobs `gates` 3.12 and 3.13, `collector`, `quality`, `collector-image`).
+- [ ] The pull request `staging` > `main` is open with **CI green** (jobs `gates` 3.12 and 3.13, `conformance`, `collector`, `quality`, `collector-image`).
 - [ ] **Versions agree.** `VERSION` holds `0.2.0` and `make gen-check` passes: `tools/version_gen.py` checks every copy of the version (manifests, ranges, collector, examples, goldens), and `verify` checks them again against the tag. To change the version, edit `VERSION` only, then run `make gen lock` and commit.
 - [ ] **CHANGELOG dates.** Every CHANGELOG of the release carries `## [0.2.0] - YYYY-MM-DD` (from 0.2.1 on, also the JS packages, `packages/semconv-js` and `packages/otel-js`, and the PHP package). Put the release date in the last commit before the tag (on the release pull request branch, or as a commit on `main`):
 
@@ -139,7 +144,7 @@ Releases are tagged on **`main`**. Work lands on `integration/f1` through pull r
 
 ## 3. Tag
 
-Merge the pull request `integration/f1` > `main`, wait for CI on `main`, then:
+Merge the pull request `staging` > `main`, wait for CI on `main`, then:
 
 ```sh
 git switch main && git pull --ff-only
@@ -242,3 +247,23 @@ docker inspect ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0 --format '{{json .Conf
 - **npm**: a version cannot be published again, even after `npm unpublish`. Within 72 hours and without dependents, `npm unpublish @ctxflow/otel@0.2.2` removes it; otherwise `npm deprecate @ctxflow/otel@0.2.2 "<reason>"`. Fix with a patch release, as for PyPI.
 - **GHCR**: do not move `0.2.0`; customers pin it. Push a fixed `v0.2.1` (the `0.2` tag then moves to it). Delete a broken version only if it must not be pulled: Package settings > the version > Delete (or `gh api -X DELETE /user/packages/container/ctxflow-collector/versions/<id>`).
 - **Wrong content after the image was pushed**: do not reuse `v0.2.0`. Fix on `main`, release `v0.2.1`.
+
+## 8. Dev pre-releases (push to `staging`)
+
+Every push to `staging` runs `release.yml` with the CI jobs of `ci.yml` first (called as a reusable workflow; `ci.yml` itself does not run on that push), then the same jobs as a release, with these differences:
+
+| | Release (tag `v0.3.1` on `main`) | Dev pre-release (push to `staging`, `VERSION` = `0.3.1-dev`) |
+|---|---|---|
+| Version | `0.3.1` | `0.3.1-alpha.N`, N = `github.run_number` of `release.yml` (unique, increasing; a re-run keeps it). PyPI writes it `0.3.1aN` (PEP 440) |
+| How it gets into the build | committed (`make gen`) | `make stamp DEV=N` in each build job (`.github/actions/stamp`), never committed |
+| `verify` | tag on `main`, versions, CHANGELOG dates | ref is `staging`, `VERSION` ends with `-dev`; no CHANGELOG check |
+| PyPI | `0.3.1` | `0.3.1aN`: `pip install` skips it unless `--pre` or pinned (`ctxflow-otel==0.3.1aN`, which pulls `ctxflow-semconv>=0.3.1aN,<0.4`) |
+| npm | dist-tag `latest` | dist-tag `dev` (`npm i @ctxflow/otel@dev`); `latest` does not move |
+| Packagist | tag `v0.3.1` on the mirror branch `main` | tag `v0.3.1-alpha.N` on the mirror branch `staging`; installs need `"minimum-stability": "alpha"` (with `"prefer-stable": true`) in the root `composer.json`, because `ctxflow/otel` requires `ctxflow/semconv ^0.3.1-alpha.N` |
+| GHCR | `0.3.1` and `0.3` | `0.3.1-alpha.N` and `dev` |
+
+The same environments and trusted publishers serve both: nothing to add on PyPI or npm. GitHub needs the Branch rule `staging` on the environments `pypi`, `pypi-otel`, `npm` and `packagist` (section 0.2). Before the first push to `staging`, sections 0.1 to 0.5 apply as for a release (for npm, the trusted publisher of each package must allow `npm publish` and expires 48 hours after it is added if nothing is published).
+
+Why `alpha` and not `dev`: Composer refuses a version `0.3.1-dev.N` (`-dev` is reserved for branches), so the one pre-release label that PEP 440, npm semver, Composer and Docker all accept and sort below `0.3.1` is `alpha`. `SEMCONV_VERSION` (TS, PHP) and the `ctxflow.semconv.version` resource attribute carry the PEP 440 form (`0.3.1aN`) on every SDK, so the conformance goldens are the same for every driver.
+
+Dev pre-releases pile up on every registry. They are not deleted; yank or deprecate one only if it is harmful.

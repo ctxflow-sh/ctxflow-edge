@@ -22,12 +22,12 @@
         {
             "type": "path",
             "url": "../otel-php",
-            "options": {"symlink": true, "versions": {"ctxflow/otel": "0.3.0"}}
+            "options": {"symlink": true, "versions": {"ctxflow/otel": "0.3.1"}}
         },
         {
             "type": "path",
             "url": "../semconv",
-            "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.3.0"}}
+            "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.3.1"}}
         }
     ],
     "autoload": {

@@ -1,9 +1,15 @@
 name: CI
 
+# Pull requests (against `staging` or `main`) and pushes to `main`. A push to `staging` runs these jobs
+# from release.yml (workflow_call), before it publishes the dev pre-releases: one run, not two.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   gates:

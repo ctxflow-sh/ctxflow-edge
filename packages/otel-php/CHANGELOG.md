@@ -4,6 +4,16 @@ All notable changes to `ctxflow/otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-05
+
+### Added
+
+- `agentTurn($block, $agent)`: `$block` receives an `AgentTurn`, with `setInput($text)` and `setOutput($text)`, which set `input.value` and `output.value` (the question and the answer of the turn, plain text) on the span. A block without parameter still works.
+
+### Changed
+
+- `conversation()` and `Conversation::start()` trim `$title` (it is free text) instead of throwing when it has surrounding white space. An empty title (after trimming) or one longer than 256 characters still throws `InvalidArgumentException`. The ids and the other keys stay strict.
+
 ## [0.3.0] - 2026-12-04
 
 Requires `ctxflow/semconv` ^0.3.0.

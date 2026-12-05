@@ -18,7 +18,8 @@ final class Conversation
      * `$turn` is an int in [0, 2**63-1] or a string of ASCII digits in that range. `$title` is the optional
      * readable title of the conversation: it goes in a process-local context key, never in the baggage. A
      * block with the same conversation id inherits the title of the outer one, one with another id starts
-     * without it, and an inner `$title` always wins.
+     * without it, and an inner `$title` always wins. The ids must already be trimmed; the title is free text, so
+     * it is trimmed here and only an empty one (after trimming) or one longer than 256 characters is rejected.
      *
      * @throws InvalidArgumentException on a bad value; the message starts with the argument name
      */
@@ -43,7 +44,7 @@ final class Conversation
             }
             $values[Semconv::TURN] = $text;
         }
-        $checkedTitle = $title === null ? null : self::text('title', $title);
+        $checkedTitle = $title === null ? null : self::title($title);
         $previousId = Baggage::getCurrent()->getValue(Semconv::GEN_AI_CONVERSATION_ID);
         $builder = Baggage::getCurrent()->toBuilder();
         foreach ($values as $key => $value) {
@@ -58,6 +59,24 @@ final class Conversation
         }
 
         return $context->activate();
+    }
+
+    /**
+     * `$value` trimmed, if it is then non-empty and at most 256 characters, else an exception that starts with `title`.
+     *
+     * @return non-empty-string
+     */
+    private static function title(string $value): string
+    {
+        $title = Text::trim($value);
+        if ($title === '') {
+            throw new InvalidArgumentException('title must be non-empty after trimming');
+        }
+        if (Text::length($title) > IdentityProcessor::MAX_LENGTH) {
+            throw new InvalidArgumentException('title is longer than ' . IdentityProcessor::MAX_LENGTH . ' characters');
+        }
+
+        return $title;
     }
 
     /**

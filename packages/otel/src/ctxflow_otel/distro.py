@@ -9,7 +9,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable
-from importlib.metadata import EntryPoint, version
+from importlib.metadata import EntryPoint
 from typing import Final
 
 from ctxflow_semconv import RESOURCE_SEMCONV_VERSION
@@ -19,6 +19,7 @@ from opentelemetry.sdk._configuration import _OTelSDKConfigurator
 from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 
+from ctxflow_otel._version import dist_version
 from ctxflow_otel.config import Config, ignored_custody_variables, ignored_usage_variables
 from ctxflow_otel.export import ItemIdentityExporter
 from ctxflow_otel.identity import IdentityProcessor
@@ -144,8 +145,10 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
         resource_attributes = kwargs["resource_attributes"]
         if isinstance(resource_attributes, dict):
             resource_attributes.setdefault("telemetry.distro.name", DISTRO_NAME)
-            resource_attributes.setdefault("telemetry.distro.version", version(DISTRO_NAME))
-            resource_attributes.setdefault(RESOURCE_SEMCONV_VERSION, version("ctxflow-semconv"))
+            resource_attributes.setdefault("telemetry.distro.version", dist_version(DISTRO_NAME))
+            resource_attributes.setdefault(
+                RESOURCE_SEMCONV_VERSION, dist_version("ctxflow-semconv")
+            )
         # Identity first, so the exporter processors see its attributes.
         kwargs["span_processors"] = [IdentityProcessor()]
         kwargs["export_span_processor"] = export_processor_factory()

@@ -1,0 +1,25 @@
+name: Stamp the dev version
+description: >-
+  On a development build (staging), writes the build number into every copy of the version
+  (`make stamp`), so the artifacts built after it carry the unique pre-release. Does nothing for a
+  release. Run it after the checkout and the installs (`npm ci`, `composer install`): the stamped
+  manifests no longer match the lockfiles.
+inputs:
+  dev:
+    description: The build number N of the pre-release (empty for a release).
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - if: inputs.dev != ''
+      uses: astral-sh/setup-uv@v10.4.0
+      with:
+        enable-cache: true
+    - if: inputs.dev != ''
+      shell: bash
+      env:
+        DEV: ${{ inputs.dev }}
+      run: |
+        make stamp DEV="$DEV"
+        git diff --stat

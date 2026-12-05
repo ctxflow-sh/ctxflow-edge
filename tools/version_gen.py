@@ -4,6 +4,13 @@
 manifests literally (uv_build, npm and Composer have no dynamic version), so the manifests, the
 dependency ranges between the packages, the collector build and the examples hold a copy that this
 tool writes. Usage: `python tools/version_gen.py` writes them; `--check` fails if any copy differs.
+
+`VERSION` holds either a release (`0.3.1`) or the development line of a release (`0.3.1-dev`,
+branch `staging`). A development line is the pre-release `alpha.N` of that release:
+`0.3.1-alpha.N` for npm, Composer and Docker, `0.3.1aN` (the PEP 440 form of the same version) for
+PyPI. It sorts below `0.3.1` in every ecosystem. Composer rejects `-dev.N`, which is why the word
+is `alpha`. N is 0 in the committed tree; CI stamps a unique N with `--dev N` before it builds
+(`make stamp`, never committed).
 """
 
 from __future__ import annotations
@@ -16,18 +23,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION_FILE = ROOT / "VERSION"
-SEMVER = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+SEMVER = re.compile(r"(\d+)\.(\d+)\.(\d+)(-dev)?")
+DEV_LABEL = "alpha"
 
 
 class VersionError(Exception):
-    """`VERSION` is not MAJOR.MINOR.PATCH, or a copy is not where a rule expects it."""
+    """`VERSION` is not MAJOR.MINOR.PATCH[-dev], or a copy is not where a rule expects it."""
 
 
 @dataclass(frozen=True)
 class Copy:
     """One copy of the version: `pattern` must match exactly once in `path` (a glob: in each file
-    it names, with at least one file). The match becomes `template`, formatted with {version},
-    {minor} (MAJOR.MINOR) and {next_minor} (MAJOR.MINOR+1)."""
+    it names, with at least one file). The match becomes `template`, formatted with the values of
+    `read_version`."""
 
     path: str
     pattern: str
@@ -38,12 +46,12 @@ _V = r"[0-9A-Za-z.+-]+"
 
 COPIES = (
     # Python packages and the range of ctxflow-semconv that ctxflow-otel accepts.
-    Copy("packages/semconv/pyproject.toml", rf'^version = "{_V}"', 'version = "{version}"'),
-    Copy("packages/otel/pyproject.toml", rf'^version = "{_V}"', 'version = "{version}"'),
+    Copy("packages/semconv/pyproject.toml", rf'^version = "{_V}"', 'version = "{pep440}"'),
+    Copy("packages/otel/pyproject.toml", rf'^version = "{_V}"', 'version = "{pep440}"'),
     Copy(
         "packages/otel/pyproject.toml",
         rf'"ctxflow-semconv>={_V},<{_V}"',
-        '"ctxflow-semconv>={version},<{next_minor}"',
+        '"ctxflow-semconv>={pep440},<{next_minor}"',
     ),
     # npm packages; @ctxflow/otel pins @ctxflow/semconv exactly and reports its own version.
     Copy("packages/semconv-js/package.json", rf'^  "version": "{_V}"', '  "version": "{version}"'),
@@ -72,7 +80,14 @@ COPIES = (
     Copy(
         "packages/otel-prism/composer.json",
         rf'"ctxflow/otel": "\^{_V}"',
-        '"ctxflow/otel": "^{minor}"',
+        '"ctxflow/otel": "^{floor}"',
+    ),
+    # ctxflow/otel requires an alpha ctxflow/semconv on a development line: a transitive
+    # pre-release needs the minimum-stability of the root (the dev tree of otel-prism).
+    Copy(
+        "packages/otel-prism/composer.json",
+        r'"minimum-stability": "[a-z]+"',
+        '"minimum-stability": "{stability}"',
     ),
     Copy(
         "packages/otel-prism/composer.json",
@@ -112,32 +127,54 @@ COPIES = (
     ),
     Copy("README.md", rf"ctxflow-collector:{_V} \.", "ctxflow-collector:{version} ."),
     Copy(
-        "README.md", rf"`ctxflow-semconv>={_V},<{_V}`", "`ctxflow-semconv>={version},<{next_minor}`"
+        "README.md", rf"`ctxflow-semconv>={_V},<{_V}`", "`ctxflow-semconv>={pep440},<{next_minor}`"
     ),
-    # The conformance goldens report the semconv version as a resource attribute. `make gen`
-    # rewrites the goldens the reference driver plays; the ones only another driver plays are
-    # kept by hand, so they are here.
+    # The conformance goldens report the semconv version as a resource attribute, as the Python
+    # package reports it (PEP 440). `make gen` rewrites the goldens the reference driver plays; the
+    # ones only another driver plays are kept by hand, so they are here.
     Copy(
         "conformance/scenarios/*.golden.json",
         rf'("key": "ctxflow\.semconv\.version",\s*"value": \{{\s*"stringValue": "){_V}"',
-        r'\g<1>{version}"',
+        r'\g<1>{pep440}"',
     ),
 )
 
 
-def read_version() -> dict[str, str]:
-    """The version of `VERSION` and the values the templates derive from it."""
+def read_version(dev: int | None = None) -> dict[str, str]:
+    """The version of `VERSION` and the values the templates derive from it: {version} (the
+    published version: `0.3.1`, or `0.3.1-alpha.N` for a development line, N is `dev`, 0 by
+    default), {pep440} (the same in PEP 440: `0.3.1`, or `0.3.1aN`; what Python reports at
+    runtime), {minor} (MAJOR.MINOR), {next_minor} (MAJOR.MINOR+1), {floor} (the lowest sibling a
+    package accepts: MAJOR.MINOR for a release, the version itself for a development line, because
+    Composer does not match a pre-release with `^MAJOR.MINOR`) and {stability} (the Composer
+    minimum-stability a development tree needs: `stable`, or `alpha`). A release version refuses
+    `dev`."""
     raw = VERSION_FILE.read_text(encoding="utf-8").strip()
     m = SEMVER.fullmatch(raw)
     if not m:
-        raise VersionError(f"VERSION holds {raw!r}, not MAJOR.MINOR.PATCH")
+        raise VersionError(f"VERSION holds {raw!r}, not MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-dev")
     major, minor = int(m[1]), int(m[2])
-    return {"version": raw, "minor": f"{major}.{minor}", "next_minor": f"{major}.{minor + 1}"}
+    base = f"{major}.{minor}.{m[3]}"
+    if m[4]:
+        version = f"{base}-{DEV_LABEL}.{dev or 0}"
+        pep440 = f"{base}a{dev or 0}"
+    elif dev is not None:
+        raise VersionError(f"--dev needs a development VERSION (X.Y.Z-dev), not {raw!r}")
+    else:
+        version = pep440 = base
+    return {
+        "version": version,
+        "pep440": pep440,
+        "minor": f"{major}.{minor}",
+        "next_minor": f"{major}.{minor + 1}",
+        "floor": version if m[4] else f"{major}.{minor}",
+        "stability": DEV_LABEL if m[4] else "stable",
+    }
 
 
-def render_all() -> dict[Path, str]:
+def render_all(dev: int | None = None) -> dict[Path, str]:
     """Every file with a copy and its expected content."""
-    values = read_version()
+    values = read_version(dev)
     texts: dict[Path, str] = {}
     for copy in COPIES:
         paths = sorted(ROOT.glob(copy.path)) if "*" in copy.path else [ROOT / copy.path]
@@ -160,9 +197,12 @@ def main() -> int:
     """Write the copies, or (check) report the stale ones."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail if a copy differs from VERSION")
+    parser.add_argument(
+        "--dev", type=int, metavar="N", help="stamp N as the build number of a -dev VERSION (CI)"
+    )
     args = parser.parse_args()
     try:
-        outputs = render_all()
+        outputs = render_all(args.dev)
     except VersionError as exc:
         print(f"version error: {exc}", file=sys.stderr)
         return 1

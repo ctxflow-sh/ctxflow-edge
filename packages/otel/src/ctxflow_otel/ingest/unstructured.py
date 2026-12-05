@@ -89,6 +89,7 @@ from ctxflow_otel.ingest.common import (
     ingest_span,
     is_random_id,
     nonempty,
+    open_parse_span,
     relative_source,
     set_chunks,
     set_parse_chars,
@@ -270,8 +271,13 @@ def wrap_parse(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: An
         attributes[SOURCE_ID] = identity.source_id
     if identity.source_hash:
         attributes[SOURCE_HASH] = identity.source_hash
+    # One parse, one span: inside an `ingest.parse` someone else opened (the app's own, or another
+    # extra's) this call joins it and does not write its attributes.
+    joined = open_parse_span() is not None
     try:
-        with ingest_span(INGEST_PARSE_SPAN, attributes=attributes) as span:
+        with (
+            nullcontext() if joined else ingest_span(INGEST_PARSE_SPAN, attributes=attributes)
+        ) as span:
             outer = _scope.get()
             with nullcontext(outer) if outer is not None else chunk_scope() as scope:
                 elements: list[Element] = wrapped(*args, **kwargs)
@@ -280,8 +286,9 @@ def wrap_parse(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: An
                 for key, value in origin.items():
                     if value and getattr(element.metadata, key, None) is None:
                         setattr(element.metadata, key, value)
-            set_parse_chars(span, sum(len(e.text) for e in elements))
-            if identity.source_id:
+            if span is not None:
+                set_parse_chars(span, sum(len(e.text) for e in elements))
+            if span is not None and identity.source_id:
                 # The version in force now, by the same rule `stamp_chunks` uses for its chunks.
                 found_hash = identity.source_hash or ""
                 version = _version_for(elements, identity.source_id, found_hash)

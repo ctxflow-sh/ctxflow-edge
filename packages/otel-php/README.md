@@ -54,7 +54,7 @@ pipeline(function () {
 
 `pipeline` makes no span; `step` makes a span `step <name>` and marks an error. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
 
-Optional title: `conversation($block, 'conv-42', title: 'Alta de empleado')` also sets `ctxflow.conversation.title` on every span inside (1 to 256 characters, trimmed; a bad value throws `InvalidArgumentException`). The title is not baggage: it stays in the process and is not sent to other services. A nested block with the same id inherits it, one with another id starts without it, and an inner `$title` wins.
+Optional title: `conversation($block, 'conv-42', title: 'Alta de empleado')` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it throws `InvalidArgumentException`). The title is not baggage: it stays in the process and is not sent to other services. A nested block with the same id inherits it, one with another id starts without it, and an inner `$title` wins.
 
 One request is one process: the spans are batched and sent when the process ends (shutdown function), also in php-fpm. Export errors are logged by the SDK and never thrown.
 
@@ -136,7 +136,7 @@ NFC uses `ext-intl` when it is loaded, else the `symfony/polyfill-intl-normalize
 
 ## Library instrumentation
 
-`agentTurn(callable $block, string $agent)` (next to `conversation()`) runs a block as one agent turn: an `invoke_agent <agent>` span that the LLM spans nest under; an exception is recorded and rethrown unchanged.
+`agentTurn(callable $block, string $agent)` (next to `conversation()`) runs a block as one agent turn: an `invoke_agent <agent>` span that the LLM spans nest under; an exception is recorded and rethrown unchanged. The block receives the turn: `$turn->setInput($question)` and `$turn->setOutput($answer)` set `input.value` and `output.value` as plain text (a block without parameter works too).
 
 Optional, and only active when the library is installed (`openai-php/client`, `theodo-group/llphant` and `neuron-core/neuron-ai` are in `suggest` and `require-dev`, never in `require`).
 

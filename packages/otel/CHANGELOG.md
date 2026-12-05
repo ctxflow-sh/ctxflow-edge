@@ -4,6 +4,21 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-05
+
+### Added
+
+- `agent_turn`: the object returned by `with`/`async with` has `set_input(text)` and `set_output(text)`, which set `input.value` and `output.value` (the question and the answer of the turn, plain text) on the span. They raise `RuntimeError` outside the block and `ValueError` for a non-string.
+
+### Changed
+
+- `conversation(title=...)` trims the title (it is free text) instead of raising when it has surrounding white space. An empty title (after trimming) or one longer than 256 characters still raises `ValueError`. The ids and the other keys stay strict.
+- The installed version of `ctxflow-otel` is read once, not on every span. `agent_turn`, `step` and the other scopes no longer read package metadata on the caller's thread or event loop.
+
+### Fixed
+
+- One parse, one `ingest.parse`: the Unstructured extra no longer opens a second `ingest.parse` when `partition*` runs inside an `ingest.parse` span that the app (or another extra) already opened. It joins that span, leaves its attributes as they are, and still writes the C1 keys into the returned elements. `ctxflow_otel.ingest.common.open_parse_span()` returns the open span.
+
 ## [0.3.0] - 2026-12-04
 
 Requires `ctxflow-semconv>=0.3.0,<0.4`.

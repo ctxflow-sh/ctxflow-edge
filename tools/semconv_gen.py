@@ -904,9 +904,12 @@ def _ruff_format(source: str, path: Path) -> str:
 
 
 def check_npm_version(version: str) -> None:
-    """The npm package `@ctxflow/semconv` has the semconv version."""
+    """The npm package `@ctxflow/semconv` has the semconv version (npm spells a pre-release
+    `0.3.1-alpha.5`, PEP 440 `0.3.1a5`)."""
     package = json.loads(NPM_PACKAGE.read_text(encoding="utf-8"))
-    if package.get("version") != version:
+    # `version` is the PEP 440 form (`0.3.1a5`); npm writes the same pre-release as `0.3.1-alpha.5`.
+    npm_pep440 = re.sub(r"-alpha\.(\d+)$", r"a\1", str(package.get("version")))
+    if npm_pep440 != version:
         raise RegistryError(
             f"{NPM_PACKAGE.relative_to(ROOT)} has version {package.get('version')}, "
             f"the semconv version is {version}"
