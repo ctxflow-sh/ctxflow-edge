@@ -9,7 +9,7 @@
     "support": {"issues": "https://github.com/ctxflow-sh/ctxflow-edge/issues", "source": "https://github.com/ctxflow-sh/ctxflow-edge", "docs": "https://docs.ctxflow.sh"},
     "require": {
         "php": ">=8.2",
-        "ctxflow/otel": "^0.3.1-alpha.0",
+        "ctxflow/otel": "^0.3.2-alpha.0",
         "illuminate/support": "^12.61.1 || ^13.12.0",
         "prism-php/prism": "^0.103"
     },
@@ -22,12 +22,12 @@
         {
             "type": "path",
             "url": "../otel-php",
-            "options": {"symlink": true, "versions": {"ctxflow/otel": "0.3.1-alpha.0"}}
+            "options": {"symlink": true, "versions": {"ctxflow/otel": "0.3.2-alpha.0"}}
         },
         {
             "type": "path",
             "url": "../semconv",
-            "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.3.1-alpha.0"}}
+            "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.3.2-alpha.0"}}
         }
     ],
     "autoload": {

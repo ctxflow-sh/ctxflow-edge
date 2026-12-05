@@ -4,6 +4,8 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-05
+
 ### Added
 
 - `agent_turn`: the object returned by `with`/`async with` has `set_input(text)` and `set_output(text)`, which set `input.value` and `output.value` (the question and the answer of the turn, plain text) on the span. They raise `RuntimeError` outside the block and `ValueError` for a non-string.
