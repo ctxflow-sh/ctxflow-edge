@@ -477,6 +477,15 @@ export type ArtifactBasis = (typeof ArtifactBasis)[keyof typeof ArtifactBasis];
 
 // --- Span names emitted by ctxflow components or read by the reconciler ---
 
+/** The span of a `conversation()` block. It carries the conversation mark (`gen_ai.conversation.id`, `user.id`, `session.id`, `ctxflow.conversation.title`). Kind INTERNAL. */
+export const CONVERSATION_SPAN = "conversation";
+
+/** The span of a `pipeline()` block that has no name and no step. It carries the pipeline mark (`ctxflow.pipeline.id`, `.name`, `.parent_id`). Kind INTERNAL. */
+export const PIPELINE_SPAN = "pipeline";
+
+/** The span of a named `pipeline()` block without a step. With a `step`, the span is `step {name}` (STEP_SPAN_FMT) and also carries the step attributes. */
+export const PIPELINE_SPAN_FMT = "pipeline {name}";
+
 /** One turn of the agent. */
 export const AGENT_TURN_SPAN = "agent.turn";
 

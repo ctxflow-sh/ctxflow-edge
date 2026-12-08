@@ -32,7 +32,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000001",
-              "parentSpanId": "",
+              "parentSpanId": "0000000000000008",
               "name": "invoke_agent warranty-bot",
               "kind": 1,
               "attributes": [
@@ -348,9 +348,9 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000002",
+              "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000005",
-              "parentSpanId": "0000000000000008",
+              "parentSpanId": "0000000000000009",
               "name": "chat gpt-conformance-plain",
               "kind": 3,
               "attributes": [
@@ -447,9 +447,9 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000003",
+              "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000006",
-              "parentSpanId": "",
+              "parentSpanId": "0000000000000008",
               "name": "invoke_agent refund-bot",
               "kind": 1,
               "attributes": [
@@ -508,7 +508,7 @@
               }
             },
             {
-              "traceId": "00000000000000000000000000000003",
+              "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000007",
               "parentSpanId": "0000000000000006",
               "name": "chat gpt-conformance-agent-error",
@@ -582,9 +582,36 @@
           },
           "spans": [
             {
-              "traceId": "00000000000000000000000000000002",
+              "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000008",
               "parentSpanId": "",
+              "name": "conversation",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.turn",
+                  "value": {
+                    "intValue": "0"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "conv-neuron-1"
+                  }
+                },
+                {
+                  "key": "user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000009",
+              "parentSpanId": "0000000000000008",
               "name": "invoke_agent support-bot",
               "kind": 1,
               "attributes": [

@@ -17,7 +17,7 @@ from opentelemetry.context import Context
 from opentelemetry.sdk.trace import Span, SpanProcessor
 from opentelemetry.util.types import AttributeValue
 
-__all__ = ["IDENTITY_STRING_KEYS", "IdentityProcessor"]
+__all__ = ["IDENTITY_STRING_KEYS", "IdentityProcessor", "current_pipeline_id"]
 
 _log = logging.getLogger(__name__)
 
@@ -30,8 +30,20 @@ MAX_VALUE_LENGTH = 256
 # Process-local context key of the conversation title. It is NOT baggage: baggage travels to other
 # services, and a title may name a person.
 _TITLE_CONTEXT_KEY: str = context.create_key(CONVERSATION_TITLE)
+# Process-local context key of the enclosing `pipeline()` block: `(id, name, parent_id)`. It is set
+# whether or not the pipeline goes to the baggage, so the parent of a nested pipeline and the id on
+# `ingest_span` / `data_write_span` do not depend on the baggage.
+_PIPELINE_CONTEXT_KEY: str = context.create_key("ctxflow.pipeline")
 _INT64_MAX = 2**63 - 1
 _DIGITS = re.compile(r"[0-9]+")
+
+
+def current_pipeline_id() -> str | None:
+    """The id of the enclosing `pipeline()` block of this process, or `None` outside one."""
+    value = context.get_value(_PIPELINE_CONTEXT_KEY)
+    if isinstance(value, tuple) and value and isinstance(value[0], str):
+        return value[0]
+    return None
 
 
 def _as_turn(value: object) -> int | None:

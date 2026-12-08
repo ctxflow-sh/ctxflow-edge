@@ -45,6 +45,36 @@ final class IdentityProcessor implements SpanProcessorInterface
         return self::$titleKey ??= Context::createKey(Semconv::CONVERSATION_TITLE);
     }
 
+    /** @var ContextKeyInterface<mixed>|null */
+    private static ?ContextKeyInterface $pipelineKey = null;
+
+    /**
+     * Process-local context key of the enclosing `Pipeline::start()` block: `[id, name, parent]`. It is set whether
+     * or not the pipeline goes to the baggage, so the parent of a nested pipeline and the id on `DataWrite::span()`
+     * do not depend on the baggage.
+     *
+     * @internal Used by `Pipeline` and `DataWrite`; not part of the public API.
+     *
+     * @return ContextKeyInterface<mixed>
+     */
+    public static function pipelineKey(): ContextKeyInterface
+    {
+        return self::$pipelineKey ??= Context::createKey('ctxflow.pipeline');
+    }
+
+    /**
+     * The id of the enclosing `Pipeline::start()` block of this process, or null outside one.
+     *
+     * @internal
+     */
+    public static function currentPipelineId(): ?string
+    {
+        $mark = Context::getCurrent()->get(self::pipelineKey());
+        $id = is_array($mark) ? ($mark[0] ?? null) : null;
+
+        return is_string($id) ? $id : null;
+    }
+
     /**
      * `$value` trimmed, if it is a string of 1 to 256 characters once trimmed, else null.
      *

@@ -9,7 +9,6 @@
     "ruff.D101": 6,
     "ruff.D102": 5,
     "ruff.D103": 6,
-    "ruff.D105": 4,
     "ruff.D107": 4,
     "ruff.PERF401": 4,
     "ruff.PLC0415": 33,

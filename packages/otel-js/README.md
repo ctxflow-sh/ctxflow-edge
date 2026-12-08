@@ -31,7 +31,7 @@ await conversation("conv-1", { userId: "u1", turn: 0 }, async () => {
 await sdk.shutdown(); // flush the batch before the process exits
 ```
 
-`conversation(id, options?, fn)` returns what `fn` returns. Values must be non-empty, without surrounding white space, at most 256 characters; `turn` is an integer in [0, 2^63 - 1] (a `number` up to 2^53 - 1, or a `bigint` or digit string beyond). A bad value throws a `TypeError` that names the argument. `init()` throws on `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`, and warns when `OTEL_PROPAGATORS` has no `baggage`. Export errors (core down, wrong key) are logged, never thrown into your code; `shutdown()` rejects when the last export fails.
+`conversation(id, options?, fn)` runs `fn` inside a `conversation` span that carries the identity, and returns what `fn` returns. The identity is also in the baggage (every span started inside carries it, and it travels to other services); `{ propagate: false }` keeps the baggage out, so the mark is on the `conversation` span alone. Values must be non-empty, without surrounding white space, at most 256 characters; `turn` is an integer in [0, 2^63 - 1] (a `number` up to 2^53 - 1, or a `bigint` or digit string beyond). A bad value throws a `TypeError` that names the argument. `init()` throws on `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`, and warns when `OTEL_PROPAGATORS` has no `baggage`. Export errors (core down, wrong key) are logged, never thrown into your code; `shutdown()` rejects when the last export fails.
 
 Optional title: `conversation("conv-42", { title: "Alta de empleado" }, fn)` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it throws `TypeError`). The title is not baggage: it stays in the process and is not sent to other services. A nested call with the same id inherits it, one with another id starts without it, and an inner `title` wins.
 
@@ -40,17 +40,17 @@ Agent turn: `agentTurn("support-bot", (turn) => { turn.setInput(question); ...; 
 Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out, which link it to the conversations that read its output.
 
 ```ts
-import { artifact, chunkId, pipeline, step } from "@ctxflow/otel";
+import { artifact, chunkId, pipeline } from "@ctxflow/otel";
 
 await pipeline("sync-2026-12-03", { name: "crm-sync" }, async () => {
-  const doc = artifact("document", "crm/42", "v7");
-  await step("split", { inputs: [doc] }, async (s) => {
-    s.output(artifact("chunk", chunkId("crm/42", "v7", "splitter-1", 0)), { derivedFrom: [doc] });
+  const doc = artifact("document", "crm/42", { hash: "v7" });
+  await pipeline("sync-2026-12-03", { step: "split", inputs: [doc] }, async (run) => {
+    run.output(artifact("chunk", chunkId("crm/42", "v7", "splitter-1", 0)), { derivedFrom: [doc] });
   });
 });
 ```
 
-`pipeline` makes no span; `step` makes a span `step <name>`, ends it when `fn` settles and marks an error. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
+`pipeline` always opens its own span, `pipeline <name>`, with `ctxflow.pipeline.id` (and the name and the parent); it ends when `fn` settles and marks an error. With `step` the span is the step: `step <name>`, with the inputs when it starts and the outputs when it ends; the same id as the block around it reopens that pipeline. Its keys go in the baggage too, unless you pass `{ propagate: false }`. `dataWriteSpan` inside a `pipeline` block adds `ctxflow.pipeline.id`. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
 
 `init()` also throws `ProviderConflictError` when another tracer provider is already registered: an OpenTelemetry JS provider takes no processors after it is built, so call `init()` first, or add `new IdentityProcessor()` as the first span processor of your own provider. The zero-code entry (`--import`) never stops the app: on any error of `init()` (that conflict) it logs one warning and lets the app run without ctxflow, and it does nothing at all with `OTEL_SDK_DISABLED=true`. `init()` in code throws.
 

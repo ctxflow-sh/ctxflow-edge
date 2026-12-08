@@ -34,7 +34,7 @@ conversation(function () use ($tracer) {
 }, 'conv-1', userId: 'u1', turn: 0);
 ```
 
-`conversation($block, $conversationId, $userId, $sessionId, $turn, $title)` runs the block with the identity in the baggage, so every span started inside carries it, and restores the context on exit. `Conversation::start(...)` returns the scope to `detach()` yourself. Values must be non-empty, trimmed, at most 256 characters; `$turn` is an int (or a string of digits) from 0 to 2^63 - 1. A bad value throws `InvalidArgumentException`.
+`conversation($block, $conversationId, $userId, $sessionId, $turn, $title, $propagate)` runs the block inside a `conversation` span that carries the identity, and restores the context on exit. The identity is also in the baggage, so every span started inside carries it and it travels to other services; with `propagate: false` the mark is on the `conversation` span alone. `Conversation::start(...)` returns the scope to `end()` yourself. Values must be non-empty, trimmed, at most 256 characters; `$turn` is an int (or a string of digits) from 0 to 2^63 - 1. A bad value throws `InvalidArgumentException`.
 
 Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out, which link it to the conversations that read its output.
 
@@ -42,17 +42,16 @@ Data processing: a pipeline groups the steps of one run of a job; a step is one 
 use Ctxflow\Otel\Hash;
 use function Ctxflow\Otel\artifact;
 use function Ctxflow\Otel\pipeline;
-use function Ctxflow\Otel\step;
 
 pipeline(function () {
     $doc = artifact('document', 'crm/42', 'v7');
-    step(function ($s) use ($doc) {
-        $s->output(artifact('chunk', Hash::chunkId('crm/42', 'v7', 'splitter-1', 0)), [$doc]);
-    }, 'split', [$doc]);
+    pipeline(function ($run) use ($doc) {
+        $run->output(artifact('chunk', Hash::chunkId('crm/42', 'v7', 'splitter-1', 0)), [$doc]);
+    }, 'sync-2026-12-03', step: 'split', inputs: [$doc]);
 }, 'sync-2026-12-03', 'crm-sync');
 ```
 
-`pipeline` makes no span; `step` makes a span `step <name>` and marks an error. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
+`pipeline($block, $pipelineId, $name, $parent, $step, $inputs, $attempt, $propagate)` always opens its own span, `pipeline <name>`, with `ctxflow.pipeline.id` (and the name and the parent), and marks an error. With `$step` the span is the step: `step <name>`, with the inputs when it starts and the outputs when it ends; the same id as the block around it reopens that pipeline. Its keys go in the baggage too, unless you pass `propagate: false`. `dataWriteSpan` inside a `pipeline` block adds `ctxflow.pipeline.id`. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
 
 Optional title: `conversation($block, 'conv-42', title: 'Alta de empleado')` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it throws `InvalidArgumentException`). The title is not baggage: it stays in the process and is not sent to other services. A nested block with the same id inherits it, one with another id starts without it, and an inner `$title` wins.
 

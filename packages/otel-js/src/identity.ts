@@ -1,5 +1,11 @@
 /** Identity keys: baggage to span attributes (docs/sdk-spec.md, section 4). */
-import { createContextKey, propagation, type Attributes, type Context } from "@opentelemetry/api";
+import {
+  context,
+  createContextKey,
+  propagation,
+  type Attributes,
+  type Context,
+} from "@opentelemetry/api";
 import type { Span, SpanProcessor } from "@opentelemetry/sdk-trace";
 import { BAGGAGE_KEYS, CONVERSATION_TITLE, TURN } from "@ctxflow/semconv";
 import { pyTrim } from "./config.js";
@@ -14,8 +20,33 @@ export const MAX_ATTRIBUTE_TURN = BigInt(Number.MAX_SAFE_INTEGER);
  * services, and a title may name a person.
  */
 export const TITLE_CONTEXT_KEY = createContextKey(CONVERSATION_TITLE);
+/**
+ * Process-local context key of the enclosing `pipeline()` block: its id, name and parent. It is set
+ * whether or not the pipeline goes to the baggage, so the parent of a nested pipeline and the id on
+ * `dataWriteSpan` do not depend on the baggage.
+ */
+export const PIPELINE_CONTEXT_KEY = createContextKey("ctxflow.pipeline");
 const INT64_MAX = 2n ** 63n - 1n;
 const DIGITS = /^[0-9]+$/;
+
+/** The pipeline of a `pipeline()` block of this process, as the context key keeps it. */
+export interface PipelineMark {
+  readonly id: string;
+  readonly name?: string | undefined;
+  readonly parent?: string | undefined;
+}
+
+function isPipelineMark(value: unknown): value is PipelineMark {
+  return (
+    typeof value === "object" && value !== null && "id" in value && typeof value.id === "string"
+  );
+}
+
+/** The `PipelineMark` of the enclosing `pipeline()` block in `base`, or `undefined` outside one. */
+export function currentPipeline(base: Context = context.active()): PipelineMark | undefined {
+  const value: unknown = base.getValue(PIPELINE_CONTEXT_KEY);
+  return isPipelineMark(value) ? value : undefined;
+}
 
 /** Length in Unicode code points, as the spec counts it (`.length` counts UTF-16 units). */
 export function codePointLength(text: string): number {

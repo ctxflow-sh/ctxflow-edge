@@ -7,14 +7,7 @@ import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { trace } from "@opentelemetry/api";
-import {
-  agentTurn,
-  artifact,
-  conversation,
-  init,
-  pipeline,
-  step as startStep,
-} from "@ctxflow/otel";
+import { agentTurn, artifact, conversation, init, pipeline } from "@ctxflow/otel";
 
 const OI_KIND = "openinference.span.kind";
 // Spans start at least 2 ms apart, so the order of their start times survives a 1 ms clock.
@@ -55,11 +48,11 @@ function decode(raw) {
   return raw;
 }
 
-/** The error a `pipeline_step` throws inside the step, for the driver to swallow. */
+/** The error a `pipeline` step throws inside the block, for the driver to swallow. */
 class ScenarioError extends Error {}
 
-/** The children, then the outputs, then the error of a `pipeline_step`. */
-async function playPipelineStep(tracer, running, spec) {
+/** The children, then the outputs, then the error of a `pipeline`. */
+async function playPipeline(tracer, running, spec) {
   if (spec.async) await sleep(CLOCK_STEP_MS);
   await runSteps(tracer, spec.steps ?? []);
   for (const output of spec.outputs ?? []) {
@@ -68,11 +61,18 @@ async function playPipelineStep(tracer, running, spec) {
   if (spec.error !== undefined) throw new ScenarioError(spec.error);
 }
 
-async function runPipelineStep(tracer, spec) {
-  const options = { inputs: (spec.inputs ?? []).map(decode), attempt: spec.attempt };
+async function runPipeline(tracer, spec) {
+  const options = {
+    name: spec.name,
+    parent: spec.parent,
+    step: spec.step,
+    inputs: (spec.inputs ?? []).map(decode),
+    attempt: spec.attempt,
+    propagate: spec.propagate,
+  };
   await sleep(CLOCK_STEP_MS);
   try {
-    await startStep(spec.name, options, (running) => playPipelineStep(tracer, running, spec));
+    await pipeline(spec.id, options, (running) => playPipeline(tracer, running, spec));
   } catch (error) {
     if (!(error instanceof ScenarioError)) throw error; // the step ended with the error; the scenario goes on
   }
@@ -89,18 +89,14 @@ async function runStep(tracer, step) {
       sessionId: step.session_id,
       turn: step.turn,
       title: step.title,
+      propagate: step.propagate,
     };
+    await sleep(CLOCK_STEP_MS);
     await conversation(step.id, options, () => runSteps(tracer, step.steps));
     return;
   }
   if (step.op === "pipeline") {
-    await pipeline(step.id, { name: step.name, parent: step.parent }, () =>
-      runSteps(tracer, step.steps),
-    );
-    return;
-  }
-  if (step.op === "pipeline_step") {
-    await runPipelineStep(tracer, step);
+    await runPipeline(tracer, step);
     return;
   }
   if (step.op === "agent_turn") {

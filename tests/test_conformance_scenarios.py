@@ -262,12 +262,13 @@ def test_structural_order_puts_a_parent_before_its_child() -> None:
 
 
 def test_common_golden_is_what_a_common_driver_is_compared_to() -> None:
-    """The `common` golden of rag-turn has no empty scope."""
+    """The `common` golden of rag-turn has no empty scope (the driver's and the SDK's)."""
     golden = json.loads(
         golden_path(SCENARIOS / "rag-turn.json", "common").read_text(encoding="utf-8")
     )
     assert [ss["scope"]["name"] for ss in golden["resourceSpans"][0]["scopeSpans"]] == [
-        "ctxflow-conformance"
+        "ctxflow-conformance",
+        "ctxflow/otel",
     ]
 
 

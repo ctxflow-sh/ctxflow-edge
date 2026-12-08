@@ -1,14 +1,15 @@
 {
   "$schema": "schema.json",
   "name": "pipeline",
-  "description": "pipeline() and step(): a named pipeline with an OCR step that fails and is retried (attempt 1 and 2, bytes as input, the output declared before the failure is kept), a split 1 to 3, a merge 3 to 1, an embed in pairs in the async form, and a child pipeline whose spans carry the id of the outer one as parent, with a step nested in a step that also holds an agent turn (`agent_turn`, with an LLM call inside). A step outside any pipeline has no pipeline keys.",
+  "description": "pipeline(): a pipeline is a span that carries the pipeline keys, and with `step` it is the step span. A one-off step with its own pipeline id, a named pipeline with an OCR step that fails and is retried (attempt 1 and 2, bytes as input, the output declared before the failure is kept), a split 1 to 3, a merge 3 to 1, an embed in pairs in the async form, and a child pipeline whose spans carry the id of the outer one as parent, with a step nested in a step that also holds an agent turn (`agent_turn`, with an LLM call inside). The same id as the enclosing pipeline reopens it (it keeps its name). A pipeline with `propagate: false` marks its own span and puts nothing in the baggage: the spans inside it have no pipeline keys.",
   "env": {
     "OTEL_SERVICE_NAME": "conformance-pipeline"
   },
   "steps": [
     {
-      "op": "pipeline_step",
-      "name": "outside"
+      "op": "pipeline",
+      "id": "adhoc-1",
+      "step": "outside"
     },
     {
       "op": "pipeline",
@@ -16,8 +17,9 @@
       "name": "crm-sync",
       "steps": [
         {
-          "op": "pipeline_step",
-          "name": "ocr",
+          "op": "pipeline",
+          "id": "crm-sync-1",
+          "step": "ocr",
           "attempt": 1,
           "inputs": [
             {
@@ -32,8 +34,9 @@
           "error": "ocr engine timed out"
         },
         {
-          "op": "pipeline_step",
-          "name": "ocr",
+          "op": "pipeline",
+          "id": "crm-sync-1",
+          "step": "ocr",
           "attempt": 2,
           "inputs": [
             {
@@ -53,8 +56,9 @@
           ]
         },
         {
-          "op": "pipeline_step",
-          "name": "split",
+          "op": "pipeline",
+          "id": "crm-sync-1",
+          "step": "split",
           "inputs": [
             {
               "artifact": {
@@ -92,8 +96,9 @@
           ]
         },
         {
-          "op": "pipeline_step",
-          "name": "merge",
+          "op": "pipeline",
+          "id": "crm-sync-1",
+          "step": "merge",
           "inputs": [
             {
               "artifact": {
@@ -127,8 +132,9 @@
           ]
         },
         {
-          "op": "pipeline_step",
-          "name": "embed",
+          "op": "pipeline",
+          "id": "crm-sync-1",
+          "step": "embed",
           "async": true,
           "inputs": [
             {
@@ -207,8 +213,9 @@
           "name": "enrich",
           "steps": [
             {
-              "op": "pipeline_step",
-              "name": "lookup",
+              "op": "pipeline",
+              "id": "crm-sync-1-enrich",
+              "step": "lookup",
               "inputs": ["acct-7", 7],
               "outputs": [
                 {
@@ -236,8 +243,9 @@
                   ]
                 },
                 {
-                  "op": "pipeline_step",
-                  "name": "fetch",
+                  "op": "pipeline",
+                  "id": "crm-sync-1-enrich",
+                  "step": "fetch",
                   "inputs": ["acct-7"],
                   "outputs": [
                     {
@@ -246,6 +254,29 @@
                   ]
                 }
               ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "op": "pipeline",
+      "id": "local-1",
+      "name": "local-job",
+      "propagate": false,
+      "steps": [
+        {
+          "op": "span",
+          "name": "inside-local"
+        },
+        {
+          "op": "pipeline",
+          "id": "local-1",
+          "step": "only-step",
+          "inputs": ["a"],
+          "outputs": [
+            {
+              "value": "b"
             }
           ]
         }

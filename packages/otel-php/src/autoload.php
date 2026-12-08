@@ -10,8 +10,9 @@ use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 
 /**
- * Run `$block` with the identity in the baggage: every span started inside carries it.
- * Returns what `$block` returns and restores the context on exit.
+ * Run `$block` inside a `conversation` span that carries the identity (see `Conversation::start()`). With
+ * `$propagate` (the default) every span started inside carries it too and it travels to other services.
+ * Returns what `$block` returns, restores the context on exit and marks the span as an error when `$block` throws.
  *
  * @template T
  * @param callable(): T $block
@@ -24,12 +25,16 @@ function conversation(
     ?string $sessionId = null,
     mixed $turn = null,
     ?string $title = null,
+    bool $propagate = true,
 ): mixed {
-    $scope = Conversation::start($conversationId, $userId, $sessionId, $turn, $title);
+    $scope = Conversation::start($conversationId, $userId, $sessionId, $turn, $title, $propagate);
     try {
         return $block();
+    } catch (\Throwable $e) {
+        $scope->end($e);
+        throw $e;
     } finally {
-        $scope->detach();
+        $scope->end();
     }
 }
 
@@ -137,43 +142,34 @@ function agentTurn(callable $block, string $agent): mixed
 }
 
 /**
- * Run `$block` with the pipeline in the baggage: every span started inside carries it. Returns what
- * `$block` returns and restores the context on exit (see `Pipeline::start()`).
+ * Run `$block(Pipeline $run)` inside the span of a pipeline run: `pipeline <name>`, or `step <step>` when `$step`
+ * is given, with the inputs. The outputs declared with `$run->output()` go on it when the block ends. An exception
+ * marks the span as an error (the message is the description), is recorded and rethrown (see `Pipeline::start()`).
+ * With `$propagate` (the default) the pipeline keys are also in the baggage of the spans started inside.
  *
  * @template T
- * @param callable(): T $block
- * @return T
- */
-function pipeline(callable $block, string $pipelineId, ?string $name = null, ?string $parent = null): mixed
-{
-    $scope = Pipeline::start($pipelineId, $name, $parent);
-    try {
-        return $block();
-    } finally {
-        $scope->detach();
-    }
-}
-
-/**
- * Run `$block(Step $s)` as the step `$name`: a span `step <name>` with the inputs, current while the block
- * runs. The outputs declared with `$s->output()` go on it when the block ends. An exception marks the span as
- * an error (the message is the description), is recorded and rethrown (see `Step::start()`).
- *
- * @template T
- * @param callable(Step): T $block
+ * @param callable(Pipeline): T $block
  * @param iterable<mixed> $inputs
  * @return T
  */
-function step(callable $block, string $name, iterable $inputs = [], ?int $attempt = null): mixed
-{
-    $step = Step::start($name, $inputs, $attempt);
+function pipeline(
+    callable $block,
+    string $pipelineId,
+    ?string $name = null,
+    ?string $parent = null,
+    ?string $step = null,
+    iterable $inputs = [],
+    ?int $attempt = null,
+    bool $propagate = true,
+): mixed {
+    $run = Pipeline::start($pipelineId, $name, $parent, $step, $inputs, $attempt, $propagate);
     try {
-        return $block($step);
+        return $block($run);
     } catch (\Throwable $e) {
-        $step->end($e);
+        $run->end($e);
         throw $e;
     } finally {
-        $step->end();
+        $run->end();
     }
 }
 

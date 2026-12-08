@@ -38,10 +38,10 @@ import {
   declareDataOperation,
   declareDataRead,
   normalizeText,
+  pipeline,
   pipelineContext,
   plainValueId,
   sourceHash,
-  step,
   stepAttributes,
   textHash,
 } from "@ctxflow/otel";
@@ -241,16 +241,19 @@ for (const vector of readVectors("step").cases) {
       return;
     }
     assert.deepEqual(stepAttributes(...stepArguments(args)), expected.attributes);
-    if (args.max_items !== undefined) return; // `step()` always uses the default limit
-    // The helper starts a `step <name>` span with the same attributes.
+    if (args.max_items !== undefined) return; // `pipeline(step=...)` always uses the default limit
+    // `pipeline(step=...)` starts a `step <name>` span with the same attributes and the pipeline id.
     const [name, inputs, outputs] = stepArguments(args);
     writeExporter.reset();
-    step(name, { inputs, attempt: args.attempt }, (running) => {
+    pipeline("run-1", { step: name, inputs, attempt: args.attempt }, (running) => {
       for (const { value, derivedFrom } of outputs) running.output(value, { derivedFrom });
     });
     const [span] = writeExporter.getFinishedSpans();
     assert.equal(span.name, `step ${name}`);
-    assert.deepEqual({ ...span.attributes }, expected.attributes);
+    assert.deepEqual(
+      { ...span.attributes },
+      { "ctxflow.pipeline.id": "run-1", ...expected.attributes },
+    );
   });
 }
 
@@ -372,12 +375,12 @@ const throwingThenables = {
 };
 
 for (const [label, thenable] of Object.entries(throwingThenables)) {
-  test(`step: a block that returns a thenable with ${label} ends the span once as an error`, () => {
+  test(`pipeline step: a block that returns a thenable with ${label} ends the span once as an error`, () => {
     writeExporter.reset();
     let running;
     assert.throws(
       () =>
-        step("ocr", {}, (current) => {
+        pipeline("run-1", { step: "ocr" }, (current) => {
           running = current;
           return thenable;
         }),

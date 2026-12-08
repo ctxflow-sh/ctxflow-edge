@@ -25,7 +25,6 @@ from ctxflow_otel import (
     declare_data_read,
     pipeline,
     plain_value_id,
-    step,
     step_attributes,
 )
 from ctxflow_otel.distro import _ENV_DEFAULTS
@@ -259,7 +258,7 @@ def _step_arguments(
 
 @pytest.mark.parametrize("case", STEP["cases"], ids=lambda c: c["name"])
 def test_step_attributes(case: Case, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`step_attributes` gives the vector's attributes; `step()` writes them on its span."""
+    """`step_attributes` gives the vector's attributes; `pipeline(step=...)` writes them."""
     args = case["args"]
     expected = case["expected"]
     inputs, outputs = _step_arguments(args)
@@ -280,14 +279,15 @@ def test_step_attributes(case: Case, monkeypatch: pytest.MonkeyPatch) -> None:
         == expected["attributes"]
     )
     if "max_items" in args:
-        return  # `step()` always uses the default limit
+        return  # `pipeline(step=...)` always uses the default limit
     provider = TracerProvider()
     monkeypatch.setattr(trace, "get_tracer", lambda name, *_: provider.get_tracer(name))
-    with step(args["name"], inputs, attempt=attempt) as running:
+    with pipeline("run-1", step=args["name"], inputs=inputs, attempt=attempt) as running:
         for value, derived_from in outputs:
             running.output(value, derived_from)
     span = running.span
     assert getattr(span, "name", None) == f"step {args['name']}"
     assert dict(getattr(span, "attributes", None) or {}) == {
-        k: tuple(v) if isinstance(v, list) else v for k, v in expected["attributes"].items()
+        "ctxflow.pipeline.id": "run-1",
+        **{k: tuple(v) if isinstance(v, list) else v for k, v in expected["attributes"].items()},
     }

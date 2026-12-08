@@ -64,7 +64,6 @@
           { "$ref": "#/$defs/llm" },
           { "$ref": "#/$defs/agent_turn" },
           { "$ref": "#/$defs/pipeline" },
-          { "$ref": "#/$defs/pipeline_step" },
           { "$ref": "#/$defs/openai_chat" },
           { "$ref": "#/$defs/llphant_chat" },
           { "$ref": "#/$defs/prism_text" },
@@ -95,7 +94,7 @@
       "additionalProperties": { "$ref": "#/$defs/attributeValue" }
     },
     "conversation": {
-      "description": "`conversation(id, user_id, session_id, turn, title)` around the child steps. A field that is absent is not passed. The values are the ones of identity.json: `turn` may be above 2^53.",
+      "description": "`conversation(id, user_id, session_id, turn, title, propagate)` around the child steps: a span `conversation` that carries the conversation keys. A field that is absent is not passed. `propagate: false` keeps the keys off the baggage. The values are the ones of identity.json: `turn` may be above 2^53.",
       "type": "object",
       "required": ["op", "id", "steps"],
       "additionalProperties": false,
@@ -106,6 +105,7 @@
         "session_id": { "type": "string" },
         "turn": { "type": "integer", "minimum": 0, "maximum": 9223372036854775807 },
         "title": { "type": "string" },
+        "propagate": { "type": "boolean", "default": true },
         "steps": { "$ref": "#/$defs/steps" }
       }
     },
@@ -176,26 +176,16 @@
       ]
     },
     "pipeline": {
-      "description": "`pipeline(id, name, parent)` around the child steps (sdk-spec 4.8). A field that is absent is not passed. It makes no span: it puts the pipeline in the baggage.",
+      "description": "`pipeline(id, name, parent, step, inputs, attempt, propagate)` around the child steps (sdk-spec 4.8): a span that carries the pipeline keys, named `pipeline <name>` (`pipeline` with no name), or `step <step>` when `step` is given. A field that is absent is not passed. With `step`, the child steps run inside it, then it declares the `outputs` (each with the inputs it derives from, absent: all of them), then, with `error`, the driver throws an exception with that message inside the block and swallows it after the span ended (the span must end with status ERROR and the outputs written). With `async` the driver plays the block in the async form of its language (Python `async with`, JavaScript an async block that awaits); PHP has no async form and plays it as a normal one. `propagate: false` keeps the pipeline keys off the baggage.",
       "type": "object",
-      "required": ["op", "id", "steps"],
+      "required": ["op", "id"],
       "additionalProperties": false,
       "properties": {
         "op": { "const": "pipeline" },
         "id": { "type": "string" },
         "name": { "type": "string" },
         "parent": { "type": "string" },
-        "steps": { "$ref": "#/$defs/steps" }
-      }
-    },
-    "pipeline_step": {
-      "description": "`step(name, inputs, attempt)` of the SDK: the child steps run inside it, then it declares the `outputs` (each with the inputs it derives from, absent: all of them), then, with `error`, the driver throws an exception with that message inside the step and swallows it after the step ended (the step must end with status ERROR and the outputs written). With `async` the driver plays the step in the async form of its language (Python `async with`, JavaScript an async block that awaits); PHP has no async form and plays it as a normal one.",
-      "type": "object",
-      "required": ["op", "name"],
-      "additionalProperties": false,
-      "properties": {
-        "op": { "const": "pipeline_step" },
-        "name": { "type": "string", "minLength": 1 },
+        "step": { "type": "string", "minLength": 1 },
         "inputs": { "type": "array", "items": { "$ref": "#/$defs/stepValue" } },
         "outputs": {
           "type": "array",
@@ -214,6 +204,7 @@
           }
         },
         "attempt": { "type": "integer", "minimum": 1 },
+        "propagate": { "type": "boolean", "default": true },
         "async": { "type": "boolean", "default": false },
         "error": { "type": "string", "minLength": 1 },
         "steps": { "$ref": "#/$defs/steps" }

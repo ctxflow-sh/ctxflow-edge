@@ -10,13 +10,20 @@ Ids go out as the app declares them. If a key is personal data, pass a surrogate
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 
-from ctxflow_semconv import DATA_RECORD_IDS, DATA_RECORD_VERSIONS, DATA_SOURCE, DATA_WRITE_SPAN
+from ctxflow_semconv import (
+    DATA_RECORD_IDS,
+    DATA_RECORD_VERSIONS,
+    DATA_SOURCE,
+    DATA_WRITE_SPAN,
+    PIPELINE_ID,
+)
 from opentelemetry import trace
 from opentelemetry.trace import Span
 from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel._version import dist_version
 from ctxflow_otel.data_read import _ids
+from ctxflow_otel.identity import current_pipeline_id
 
 __all__ = ["data_write", "data_write_span"]
 
@@ -47,11 +54,13 @@ def data_write_span(
 ) -> Iterator[Span]:
     """Run the block inside a `data.write` span with `data_write(...)` as attributes.
 
-    Call it after the write, with the new versions. An exception inside the block marks the span
-    as an error and propagates.
+    Call it after the write, with the new versions. Inside a `pipeline()` block the span also
+    carries `ctxflow.pipeline.id`. An exception inside the block marks the span as an error and
+    propagates.
     """
+    attributes = data_write(source, ids, versions)
+    if (pipeline_id := current_pipeline_id()) is not None:
+        attributes[PIPELINE_ID] = pipeline_id
     tracer = trace.get_tracer("ctxflow_otel", dist_version("ctxflow-otel"))
-    with tracer.start_as_current_span(
-        DATA_WRITE_SPAN, attributes=data_write(source, ids, versions)
-    ) as span:
+    with tracer.start_as_current_span(DATA_WRITE_SPAN, attributes=attributes) as span:
         yield span

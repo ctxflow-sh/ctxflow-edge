@@ -22,6 +22,7 @@ __all__ = [
     "CHUNKS_COUNT",
     "CHUNKS_IDS",
     "CHUNKS_TEXT_HASHES",
+    "CONVERSATION_SPAN",
     "CONVERSATION_TITLE",
     "Confidence",
     "ContentKey",
@@ -96,6 +97,8 @@ __all__ = [
     "PIPELINE_ID",
     "PIPELINE_NAME",
     "PIPELINE_PARENT_ID",
+    "PIPELINE_SPAN",
+    "PIPELINE_SPAN_FMT",
     "REINGEST",
     "RESOURCE_SEMCONV_VERSION",
     "RETRIEVAL_DOC_ID_FMT",
@@ -632,6 +635,16 @@ class ArtifactBasis(StrEnum):
 
 # --- Span names emitted by ctxflow components or read by the reconciler ---
 
+# The span of a `conversation()` block. It carries the conversation mark
+# (`gen_ai.conversation.id`, `user.id`, `session.id`, `ctxflow.conversation.title`). Kind
+# INTERNAL.
+CONVERSATION_SPAN: Final[str] = "conversation"
+# The span of a `pipeline()` block that has no name and no step. It carries the pipeline mark
+# (`ctxflow.pipeline.id`, `.name`, `.parent_id`). Kind INTERNAL.
+PIPELINE_SPAN: Final[str] = "pipeline"
+# The span of a named `pipeline()` block without a step. With a `step`, the span is `step
+# {name}` (STEP_SPAN_FMT) and also carries the step attributes.
+PIPELINE_SPAN_FMT: Final[str] = "pipeline {name}"
 # One turn of the agent.
 AGENT_TURN_SPAN: Final[str] = "agent.turn"
 # Tool call seen on the agent side.

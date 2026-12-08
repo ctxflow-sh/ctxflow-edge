@@ -1,10 +1,12 @@
-"""`pipeline()`, `step()` and `artifact()`: named steps with artifacts in and out (C8).
+"""`pipeline()` and `artifact()`: a pipeline run as a span; a step has artifacts in and out (C8).
 
-`pipeline` puts the pipeline id (and its name and parent) in the baggage for a block, as
-`conversation()` does for the identity. `step` is a span named `step <name>` that declares its
-inputs when it starts and its outputs, with what each one derives from, when it ends. An input or
-an output is a plain value (text, integer, bytes) or an `artifact(kind, id, hash)`. The SDK hashes a
-plain value that is too long or too large to be an id (`plain_value_id`); content never leaves.
+`pipeline` opens its own span (kind INTERNAL) that carries the pipeline mark: `ctxflow.pipeline.id`
+and, when there are, its name and its parent. With `step=` the same span is the step: it is named
+`step <name>`, declares its inputs when it starts and its outputs, with what each one derives
+from, when it ends. By default the pipeline keys also go in the baggage, as `conversation()` does
+for the identity. An input or an output is a plain value (text, integer, bytes) or an
+`artifact(kind, id, hash)`. The SDK hashes a plain value that is too long or too large to be an
+id (`plain_value_id`); content never leaves.
 """
 
 import logging
@@ -18,6 +20,8 @@ from ctxflow_semconv import (
     PIPELINE_ID,
     PIPELINE_NAME,
     PIPELINE_PARENT_ID,
+    PIPELINE_SPAN,
+    PIPELINE_SPAN_FMT,
     STEP_ATTEMPT,
     STEP_INPUT_BASIS,
     STEP_INPUT_HASHES,
@@ -36,26 +40,26 @@ from ctxflow_semconv import (
 )
 from opentelemetry import baggage, context
 from opentelemetry.context import Context
-from opentelemetry.trace import Span, Status, StatusCode
+from opentelemetry.trace import Span
 from opentelemetry.util.types import AttributeValue
 
-from ctxflow_otel._scope import AsyncScope, end_current_span, start_current_span
-from ctxflow_otel.identity import MAX_VALUE_LENGTH
+from ctxflow_otel._scope import AsyncScope, end_current_span, mark_error, start_current_span
+from ctxflow_otel.identity import _PIPELINE_CONTEXT_KEY, MAX_VALUE_LENGTH
 from ctxflow_otel.ingest.common import content_hash, source_hash
 
 __all__ = [
     "MAX_STEP_ITEMS",
     "Artifact",
     "PlainValue",
-    "Step",
     "artifact",
     "pipeline",
     "plain_value_id",
-    "step",
     "step_attributes",
 ]
 
 _log = logging.getLogger(__name__)
+
+_MARK_FIELDS: Final = 3  # `(id, name, parent)` of the pipeline context key
 
 # Items per list of a step. A larger `max_items` (up to `LIST_ITEMS_LIMIT`, the limit of the
 # receiver) is the caller's risk: a batch of spans over 5 MiB is refused as a whole.
@@ -68,8 +72,10 @@ _KIND: Final = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
 
 PlainValue = str | int | bytes | bytearray | memoryview
 
-# Token stack per execution context, as in `conversation`: concurrent tasks do not mix tokens.
-_tokens: ContextVar[tuple[Token[Context], ...]] = ContextVar("ctxflow_pipeline_tokens")
+# Entry stack per execution context, as in `conversation`: concurrent tasks do not mix spans.
+_entries: ContextVar[tuple[tuple[Span, Token[Context]], ...]] = ContextVar(
+    "ctxflow_pipeline_entries"
+)
 
 
 def _check(name: str, value: object) -> str:
@@ -81,59 +87,6 @@ def _check(name: str, value: object) -> str:
     if len(value) > MAX_VALUE_LENGTH:
         raise ValueError(f"{name} is longer than {MAX_VALUE_LENGTH} characters")
     return value
-
-
-class pipeline(AsyncScope):
-    """Context manager: set `ctxflow.pipeline.id` (and name and parent) in the baggage.
-
-    `IdentityProcessor` copies them to every span started inside, and the baggage propagator
-    carries them to other services. Works with `with` and `async with`, nests and restores the
-    previous context on exit; the same instance may be entered from concurrent tasks. Values are
-    validated like `conversation()` does (non-empty, trimmed, at most 256 characters).
-
-    The parent is `parent` if given, else the pipeline id of the enclosing block when it is
-    another one, else none. The same id as the enclosing block reopens that pipeline: it keeps
-    its parent and name unless they are passed. The name is kept only with the same id. It is a
-    job name (low cardinality), never user text: it travels in the baggage.
-    """
-
-    def __init__(
-        self, pipeline_id: str, name: str | None = None, parent: str | None = None
-    ) -> None:
-        """Check the arguments here, where the call is written."""
-        self._id = _check("pipeline_id", pipeline_id)
-        self._name = None if name is None else _check("name", name)
-        self._parent = None if parent is None else _check("parent", parent)
-        if self._parent == self._id:
-            raise ValueError("parent must differ from pipeline_id")
-
-    def _context(self) -> Context:
-        ctx = context.get_current()
-        previous = baggage.get_baggage(PIPELINE_ID, ctx)
-        same = previous == self._id
-        ctx = baggage.set_baggage(PIPELINE_ID, self._id, ctx)
-        if self._name is not None:
-            ctx = baggage.set_baggage(PIPELINE_NAME, self._name, ctx)
-        elif not same:
-            ctx = baggage.remove_baggage(PIPELINE_NAME, ctx)
-        if self._parent is not None:
-            return baggage.set_baggage(PIPELINE_PARENT_ID, self._parent, ctx)
-        if same:
-            return ctx
-        if isinstance(previous, str):
-            return baggage.set_baggage(PIPELINE_PARENT_ID, previous, ctx)
-        return baggage.remove_baggage(PIPELINE_PARENT_ID, ctx)
-
-    def __enter__(self) -> Self:
-        """Put the pipeline in the baggage."""
-        _tokens.set((*_tokens.get(()), context.attach(self._context())))
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        """Restore the baggage that was there before."""
-        stack = _tokens.get()
-        _tokens.set(stack[:-1])
-        context.detach(stack[-1])
 
 
 @dataclass(frozen=True)
@@ -406,33 +359,68 @@ _OUTPUT_KEYS: Final = frozenset(
 )
 
 
-class Step(AsyncScope):
-    """A running step: a context manager (`with` or `async with`) that is the span `step <name>`.
+def _enclosing(ctx: Context) -> tuple[str | None, str | None, str | None]:
+    """The `(id, name, parent)` of the pipeline around `ctx`: the enclosing block of this process,
+    else the pipeline of the baggage (one that an upstream service sent)."""
+    value = context.get_value(_PIPELINE_CONTEXT_KEY, ctx)
+    if isinstance(value, tuple) and len(value) == _MARK_FIELDS:
+        return value
 
-    Inputs go on the span when it starts. Outputs (`output()`) and what they derive from go on it
-    when it ends, also with an error. An exception in the block marks the span as an error (the
-    message is the description), records it and propagates. Use it once. `attempt` (an integer
-    from 1) is written only if you pass it: the SDK does not count retries. A bad argument is an
-    error where `step()` is called. A repeated input or output keeps its first position.
+    def text(key: str) -> str | None:
+        item = baggage.get_baggage(key, ctx)
+        return item if isinstance(item, str) else None
+
+    return text(PIPELINE_ID), text(PIPELINE_NAME), text(PIPELINE_PARENT_ID)
+
+
+class pipeline(AsyncScope):
+    """Context manager (`with` or `async with`): the span of a pipeline run is current inside.
+
+    The span (kind INTERNAL) carries `ctxflow.pipeline.id` and, when there are, the name and the
+    parent. It is `pipeline <name>`, or `step <step>` with `step`, which also takes the step
+    attributes: `inputs` when it starts, `output(value, derived_from)` when it ends. `attempt`
+    (from 1) is written only if you pass it. A step is used once; an exception marks the span as an
+    error and propagates, and the outputs declared before it are kept.
+
+    The parent is `parent`, else the id of the enclosing `pipeline` block of this process when it
+    is another one (else the pipeline of incoming baggage). The same id reopens that pipeline and
+    keeps its parent and name. With `propagate=True` (the default) the keys also go in the baggage,
+    as in `conversation()`; with `False` they are on this span alone. `ingest_span` and
+    `data_write_span` inside the block write `ctxflow.pipeline.id` either way.
     """
 
-    def __init__(
-        self, name: str, inputs: Sequence[PlainValue | Artifact], attempt: int | None
+    def __init__(  # noqa: PLR0913 - the public call of the helper
+        self,
+        pipeline_id: str,
+        name: str | None = None,
+        parent: str | None = None,
+        *,
+        step: str | None = None,
+        inputs: Sequence[PlainValue | Artifact] = (),
+        attempt: int | None = None,
+        propagate: bool = True,
     ) -> None:
         """Check the arguments here, where the call is written."""
-        self._name = _check("name", name)
+        self._id = _check("pipeline_id", pipeline_id)
+        self._name = None if name is None else _check("name", name)
+        self._parent = None if parent is None else _check("parent", parent)
+        if self._parent == self._id:
+            raise ValueError("parent must differ from pipeline_id")
+        self._step = None if step is None else _check("step", step)
+        if self._step is None and (attempt is not None or len(inputs) > 0):
+            raise ValueError("inputs and attempt need a step")
         self._attempt = _check_attempt(attempt)
         self._ledger = _Ledger(inputs)
+        self._propagate = propagate
         self._span: Span | None = None
-        self._token: Token[Context] | None = None
         self._entered = False
         self._closed = False
 
     @property
     def span(self) -> Span:
-        """The span of the step (inside the block)."""
+        """The span of the pipeline (inside the block)."""
         if self._span is None:
-            raise RuntimeError("the step has not started")
+            raise RuntimeError("the pipeline has not started")
         return self._span
 
     def output(
@@ -441,45 +429,66 @@ class Step(AsyncScope):
         derived_from: Sequence[PlainValue | Artifact] | None = None,
     ) -> None:
         """Declare an output of the step and the inputs it derives from (`None`: all of them)."""
+        if self._step is None:
+            raise ValueError("output: the pipeline has no step")
         if self._closed:
             raise ValueError("output: the step has ended")
         self._ledger.add_output(value, derived_from)
 
+    def _mark(self, ctx: Context) -> tuple[str, str | None, str | None]:
+        """The `(id, name, parent)` of this block, given the pipeline around it."""
+        previous, previous_name, previous_parent = _enclosing(ctx)
+        same = previous == self._id
+        name = self._name if self._name is not None else previous_name if same else None
+        parent = self._parent
+        if parent is None:
+            parent = previous_parent if same else previous
+        return self._id, name, parent
+
     def __enter__(self) -> Self:
-        """Start the span with the inputs and make it the current one."""
-        if self._entered:
-            raise RuntimeError("a step is used once")
-        self._entered = True
-        self._span, self._token = start_current_span(
-            STEP_SPAN_FMT.format(name=self._name),
-            _attributes(self._name, self._attempt, self._ledger, MAX_STEP_ITEMS),
-        )
+        """Start the span with its mark (and inputs) and make it the current one."""
+        if self._step is not None:
+            if self._entered:
+                raise RuntimeError("a step is used once")
+            self._entered = True
+        ctx = context.get_current()
+        pipeline_id, name, parent = self._mark(ctx)
+        ctx = context.set_value(_PIPELINE_CONTEXT_KEY, (pipeline_id, name, parent), ctx)
+        attributes: dict[str, AttributeValue] = {PIPELINE_ID: pipeline_id}
+        if self._propagate:
+            ctx = baggage.set_baggage(PIPELINE_ID, pipeline_id, ctx)
+        for key, value in ((PIPELINE_NAME, name), (PIPELINE_PARENT_ID, parent)):
+            if value is not None:
+                attributes[key] = value
+            if self._propagate:
+                ctx = (
+                    baggage.remove_baggage(key, ctx)
+                    if value is None
+                    else baggage.set_baggage(key, value, ctx)
+                )
+        if self._step is not None:
+            span_name = STEP_SPAN_FMT.format(name=self._step)
+            attributes.update(_attributes(self._step, self._attempt, self._ledger, MAX_STEP_ITEMS))
+        else:
+            span_name = PIPELINE_SPAN_FMT.format(name=name) if name else PIPELINE_SPAN
+        self._span, token = start_current_span(span_name, attributes, ctx)
+        _entries.set((*_entries.get(()), (self._span, token)))
         return self
 
     def __exit__(self, kind: object, exc: BaseException | None, trace_back: object) -> None:
         """Write the outputs, mark an error, end the span and restore the context."""
-        span = self.span
-        self._closed = True
-        attrs = _attributes(self._name, self._attempt, self._ledger, MAX_STEP_ITEMS)
-        if attrs.get(STEP_TRUNCATED):
-            _log.warning(
-                "step %s: a list reached %d items and the rest was left out",
-                self._name,
-                MAX_STEP_ITEMS,
-            )
-        span.set_attributes({k: v for k, v in attrs.items() if k in _OUTPUT_KEYS})
+        *rest, (span, token) = _entries.get()
+        _entries.set(tuple(rest))
+        if self._step is not None:
+            self._closed = True
+            attrs = _attributes(self._step, self._attempt, self._ledger, MAX_STEP_ITEMS)
+            if attrs.get(STEP_TRUNCATED):
+                _log.warning(
+                    "step %s: a list reached %d items and the rest was left out",
+                    self._step,
+                    MAX_STEP_ITEMS,
+                )
+            span.set_attributes({k: v for k, v in attrs.items() if k in _OUTPUT_KEYS})
         if exc is not None:
-            span.set_status(Status(StatusCode.ERROR, str(exc)))
-            span.record_exception(exc)
-        if self._token is not None:
-            end_current_span(span, self._token)
-
-
-def step(
-    name: str,
-    inputs: Sequence[PlainValue | Artifact] = (),
-    *,
-    attempt: int | None = None,
-) -> Step:
-    """A step called `name`: `with step(...) as s:` or `async with`; see `Step`."""
-    return Step(name, inputs, attempt)
+            mark_error(span, exc)
+        end_current_span(span, token)

@@ -28,6 +28,7 @@ from ctxflow_semconv import (
     INGEST_PARSE_SPAN,
     NAMESPACE_NAME,
     PARSE_CHARS,
+    PIPELINE_ID,
     SOURCE_HASH,
     SOURCE_ID,
     SOURCE_TITLE,
@@ -39,7 +40,7 @@ from opentelemetry.trace import Span, Tracer
 from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel._version import dist_version
-from ctxflow_otel.identity import _clean_title
+from ctxflow_otel.identity import _clean_title, current_pipeline_id
 from ctxflow_otel.text import text_hash
 
 __all__ = [
@@ -285,9 +286,12 @@ def ingest_span(
     """Current span `name` (one of the `ingest.*` spans) with the C1/C2 attributes that are given.
 
     `parent` is the span to hang from (default: the current one); `start_time` (ns) backdates the
-    span. An exception inside the block marks the span as an error and propagates.
+    span. Inside a `pipeline()` block the span also carries `ctxflow.pipeline.id`. An exception
+    inside the block marks the span as an error and propagates.
     """
     attrs: dict[str, AttributeValue] = {}
+    if (pipeline_id := current_pipeline_id()) is not None:
+        attrs[PIPELINE_ID] = pipeline_id
     if source is not None:
         attrs[SOURCE_ID] = source.source_id
         attrs[SOURCE_VERSION] = source.source_version

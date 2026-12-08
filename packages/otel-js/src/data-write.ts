@@ -5,8 +5,10 @@ import {
   DATA_RECORD_VERSIONS,
   DATA_SOURCE,
   DATA_WRITE_SPAN,
+  PIPELINE_ID,
 } from "@ctxflow/semconv";
 import { asIds, type IdLike } from "./data-read.js";
+import { currentPipeline } from "./identity.js";
 import { runInSpan } from "./span-block.js";
 import { VERSION } from "./version.js";
 
@@ -26,9 +28,14 @@ export function dataWrite(
   return attrs;
 }
 
+function pipelineAttributes(): Record<string, AnyValue> {
+  const pipeline = currentPipeline();
+  return pipeline === undefined ? {} : { [PIPELINE_ID]: pipeline.id };
+}
+
 /**
  * Run `block` inside a `data.write` span with `dataWrite(...)` as attributes. Call it after the
- * write, with the new versions. An error in the block marks the span and is rethrown. If `block`
+ * write, with the new versions. Inside a `pipeline()` block the span also carries `ctxflow.pipeline.id`. An error in the block marks the span and is rethrown. If `block`
  * returns a promise, the span ends when it settles.
  */
 export function dataWriteSpan<T>(
@@ -40,7 +47,7 @@ export function dataWriteSpan<T>(
   const tracer = trace.getTracer("@ctxflow/otel", VERSION);
   return tracer.startActiveSpan(
     DATA_WRITE_SPAN,
-    { attributes: dataWrite(source, ids, versions) },
+    { attributes: { ...dataWrite(source, ids, versions), ...pipelineAttributes() } },
     (span) => runInSpan(span, block),
   );
 }

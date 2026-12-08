@@ -1,4 +1,4 @@
-"""Shared parts of the span scopes (`step`, `agent_turn`) and the pipeline scope."""
+"""Shared parts of the span scopes (`conversation`, `pipeline`, `agent_turn`)."""
 
 from contextvars import Token
 from types import TracebackType
@@ -6,7 +6,7 @@ from typing import Protocol, Self, TypeVar
 
 from opentelemetry import context, trace
 from opentelemetry.context import Context
-from opentelemetry.trace import Span, SpanKind
+from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 from opentelemetry.util.types import Attributes
 
 from ctxflow_otel._version import dist_version
@@ -21,9 +21,9 @@ class _Scope(Protocol):
 
     def __exit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace_back: TracebackType | None,
     ) -> None:
         """Close the scope."""
         ...
@@ -49,20 +49,32 @@ class AsyncScope:
         self.__exit__(kind, error, trace_back)
 
 
-def start_current_span(name: str, attributes: Attributes) -> tuple[Span, Token[Context]]:
-    """Start an internal span (errors are marked by the caller) and make it the current one."""
+def start_current_span(
+    name: str, attributes: Attributes, parent_context: Context | None = None
+) -> tuple[Span, Token[Context]]:
+    """Start an internal span (errors are marked by the caller) and make it the current one.
+
+    The span is a child of the span in `parent_context` (default: the current context), and the
+    context that becomes current is `parent_context` with the new span in it."""
     tracer = trace.get_tracer("ctxflow_otel", dist_version("ctxflow-otel"))
     span = tracer.start_span(
         name,
         kind=SpanKind.INTERNAL,
+        context=parent_context,
         attributes=attributes,
         record_exception=False,
         set_status_on_exception=False,
     )
-    return span, context.attach(trace.set_span_in_context(span))
+    return span, context.attach(trace.set_span_in_context(span, parent_context))
 
 
 def end_current_span(span: Span, token: Token[Context]) -> None:
     """Restore the context that was current before `start_current_span` and end the span."""
     context.detach(token)
     span.end()
+
+
+def mark_error(span: Span, exc: BaseException) -> None:
+    """Record `exc` on the span and set its status to ERROR (the message is the description)."""
+    span.set_status(Status(StatusCode.ERROR, str(exc)))
+    span.record_exception(exc)

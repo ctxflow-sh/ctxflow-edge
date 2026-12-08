@@ -12,8 +12,6 @@ from pathlib import Path
 from typing import Any, cast
 
 from ctxflow_otel import Artifact, PlainValue, agent_turn, artifact, conversation, init, pipeline
-from ctxflow_otel import step as start_step
-from ctxflow_otel.pipeline import Step as RunningStep
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import Tracer
@@ -86,7 +84,7 @@ def _value(raw: object) -> PlainValue | Artifact:
 
 
 class ScenarioError(Exception):
-    """The error a `pipeline_step` throws inside the step, for the driver to swallow."""
+    """The error a `pipeline` step throws inside the block, for the driver to swallow."""
 
 
 def _fail_with(spec: Step) -> None:
@@ -95,31 +93,43 @@ def _fail_with(spec: Step) -> None:
         raise ScenarioError(spec["error"])
 
 
-async def _play_pipeline_step(tracer: Tracer, running: RunningStep, spec: Step) -> None:
-    """The children, then the outputs, then the error of a `pipeline_step`."""
+async def _play_pipeline(tracer: Tracer, running: pipeline, spec: Step) -> None:
+    """The children, then the outputs, then the error of a `pipeline`."""
     await _run_steps(tracer, spec.get("steps", []))
     for output in spec.get("outputs", []):
         derived = output.get("derived_from")
         running.output(
             _value(output["value"]), None if derived is None else [_value(v) for v in derived]
         )
-    if "error" in spec:
-        raise ScenarioError(spec["error"])
+    _fail_with(spec)
 
 
-async def _run_pipeline_step(tracer: Tracer, spec: Step) -> None:
+async def _run_pipeline(tracer: Tracer, spec: Step) -> None:
+    """A `pipeline` step: the span is a step when the spec has `step`."""
     inputs = [_value(v) for v in spec.get("inputs", [])]
     await asyncio.sleep(_CLOCK_STEP_S)
+
+    def start() -> pipeline:
+        return pipeline(
+            spec["id"],
+            spec.get("name"),
+            spec.get("parent"),
+            step=spec.get("step"),
+            inputs=inputs,
+            attempt=spec.get("attempt"),
+            propagate=spec.get("propagate", True),
+        )
+
     try:
         if spec.get("async"):
-            async with start_step(spec["name"], inputs, attempt=spec.get("attempt")) as running:
+            async with start() as running:
                 await asyncio.sleep(_CLOCK_STEP_S)
-                await _play_pipeline_step(tracer, running, spec)
+                await _play_pipeline(tracer, running, spec)
         else:
-            with start_step(spec["name"], inputs, attempt=spec.get("attempt")) as running:
-                await _play_pipeline_step(tracer, running, spec)
+            with start() as running:
+                await _play_pipeline(tracer, running, spec)
     except ScenarioError:
-        pass  # the step ended with the error; the scenario goes on
+        pass  # the span ended with the error; the scenario goes on
 
 
 async def _run_turn(tracer: Tracer, step: Step, turn: agent_turn) -> None:
@@ -135,21 +145,19 @@ async def _run_turn(tracer: Tracer, step: Step, turn: agent_turn) -> None:
 async def _run_step(tracer: Tracer, step: Step) -> None:
     op = step["op"]
     if op == "conversation":
+        await asyncio.sleep(_CLOCK_STEP_S)
         with conversation(
             step["id"],
             step.get("user_id"),
             step.get("session_id"),
             step.get("turn"),
             step.get("title"),
+            propagate=step.get("propagate", True),
         ):
             await _run_steps(tracer, step["steps"])
         return
     if op == "pipeline":
-        with pipeline(step["id"], step.get("name"), step.get("parent")):
-            await _run_steps(tracer, step["steps"])
-        return
-    if op == "pipeline_step":
-        await _run_pipeline_step(tracer, step)
+        await _run_pipeline(tracer, step)
         return
     if op == "agent_turn":
         await asyncio.sleep(_CLOCK_STEP_S)

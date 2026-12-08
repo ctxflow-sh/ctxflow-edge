@@ -33,11 +33,9 @@ from ctxflow_otel.mcp import instrument_mcp
 from ctxflow_otel.pipeline import (
     Artifact,
     PlainValue,
-    Step,
     artifact,
     pipeline,
     plain_value_id,
-    step,
     step_attributes,
 )
 
@@ -46,7 +44,6 @@ __all__ = [
     "Config",
     "IdentityProcessor",
     "PlainValue",
-    "Step",
     "agent_turn",
     "artifact",
     "attach",
@@ -63,7 +60,6 @@ __all__ = [
     "pipeline",
     "plain_value_id",
     "source_hash",
-    "step",
     "step_attributes",
 ]
 

@@ -19,7 +19,6 @@ use Ctxflow\Otel\DataWrite;
 use Ctxflow\Otel\Hash;
 use Ctxflow\Otel\IdentityProcessor;
 use Ctxflow\Otel\Pipeline;
-use Ctxflow\Otel\Step;
 use InvalidArgumentException;
 use OpenTelemetry\API\Baggage\Baggage;
 use OpenTelemetry\API\Baggage\Entry;
@@ -194,7 +193,7 @@ foreach (obj($identity['pipeline']) as $case) {
                 $entries[$key] = $entry->getValue();
             }
         }
-        $scope->detach();
+        $scope->end();
         ksort($entries);
         $actual = ['baggage' => $entries];
     } catch (InvalidArgumentException $e) {
@@ -248,7 +247,7 @@ foreach (obj($plainValue['cases']) as $case) {
     }
     ++$run;
     try {
-        [$id, $basis] = Step::plainValueId(decode($case['value']));
+        [$id, $basis] = Pipeline::plainValueId(decode($case['value']));
         $actual = ['id' => $id, 'basis' => $basis];
     } catch (InvalidArgumentException $e) {
         $actual = ['error' => argumentOf($e)];
@@ -282,7 +281,7 @@ foreach (obj(vectors('step')['cases']) as $case) {
     }
     $name = 'step: ' . str($case['name']);
     try {
-        $actual = ['attributes' => Step::attributes(str($args['name']), $inputs, $outputs, $args['attempt'] ?? null, $args['max_items'] ?? Step::MAX_ITEMS)];
+        $actual = ['attributes' => Pipeline::attributes(str($args['name']), $inputs, $outputs, $args['attempt'] ?? null, $args['max_items'] ?? Pipeline::MAX_ITEMS)];
         ksort($actual['attributes']);
     } catch (InvalidArgumentException $e) {
         $actual = ['error' => argumentOf($e)];
@@ -291,12 +290,12 @@ foreach (obj(vectors('step')['cases']) as $case) {
     if (!isset($actual['attributes']) || isset($args['max_items'])) {
         continue; // the helper always uses the default limit
     }
-    // The helper starts a `step <name>` span with the same attributes.
+    // `Pipeline::start()` with a step starts a `step <name>` span with the same attributes and the pipeline id.
     $exporter = new InMemoryExporter();
     $provider = new TracerProvider([new SimpleSpanProcessor($exporter)]);
     $scope = Context::getCurrent()->with(ContextKeys::tracerProvider(), $provider)->activate();
     $attempt = $args['attempt'] ?? null;
-    $running = Step::start(str($args['name']), is_array($inputs) ? $inputs : [], is_int($attempt) ? $attempt : null);
+    $running = Pipeline::start('run-1', null, null, str($args['name']), is_array($inputs) ? $inputs : [], is_int($attempt) ? $attempt : null);
     foreach ($outputs as $output) {
         $running->output($output['value'], $output['derivedFrom']);
     }
@@ -305,7 +304,7 @@ foreach (obj(vectors('step')['cases']) as $case) {
     $written = $exporter->getSpans()[0] ?? null;
     $attributes = $written instanceof SpanDataInterface ? $written->getAttributes()->toArray() : ['no span' => true];
     ksort($attributes);
-    $check("$name (on the span)", obj($case['expected'])['attributes'], $attributes);
+    $check("$name (on the span)", ['ctxflow.pipeline.id' => 'run-1'] + obj(obj($case['expected'])['attributes']), $attributes);
     $check("$name (span name)", 'step ' . str($args['name']), $written instanceof SpanDataInterface ? $written->getName() : '');
 }
 foreach (obj(vectors('data-read')['cases']) as $case) {
