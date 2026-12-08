@@ -11,7 +11,8 @@ use OpenTelemetry\API\Trace\StatusCode;
 
 /**
  * Run `$block` inside a `conversation` span that carries the identity (see `Conversation::start()`). With
- * `$propagate` (the default) every span started inside carries it too and it travels to other services.
+ * `$propagate` (the default) every span started inside carries it too and it travels to other services; without it
+ * the block removes the conversation keys of an outer block from the baggage.
  * Returns what `$block` returns, restores the context on exit and marks the span as an error when `$block` throws.
  *
  * @template T
@@ -108,7 +109,7 @@ function dataWriteSpan(callable $block, mixed $source, mixed $ids, mixed $versio
 
 /**
  * Run `$block` as one agent turn: an `invoke_agent <agent>` span (GenAI semconv) that is current while
- * the block runs, so the LLM calls inside nest under it. The core makes the turn of the conversation
+ * the block runs, so the LLM calls inside nest under it. A receiver can make the turn of the conversation
  * from this span. An exception is recorded (ERROR status, `error.type`) and rethrown unchanged. The block
  * receives the turn: `$turn->setInput($question)` and `$turn->setOutput($answer)` set `input.value` and
  * `output.value` on the span, as plain text. A block without parameter works.
@@ -143,7 +144,8 @@ function agentTurn(callable $block, string $agent): mixed
  * Run `$block(Pipeline $run)` inside the span of a pipeline run: `pipeline <name>`, or `step <step>` when `$step`
  * is given, with the inputs. The outputs declared with `$run->output()` go on it when the block ends. An exception
  * marks the span as an error (the message is the description), is recorded and rethrown (see `Pipeline::start()`).
- * With `$propagate` (the default) the pipeline keys are also in the baggage of the spans started inside.
+ * With `$propagate` (the default) the pipeline keys are also in the baggage of the spans started inside; without it the
+ * block removes the pipeline keys of an outer block from the baggage.
  *
  * @template T
  * @param callable(Pipeline): T $block

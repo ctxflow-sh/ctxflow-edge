@@ -489,8 +489,9 @@ export function pipelineContext(
  *
  * With `propagate` (the default) the pipeline keys are also in the baggage: `IdentityProcessor`
  * copies them to the spans started inside (also after an `await`) and the baggage propagator
- * carries them to other services. With `propagate: false` they are on this span alone. Either way
- * `dataWriteSpan` inside the block writes `ctxflow.pipeline.id`.
+ * carries them to other services. With `propagate: false` they are on this span alone and the
+ * block drops the outer pipeline keys from the baggage. Either way `dataWriteSpan` inside the
+ * block writes the id, name and parent of the local mark.
  */
 export function pipeline<T>(id: string, fn: (run: PipelineRun) => T): T;
 export function pipeline<T>(id: string, options: PipelineOptions, fn: (run: PipelineRun) => T): T;

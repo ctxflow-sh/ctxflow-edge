@@ -121,7 +121,7 @@
       }
     },
     "data_write": {
-      "description": "the data-write span helper of the SDK (Python `data_write_span(source, ids)`, JavaScript `dataWriteSpan(source, ids, undefined, fn)`, PHP `dataWriteSpan(block, source, ids)`): a span `data.write` with the write attributes and, inside a `pipeline` block, `ctxflow.pipeline.id`.",
+      "description": "the data-write span helper of the SDK (Python `data_write_span(source, ids)`, JavaScript `dataWriteSpan(source, ids, undefined, fn)`, PHP `dataWriteSpan(block, source, ids)`): a span `data.write` with the write attributes and, inside a `pipeline` block, the id, name and parent of that pipeline (from the local mark, together).",
       "type": "object",
       "required": ["op", "source", "ids"],
       "additionalProperties": false,

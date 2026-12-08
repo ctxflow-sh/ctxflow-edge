@@ -1,8 +1,8 @@
 """`agent_turn()`: mark one agent turn by hand, as an `invoke_agent <agent>` span.
 
-The LLM calls started inside nest under the span, and the core makes the turn of the conversation
-from it. It is the same span the PHP `agentTurn()` makes; use it when no instrumented agent
-framework makes one for you.
+The LLM calls started inside nest under the span, and a receiver can make the turn of the
+conversation from it. It is the same span the PHP `agentTurn()` makes; use it when no
+instrumented agent framework makes one for you.
 """
 
 from contextvars import Token

@@ -385,8 +385,9 @@ class pipeline(AsyncScope):
     The parent is `parent`, else the id of the enclosing `pipeline` block of this process when it
     is another one (else the pipeline of incoming baggage). The same id reopens that pipeline and
     keeps its parent and name. With `propagate=True` (the default) the keys also go in the baggage,
-    as in `conversation()`; with `False` they are on this span alone. `ingest_span` and
-    `data_write_span` inside the block write `ctxflow.pipeline.id` either way.
+    as in `conversation()`; with `False` they are on this span alone and the block drops the outer
+    pipeline keys from the baggage. `ingest_span` and `data_write_span` inside the block write the
+    id, name and parent of the local mark either way.
     """
 
     def __init__(  # noqa: PLR0913 - the public call of the helper

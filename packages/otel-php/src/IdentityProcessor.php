@@ -118,8 +118,11 @@ final class IdentityProcessor implements SpanProcessorInterface
         $this->copyTitle($span, $parentContext);
     }
 
-    /** Set `$key` unless the span has it at start (the mark of a wrapper): the baggage never overwrites it. */
-    /** @param non-empty-string $key */
+    /**
+     * Set `$key` unless the span has it at start (the mark of a wrapper): the baggage never overwrites it.
+     *
+     * @param non-empty-string $key
+     */
     private function setMissing(ReadWriteSpanInterface $span, string $key, string $value): void
     {
         if ($span->getAttribute($key) === null) {

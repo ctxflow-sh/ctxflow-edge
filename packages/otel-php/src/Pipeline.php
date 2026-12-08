@@ -59,7 +59,7 @@ final class Pipeline
      * cardinality), never user text: it may travel in the baggage.
      * With `$propagate` (the default) the pipeline keys also go in the baggage, so the identity processor copies
      * them to every span started inside and the baggage propagator carries them to other services; without it
-     * they are on this span alone. `$inputs` and `$attempt` need a `$step`; `$attempt` (an integer from 1) is
+     * they are on this span alone and the block removes the pipeline keys of an outer block from the baggage. `$inputs` and `$attempt` need a `$step`; `$attempt` (an integer from 1) is
      * written only if you pass it: the SDK does not count retries.
      *
      * @param iterable<mixed> $inputs strings, integers, `Bytes` or `Artifact`

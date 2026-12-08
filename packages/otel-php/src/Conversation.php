@@ -19,8 +19,8 @@ final class Conversation
      * (use `finally`). The span carries `ctxflow.conversation.id` and, when passed, `ctxflow.end_user.id` and
      * `ctxflow.conversation.title`. With `$propagate` (the default) the identity also goes in the baggage, so the
      * identity processor copies it to every span started inside and the baggage propagator carries it to other
-     * services; without it the mark is on the `conversation` span alone.
-     * `$title` is the optional
+     * services; without it the mark is on the `conversation` span alone and the block removes the conversation
+     * keys of an outer block from the baggage. `$title` is the optional
      * readable title of the conversation: it goes in a process-local context key, never in the baggage. A
      * block with the same conversation id inherits the title of the outer one, one with another id starts
      * without it, and an inner `$title` always wins. The ids must already be trimmed; the title is free text, so

@@ -45,7 +45,7 @@ final class DataWrite
 
     /**
      * Run `$block` inside a `data.write` span with `attributes(...)`. Call it after the write, with the
-     * new versions. Inside a pipeline block the span also carries `ctxflow.pipeline.id`. An exception in the block marks the span as an error and is rethrown.
+     * new versions. Inside a pipeline block the span also carries the id, name and parent of that pipeline (from the local mark, together). An exception in the block marks the span as an error and is rethrown.
      *
      * @template T
      * @param callable(): T $block

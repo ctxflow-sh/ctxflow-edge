@@ -55,8 +55,8 @@ class conversation(AsyncScope):  # noqa: N801
     With `propagate=True` (the default) the id and the optional keys also go in the baggage, so
     `IdentityProcessor` copies them to every span inside and they travel to other services; the
     inner block overrides the keys it sets and keeps the rest. With `propagate=False` the mark is
-    on the `conversation` span alone. Values are validated (non-empty, trimmed, at most 256
-    characters). `title` is free text: trimmed, process-local, never baggage.
+    on the span alone and the block drops the outer conversation keys. Values are validated
+    (non-empty, trimmed, at most 256 characters). `title`: trimmed, process-local, never baggage.
     """
 
     def __init__(

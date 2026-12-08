@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "conversation",
-  "description": "conversation() scopes: each opens a `conversation` span with the identity; a span outside any scope has no identity; an inner scope overrides the keys it sets and keeps the others; after the scopes end the identity is gone again. The title is trimmed (a title with surrounding white space gets the trimmed value). The title is not in the baggage: an inner scope with the same conversation id inherits the title of the outer one, one with another id starts without it. A scope with `propagate: false` marks its own span only: the spans inside have no identity. A scope with `propagate: false` inside one with `propagate: true` keeps its own mark on its span, and the block does not inherit the outer conversation: the spans inside it, a `data.write` included, carry no conversation key.",
+  "description": "conversation() scopes: each opens a `conversation` span with the identity; a span outside any scope has no identity; an inner scope overrides the keys it sets and keeps the others; after the scopes end the identity is gone again. The title is trimmed (a title with surrounding white space gets the trimmed value). The title is not in the baggage: an inner scope with the same conversation id inherits the title of the outer one, one with another id starts without it. A scope with `propagate: false` marks its own span only: the spans inside have no identity. A scope with `propagate: false` inside one with `propagate: true` keeps its own mark on its span, and the block does not inherit the outer conversation: the spans inside it, a `data.write` included, carry no conversation key. Nesting true, false, true: the innermost scope marks again, its children carry its identity, and after the false scope the outer identity is back.",
   "env": {
     "OTEL_SERVICE_NAME": "conformance-conversation"
   },
@@ -103,6 +103,40 @@
               "ids": ["c-1"]
             }
           ]
+        }
+      ]
+    },
+    {
+      "op": "conversation",
+      "id": "conv-t-out",
+      "end_user_id": "user-t-out",
+      "steps": [
+        {
+          "op": "conversation",
+          "id": "conv-t-mid",
+          "end_user_id": "user-t-mid",
+          "propagate": false,
+          "steps": [
+            {
+              "op": "span",
+              "name": "inside-t-mid"
+            },
+            {
+              "op": "conversation",
+              "id": "conv-t-in",
+              "end_user_id": "user-t-in",
+              "steps": [
+                {
+                  "op": "span",
+                  "name": "inside-t-in"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "op": "span",
+          "name": "after-t-mid"
         }
       ]
     },

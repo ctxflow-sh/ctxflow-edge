@@ -40,7 +40,7 @@
             {
               "traceId": "00000000000000000000000000000002",
               "spanId": "0000000000000002",
-              "parentSpanId": "000000000000000b",
+              "parentSpanId": "000000000000000e",
               "name": "outer",
               "kind": 1,
               "attributes": [
@@ -94,7 +94,7 @@
             {
               "traceId": "00000000000000000000000000000002",
               "spanId": "0000000000000004",
-              "parentSpanId": "000000000000000c",
+              "parentSpanId": "000000000000000f",
               "name": "inner",
               "kind": 1,
               "attributes": [
@@ -115,7 +115,7 @@
             {
               "traceId": "00000000000000000000000000000002",
               "spanId": "0000000000000005",
-              "parentSpanId": "000000000000000d",
+              "parentSpanId": "0000000000000010",
               "name": "inner-same-id",
               "kind": 1,
               "attributes": [
@@ -142,7 +142,7 @@
             {
               "traceId": "00000000000000000000000000000002",
               "spanId": "0000000000000006",
-              "parentSpanId": "000000000000000e",
+              "parentSpanId": "0000000000000011",
               "name": "inner-new-title",
               "kind": 1,
               "attributes": [
@@ -169,7 +169,7 @@
             {
               "traceId": "00000000000000000000000000000002",
               "spanId": "0000000000000007",
-              "parentSpanId": "000000000000000f",
+              "parentSpanId": "0000000000000012",
               "name": "inner-padded-title",
               "kind": 1,
               "attributes": [
@@ -196,7 +196,7 @@
             {
               "traceId": "00000000000000000000000000000003",
               "spanId": "0000000000000008",
-              "parentSpanId": "0000000000000010",
+              "parentSpanId": "0000000000000013",
               "name": "inside-local",
               "kind": 1,
               "attributes": []
@@ -204,7 +204,7 @@
             {
               "traceId": "00000000000000000000000000000004",
               "spanId": "0000000000000009",
-              "parentSpanId": "0000000000000012",
+              "parentSpanId": "0000000000000015",
               "name": "inside-inner-local",
               "kind": 1,
               "attributes": []
@@ -212,6 +212,56 @@
             {
               "traceId": "00000000000000000000000000000005",
               "spanId": "000000000000000a",
+              "parentSpanId": "0000000000000018",
+              "name": "inside-t-mid",
+              "kind": 1,
+              "attributes": []
+            },
+            {
+              "traceId": "00000000000000000000000000000005",
+              "spanId": "000000000000000b",
+              "parentSpanId": "0000000000000019",
+              "name": "inside-t-in",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-t-in"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-t-in"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000005",
+              "spanId": "000000000000000c",
+              "parentSpanId": "0000000000000017",
+              "name": "after-t-mid",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-t-out"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-t-out"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000006",
+              "spanId": "000000000000000d",
               "parentSpanId": "",
               "name": "after",
               "kind": 1,
@@ -226,7 +276,7 @@
           "spans": [
             {
               "traceId": "00000000000000000000000000000002",
-              "spanId": "000000000000000b",
+              "spanId": "000000000000000e",
               "parentSpanId": "",
               "name": "conversation",
               "kind": 1,
@@ -253,7 +303,7 @@
             },
             {
               "traceId": "00000000000000000000000000000002",
-              "spanId": "000000000000000c",
+              "spanId": "000000000000000f",
               "parentSpanId": "0000000000000002",
               "name": "conversation",
               "kind": 1,
@@ -274,7 +324,7 @@
             },
             {
               "traceId": "00000000000000000000000000000002",
-              "spanId": "000000000000000d",
+              "spanId": "0000000000000010",
               "parentSpanId": "0000000000000002",
               "name": "conversation",
               "kind": 1,
@@ -301,7 +351,7 @@
             },
             {
               "traceId": "00000000000000000000000000000002",
-              "spanId": "000000000000000e",
+              "spanId": "0000000000000011",
               "parentSpanId": "0000000000000002",
               "name": "conversation",
               "kind": 1,
@@ -328,7 +378,7 @@
             },
             {
               "traceId": "00000000000000000000000000000002",
-              "spanId": "000000000000000f",
+              "spanId": "0000000000000012",
               "parentSpanId": "0000000000000002",
               "name": "conversation",
               "kind": 1,
@@ -355,7 +405,7 @@
             },
             {
               "traceId": "00000000000000000000000000000003",
-              "spanId": "0000000000000010",
+              "spanId": "0000000000000013",
               "parentSpanId": "",
               "name": "conversation",
               "kind": 1,
@@ -376,7 +426,7 @@
             },
             {
               "traceId": "00000000000000000000000000000004",
-              "spanId": "0000000000000011",
+              "spanId": "0000000000000014",
               "parentSpanId": "",
               "name": "conversation",
               "kind": 1,
@@ -397,8 +447,8 @@
             },
             {
               "traceId": "00000000000000000000000000000004",
-              "spanId": "0000000000000012",
-              "parentSpanId": "0000000000000011",
+              "spanId": "0000000000000015",
+              "parentSpanId": "0000000000000014",
               "name": "conversation",
               "kind": 1,
               "attributes": [
@@ -418,8 +468,8 @@
             },
             {
               "traceId": "00000000000000000000000000000004",
-              "spanId": "0000000000000013",
-              "parentSpanId": "0000000000000012",
+              "spanId": "0000000000000016",
+              "parentSpanId": "0000000000000015",
               "name": "data.write",
               "kind": 1,
               "attributes": [
@@ -445,6 +495,69 @@
                   "key": "ctxflow.data.source",
                   "value": {
                     "stringValue": "crm.contacts"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000005",
+              "spanId": "0000000000000017",
+              "parentSpanId": "",
+              "name": "conversation",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-t-out"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-t-out"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000005",
+              "spanId": "0000000000000018",
+              "parentSpanId": "0000000000000017",
+              "name": "conversation",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-t-mid"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-t-mid"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000005",
+              "spanId": "0000000000000019",
+              "parentSpanId": "0000000000000018",
+              "name": "conversation",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-t-in"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-t-in"
                   }
                 }
               ]
