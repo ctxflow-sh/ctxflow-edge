@@ -29,6 +29,7 @@ __all__ = [
     "CALL_PROTOCOL",
     "CALL_SCHEME",
     "CALL_SERVER",
+    "CALL_STATUS",
     "CALL_STATUS_CODE",
     "CALL_SYSTEM",
     "CALL_TARGET",
@@ -42,6 +43,7 @@ __all__ = [
     "CONVERSATION_TITLE",
     "CTXFLOW_TOOL_NAME",
     "CallProtocol",
+    "CallStatus",
     "Confidence",
     "ContentKey",
     "ContentKind",
@@ -776,6 +778,11 @@ CALL_SERVER: Final[str] = "ctxflow.call.server"
 # SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-
 # instrumentation, and a producer may set it.
 CALL_PAIR_ID: Final[str] = "ctxflow.call.pair_id"
+# A receiver reads it as the outcome of the application call: `error` when the call failed (for
+# example when the OpenTelemetry `error.type` is set or the span status is ERROR), else `ok`. No
+# SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-
+# instrumentation, and a producer may set it.
+CALL_STATUS: Final[str] = "ctxflow.call.status"
 
 
 class LlmOperation(StrEnum):
@@ -830,6 +837,15 @@ class CallProtocol(StrEnum):
     DB = "db"
     # A Model Context Protocol request.
     MCP = "mcp"
+
+
+class CallStatus(StrEnum):
+    """Outcome of an application call."""
+
+    # The call succeeded.
+    OK = "ok"
+    # The call failed.
+    ERROR = "error"
 
 
 # --- Span names emitted by ctxflow components or read by the reconciler ---
@@ -1363,6 +1379,7 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.call.protocol",
     "ctxflow.call.scheme",
     "ctxflow.call.server",
+    "ctxflow.call.status",
     "ctxflow.call.status_code",
     "ctxflow.call.system",
     "ctxflow.call.target",

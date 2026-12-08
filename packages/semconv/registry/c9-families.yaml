@@ -64,6 +64,15 @@ enums:
       - name: MCP
         value: mcp
         brief: A Model Context Protocol request.
+  - name: CallStatus
+    brief: Outcome of an application call.
+    members:
+      - name: OK
+        value: ok
+        brief: The call succeeded.
+      - name: ERROR
+        value: error
+        brief: The call failed.
 attributes:
   - name: LLM_OPERATION
     key: ctxflow.llm.operation
@@ -166,3 +175,8 @@ attributes:
     key: ctxflow.call.pair_id
     type: string
     brief: "Id that pairs the two sides of one call; for an MCP call, `<mcp session id>:<json-rpc id>`. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it."
+  - name: CALL_STATUS
+    key: ctxflow.call.status
+    type: string
+    enum: CallStatus
+    brief: "A receiver reads it as the outcome of the application call: `error` when the call failed (for example when the OpenTelemetry `error.type` is set or the span status is ERROR), else `ok`. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it."

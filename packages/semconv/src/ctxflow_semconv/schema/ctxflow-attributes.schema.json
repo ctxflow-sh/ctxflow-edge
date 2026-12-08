@@ -648,6 +648,14 @@
     "ctxflow.call.pair_id": {
       "description": "Id that pairs the two sides of one call; for an MCP call, `<mcp session id>:<json-rpc id>`. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.",
       "type": "string"
+    },
+    "ctxflow.call.status": {
+      "description": "A receiver reads it as the outcome of the application call: `error` when the call failed (for example when the OpenTelemetry `error.type` is set or the span status is ERROR), else `ok`. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.",
+      "type": "string",
+      "enum": [
+        "ok",
+        "error"
+      ]
     }
   },
   "patternProperties": {
@@ -691,6 +699,7 @@
           "ctxflow.call.protocol",
           "ctxflow.call.scheme",
           "ctxflow.call.server",
+          "ctxflow.call.status",
           "ctxflow.call.status_code",
           "ctxflow.call.system",
           "ctxflow.call.target",

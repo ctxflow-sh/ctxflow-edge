@@ -616,6 +616,7 @@
     "ctxflow.call.protocol",
     "ctxflow.call.scheme",
     "ctxflow.call.server",
+    "ctxflow.call.status",
     "ctxflow.call.status_code",
     "ctxflow.call.system",
     "ctxflow.call.target",

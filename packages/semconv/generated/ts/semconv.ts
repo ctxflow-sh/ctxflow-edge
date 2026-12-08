@@ -574,6 +574,9 @@ export const CALL_SERVER = "ctxflow.call.server";
 /** Id that pairs the two sides of one call; for an MCP call, `<mcp session id>:<json-rpc id>`. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
 export const CALL_PAIR_ID = "ctxflow.call.pair_id";
 
+/** A receiver reads it as the outcome of the application call: `error` when the call failed (for example when the OpenTelemetry `error.type` is set or the span status is ERROR), else `ok`. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+export const CALL_STATUS = "ctxflow.call.status";
+
 /** What kind of model call a span is. */
 export const LlmOperation = {
   /** A chat completion. */
@@ -627,6 +630,15 @@ export const CallProtocol = {
   MCP: "mcp",
 } as const;
 export type CallProtocol = (typeof CallProtocol)[keyof typeof CallProtocol];
+
+/** Outcome of an application call. */
+export const CallStatus = {
+  /** The call succeeded. */
+  OK: "ok",
+  /** The call failed. */
+  ERROR: "error",
+} as const;
+export type CallStatus = (typeof CallStatus)[keyof typeof CallStatus];
 
 // --- Span names emitted by ctxflow components or read by the reconciler ---
 
@@ -872,6 +884,7 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.call.protocol",
   "ctxflow.call.scheme",
   "ctxflow.call.server",
+  "ctxflow.call.status",
   "ctxflow.call.status_code",
   "ctxflow.call.system",
   "ctxflow.call.target",

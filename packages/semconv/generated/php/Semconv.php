@@ -559,6 +559,9 @@ final class Semconv
     /** Id that pairs the two sides of one call; for an MCP call, `<mcp session id>:<json-rpc id>`. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
     public const CALL_PAIR_ID = 'ctxflow.call.pair_id';
 
+    /** A receiver reads it as the outcome of the application call: `error` when the call failed (for example when the OpenTelemetry `error.type` is set or the span status is ERROR), else `ok`. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+    public const CALL_STATUS = 'ctxflow.call.status';
+
     /** LlmOperation: A chat completion. */
     public const LLM_OPERATION_CHAT = 'chat';
 
@@ -609,6 +612,12 @@ final class Semconv
 
     /** CallProtocol: A Model Context Protocol request. */
     public const CALL_PROTOCOL_MCP = 'mcp';
+
+    /** CallStatus: The call succeeded. */
+    public const CALL_STATUS_OK = 'ok';
+
+    /** CallStatus: The call failed. */
+    public const CALL_STATUS_ERROR = 'error';
 
     // --- Span names emitted by ctxflow components or read by the reconciler ---
 
@@ -1295,6 +1304,7 @@ final class Semconv
         'ctxflow.call.protocol',
         'ctxflow.call.scheme',
         'ctxflow.call.server',
+        'ctxflow.call.status',
         'ctxflow.call.status_code',
         'ctxflow.call.system',
         'ctxflow.call.target',
