@@ -20,7 +20,7 @@ import { VERSION } from "./version.js";
 
 export interface ConversationOptions {
   /** The end user of the conversation: `ctxflow.end_user.id`. */
-  userId?: string;
+  endUserId?: string;
   /**
    * Readable title of the conversation, set as `ctxflow.conversation.title` on the spans started
    * inside. Free text: it is trimmed, and only an empty one (after trimming) or one longer than
@@ -68,7 +68,8 @@ function conversationMark(
   const entries: Record<string, string> = {
     [CONVERSATION_ID]: checked("conversation_id", id),
   };
-  if (options.userId !== undefined) entries[END_USER_ID] = checked("user_id", options.userId);
+  if (options.endUserId !== undefined)
+    entries[END_USER_ID] = checked("end_user_id", options.endUserId);
   const title = options.title === undefined ? undefined : checkedTitle(options.title);
   return { entries, title };
 }

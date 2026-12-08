@@ -7,7 +7,7 @@ import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { trace } from "@opentelemetry/api";
-import { agentTurn, artifact, conversation, init, pipeline } from "@ctxflow/otel";
+import { agentTurn, artifact, conversation, dataWriteSpan, init, pipeline } from "@ctxflow/otel";
 
 const OI_KIND = "openinference.span.kind";
 // Spans start at least 2 ms apart, so the order of their start times survives a 1 ms clock.
@@ -85,7 +85,7 @@ async function runSteps(tracer, steps) {
 async function runStep(tracer, step) {
   if (step.op === "conversation") {
     const options = {
-      userId: step.user_id,
+      endUserId: step.end_user_id,
       title: step.title,
       propagate: step.propagate,
     };
@@ -109,6 +109,13 @@ async function runStep(tracer, step) {
     } catch (error) {
       if (!(error instanceof ScenarioError)) throw error; // the turn ended with the error; the scenario goes on
     }
+    return;
+  }
+  if (step.op === "data_write") {
+    await sleep(CLOCK_STEP_MS);
+    await dataWriteSpan(step.source, step.ids, undefined, async () => {
+      await runSteps(tracer, step.steps ?? []);
+    });
     return;
   }
   let attributes;

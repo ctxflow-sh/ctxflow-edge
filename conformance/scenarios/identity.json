@@ -9,7 +9,7 @@
     {
       "op": "conversation",
       "id": "conv-identity",
-      "user_id": "usuario-ñandú-🚀",
+      "end_user_id": "usuario-ñandú-🚀",
       "steps": [
         {
           "op": "span",

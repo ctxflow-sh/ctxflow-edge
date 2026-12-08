@@ -89,7 +89,7 @@ def main() -> None:
     parser.add_argument("--conversation", default="conv-usage-1")
     args = parser.parse_args()
     provider = ctxflow_otel.init()
-    with ctxflow_otel.conversation(args.conversation, user_id="user-7"):
+    with ctxflow_otel.conversation(args.conversation, end_user_id="user-7"):
         print(asyncio.run(run_turn(None) if args.mode == "local" else run_mcp()))
     provider.shutdown()
 

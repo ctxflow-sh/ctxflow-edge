@@ -83,4 +83,6 @@ class IdentityProcessor(SpanProcessor):
             else:
                 size = len(raw_title) if isinstance(raw_title, str) else type(raw_title).__name__
                 self._warn_once(CONVERSATION_TITLE, f"<{size} characters>", "not valid text")
-        span.set_attributes(attributes)
+        # A key the span has at start (the mark of a wrapper) is never overwritten by the baggage.
+        present = getattr(span, "attributes", None) or {}
+        span.set_attributes({k: v for k, v in attributes.items() if k not in present})

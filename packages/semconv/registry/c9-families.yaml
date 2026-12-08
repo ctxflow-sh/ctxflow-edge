@@ -91,10 +91,11 @@ attributes:
     type: string
     enum: ToolKind
     brief: Marks a span as a tool call (the discriminator of the tool family).
+  # CTXFLOW_TOOL_NAME, not TOOL_NAME: the constant TOOL_NAME already names the OpenInference key `tool.name`.
   - name: CTXFLOW_TOOL_NAME
     key: ctxflow.tool.name
     type: string
-    brief: Name of the tool called. A tool span with no name has none; the span name is not used.
+    brief: Name of the tool called. A receiver does not take it from the span name.
   - name: TOOL_CALL_ID
     key: ctxflow.tool.call_id
     type: string
@@ -103,4 +104,4 @@ attributes:
     key: ctxflow.ingest.operation
     type: string
     enum: IngestOperation
-    brief: "Marks a span as an ingest operation (the discriminator of the ingest family). The receiver reads this key, never the span name. An ingest span is a step only if it also carries ctxflow.step.name."
+    brief: "Marks a span as an ingest operation (the discriminator of the ingest family). A receiver reads this key, never the span name. An ingest span is a step only if it also carries ctxflow.step.name."

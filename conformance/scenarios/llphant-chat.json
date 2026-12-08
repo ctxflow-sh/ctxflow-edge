@@ -77,7 +77,7 @@
     {
       "op": "conversation",
       "id": "conv-llphant-1",
-      "user_id": "user-42",
+      "end_user_id": "user-42",
       "steps": [
         {
           "op": "agent_turn",

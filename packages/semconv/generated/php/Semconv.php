@@ -79,19 +79,19 @@ final class Semconv
     /** End user of the agent, as the application names them. Text of at most 256 characters. Travels in the baggage like the conversation id: do not put personal data in it that other services must not see. */
     public const END_USER_ID = 'ctxflow.end_user.id';
 
-    /** Conversation id, OpenInference name. Read by the receiver as a source of ctxflow.conversation.id; the SDKs no longer write it. */
+    /** Conversation id, OpenInference name. A receiver reads it as a source of ctxflow.conversation.id. The SDKs do not write it. */
     public const SESSION_ID = 'session.id';
 
-    /** Conversation id, OTel GenAI name. Read by the receiver as a source of ctxflow.conversation.id; the SDKs no longer write it. */
+    /** Conversation id, OTel GenAI name. A receiver reads it as a source of ctxflow.conversation.id. The SDKs do not write it. */
     public const GEN_AI_CONVERSATION_ID = 'gen_ai.conversation.id';
 
-    /** End user of the agent, OpenInference name. Read by the receiver as a source of ctxflow.end_user.id; the SDKs no longer write it. */
+    /** End user of the agent, OpenInference name. A receiver reads it as a source of ctxflow.end_user.id. The SDKs do not write it. */
     public const USER_ID = 'user.id';
 
     /** Readable title of the conversation, set by the application. Optional text, at most 256 characters; not an id, and never sent in baggage. */
     public const CONVERSATION_TITLE = 'ctxflow.conversation.title';
 
-    /** Deprecated: the turn index is the rank of the turn by start time inside the conversation, and no SDK writes this key any more. */
+    /** Deprecated: the turn index is the rank of the turn by start time inside the conversation, and the SDKs do not write this key. */
     public const TURN = 'ctxflow.turn';
 
     /** Resource attribute. The SEMCONV_VERSION of the contract the SDK was built with. */
@@ -354,7 +354,7 @@ final class Semconv
     /** Outcome of the read. */
     public const DATA_STATUS = 'ctxflow.data.status';
 
-    /** What a tool or a call does to the client system, as the app declares it: read, write, update or delete. On a span that also carries ctxflow.data.source and the record ids, `write`, `update` or `delete` marks a record write; without it the span is a record read. `data_write_span` writes `write`. */
+    /** What a tool or a call does to the client system, as the app declares it: read, write, update or delete. A receiver treats `write`, `update` or `delete` on a span that also carries ctxflow.data.source and the record ids as a record write. `data_write_span` writes `write`. */
     public const DATA_OPERATION = 'ctxflow.data.operation';
 
     /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids that the usage evaluator scored. */
@@ -514,13 +514,13 @@ final class Semconv
     /** Marks a span as a tool call (the discriminator of the tool family). */
     public const TOOL_KIND = 'ctxflow.tool.kind';
 
-    /** Name of the tool called. A tool span with no name has none; the span name is not used. */
+    /** Name of the tool called. A receiver does not take it from the span name. */
     public const CTXFLOW_TOOL_NAME = 'ctxflow.tool.name';
 
     /** Id the model gave to the tool call; it pairs the call with its result. */
     public const TOOL_CALL_ID = 'ctxflow.tool.call_id';
 
-    /** Marks a span as an ingest operation (the discriminator of the ingest family). The receiver reads this key, never the span name. An ingest span is a step only if it also carries ctxflow.step.name. */
+    /** Marks a span as an ingest operation (the discriminator of the ingest family). A receiver reads this key, never the span name. An ingest span is a step only if it also carries ctxflow.step.name. */
     public const INGEST_OPERATION = 'ctxflow.ingest.operation';
 
     /** LlmOperation: A chat completion. */
@@ -600,10 +600,10 @@ final class Semconv
     /** n8n workflow span. */
     public const N8N_WORKFLOW_SPAN = 'workflow.execute';
 
-    /** One ingestion run over a corpus version. The kind of an ingest span is the attribute ctxflow.ingest.operation; the span name is only a label. */
+    /** One ingestion run over a corpus version. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. */
     public const INGEST_RUN_SPAN = 'ingest.run';
 
-    /** Ingestion of one document. The kind of an ingest span is the attribute ctxflow.ingest.operation; the span name is only a label. No SDK emits it. */
+    /** Ingestion of one document. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. No SDK emits it. */
     public const INGEST_DOCUMENT_SPAN = 'ingest.document';
 
     /** Parse of one document. */

@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "conversation",
-  "description": "conversation() scopes: each opens a `conversation` span with the identity; a span outside any scope has no identity; an inner scope overrides the keys it sets and keeps the others; after the scopes end the identity is gone again. The title is trimmed (a title with surrounding white space gets the trimmed value). The title is not in the baggage: an inner scope with the same conversation id inherits the title of the outer one, one with another id starts without it. A scope with `propagate: false` marks its own span only: the spans inside have no identity.",
+  "description": "conversation() scopes: each opens a `conversation` span with the identity; a span outside any scope has no identity; an inner scope overrides the keys it sets and keeps the others; after the scopes end the identity is gone again. The title is trimmed (a title with surrounding white space gets the trimmed value). The title is not in the baggage: an inner scope with the same conversation id inherits the title of the outer one, one with another id starts without it. A scope with `propagate: false` marks its own span only: the spans inside have no identity. A scope with `propagate: false` inside one with `propagate: true` keeps its own mark on its span (the baggage of the outer scope does not overwrite it); the spans inside it, a `data.write` included, carry the outer identity.",
   "env": {
     "OTEL_SERVICE_NAME": "conformance-conversation"
   },
@@ -13,7 +13,7 @@
     {
       "op": "conversation",
       "id": "conv-outer",
-      "user_id": "user-outer",
+      "end_user_id": "user-outer",
       "title": "Alta de empleado",
       "steps": [
         {
@@ -73,12 +73,36 @@
     {
       "op": "conversation",
       "id": "conv-local",
-      "user_id": "user-local",
+      "end_user_id": "user-local",
       "propagate": false,
       "steps": [
         {
           "op": "span",
           "name": "inside-local"
+        }
+      ]
+    },
+    {
+      "op": "conversation",
+      "id": "conv-outer",
+      "end_user_id": "user-outer",
+      "steps": [
+        {
+          "op": "conversation",
+          "id": "conv-inner-local",
+          "end_user_id": "user-inner-local",
+          "propagate": false,
+          "steps": [
+            {
+              "op": "span",
+              "name": "inside-inner-local"
+            },
+            {
+              "op": "data_write",
+              "source": "crm.contacts",
+              "ids": ["c-1"]
+            }
+          ]
         }
       ]
     },

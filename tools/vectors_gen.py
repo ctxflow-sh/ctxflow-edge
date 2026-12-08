@@ -494,7 +494,7 @@ PIPELINE_CASES: list[tuple[str, dict[str, str], Json]] = [
 # Arguments of `conversation(...)`; an absent key is not passed.
 CONVERSATION_CASES: list[tuple[str, Json]] = [
     ("conversation id only", {"conversation_id": "c1"}),
-    ("all arguments", {"conversation_id": "c1", "user_id": "u1", "title": "Alta de empleado"}),
+    ("all arguments", {"conversation_id": "c1", "end_user_id": "u1", "title": "Alta de empleado"}),
     (
         "title: the baggage never holds a title",
         {"conversation_id": "c1", "title": "Alta de empleado"},
@@ -507,9 +507,12 @@ CONVERSATION_CASES: list[tuple[str, Json]] = [
     ("whitespace only is an error", {"conversation_id": "  "}),
     ("257 characters is an error", {"conversation_id": "c" * (_MAX + 1)}),
     ("257 astral characters is an error", {"conversation_id": _ASTRAL * (_MAX + 1)}),
-    ("empty user id is an error", {"conversation_id": "c1", "user_id": ""}),
-    ("user id with a trailing newline is an error", {"conversation_id": "c1", "user_id": "u\n"}),
-    ("user id of 257 characters is an error", {"conversation_id": "c1", "user_id": "u" * 257}),
+    ("empty user id is an error", {"conversation_id": "c1", "end_user_id": ""}),
+    (
+        "user id with a trailing newline is an error",
+        {"conversation_id": "c1", "end_user_id": "u\n"},
+    ),
+    ("user id of 257 characters is an error", {"conversation_id": "c1", "end_user_id": "u" * 257}),
 ]
 
 

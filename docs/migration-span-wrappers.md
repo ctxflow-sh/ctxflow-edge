@@ -61,7 +61,7 @@ pipeline(fn(Pipeline $run) => $run->output($chunk, [$doc]), 'run-1', 'crm-sync',
 3. Code that read the span list of a trace and expected no `conversation` or `pipeline` span (for example a test that counts spans) sees one more span per wrapper.
 4. Services that relied on the baggage to label their own spans need no change.
 5. A job that starts a new trace marks again: open `conversation(...)` or `pipeline(...)` where the work starts.
-6. `conversation()` no longer takes `turn` or `session_id` (`turn` and `sessionId` in JavaScript, `$turn` and `$sessionId` in PHP): the turn index has no key, the receiver ranks the turns of a conversation by start time, and the session id was a second name of the conversation id. Remove those arguments.
+6. `conversation()` no longer takes `turn` or `session_id` (`turn` and `sessionId` in JavaScript, `$turn` and `$sessionId` in PHP): the turn index has no key (it is the rank of the turn by start time in the conversation), and the session id was a second name of the conversation id. `user_id` is now `end_user_id` (`endUserId` in JavaScript, `$endUserId` in PHP), to match the key `ctxflow.end_user.id`. Remove those arguments.
 7. The identity processor copies only the keys marked `baggage` in the registry. Baggage that carries `gen_ai.conversation.id`, `session.id`, `user.id` or `ctxflow.turn` (from an app or a service of another version) is no longer copied to the spans.
 
 ## Renamed keys
@@ -76,4 +76,4 @@ pipeline(fn(Pipeline $run) => $run->output($chunk, [$doc]), 'run-1', 'crm-sync',
 | (none) `data_write_span` | adds `ctxflow.data.operation` = `write` |
 | (none) `ingest_span`, ingest hooks | add `ctxflow.ingest.operation` (`run`, `parse`, `chunk`, `embed`, `upsert`, `delete`) |
 
-Not renamed: the content keys (`input.value`, `output.value`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`) and `error.type`. They are the only keys of another convention that the SDKs write. The PHP instrumentations of libraries (LLPhant, Neuron AI, OpenAI, Prism) are not changed in this release.
+Not renamed: the content keys (`input.value`, `output.value`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`) and `error.type`. They are the only keys of another convention that the wrappers and helpers write (`conversation`, `pipeline`, `agent_turn`, `data_write_span`, the ingest spans). The PHP instrumentations of libraries (LLPhant, Neuron AI, OpenAI, Prism) are not changed in this release: they still write the GenAI convention (`gen_ai.*`) for the spans of the library.

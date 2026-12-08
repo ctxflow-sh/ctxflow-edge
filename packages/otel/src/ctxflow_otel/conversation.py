@@ -48,30 +48,28 @@ class conversation(AsyncScope):  # noqa: N801
     """Context manager: the span `conversation` is current inside, and it marks the conversation.
 
     The span (kind INTERNAL) carries `ctxflow.conversation.id` and, when passed,
-    `ctxflow.end_user.id` (`user_id`) and `ctxflow.conversation.title`. An exception in the block
-    is recorded, marks the span as an error and propagates. Works with `with` and `async with`,
-    nests and restores the previous context on exit; the same instance may be entered from
-    concurrent tasks.
+    `ctxflow.end_user.id` (`end_user_id`) and `ctxflow.conversation.title`. An exception
+    in the block is recorded, marks the span as an error and propagates. Works with `with` and
+    `async with`, nests and restores the context on exit, and may be entered concurrently.
 
     With `propagate=True` (the default) the id and the optional keys also go in the baggage, so
     `IdentityProcessor` copies them to every span inside and they travel to other services; the
     inner block overrides the keys it sets and keeps the rest. With `propagate=False` the mark is
     on the `conversation` span alone. Values are validated (non-empty, trimmed, at most 256
-    characters). `title` is free text: trimmed, kept in a process-local key,
-    never in the baggage, inherited by a nested block with the same id.
+    characters). `title` is free text: trimmed, process-local, never baggage.
     """
 
     def __init__(
         self,
         conversation_id: str,
-        user_id: str | None = None,
+        end_user_id: str | None = None,
         title: str | None = None,
         *,
         propagate: bool = True,
     ) -> None:
         self._values: dict[str, str] = {CONVERSATION_ID: _check("conversation_id", conversation_id)}
-        if user_id is not None:
-            self._values[END_USER_ID] = _check("user_id", user_id)
+        if end_user_id is not None:
+            self._values[END_USER_ID] = _check("end_user_id", end_user_id)
         self._title = _check_title(title) if title is not None else None
         self._propagate = propagate
 

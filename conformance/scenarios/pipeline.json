@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "pipeline",
-  "description": "pipeline(): a pipeline is a span that carries the pipeline keys, and with `step` it is the step span. A one-off step with its own pipeline id, a named pipeline with an OCR step that fails and is retried (attempt 1 and 2, bytes as input, the output declared before the failure is kept), a split 1 to 3, a merge 3 to 1, an embed in pairs in the async form, and a child pipeline whose spans carry the id of the outer one as parent, with a step nested in a step that also holds an agent turn (`agent_turn`, with an LLM call inside). The same id as the enclosing pipeline reopens it (it keeps its name). A pipeline with `propagate: false` marks its own span and puts nothing in the baggage: the spans inside it have no pipeline keys.",
+  "description": "pipeline(): a pipeline is a span that carries the pipeline keys, and with `step` it is the step span. A one-off step with its own pipeline id, a named pipeline with an OCR step that fails and is retried (attempt 1 and 2, bytes as input, the output declared before the failure is kept), a split 1 to 3, a merge 3 to 1, an embed in pairs in the async form, and a child pipeline whose spans carry the id of the outer one as parent, with a step nested in a step that also holds an agent turn (`agent_turn`, with an LLM call inside). The same id as the enclosing pipeline reopens it (it keeps its name). A pipeline with `propagate: false` marks its own span and puts nothing in the baggage: the spans inside it have no pipeline keys. A pipeline with `propagate: false` inside one with `propagate: true` keeps its own id, name and parent on its span (the baggage of the outer pipeline does not overwrite them), and a `data_write` inside carries the id of the pipeline it is in.",
   "env": {
     "OTEL_SERVICE_NAME": "conformance-pipeline"
   },
@@ -277,6 +277,26 @@
           "outputs": [
             {
               "value": "b"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "op": "pipeline",
+      "id": "p-out",
+      "name": "outer",
+      "steps": [
+        {
+          "op": "pipeline",
+          "id": "p-in",
+          "name": "inner",
+          "propagate": false,
+          "steps": [
+            {
+              "op": "data_write",
+              "source": "crm.contacts",
+              "ids": ["c-1"]
             }
           ]
         }

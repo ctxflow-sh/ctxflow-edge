@@ -1128,6 +1128,99 @@
                   }
                 }
               ]
+            },
+            {
+              "traceId": "00000000000000000000000000000004",
+              "spanId": "0000000000000010",
+              "parentSpanId": "",
+              "name": "pipeline outer",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "p-out"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "outer"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000004",
+              "spanId": "0000000000000011",
+              "parentSpanId": "0000000000000010",
+              "name": "pipeline inner",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "p-in"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "inner"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.parent_id",
+                  "value": {
+                    "stringValue": "p-out"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000004",
+              "spanId": "0000000000000012",
+              "parentSpanId": "0000000000000011",
+              "name": "data.write",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.data.operation",
+                  "value": {
+                    "stringValue": "write"
+                  }
+                },
+                {
+                  "key": "ctxflow.data.record_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "c-1"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.data.source",
+                  "value": {
+                    "stringValue": "crm.contacts"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "p-in"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "outer"
+                  }
+                }
+              ]
             }
           ]
         }

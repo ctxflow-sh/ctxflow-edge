@@ -30,13 +30,13 @@ final class Conversation
      */
     public static function start(
         string $conversationId,
-        ?string $userId = null,
+        ?string $endUserId = null,
         ?string $title = null,
         bool $propagate = true,
     ): SpanScope {
         $values = [Semconv::CONVERSATION_ID => self::text('conversationId', $conversationId)];
-        if ($userId !== null) {
-            $values[Semconv::END_USER_ID] = self::text('userId', $userId);
+        if ($endUserId !== null) {
+            $values[Semconv::END_USER_ID] = self::text('endUserId', $endUserId);
         }
         $attributes = $values;
         $checkedTitle = $title === null ? null : self::title($title);

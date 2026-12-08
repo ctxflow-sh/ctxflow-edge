@@ -24,7 +24,7 @@ import { conversation, init } from "@ctxflow/otel";
 
 const sdk = init(); // idempotent; reads CTXFLOW_* and OTEL_*
 
-await conversation("conv-1", { userId: "u1", turn: 0 }, async () => {
+await conversation("conv-1", { endUserId: "u1" }, async () => {
   // every span started in here, also after an await, carries the identity
 });
 

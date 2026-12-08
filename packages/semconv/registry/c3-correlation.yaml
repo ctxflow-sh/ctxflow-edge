@@ -15,17 +15,17 @@ attributes:
     key: session.id
     type: string
     external: openinference
-    brief: "Conversation id, OpenInference name. Read by the receiver as a source of ctxflow.conversation.id; the SDKs no longer write it."
+    brief: "Conversation id, OpenInference name. A receiver reads it as a source of ctxflow.conversation.id. The SDKs do not write it."
   - name: GEN_AI_CONVERSATION_ID
     key: gen_ai.conversation.id
     type: string
     external: otel-genai
-    brief: "Conversation id, OTel GenAI name. Read by the receiver as a source of ctxflow.conversation.id; the SDKs no longer write it."
+    brief: "Conversation id, OTel GenAI name. A receiver reads it as a source of ctxflow.conversation.id. The SDKs do not write it."
   - name: USER_ID
     key: user.id
     type: string
     external: openinference
-    brief: "End user of the agent, OpenInference name. Read by the receiver as a source of ctxflow.end_user.id; the SDKs no longer write it."
+    brief: "End user of the agent, OpenInference name. A receiver reads it as a source of ctxflow.end_user.id. The SDKs do not write it."
   - name: CONVERSATION_TITLE
     key: ctxflow.conversation.title
     type: string
@@ -34,7 +34,7 @@ attributes:
   - name: TURN
     key: ctxflow.turn
     type: int
-    brief: "Deprecated: the turn index is the rank of the turn by start time inside the conversation, and no SDK writes this key any more."
+    brief: "Deprecated: the turn index is the rank of the turn by start time inside the conversation, and the SDKs do not write this key."
   - name: RESOURCE_SEMCONV_VERSION
     key: ctxflow.semconv.version
     type: string

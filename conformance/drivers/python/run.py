@@ -11,7 +11,16 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
-from ctxflow_otel import Artifact, PlainValue, agent_turn, artifact, conversation, init, pipeline
+from ctxflow_otel import (
+    Artifact,
+    PlainValue,
+    agent_turn,
+    artifact,
+    conversation,
+    data_write_span,
+    init,
+    pipeline,
+)
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import Tracer
@@ -148,7 +157,7 @@ async def _run_step(tracer: Tracer, step: Step) -> None:
         await asyncio.sleep(_CLOCK_STEP_S)
         with conversation(
             step["id"],
-            step.get("user_id"),
+            step.get("end_user_id"),
             step.get("title"),
             propagate=step.get("propagate", True),
         ):
@@ -168,6 +177,11 @@ async def _run_step(tracer: Tracer, step: Step) -> None:
                     await _run_turn(tracer, step, turn)
         except ScenarioError:
             pass  # the turn ended with the error; the scenario goes on
+        return
+    if op == "data_write":
+        await asyncio.sleep(_CLOCK_STEP_S)
+        with data_write_span(step["source"], step["ids"]):
+            await _run_steps(tracer, step.get("steps", []))
         return
     attributes: dict[str, AttributeValue]
     if op == "span":

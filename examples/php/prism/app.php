@@ -44,6 +44,6 @@ foreach (['How long is the warranty on the Aurora kettle?', 'And can I return it
     conversation(fn() => agentTurn(function () use ($provider, $question): void {
         $reply = Prism::text()->using('openai', 'gpt-4o-mini', $provider)->withSystemPrompt('You answer in one sentence.')->withPrompt($question)->asText();
         echo $reply->text, "\n";
-    }, 'support-bot'), 'conv-prism-1', userId: 'u1');
+    }, 'support-bot'), 'conv-prism-1', endUserId: 'u1');
 }
 // No shutdown call: the spans are flushed when the script ends.

@@ -24,10 +24,13 @@ Every file has the same optional sections:
   Schema. It only declares the mark; applying it is up to the consumer.
 - `baggage`: `true` marks a `string` or `int` key that travels in the W3C baggage and that every SDK copies from the baggage to each span at start (`ctxflow.conversation.id`, `ctxflow.end_user.id` and the `ctxflow.pipeline.*` keys). The generator emits `BAGGAGE_KEYS` (a flat list in registry order) in Python, TS and PHP, so a new baggage key needs no code in the SDKs. The conversation title is `gated`, so it is never baggage. It is not allowed on templates, on other types or on a `gated` key.
 - A ctxflow pipeline (C8, `ctxflow.pipeline.*` and `ctxflow.step.*`) is not a workflow of another tool: n8n workflows (`workflow.execute`) and the GenAI `invoke_workflow` operation are other concepts, and they do not use these keys.
-- The SDKs write only `ctxflow.*` keys, with these exceptions: the content keys of a span the helpers
-  set from the app (`input.value`, `output.value`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`)
-  and `error.type`. Every other key of another convention (`gen_ai.*`, `session.id`, `user.id`) is read by
-  the receiver, never written by the SDKs.
+- The wrappers and helpers of the SDKs (`conversation`, `pipeline`, `agent_turn`, `data_write_span`, the ingest
+  spans) write only `ctxflow.*` keys, with these exceptions: the content keys of a span the helpers set from
+  the app (`input.value`, `output.value`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`) and
+  `error.type`. A receiver reads the keys of other conventions (`gen_ai.*`, `session.id`, `user.id`) as sources
+  of the ctxflow keys; the wrappers do not write them. The instrumentations of third-party libraries (for
+  example the PHP ones for LLPhant, Neuron AI, OpenAI and Prism) follow the convention of the library and
+  still write `gen_ai.*`.
 - No `ctxflow.*` attribute here carries content (P1). Content attributes of other conventions live in
   `dialects/`.
 

@@ -102,10 +102,19 @@ final class IdentityProcessor implements SpanProcessorInterface
             } elseif (Text::length($text) > self::MAX_LENGTH) {
                 $this->warnOnce($key, $text, 'longer than ' . self::MAX_LENGTH . ' characters');
             } else {
-                $span->setAttribute($key, $text);
+                $this->setMissing($span, $key, $text);
             }
         }
         $this->copyTitle($span, $parentContext);
+    }
+
+    /** Set `$key` unless the span has it at start (the mark of a wrapper): the baggage never overwrites it. */
+    /** @param non-empty-string $key */
+    private function setMissing(ReadWriteSpanInterface $span, string $key, string $value): void
+    {
+        if ($span->getAttribute($key) === null) {
+            $span->setAttribute($key, $value);
+        }
     }
 
     private function copyTitle(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
@@ -116,7 +125,7 @@ final class IdentityProcessor implements SpanProcessorInterface
         }
         $title = self::cleanTitle($raw);
         if ($title !== null) {
-            $span->setAttribute(Semconv::CONVERSATION_TITLE, $title);
+            $this->setMissing($span, Semconv::CONVERSATION_TITLE, $title);
 
             return;
         }

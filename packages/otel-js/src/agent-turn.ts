@@ -1,4 +1,4 @@
-/** `agentTurn()`: mark one agent turn by hand, as an `invoke_agent <agent>` span . */
+/** `agentTurn()`: mark one agent turn by hand, as an `invoke_agent <agent>` span. */
 import { SpanKind, trace, type Span } from "@opentelemetry/api";
 import { AGENT_NAME, AGENT_OPERATION, AgentOperation } from "@ctxflow/semconv";
 import { runInSpan } from "./span-block.js";

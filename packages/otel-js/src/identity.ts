@@ -100,7 +100,12 @@ export class IdentityProcessor implements SpanProcessor {
         );
       }
     }
-    span.setAttributes(attributes);
+    // A key the span has at start (the mark of a wrapper) is never overwritten by the baggage.
+    const missing: Attributes = {};
+    for (const [key, value] of Object.entries(attributes)) {
+      if (!(key in span.attributes)) missing[key] = value;
+    }
+    span.setAttributes(missing);
   }
 
   onEnd(): void {}

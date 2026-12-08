@@ -479,16 +479,18 @@ class pipeline(AsyncScope):
         """Write the outputs, mark an error, end the span and restore the context."""
         *rest, (span, token) = _entries.get()
         _entries.set(tuple(rest))
-        if self._step is not None:
-            self._closed = True
-            attrs = _attributes(self._step, self._attempt, self._ledger, MAX_STEP_ITEMS)
-            if attrs.get(STEP_TRUNCATED):
-                _log.warning(
-                    "step %s: a list reached %d items and the rest was left out",
-                    self._step,
-                    MAX_STEP_ITEMS,
-                )
-            span.set_attributes({k: v for k, v in attrs.items() if k in _OUTPUT_KEYS})
-        if exc is not None:
-            mark_error(span, exc)
-        end_current_span(span, token)
+        try:
+            if self._step is not None:
+                self._closed = True
+                attrs = _attributes(self._step, self._attempt, self._ledger, MAX_STEP_ITEMS)
+                if attrs.get(STEP_TRUNCATED):
+                    _log.warning(
+                        "step %s: a list reached %d items and the rest was left out",
+                        self._step,
+                        MAX_STEP_ITEMS,
+                    )
+                span.set_attributes({k: v for k, v in attrs.items() if k in _OUTPUT_KEYS})
+            if exc is not None:
+                mark_error(span, exc)
+        finally:
+            end_current_span(span, token)

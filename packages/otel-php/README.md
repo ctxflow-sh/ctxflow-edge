@@ -31,10 +31,10 @@ conversation(function () use ($tracer) {
     $span = $tracer->spanBuilder('chat')->startSpan();
     // ... call the model ...
     $span->end();
-}, 'conv-1', userId: 'u1', turn: 0);
+}, 'conv-1', endUserId: 'u1');
 ```
 
-`conversation($block, $conversationId, $userId, $title, $propagate)` runs the block inside a `conversation` span that carries the identity, and restores the context on exit. The identity is also in the baggage, so every span started inside carries it and it travels to other services; with `propagate: false` the mark is on the `conversation` span alone. `Conversation::start(...)` returns the scope to `end()` yourself. Values must be non-empty, trimmed, at most 256 characters. A bad value throws `InvalidArgumentException`.
+`conversation($block, $conversationId, $endUserId, $title, $propagate)` runs the block inside a `conversation` span that carries the identity, and restores the context on exit. The identity is also in the baggage, so every span started inside carries it and it travels to other services; with `propagate: false` the mark is on the `conversation` span alone. `Conversation::start(...)` returns the scope to `end()` yourself. Values must be non-empty, trimmed, at most 256 characters. A bad value throws `InvalidArgumentException`.
 
 Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out, which link it to the conversations that read its output.
 

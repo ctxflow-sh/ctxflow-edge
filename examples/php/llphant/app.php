@@ -43,6 +43,6 @@ foreach (['How long is the warranty on the Aurora kettle?', 'And on the Aurora t
     // agentTurn() is one agent turn: LLPhant has no agent of its own, and the core makes the turn from this span.
     conversation(fn() => agentTurn(function () use ($chat, $question): void {
         echo $chat->generateText($question), "\n";
-    }, 'support-bot'), 'conv-llphant-1', userId: 'u1');
+    }, 'support-bot'), 'conv-llphant-1', endUserId: 'u1');
 }
 // No shutdown call: the spans are flushed when the script ends.

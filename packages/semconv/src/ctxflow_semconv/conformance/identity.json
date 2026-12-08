@@ -310,7 +310,7 @@
       "name": "all arguments",
       "args": {
         "conversation_id": "c1",
-        "user_id": "u1",
+        "end_user_id": "u1",
         "title": "Alta de empleado"
       },
       "expected": {
@@ -412,30 +412,30 @@
       "name": "empty user id is an error",
       "args": {
         "conversation_id": "c1",
-        "user_id": ""
+        "end_user_id": ""
       },
       "expected": {
-        "error": "user_id"
+        "error": "end_user_id"
       }
     },
     {
       "name": "user id with a trailing newline is an error",
       "args": {
         "conversation_id": "c1",
-        "user_id": "u\n"
+        "end_user_id": "u\n"
       },
       "expected": {
-        "error": "user_id"
+        "error": "end_user_id"
       }
     },
     {
       "name": "user id of 257 characters is an error",
       "args": {
         "conversation_id": "c1",
-        "user_id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+        "end_user_id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
       },
       "expected": {
-        "error": "user_id"
+        "error": "end_user_id"
       }
     }
   ],

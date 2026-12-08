@@ -243,20 +243,20 @@ CONVERSATION_ID: Final[str] = "ctxflow.conversation.id"
 # in the baggage like the conversation id: do not put personal data in it that other services
 # must not see.
 END_USER_ID: Final[str] = "ctxflow.end_user.id"
-# Conversation id, OpenInference name. Read by the receiver as a source of
-# ctxflow.conversation.id; the SDKs no longer write it.
+# Conversation id, OpenInference name. A receiver reads it as a source of
+# ctxflow.conversation.id. The SDKs do not write it.
 SESSION_ID: Final[str] = "session.id"
-# Conversation id, OTel GenAI name. Read by the receiver as a source of ctxflow.conversation.id;
-# the SDKs no longer write it.
+# Conversation id, OTel GenAI name. A receiver reads it as a source of ctxflow.conversation.id.
+# The SDKs do not write it.
 GEN_AI_CONVERSATION_ID: Final[str] = "gen_ai.conversation.id"
-# End user of the agent, OpenInference name. Read by the receiver as a source of
-# ctxflow.end_user.id; the SDKs no longer write it.
+# End user of the agent, OpenInference name. A receiver reads it as a source of
+# ctxflow.end_user.id. The SDKs do not write it.
 USER_ID: Final[str] = "user.id"
 # Readable title of the conversation, set by the application. Optional text, at most 256
 # characters; not an id, and never sent in baggage.
 CONVERSATION_TITLE: Final[str] = "ctxflow.conversation.title"
 # Deprecated: the turn index is the rank of the turn by start time inside the conversation, and
-# no SDK writes this key any more.
+# the SDKs do not write this key.
 TURN: Final[str] = "ctxflow.turn"
 # Resource attribute. The SEMCONV_VERSION of the contract the SDK was built with.
 RESOURCE_SEMCONV_VERSION: Final[str] = "ctxflow.semconv.version"
@@ -555,9 +555,8 @@ DATA_TRUNCATED: Final[str] = "ctxflow.data.truncated"
 # Outcome of the read.
 DATA_STATUS: Final[str] = "ctxflow.data.status"
 # What a tool or a call does to the client system, as the app declares it: read, write, update
-# or delete. On a span that also carries ctxflow.data.source and the record ids, `write`,
-# `update` or `delete` marks a record write; without it the span is a record read.
-# `data_write_span` writes `write`.
+# or delete. A receiver treats `write`, `update` or `delete` on a span that also carries
+# ctxflow.data.source and the record ids as a record write. `data_write_span` writes `write`.
 DATA_OPERATION: Final[str] = "ctxflow.data.operation"
 # Deprecated (context usage judgement removed): the core no longer produces or reads it. Record
 # ids that the usage evaluator scored.
@@ -710,12 +709,12 @@ LLM_TOKENS_CACHE_WRITE: Final[str] = "ctxflow.llm.tokens.cache_write"
 LLM_TOKENS_REASONING: Final[str] = "ctxflow.llm.tokens.reasoning"
 # Marks a span as a tool call (the discriminator of the tool family).
 TOOL_KIND: Final[str] = "ctxflow.tool.kind"
-# Name of the tool called. A tool span with no name has none; the span name is not used.
+# Name of the tool called. A receiver does not take it from the span name.
 CTXFLOW_TOOL_NAME: Final[str] = "ctxflow.tool.name"
 # Id the model gave to the tool call; it pairs the call with its result.
 TOOL_CALL_ID: Final[str] = "ctxflow.tool.call_id"
-# Marks a span as an ingest operation (the discriminator of the ingest family). The receiver
-# reads this key, never the span name. An ingest span is a step only if it also carries
+# Marks a span as an ingest operation (the discriminator of the ingest family). A receiver reads
+# this key, never the span name. An ingest span is a step only if it also carries
 # ctxflow.step.name.
 INGEST_OPERATION: Final[str] = "ctxflow.ingest.operation"
 
@@ -791,11 +790,11 @@ N8N_EXECUTION_SPAN: Final[str] = "ctxflow.n8n.execution"
 N8N_NODE_SPAN: Final[str] = "node.execute"
 # n8n workflow span.
 N8N_WORKFLOW_SPAN: Final[str] = "workflow.execute"
-# One ingestion run over a corpus version. The kind of an ingest span is the attribute
-# ctxflow.ingest.operation; the span name is only a label.
+# One ingestion run over a corpus version. A receiver reads the kind of an ingest span from the
+# attribute ctxflow.ingest.operation, not from the span name.
 INGEST_RUN_SPAN: Final[str] = "ingest.run"
-# Ingestion of one document. The kind of an ingest span is the attribute
-# ctxflow.ingest.operation; the span name is only a label. No SDK emits it.
+# Ingestion of one document. A receiver reads the kind of an ingest span from the attribute
+# ctxflow.ingest.operation, not from the span name. No SDK emits it.
 INGEST_DOCUMENT_SPAN: Final[str] = "ingest.document"
 # Parse of one document.
 INGEST_PARSE_SPAN: Final[str] = "ingest.parse"

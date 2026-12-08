@@ -33,6 +33,6 @@ foreach (['How long is the warranty on the Aurora kettle?', 'And can I return it
         echo $chat->choices[0]->message->content, "\n";
         $reply = $client->responses()->create(['model' => 'gpt-4o-mini', 'input' => $question]);
         echo $reply->outputText ?? '', "\n";
-    }, 'support-bot'), 'conv-openai-1', userId: 'u1');
+    }, 'support-bot'), 'conv-openai-1', endUserId: 'u1');
 }
 // No shutdown call: the spans are flushed when the script ends.

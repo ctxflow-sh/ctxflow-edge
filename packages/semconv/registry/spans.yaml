@@ -35,10 +35,10 @@ spans:
     brief: n8n workflow span.
   - name: INGEST_RUN_SPAN
     value: ingest.run
-    brief: "One ingestion run over a corpus version. The kind of an ingest span is the attribute ctxflow.ingest.operation; the span name is only a label."
+    brief: "One ingestion run over a corpus version. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name."
   - name: INGEST_DOCUMENT_SPAN
     value: ingest.document
-    brief: "Ingestion of one document. The kind of an ingest span is the attribute ctxflow.ingest.operation; the span name is only a label. No SDK emits it."
+    brief: "Ingestion of one document. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. No SDK emits it."
   - name: INGEST_PARSE_SPAN
     value: ingest.parse
     brief: Parse of one document.

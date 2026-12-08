@@ -27,6 +27,7 @@ use OpenTelemetry\API\Trace\TracerInterface;
 
 use function Ctxflow\Otel\agentTurn;
 use function Ctxflow\Otel\conversation;
+use function Ctxflow\Otel\dataWriteSpan;
 use function Ctxflow\Otel\pipeline;
 
 require __DIR__ . '/../../../packages/otel-php/vendor/autoload.php';
@@ -324,7 +325,7 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
         conversation(
             static fn() => runSteps($tracer, arr($step['steps']), $openAiUri),
             text($step['id']),
-            optionalText($step, 'user_id'),
+            optionalText($step, 'end_user_id'),
             optionalText($step, 'title'),
             ($step['propagate'] ?? true) !== false,
         );
@@ -333,6 +334,16 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     }
     if ($op === 'pipeline') {
         runPipeline($tracer, $step, $openAiUri);
+
+        return;
+    }
+    if ($op === 'data_write') {
+        usleep(CLOCK_STEP_US);
+        dataWriteSpan(
+            static fn() => runSteps($tracer, arr($step['steps'] ?? []), $openAiUri),
+            text($step['source']),
+            arr($step['ids']),
+        );
 
         return;
     }

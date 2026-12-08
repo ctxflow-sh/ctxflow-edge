@@ -206,7 +206,7 @@ Details, the check table and limits are in `examples/agent-mcp/RESULTS.md` (repo
 ```python
 from ctxflow_otel import conversation
 
-with conversation("conv-42", user_id="u1"):  # also `async with`
+with conversation("conv-42", end_user_id="u1"):  # also `async with`
     ...  # a `conversation` span marks it; every span started here carries it too; MCP calls propagate it
 ```
 

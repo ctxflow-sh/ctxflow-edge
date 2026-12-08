@@ -21,11 +21,11 @@ use OpenTelemetry\API\Trace\StatusCode;
 function conversation(
     callable $block,
     string $conversationId,
-    ?string $userId = null,
+    ?string $endUserId = null,
     ?string $title = null,
     bool $propagate = true,
 ): mixed {
-    $scope = Conversation::start($conversationId, $userId, $title, $propagate);
+    $scope = Conversation::start($conversationId, $endUserId, $title, $propagate);
     try {
         return $block();
     } catch (\Throwable $e) {

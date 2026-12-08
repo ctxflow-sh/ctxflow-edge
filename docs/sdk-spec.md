@@ -32,7 +32,7 @@ An `ingest.*` span is a step with a known name that handles one document. The ge
 
 Instrumentation of third-party libraries (an LLM client, a vector store, a framework) is outside this document: each SDK decides which libraries it covers. It MUST emit the attributes of `packages/semconv/registry` and MUST NOT invent attribute names.
 
-An SDK reads a value of the wire (a baggage entry, an environment variable) with the rules of this document. It never throws from inside a span start or an export: a bad value there is dropped with a warning (section 4.2). Only the `conversation()`, `pipeline()`, `step()`, `artifact()` and `output()` helpers and start-up conflicts (for example a tracer provider that is already registered) fail loudly, because the developer wrote those calls.
+An SDK reads a value of the wire (a baggage entry, an environment variable) with the rules of this document. It never throws from inside a span start or an export: a bad value there is dropped with a warning (section 4.2). Only the `conversation()`, `pipeline()`, `artifact()` and `output()` helpers and start-up conflicts (for example a tracer provider that is already registered) fail loudly, because the developer wrote those calls.
 
 ## 2. Configuration
 
@@ -93,7 +93,7 @@ The SDK adds no resource detector (host, process, OS, container, cloud). The res
 | `ctxflow.pipeline.name` | `PIPELINE_NAME` | string | Name of the pipeline: a job name, never user text |
 | `ctxflow.pipeline.parent_id` | `PIPELINE_PARENT_ID` | string | Id of the pipeline that started this one |
 
-The baggage key and the span attribute have the same name. The constants come from the generated semconv of the language. The keys of this table are the ones marked `baggage: true` in the registry, in the order of the registry: the generated list `BAGGAGE_KEYS` has them, so a new baggage key needs no change in the code of the SDKs. The SDK writes only `ctxflow.*` keys, with these exceptions: the content keys the helpers set (`input.value`, `output.value`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`) and `error.type`. The other names of the conversation and the user (`gen_ai.conversation.id`, `session.id`, `user.id`) are read by the receiver and never written by the SDK. The turn index has no key: the receiver ranks the turns of a conversation by start time..
+The baggage key and the span attribute have the same name. The constants come from the generated semconv of the language. The keys of this table are the ones marked `baggage: true` in the registry, in the order of the registry: the generated list `BAGGAGE_KEYS` has them, so a new baggage key needs no change in the code of the SDKs. The wrappers and helpers of the SDK write only `ctxflow.*` keys, with these exceptions: the content keys the helpers set (`input.value`, `output.value`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`) and `error.type`. The other names of the conversation and the user (`gen_ai.conversation.id`, `session.id`, `user.id`) are not written by the SDK; a receiver reads them as sources of the ctxflow keys. The turn index has no key: it is the rank of the turn by start time in the conversation. The instrumentations of third-party libraries (section 1) follow the convention of the library, for example GenAI.
 
 ### 4.2 Identity processor
 
@@ -319,7 +319,7 @@ A UTF-8 JSON file that follows `schema.json`. Top level: `name` (the file name w
 
 | `op` | Fields | What the driver does |
 |---|---|---|
-| `conversation` | `id` (string), `user_id`, `title` (strings, optional), `propagate` (boolean, optional), `steps` | Runs the child steps inside `conversation(id, user_id, title, propagate)` (section 4.3): a span `conversation` that is the parent of the child steps. A field that is absent is not passed. |
+| `conversation` | `id` (string), `end_user_id`, `title` (strings, optional), `propagate` (boolean, optional), `steps` | Runs the child steps inside `conversation(id, end_user_id, title, propagate)` (section 4.3): a span `conversation` that is the parent of the child steps. A field that is absent is not passed. |
 | `span` | `name`, `attributes` (object, optional), `steps` (optional) | Starts a span (kind INTERNAL) with these attributes, makes it the current span while the child steps run, ends it after them. |
 | `retrieval` | `name` (default `retrieve`), `query` (optional), `documents`: list of `{id, text, score?}` | A span that is a leaf: attributes `openinference.span.kind` = `RETRIEVER`, `input.value` = `query`, and for the document at index `i` (from 0) `retrieval.documents.<i>.document.id`, `.document.content` and, if `score` is there, `.document.score` (a double). |
 | `llm` | `name` (default `generate`), `model`, `prompt` (optional), `output` | A leaf span: `openinference.span.kind` = `LLM`, `llm.model_name` = `model` (optional), `input.value` = `prompt` (optional), `llm.output_messages.0.message.role` = `assistant` and `llm.output_messages.0.message.content` = `output`. An absent optional field gives no attribute. |
