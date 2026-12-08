@@ -8,23 +8,19 @@ import {
   type Context,
 } from "@opentelemetry/api";
 import {
+  CONVERSATION_ID,
   CONVERSATION_SPAN,
   CONVERSATION_TITLE,
-  GEN_AI_CONVERSATION_ID,
-  SESSION_ID,
-  TURN,
-  USER_ID,
+  END_USER_ID,
 } from "@ctxflow/semconv";
 import { pyTrim } from "./config.js";
-import { MAX_VALUE_LENGTH, TITLE_CONTEXT_KEY, codePointLength, parseTurn } from "./identity.js";
+import { MAX_VALUE_LENGTH, TITLE_CONTEXT_KEY, codePointLength } from "./identity.js";
 import { runInSpan } from "./span-block.js";
 import { VERSION } from "./version.js";
 
 export interface ConversationOptions {
+  /** The end user of the conversation: `ctxflow.end_user.id`. */
   userId?: string;
-  sessionId?: string;
-  /** Index of the turn: a safe integer, a `bigint` or a string of ASCII digits, in [0, 2**63-1]. */
-  turn?: number | bigint | string;
   /**
    * Readable title of the conversation, set as `ctxflow.conversation.title` on the spans started
    * inside. Free text: it is trimmed, and only an empty one (after trimming) or one longer than
@@ -70,16 +66,9 @@ function conversationMark(
   options: ConversationOptions,
 ): { entries: Record<string, string>; title: string | undefined } {
   const entries: Record<string, string> = {
-    [GEN_AI_CONVERSATION_ID]: checked("conversation_id", id),
+    [CONVERSATION_ID]: checked("conversation_id", id),
   };
-  if (options.userId !== undefined) entries[USER_ID] = checked("user_id", options.userId);
-  if (options.sessionId !== undefined)
-    entries[SESSION_ID] = checked("session_id", options.sessionId);
-  if (options.turn !== undefined) {
-    const turn = parseTurn(options.turn);
-    if (turn === undefined) throw new TypeError("turn must be an integer in [0, 2**63-1]");
-    entries[TURN] = typeof options.turn === "string" ? options.turn : String(turn);
-  }
+  if (options.userId !== undefined) entries[END_USER_ID] = checked("user_id", options.userId);
   const title = options.title === undefined ? undefined : checkedTitle(options.title);
   return { entries, title };
 }
@@ -94,7 +83,7 @@ function inheritedContext(
   let baggage = propagation.getBaggage(base) ?? propagation.createBaggage();
   for (const [key, value] of Object.entries(entries)) baggage = baggage.setEntry(key, { value });
   const previousId = (propagation.getBaggage(base) ?? propagation.createBaggage()).getEntry(
-    GEN_AI_CONVERSATION_ID,
+    CONVERSATION_ID,
   )?.value;
   let ctx = propagation.setBaggage(base, baggage);
   if (title !== undefined) {
@@ -118,7 +107,7 @@ export function conversationContext(
 
 /**
  * Run `fn` inside a `conversation` span (kind INTERNAL, current inside) that carries
- * `gen_ai.conversation.id` and, when passed, `user.id`, `session.id` and
+ * `ctxflow.conversation.id` and, when passed, `ctxflow.end_user.id` and
  * `ctxflow.conversation.title`. An error marks the span and is rethrown; if `fn` returns a
  * promise, the span ends when it settles.
  *
@@ -136,8 +125,7 @@ export function conversation<T>(id: string, a: ConversationOptions | (() => T), 
   const { entries, title } = conversationMark(id, options);
   const base = context.active();
   const ctx = options.propagate === false ? base : inheritedContext(id, entries, title, base);
-  const attributes: Attributes = {};
-  for (const [key, value] of Object.entries(entries)) if (key !== TURN) attributes[key] = value;
+  const attributes: Attributes = { ...entries };
   if (title !== undefined) attributes[CONVERSATION_TITLE] = title;
   const span = trace
     .getTracer("@ctxflow/otel", VERSION)

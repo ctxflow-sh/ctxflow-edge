@@ -45,19 +45,19 @@
               "kind": 1,
               "attributes": [
                 {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-outer"
+                  }
+                },
+                {
                   "key": "ctxflow.conversation.title",
                   "value": {
                     "stringValue": "Alta de empleado"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-outer"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-outer"
                   }
@@ -72,19 +72,19 @@
               "kind": 1,
               "attributes": [
                 {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-outer"
+                  }
+                },
+                {
                   "key": "ctxflow.conversation.title",
                   "value": {
                     "stringValue": "Alta de empleado"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-outer"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-outer"
                   }
@@ -99,19 +99,13 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
-                  "value": {
-                    "intValue": "3"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.conversation.id",
                   "value": {
                     "stringValue": "conv-inner"
                   }
                 },
                 {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-outer"
                   }
@@ -126,25 +120,19 @@
               "kind": 1,
               "attributes": [
                 {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-outer"
+                  }
+                },
+                {
                   "key": "ctxflow.conversation.title",
                   "value": {
                     "stringValue": "Alta de empleado"
                   }
                 },
                 {
-                  "key": "ctxflow.turn",
-                  "value": {
-                    "intValue": "4"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-outer"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-outer"
                   }
@@ -159,19 +147,19 @@
               "kind": 1,
               "attributes": [
                 {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-inner2"
+                  }
+                },
+                {
                   "key": "ctxflow.conversation.title",
                   "value": {
                     "stringValue": "Baja de empleado"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-inner2"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-outer"
                   }
@@ -186,19 +174,19 @@
               "kind": 1,
               "attributes": [
                 {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-inner3"
+                  }
+                },
+                {
                   "key": "ctxflow.conversation.title",
                   "value": {
                     "stringValue": "Cambio de puesto"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-inner3"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-outer"
                   }
@@ -236,19 +224,19 @@
               "kind": 1,
               "attributes": [
                 {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-outer"
+                  }
+                },
+                {
                   "key": "ctxflow.conversation.title",
                   "value": {
                     "stringValue": "Alta de empleado"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-outer"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-outer"
                   }
@@ -263,19 +251,13 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
-                  "value": {
-                    "intValue": "3"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.conversation.id",
                   "value": {
                     "stringValue": "conv-inner"
                   }
                 },
                 {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-outer"
                   }
@@ -290,25 +272,19 @@
               "kind": 1,
               "attributes": [
                 {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-outer"
+                  }
+                },
+                {
                   "key": "ctxflow.conversation.title",
                   "value": {
                     "stringValue": "Alta de empleado"
                   }
                 },
                 {
-                  "key": "ctxflow.turn",
-                  "value": {
-                    "intValue": "4"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-outer"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-outer"
                   }
@@ -323,19 +299,19 @@
               "kind": 1,
               "attributes": [
                 {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-inner2"
+                  }
+                },
+                {
                   "key": "ctxflow.conversation.title",
                   "value": {
                     "stringValue": "Baja de empleado"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-inner2"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-outer"
                   }
@@ -350,19 +326,19 @@
               "kind": 1,
               "attributes": [
                 {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-inner3"
+                  }
+                },
+                {
                   "key": "ctxflow.conversation.title",
                   "value": {
                     "stringValue": "Cambio de puesto"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-inner3"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-outer"
                   }
@@ -377,13 +353,13 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.conversation.id",
                   "value": {
                     "stringValue": "conv-local"
                   }
                 },
                 {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-local"
                   }

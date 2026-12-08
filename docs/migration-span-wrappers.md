@@ -1,12 +1,12 @@
-# Migration: `conversation()` and `pipeline()` open a span; `step()` is gone
+# Migration: span wrappers and the `ctxflow.*` keys
 
-This note covers a breaking change in the Python (`ctxflow-otel`), Node.js (`@ctxflow/otel`) and PHP (`ctxflow/otel`) SDKs. It belongs to the next release of each SDK; the release notes link here. The rules are in [the SDK specification](sdk-spec.md), sections 4.3 and 4.8.
+This note covers a breaking change in the Python (`ctxflow-otel`), Node.js (`@ctxflow/otel`) and PHP (`ctxflow/otel`) SDKs. It belongs to the next release of each SDK; the release notes link here. The earlier SDK versions are unpublished, so there is no compatibility layer: the SDKs write only the `ctxflow.*` keys, and an app or a collector rule that read the old keys must read the new ones. The rules are in [the SDK specification](sdk-spec.md), sections 4.3 and 4.8.
 
 ## What changed
 
 | Before | Now |
 |---|---|
-| `conversation(...)` only changed the baggage. | It opens a span `conversation` (kind INTERNAL) that carries `gen_ai.conversation.id`, `user.id`, `session.id` and `ctxflow.conversation.title`. The baggage is still on by default. |
+| `conversation(...)` only changed the baggage. | It opens a span `conversation` (kind INTERNAL) that carries `ctxflow.conversation.id`, `ctxflow.end_user.id` and `ctxflow.conversation.title`. The baggage is still on by default. |
 | `pipeline(id, name, parent)` only changed the baggage. | It opens a span `pipeline <name>` (`pipeline` with no name) that carries `ctxflow.pipeline.id`, `ctxflow.pipeline.name` and `ctxflow.pipeline.parent_id`. The baggage is still on by default. |
 | `step(name, inputs, attempt)` was a separate helper and span. | Removed, with the `Step` type. Use `pipeline(id, step=name, inputs=..., attempt=...)`: the span is `step <name>`, carries the pipeline keys and the same `ctxflow.step.*` attributes, and `.output(value, derived_from)` is on the object that `pipeline` gives to the block. |
 | The parent of a nested pipeline came from the baggage. | It is `parent` if given, else the id of the enclosing `pipeline` block of the same process (a context variable), else the pipeline of incoming baggage. |
@@ -61,4 +61,19 @@ pipeline(fn(Pipeline $run) => $run->output($chunk, [$doc]), 'run-1', 'crm-sync',
 3. Code that read the span list of a trace and expected no `conversation` or `pipeline` span (for example a test that counts spans) sees one more span per wrapper.
 4. Services that relied on the baggage to label their own spans need no change.
 5. A job that starts a new trace marks again: open `conversation(...)` or `pipeline(...)` where the work starts.
-6. `turn=` of `conversation()` is unchanged in this release.
+6. `conversation()` no longer takes `turn` or `session_id` (`turn` and `sessionId` in JavaScript, `$turn` and `$sessionId` in PHP): the turn index has no key, the receiver ranks the turns of a conversation by start time, and the session id was a second name of the conversation id. Remove those arguments.
+7. The identity processor copies only the keys marked `baggage` in the registry. Baggage that carries `gen_ai.conversation.id`, `session.id`, `user.id` or `ctxflow.turn` (from an app or a service of another version) is no longer copied to the spans.
+
+## Renamed keys
+
+| Before | Now |
+|---|---|
+| `gen_ai.conversation.id`, `session.id` | `ctxflow.conversation.id` |
+| `user.id` | `ctxflow.end_user.id` |
+| `ctxflow.turn` | none (deprecated in the registry) |
+| `gen_ai.operation.name` = `invoke_agent` (`agent_turn`) | `ctxflow.agent.operation` = `invoke` |
+| `gen_ai.agent.name` (`agent_turn`) | `ctxflow.agent.name` |
+| (none) `data_write_span` | adds `ctxflow.data.operation` = `write` |
+| (none) `ingest_span`, ingest hooks | add `ctxflow.ingest.operation` (`run`, `parse`, `chunk`, `embed`, `upsert`, `delete`) |
+
+Not renamed: the content keys (`input.value`, `output.value`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`) and `error.type`. They are the only keys of another convention that the SDKs write. The PHP instrumentations of libraries (LLPhant, Neuron AI, OpenAI, Prism) are not changed in this release.

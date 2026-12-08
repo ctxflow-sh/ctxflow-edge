@@ -2,7 +2,7 @@
 
 ctxflow for PHP: a thin OpenTelemetry distribution. It reads the `CTXFLOW_*` variables, declares itself in the resource (`telemetry.distro.name=ctxflow/otel`), puts the conversation, the user and the pipeline on every span, and exports the spans to ctxflow by OTLP/HTTP (protobuf). It does not hash, score or hide data. The behaviour is the SDK specification, `docs/sdk-spec.md` of the ctxflow-edge repository.
 
-Needs PHP 8.2+ and `ext-mbstring`. It needs `open-telemetry/sdk` and `exporter-otlp` 1.3 or later (older versions miss APIs it uses or drop `user.id`); `make test-php-lowest` checks the floors. HTTP goes through Guzzle 7.15.2+ or 8.0.1+ (any PSR-18 client that `php-http/discovery` finds works). `ext-protobuf` is optional and makes the encoding faster.
+Needs PHP 8.2+ and `ext-mbstring`. It needs `open-telemetry/sdk` and `exporter-otlp` 1.3 or later (older versions miss APIs it uses or drop attributes); `make test-php-lowest` checks the floors. HTTP goes through Guzzle 7.15.2+ or 8.0.1+ (any PSR-18 client that `php-http/discovery` finds works). `ext-protobuf` is optional and makes the encoding faster.
 
 ## Install
 
@@ -34,7 +34,7 @@ conversation(function () use ($tracer) {
 }, 'conv-1', userId: 'u1', turn: 0);
 ```
 
-`conversation($block, $conversationId, $userId, $sessionId, $turn, $title, $propagate)` runs the block inside a `conversation` span that carries the identity, and restores the context on exit. The identity is also in the baggage, so every span started inside carries it and it travels to other services; with `propagate: false` the mark is on the `conversation` span alone. `Conversation::start(...)` returns the scope to `end()` yourself. Values must be non-empty, trimmed, at most 256 characters; `$turn` is an int (or a string of digits) from 0 to 2^63 - 1. A bad value throws `InvalidArgumentException`.
+`conversation($block, $conversationId, $userId, $title, $propagate)` runs the block inside a `conversation` span that carries the identity, and restores the context on exit. The identity is also in the baggage, so every span started inside carries it and it travels to other services; with `propagate: false` the mark is on the `conversation` span alone. `Conversation::start(...)` returns the scope to `end()` yourself. Values must be non-empty, trimmed, at most 256 characters. A bad value throws `InvalidArgumentException`.
 
 Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out, which link it to the conversations that read its output.
 
@@ -156,7 +156,6 @@ Optional, and only active when the library is installed (`openai-php/client`, `t
 - Call `init()` outside any active scope (not inside `conversation()` or a span): the provider is registered in the current OpenTelemetry context and would be lost when that scope ends.
 - Composer plugins: an app that requires `ctxflow/otel` must allow `tbachert/spi` and `php-http/discovery` in `config.allow-plugins` (the OpenTelemetry SDK needs both).
 - Zero code replaces the initializer of the OpenTelemetry autoloader. The automatic root span (`OTEL_PHP_TRANSACTION_SPAN_ENABLED`) is started before ctxflow loads and is not part of the ctxflow pipeline.
-- PHP integers are 64-bit, so `ctxflow.turn` reaches 2^63 - 1 exactly (no JavaScript-style limit).
 
 ## Development
 

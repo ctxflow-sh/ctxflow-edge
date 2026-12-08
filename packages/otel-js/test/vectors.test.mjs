@@ -107,10 +107,7 @@ function spanAttributes(entries) {
 for (const vector of readVectors("identity").cases) {
   test(`identity: ${vector.name}`, () => {
     const { attributes, warnings } = spanAttributes(vector.baggage);
-    // An SDK without int64 attributes drops a turn above 2**53-1 with the warning of an invalid turn.
-    const expected = vector.int64_only
-      ? { attributes: {}, warnings: ["ctxflow.turn"] }
-      : vector.expected;
+    const { expected } = vector;
     assert.deepEqual(attributes, expected.attributes);
     assert.equal(warnings.length, expected.warnings.length);
     expected.warnings.forEach((key, i) => assert.ok(warnings[i].includes(key)));
@@ -119,14 +116,8 @@ for (const vector of readVectors("identity").cases) {
 
 for (const vector of readVectors("identity").conversation) {
   test(`conversation: ${vector.name}`, () => {
-    const {
-      conversation_id: id,
-      user_id: userId,
-      session_id: sessionId,
-      turn,
-      title,
-    } = vector.args;
-    const build = () => conversationContext(id, { userId, sessionId, turn, title }, ROOT_CONTEXT);
+    const { conversation_id: id, user_id: userId, title } = vector.args;
+    const build = () => conversationContext(id, { userId, title }, ROOT_CONTEXT);
     if (vector.expected.error !== undefined) {
       assert.throws(
         build,

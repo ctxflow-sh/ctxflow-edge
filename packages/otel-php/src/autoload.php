@@ -22,12 +22,10 @@ function conversation(
     callable $block,
     string $conversationId,
     ?string $userId = null,
-    ?string $sessionId = null,
-    mixed $turn = null,
     ?string $title = null,
     bool $propagate = true,
 ): mixed {
-    $scope = Conversation::start($conversationId, $userId, $sessionId, $turn, $title, $propagate);
+    $scope = Conversation::start($conversationId, $userId, $title, $propagate);
     try {
         return $block();
     } catch (\Throwable $e) {
@@ -124,8 +122,8 @@ function agentTurn(callable $block, string $agent): mixed
     $span = Globals::tracerProvider()->getTracer(Ctxflow::DISTRO_NAME)
         ->spanBuilder("invoke_agent $agent")
         ->setSpanKind(SpanKind::KIND_INTERNAL)
-        ->setAttribute(Semconv::GEN_AI_OPERATION, Semconv::OPERATION_INVOKE_AGENT)
-        ->setAttribute('gen_ai.agent.name', $agent)
+        ->setAttribute(Semconv::AGENT_OPERATION, Semconv::AGENT_OPERATION_INVOKE)
+        ->setAttribute(Semconv::AGENT_NAME, $agent)
         ->startSpan();
     $scope = $span->activate();
     try {

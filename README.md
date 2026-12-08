@@ -183,8 +183,8 @@ Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `
 
 | Baggage key / attribute | Type |
 |---|---|
-| `session.id`, `gen_ai.conversation.id`, `user.id` | string |
-| `ctxflow.turn` | `int` in [0, 2^63-1] (anything else is skipped, one warning logged) |
+| `ctxflow.conversation.id`, `ctxflow.end_user.id` | string |
+| `ctxflow.pipeline.id`, `ctxflow.pipeline.name`, `ctxflow.pipeline.parent_id` | string |
 
 `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ADR-016: no custody; use self-hosting). `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` have no effect since 0.2.2 (the usage judgement was removed), with one warning at startup.
 
@@ -206,11 +206,11 @@ Details, the check table and limits are in `examples/agent-mcp/RESULTS.md` (repo
 ```python
 from ctxflow_otel import conversation
 
-with conversation("conv-42", user_id="u1", session_id="s1", turn=3):  # also `async with`
+with conversation("conv-42", user_id="u1"):  # also `async with`
     ...  # a `conversation` span marks it; every span started here carries it too; MCP calls propagate it
 ```
 
-`conversation()` opens its own span, validates its values (non-empty, trimmed, at most 256 characters, `turn` an int64 >= 0) and can be shared between concurrent tasks. The identity goes in the baggage by default; `propagate=False` keeps it on the `conversation` span alone. `pipeline()` works the same way (see the package READMEs).
+`conversation()` opens its own span, validates its values (non-empty, trimmed, at most 256 characters) and can be shared between concurrent tasks. The identity goes in the baggage by default; `propagate=False` keeps it on the `conversation` span alone. `pipeline()` works the same way (see the package READMEs).
 
 Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `params._meta` (stdio and streamable HTTP), with the MCP Python SDK 1.24 or later, 1.x or 2.x (`mcp>=1.24,<3`). `ctxflow-instrument` and `init()` enable it (`ctxflow_otel.mcp.instrument_mcp()`); `attach()` does not, so call `instrument_mcp()` yourself if you own the provider. Needs `baggage` in `OTEL_PROPAGATORS` (the default; the configurator warns otherwise). Trace context and baggage travel exactly once with either major version:
 
@@ -220,7 +220,7 @@ Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `param
 The notes about transports below are for mcp 1.x. With mcp 1.24-1.30 use `streamable_http_client`: the deprecated `streamablehttp_client` is not instrumented.
 
 - With mcp 1.x and `init()`, call the MCP client transports as module attributes (`from mcp.client import stdio; stdio.stdio_client(...)`) or call `init()` before importing them: the instrumentation replaces the function in its module, so `from mcp.client.stdio import stdio_client` done earlier keeps the uninstrumented one and the client sends no context. The same goes for servers: FastMCP binds `stdio_server` when it is imported, so with `init()` import `mcp.server.fastmcp` after calling it. `ctxflow-instrument` has no such limit (it instruments before the app starts).
-- Baggage, `user.id` included, travels in `_meta` to every MCP server you call, third-party ones too. Do not put in `conversation()` what those servers must not see.
+- Baggage, `ctxflow.end_user.id` included, travels in `_meta` to every MCP server you call, third-party ones too. Do not put in `conversation()` what those servers must not see.
 - Stdio servers get a minimal environment from the MCP SDK. `ctxflow_otel.mcp.child_env("my-server")` builds one that forwards `OTEL_*` and `CTXFLOW_*` (secrets included: only for trusted servers). The SDK closes the server's stdin, waits 2 s and then sends SIGTERM, so for stdio servers set `OTEL_EXPORTER_OTLP_TIMEOUT` below 2000 and a low `OTEL_BSP_SCHEDULE_DELAY` (`child_env` defaults to 1500 and 200) or the last spans are lost.
 
 ### Ingestion extras

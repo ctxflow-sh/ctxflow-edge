@@ -2,10 +2,8 @@
   "notes": [
     "`cases`: the baggage entries in the context a span starts in (all values are strings, as on the wire) -> the identity attributes of the span. `warnings` lists the baggage keys the SDK warns about (one warning per key and process: the vector has one span per case). A dropped value never drops the other keys.",
     "Length is in Unicode code points, not bytes or UTF-16 units.",
-    "`ctxflow.turn` is an integer attribute in [0, 2**63-1] (beyond 2**53 a JSON reader must keep the digits: JavaScript needs `BigInt`); the other keys (identity and pipeline) are strings.",
-    "A JSON reader MUST decode integers beyond 2**53 without loss, both in `expected.attributes` (`ctxflow.turn`) and in `conversation[].args.turn` (JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`).",
-    "A case with `int64_only: true` has a valid turn above 2**53-1. An SDK whose OpenTelemetry attribute API cannot hold an int64 (JavaScript) does not copy it: the attribute is absent and the SDK warns about the key, as for an invalid turn; it may also skip the case. The scenarios (tier 2) never use such a turn.",
-    "`conversation`: the arguments of the `conversation()` helper -> the baggage it sets (values as strings), or `error`: the argument that is invalid. `turn` may be an integer or a string of ASCII digits (a boolean is not an integer; the baggage keeps the text). Unlike the span side, the helper rejects bad values (it fails where the app writes them).",
+    "Only the keys marked `baggage` in the registry are copied: `ctxflow.conversation.id`, `ctxflow.end_user.id` and the `ctxflow.pipeline.*` keys, all strings. The names of other conventions (`gen_ai.conversation.id`, `session.id`, `user.id`, `ctxflow.turn`) are not copied.",
+    "`conversation`: the arguments of the `conversation()` helper -> the baggage it sets (values as strings), or `error`: the argument that is invalid. Unlike the span side, the helper rejects bad values (it fails where the app writes them).",
     "`pipeline`: the baggage of the context `pipeline()` is called in, its arguments (`pipeline_id`, `name`, `parent`; an absent key is not passed) -> the whole baggage inside the block, or `error`: the argument that is invalid. The parent is `parent` if given, else the pipeline id outside when it is another one, else none (a `ctxflow.pipeline.parent_id` left in the baggage is removed). The same id as the one outside reopens that pipeline and keeps its parent and name unless passed; the name is not inherited by another id. The pipeline keys are baggage, so they are copied to the spans like the identity keys (`cases`)."
   ],
   "cases": [
@@ -20,29 +18,25 @@
     {
       "name": "conversation id only",
       "baggage": {
-        "gen_ai.conversation.id": "conv-1"
+        "ctxflow.conversation.id": "conv-1"
       },
       "expected": {
         "attributes": {
-          "gen_ai.conversation.id": "conv-1"
+          "ctxflow.conversation.id": "conv-1"
         },
         "warnings": []
       }
     },
     {
-      "name": "all four keys",
+      "name": "both identity keys",
       "baggage": {
-        "gen_ai.conversation.id": "conv-1",
-        "user.id": "user-7",
-        "session.id": "sess-3",
-        "ctxflow.turn": "4"
+        "ctxflow.conversation.id": "conv-1",
+        "ctxflow.end_user.id": "user-7"
       },
       "expected": {
         "attributes": {
-          "ctxflow.turn": 4,
-          "gen_ai.conversation.id": "conv-1",
-          "session.id": "sess-3",
-          "user.id": "user-7"
+          "ctxflow.conversation.id": "conv-1",
+          "ctxflow.end_user.id": "user-7"
         },
         "warnings": []
       }
@@ -50,12 +44,12 @@
     {
       "name": "a title in the baggage is not copied (it is never baggage)",
       "baggage": {
-        "gen_ai.conversation.id": "c",
+        "ctxflow.conversation.id": "c",
         "ctxflow.conversation.title": "Alta de empleado"
       },
       "expected": {
         "attributes": {
-          "gen_ai.conversation.id": "c"
+          "ctxflow.conversation.id": "c"
         },
         "warnings": []
       }
@@ -64,23 +58,36 @@
       "name": "other baggage keys are not copied",
       "baggage": {
         "tenant": "acme",
-        "gen_ai.conversation.id": "c"
+        "ctxflow.conversation.id": "c"
       },
       "expected": {
         "attributes": {
-          "gen_ai.conversation.id": "c"
+          "ctxflow.conversation.id": "c"
         },
+        "warnings": []
+      }
+    },
+    {
+      "name": "the names of other conventions are not copied",
+      "baggage": {
+        "gen_ai.conversation.id": "c",
+        "session.id": "s",
+        "user.id": "u",
+        "ctxflow.turn": "4"
+      },
+      "expected": {
+        "attributes": {},
         "warnings": []
       }
     },
     {
       "name": "values are kept as they are: no trim",
       "baggage": {
-        "user.id": "  padded  "
+        "ctxflow.end_user.id": "  padded  "
       },
       "expected": {
         "attributes": {
-          "user.id": "  padded  "
+          "ctxflow.end_user.id": "  padded  "
         },
         "warnings": []
       }
@@ -88,11 +95,11 @@
     {
       "name": "an empty string is kept",
       "baggage": {
-        "session.id": ""
+        "ctxflow.end_user.id": ""
       },
       "expected": {
         "attributes": {
-          "session.id": ""
+          "ctxflow.end_user.id": ""
         },
         "warnings": []
       }
@@ -100,11 +107,11 @@
     {
       "name": "unicode values",
       "baggage": {
-        "user.id": "usuario-ñ-你好"
+        "ctxflow.end_user.id": "usuario-ñ-你好"
       },
       "expected": {
         "attributes": {
-          "user.id": "usuario-ñ-你好"
+          "ctxflow.end_user.id": "usuario-ñ-你好"
         },
         "warnings": []
       }
@@ -112,11 +119,11 @@
     {
       "name": "a value of exactly 256 characters is kept",
       "baggage": {
-        "user.id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+        "ctxflow.end_user.id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
       },
       "expected": {
         "attributes": {
-          "user.id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+          "ctxflow.end_user.id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
         },
         "warnings": []
       }
@@ -124,23 +131,23 @@
     {
       "name": "a value of 257 characters is dropped, with a warning",
       "baggage": {
-        "user.id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+        "ctxflow.end_user.id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
       },
       "expected": {
         "attributes": {},
         "warnings": [
-          "user.id"
+          "ctxflow.end_user.id"
         ]
       }
     },
     {
       "name": "length counts characters, not bytes or UTF-16 units (256 astral characters are kept)",
       "baggage": {
-        "gen_ai.conversation.id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        "ctxflow.conversation.id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
       },
       "expected": {
         "attributes": {
-          "gen_ai.conversation.id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+          "ctxflow.conversation.id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
         },
         "warnings": []
       }
@@ -148,177 +155,27 @@
     {
       "name": "257 astral characters are dropped",
       "baggage": {
-        "gen_ai.conversation.id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        "ctxflow.conversation.id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
       },
       "expected": {
         "attributes": {},
         "warnings": [
-          "gen_ai.conversation.id"
+          "ctxflow.conversation.id"
         ]
       }
     },
     {
       "name": "one long value does not drop the others",
       "baggage": {
-        "session.id": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
-        "user.id": "u",
-        "ctxflow.turn": "1"
+        "ctxflow.conversation.id": "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "ctxflow.end_user.id": "u"
       },
       "expected": {
         "attributes": {
-          "ctxflow.turn": 1,
-          "user.id": "u"
+          "ctxflow.end_user.id": "u"
         },
         "warnings": [
-          "session.id"
-        ]
-      }
-    },
-    {
-      "name": "turn: zero",
-      "baggage": {
-        "ctxflow.turn": "0"
-      },
-      "expected": {
-        "attributes": {
-          "ctxflow.turn": 0
-        },
-        "warnings": []
-      }
-    },
-    {
-      "name": "turn: leading zeros",
-      "baggage": {
-        "ctxflow.turn": "007"
-      },
-      "expected": {
-        "attributes": {
-          "ctxflow.turn": 7
-        },
-        "warnings": []
-      }
-    },
-    {
-      "name": "turn: int64 maximum",
-      "int64_only": true,
-      "baggage": {
-        "ctxflow.turn": "9223372036854775807"
-      },
-      "expected": {
-        "attributes": {
-          "ctxflow.turn": 9223372036854775807
-        },
-        "warnings": []
-      }
-    },
-    {
-      "name": "turn: above int64 is dropped, with a warning",
-      "baggage": {
-        "ctxflow.turn": "9223372036854775808"
-      },
-      "expected": {
-        "attributes": {},
-        "warnings": [
-          "ctxflow.turn"
-        ]
-      }
-    },
-    {
-      "name": "turn: negative is dropped, with a warning",
-      "baggage": {
-        "ctxflow.turn": "-1"
-      },
-      "expected": {
-        "attributes": {},
-        "warnings": [
-          "ctxflow.turn"
-        ]
-      }
-    },
-    {
-      "name": "turn: a decimal is dropped, with a warning",
-      "baggage": {
-        "ctxflow.turn": "1.5"
-      },
-      "expected": {
-        "attributes": {},
-        "warnings": [
-          "ctxflow.turn"
-        ]
-      }
-    },
-    {
-      "name": "turn: surrounding space is dropped, with a warning",
-      "baggage": {
-        "ctxflow.turn": " 1"
-      },
-      "expected": {
-        "attributes": {},
-        "warnings": [
-          "ctxflow.turn"
-        ]
-      }
-    },
-    {
-      "name": "turn: a plus sign is dropped, with a warning",
-      "baggage": {
-        "ctxflow.turn": "+1"
-      },
-      "expected": {
-        "attributes": {},
-        "warnings": [
-          "ctxflow.turn"
-        ]
-      }
-    },
-    {
-      "name": "turn: not a number is dropped, with a warning",
-      "baggage": {
-        "ctxflow.turn": "first"
-      },
-      "expected": {
-        "attributes": {},
-        "warnings": [
-          "ctxflow.turn"
-        ]
-      }
-    },
-    {
-      "name": "turn: empty is dropped, with a warning",
-      "baggage": {
-        "ctxflow.turn": ""
-      },
-      "expected": {
-        "attributes": {},
-        "warnings": [
-          "ctxflow.turn"
-        ]
-      }
-    },
-    {
-      "name": "turn: only ASCII digits count (Arabic-Indic digits are dropped)",
-      "baggage": {
-        "ctxflow.turn": "١٢"
-      },
-      "expected": {
-        "attributes": {},
-        "warnings": [
-          "ctxflow.turn"
-        ]
-      }
-    },
-    {
-      "name": "a bad turn does not drop the other keys",
-      "baggage": {
-        "gen_ai.conversation.id": "c",
-        "ctxflow.turn": "x"
-      },
-      "expected": {
-        "attributes": {
-          "gen_ai.conversation.id": "c"
-        },
-        "warnings": [
-          "ctxflow.turn"
+          "ctxflow.conversation.id"
         ]
       }
     },
@@ -353,19 +210,17 @@
     {
       "name": "pipeline and conversation keys live together",
       "baggage": {
-        "gen_ai.conversation.id": "conv-1",
-        "user.id": "user-7",
-        "ctxflow.turn": "2",
+        "ctxflow.conversation.id": "conv-1",
+        "ctxflow.end_user.id": "user-7",
         "ctxflow.pipeline.id": "run-1",
         "ctxflow.pipeline.name": "crm-sync"
       },
       "expected": {
         "attributes": {
+          "ctxflow.conversation.id": "conv-1",
+          "ctxflow.end_user.id": "user-7",
           "ctxflow.pipeline.id": "run-1",
-          "ctxflow.pipeline.name": "crm-sync",
-          "ctxflow.turn": 2,
-          "gen_ai.conversation.id": "conv-1",
-          "user.id": "user-7"
+          "ctxflow.pipeline.name": "crm-sync"
         },
         "warnings": []
       }
@@ -426,12 +281,12 @@
       "baggage": {
         "ctxflow.pipeline.id": "run-1",
         "ctxflow.pipeline.name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
-        "gen_ai.conversation.id": "c"
+        "ctxflow.conversation.id": "c"
       },
       "expected": {
         "attributes": {
-          "ctxflow.pipeline.id": "run-1",
-          "gen_ai.conversation.id": "c"
+          "ctxflow.conversation.id": "c",
+          "ctxflow.pipeline.id": "run-1"
         },
         "warnings": [
           "ctxflow.pipeline.name"
@@ -447,7 +302,7 @@
       },
       "expected": {
         "baggage": {
-          "gen_ai.conversation.id": "c1"
+          "ctxflow.conversation.id": "c1"
         }
       }
     },
@@ -456,15 +311,12 @@
       "args": {
         "conversation_id": "c1",
         "user_id": "u1",
-        "session_id": "s1",
-        "turn": 3
+        "title": "Alta de empleado"
       },
       "expected": {
         "baggage": {
-          "ctxflow.turn": "3",
-          "gen_ai.conversation.id": "c1",
-          "session.id": "s1",
-          "user.id": "u1"
+          "ctxflow.conversation.id": "c1",
+          "ctxflow.end_user.id": "u1"
         }
       }
     },
@@ -476,87 +328,7 @@
       },
       "expected": {
         "baggage": {
-          "gen_ai.conversation.id": "c1"
-        }
-      }
-    },
-    {
-      "name": "turn zero",
-      "args": {
-        "conversation_id": "c1",
-        "turn": 0
-      },
-      "expected": {
-        "baggage": {
-          "ctxflow.turn": "0",
-          "gen_ai.conversation.id": "c1"
-        }
-      }
-    },
-    {
-      "name": "turn as a digit string is accepted",
-      "args": {
-        "conversation_id": "c1",
-        "turn": "3"
-      },
-      "expected": {
-        "baggage": {
-          "ctxflow.turn": "3",
-          "gen_ai.conversation.id": "c1"
-        }
-      }
-    },
-    {
-      "name": "turn as a negative string is an error",
-      "args": {
-        "conversation_id": "c1",
-        "turn": "-1"
-      },
-      "expected": {
-        "error": "turn"
-      }
-    },
-    {
-      "name": "turn as text is an error",
-      "args": {
-        "conversation_id": "c1",
-        "turn": "x"
-      },
-      "expected": {
-        "error": "turn"
-      }
-    },
-    {
-      "name": "turn as a boolean is an error",
-      "args": {
-        "conversation_id": "c1",
-        "turn": true
-      },
-      "expected": {
-        "error": "turn"
-      }
-    },
-    {
-      "name": "turn as a decimal number is an error",
-      "args": {
-        "conversation_id": "c1",
-        "turn": 1.5
-      },
-      "expected": {
-        "error": "turn"
-      }
-    },
-    {
-      "name": "turn int64 maximum",
-      "int64_only": true,
-      "args": {
-        "conversation_id": "c1",
-        "turn": 9223372036854775807
-      },
-      "expected": {
-        "baggage": {
-          "ctxflow.turn": "9223372036854775807",
-          "gen_ai.conversation.id": "c1"
+          "ctxflow.conversation.id": "c1"
         }
       }
     },
@@ -567,7 +339,7 @@
       },
       "expected": {
         "baggage": {
-          "gen_ai.conversation.id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          "ctxflow.conversation.id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
         }
       }
     },
@@ -578,7 +350,7 @@
       },
       "expected": {
         "baggage": {
-          "gen_ai.conversation.id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+          "ctxflow.conversation.id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
         }
       }
     },
@@ -657,33 +429,13 @@
       }
     },
     {
-      "name": "session id of 257 characters is an error",
+      "name": "user id of 257 characters is an error",
       "args": {
         "conversation_id": "c1",
-        "session_id": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+        "user_id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
       },
       "expected": {
-        "error": "session_id"
-      }
-    },
-    {
-      "name": "negative turn is an error",
-      "args": {
-        "conversation_id": "c1",
-        "turn": -1
-      },
-      "expected": {
-        "error": "turn"
-      }
-    },
-    {
-      "name": "turn above int64 is an error",
-      "args": {
-        "conversation_id": "c1",
-        "turn": 9223372036854775808
-      },
-      "expected": {
-        "error": "turn"
+        "error": "user_id"
       }
     }
   ],

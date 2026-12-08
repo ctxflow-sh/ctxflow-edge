@@ -33,6 +33,7 @@ final class DataWrite
         }
         $attributes = [
             Semconv::DATA_SOURCE => $source,
+            Semconv::DATA_OPERATION => Semconv::DATA_OPERATION_WRITE,
             Semconv::DATA_RECORD_IDS => DataRead::ids($ids),
         ];
         if ($versions !== null) {

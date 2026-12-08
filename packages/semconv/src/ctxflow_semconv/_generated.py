@@ -11,19 +11,24 @@ __all__ = [
     "AGENT_BACKEND",
     "AGENT_EVENTS_INVALID",
     "AGENT_ID",
+    "AGENT_NAME",
+    "AGENT_OPERATION",
     "AGENT_PROPAGATED",
     "AGENT_TOOL_CALLS_SEEN",
     "AGENT_TOOL_CALL_SPAN",
     "AGENT_TURN_SPAN",
     "ActionStatus",
+    "AgentOperation",
     "ArtifactBasis",
     "BAGGAGE_KEYS",
     "CHUNKER_VERSION",
     "CHUNKS_COUNT",
     "CHUNKS_IDS",
     "CHUNKS_TEXT_HASHES",
+    "CONVERSATION_ID",
     "CONVERSATION_SPAN",
     "CONVERSATION_TITLE",
+    "CTXFLOW_TOOL_NAME",
     "Confidence",
     "ContentKey",
     "ContentKind",
@@ -46,6 +51,7 @@ __all__ = [
     "DataStatus",
     "Dialect",
     "EMBED_MODEL",
+    "END_USER_ID",
     "FILTER_ALLOWED_KEYS",
     "FILTER_ALLOWED_KEY_PATTERNS",
     "GATED_KEYS",
@@ -59,6 +65,7 @@ __all__ = [
     "INGEST_DELETE_SPAN",
     "INGEST_DOCUMENT_SPAN",
     "INGEST_EMBED_SPAN",
+    "INGEST_OPERATION",
     "INGEST_PARSE_SPAN",
     "INGEST_RUN_SPAN",
     "INGEST_SKIPPED",
@@ -67,6 +74,16 @@ __all__ = [
     "INGRESS_SPAN",
     "IdMode",
     "IndexOp",
+    "IngestOperation",
+    "LLM_MODEL",
+    "LLM_OPERATION",
+    "LLM_PROVIDER",
+    "LLM_TOKENS_CACHE_READ",
+    "LLM_TOKENS_CACHE_WRITE",
+    "LLM_TOKENS_INPUT",
+    "LLM_TOKENS_OUTPUT",
+    "LLM_TOKENS_REASONING",
+    "LlmOperation",
     "MCP_TOOL_SPAN_FMT",
     "N8N_EXECUTION_ID",
     "N8N_EXECUTION_SPAN",
@@ -106,6 +123,8 @@ __all__ = [
     "RETRIEVAL_DOC_SCORE_FMT",
     "RETRIEVAL_ITEM_HASHES",
     "RETRIEVAL_ITEM_IDS",
+    "RETRIEVAL_ITEM_METADATA",
+    "RETRIEVAL_ITEM_SCORES",
     "RETRIEVAL_ITEM_VERIFIABLE",
     "RETRIEVAL_SPAN",
     "RETRIEVAL_TOOL",
@@ -132,9 +151,12 @@ __all__ = [
     "STEP_SPAN_FMT",
     "STEP_TRUNCATED",
     "SourceState",
+    "TOOL_CALL_ID",
+    "TOOL_KIND",
     "TOOL_NAME",
     "TOOL_STATUS",
     "TURN",
+    "ToolKind",
     "USAGE_CHUNK_IDS",
     "USAGE_COMPLETE",
     "USAGE_EXPECTED_RETRIEVALS",
@@ -213,16 +235,28 @@ class IdMode(StrEnum):
 
 # --- C3: Correlation keys (agent, MCP server and action spans) ---
 
-# Conversation id.
+# Id of the conversation, chosen by the application. Text of at most 256 characters. The SDK
+# writes it on the `conversation` span and, unless told not to, in the baggage so that every
+# span inside carries it.
+CONVERSATION_ID: Final[str] = "ctxflow.conversation.id"
+# End user of the agent, as the application names them. Text of at most 256 characters. Travels
+# in the baggage like the conversation id: do not put personal data in it that other services
+# must not see.
+END_USER_ID: Final[str] = "ctxflow.end_user.id"
+# Conversation id, OpenInference name. Read by the receiver as a source of
+# ctxflow.conversation.id; the SDKs no longer write it.
 SESSION_ID: Final[str] = "session.id"
-# Conversation id, OTel GenAI name.
+# Conversation id, OTel GenAI name. Read by the receiver as a source of ctxflow.conversation.id;
+# the SDKs no longer write it.
 GEN_AI_CONVERSATION_ID: Final[str] = "gen_ai.conversation.id"
-# End user of the agent, as sent by the app.
+# End user of the agent, OpenInference name. Read by the receiver as a source of
+# ctxflow.end_user.id; the SDKs no longer write it.
 USER_ID: Final[str] = "user.id"
 # Readable title of the conversation, set by the application. Optional text, at most 256
 # characters; not an id, and never sent in baggage.
 CONVERSATION_TITLE: Final[str] = "ctxflow.conversation.title"
-# Index of the turn in the conversation.
+# Deprecated: the turn index is the rank of the turn by start time inside the conversation, and
+# no SDK writes this key any more.
 TURN: Final[str] = "ctxflow.turn"
 # Resource attribute. The SEMCONV_VERSION of the contract the SDK was built with.
 RESOURCE_SEMCONV_VERSION: Final[str] = "ctxflow.semconv.version"
@@ -238,10 +272,18 @@ ACTION_PARAMS_HASH: Final[str] = "ctxflow.action.params_hash"
 ACTION_STATUS: Final[str] = "ctxflow.action.status"
 # Outcome of the tool call (client side).
 TOOL_STATUS: Final[str] = "ctxflow.tool.status"
-# Which agent, from the MCP gateway token.
+# Which agent: a stable id of the agent, chosen by the application or by the MCP gateway token.
+# Without it the receiver uses the agent name.
 AGENT_ID: Final[str] = "ctxflow.agent.id"
 # Agent id, OTel GenAI name.
 GEN_AI_AGENT_ID: Final[str] = "gen_ai.agent.id"
+# Marks a span as an agent invocation (the discriminator of the agent family). Whether the span
+# is the turn of a conversation is decided by the receiver from the structure of the trace, not
+# by this key.
+AGENT_OPERATION: Final[str] = "ctxflow.agent.operation"
+# Name of the agent, as the application calls it. It does not make a span an agent invocation on
+# its own.
+AGENT_NAME: Final[str] = "ctxflow.agent.name"
 # Agent runtime that produced the turn (e.g. codex).
 AGENT_BACKEND: Final[str] = "ctxflow.agent.backend"
 # Trace context and baggage were propagated to the MCP server.
@@ -268,6 +310,13 @@ OPERATION_INVOKE_AGENT: Final[str] = "invoke_agent"
 OPERATION_EXECUTE_TOOL: Final[str] = "execute_tool"
 
 
+class AgentOperation(StrEnum):
+    """What an agent span does."""
+
+    # One invocation of an agent.
+    INVOKE = "invoke"
+
+
 class ActionStatus(StrEnum):
     """Outcome of an action or tool call."""
 
@@ -290,11 +339,17 @@ RETRIEVAL_ITEM_HASHES: Final[str] = "ctxflow.retrieval.item_hashes"
 # Same order as the ids. False for an item with neither an id nor a text (for example a
 # summary): it cannot be checked against the index and counts as neither up to date nor stale.
 RETRIEVAL_ITEM_VERIFIABLE: Final[str] = "ctxflow.retrieval.item_verifiable"
-# True on a ctxflow tool-call span (`agent.tool_call`, `tool.<name>`, `mcp.tool <name>`, or a
-# span with `ctxflow.action.*` attributes) whose result lists retrieved items, for example an
-# MCP search tool: the call then counts as a retrieval call. It does not deliver chunks (those
-# come from `retrieval.documents.*` and `reranker.output_documents.*`), and OpenInference TOOL
-# and GenAI `execute_tool` spans ignore it.
+# Retrieval score of each returned item, same order as the ids. No content.
+RETRIEVAL_ITEM_SCORES: Final[str] = "ctxflow.retrieval.item_scores"
+# One JSON object per returned item, same order as the ids, with the metadata the application
+# declares for it (C1 keys only, no content). An empty object where the item had none.
+RETRIEVAL_ITEM_METADATA: Final[str] = "ctxflow.retrieval.item_metadata"
+# Deprecated: use ctxflow.tool.kind = retrieval. True on a ctxflow tool-call span
+# (`agent.tool_call`, `tool.<name>`, `mcp.tool <name>`, or a span with `ctxflow.action.*`
+# attributes) whose result lists retrieved items, for example an MCP search tool: the call then
+# counts as a retrieval call. It does not deliver chunks (those come from
+# `retrieval.documents.*` and `reranker.output_documents.*`), and OpenInference TOOL and GenAI
+# `execute_tool` spans ignore it.
 RETRIEVAL_TOOL: Final[str] = "ctxflow.retrieval.tool"
 # Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
 # data from pre-release builds can be read. Name of the observed index (the adapter name).
@@ -500,7 +555,9 @@ DATA_TRUNCATED: Final[str] = "ctxflow.data.truncated"
 # Outcome of the read.
 DATA_STATUS: Final[str] = "ctxflow.data.status"
 # What a tool or a call does to the client system, as the app declares it: read, write, update
-# or delete.
+# or delete. On a span that also carries ctxflow.data.source and the record ids, `write`,
+# `update` or `delete` marks a record write; without it the span is a record read.
+# `data_write_span` writes `write`.
 DATA_OPERATION: Final[str] = "ctxflow.data.operation"
 # Deprecated (context usage judgement removed): the core no longer produces or reads it. Record
 # ids that the usage evaluator scored.
@@ -633,10 +690,83 @@ class ArtifactBasis(StrEnum):
     VALUE_HASH = "value_hash"
 
 
+# --- C9: Canonical families (LLM call, tool call, ingest operation) ---
+
+# Marks a span as a model call (the discriminator of the LLM family).
+LLM_OPERATION: Final[str] = "ctxflow.llm.operation"
+# Model that answered the call (the response model when there is one, else the requested one).
+LLM_MODEL: Final[str] = "ctxflow.llm.model"
+# Provider of the model, as a short lowercase name (for example openai).
+LLM_PROVIDER: Final[str] = "ctxflow.llm.provider"
+# Input tokens of the call, as the provider reported them. A non-negative integer.
+LLM_TOKENS_INPUT: Final[str] = "ctxflow.llm.tokens.input"
+# Output tokens of the call, as the provider reported them. A non-negative integer.
+LLM_TOKENS_OUTPUT: Final[str] = "ctxflow.llm.tokens.output"
+# Part of the input tokens that was read from a cache, as reported.
+LLM_TOKENS_CACHE_READ: Final[str] = "ctxflow.llm.tokens.cache_read"
+# Input tokens that were written to a cache, as reported.
+LLM_TOKENS_CACHE_WRITE: Final[str] = "ctxflow.llm.tokens.cache_write"
+# Part of the output tokens spent on reasoning, as reported.
+LLM_TOKENS_REASONING: Final[str] = "ctxflow.llm.tokens.reasoning"
+# Marks a span as a tool call (the discriminator of the tool family).
+TOOL_KIND: Final[str] = "ctxflow.tool.kind"
+# Name of the tool called. A tool span with no name has none; the span name is not used.
+CTXFLOW_TOOL_NAME: Final[str] = "ctxflow.tool.name"
+# Id the model gave to the tool call; it pairs the call with its result.
+TOOL_CALL_ID: Final[str] = "ctxflow.tool.call_id"
+# Marks a span as an ingest operation (the discriminator of the ingest family). The receiver
+# reads this key, never the span name. An ingest span is a step only if it also carries
+# ctxflow.step.name.
+INGEST_OPERATION: Final[str] = "ctxflow.ingest.operation"
+
+
+class LlmOperation(StrEnum):
+    """What kind of model call a span is."""
+
+    # A chat completion.
+    CHAT = "chat"
+    # A text completion.
+    TEXT_COMPLETION = "text_completion"
+    # A content generation call.
+    GENERATE_CONTENT = "generate_content"
+    # A model call whose shape is not declared.
+    LLM = "llm"
+
+
+class ToolKind(StrEnum):
+    """What kind of tool call a span is."""
+
+    # A tool the model called.
+    TOOL = "tool"
+    # A call that returns retrieved items.
+    RETRIEVAL = "retrieval"
+    # A call that reorders retrieved items.
+    RERANK = "rerank"
+
+
+class IngestOperation(StrEnum):
+    """What an ingest span does."""
+
+    # One ingestion run over a corpus version.
+    RUN = "run"
+    # Ingestion of one document.
+    DOCUMENT = "document"
+    # Parse of one document.
+    PARSE = "parse"
+    # Chunking of one document.
+    CHUNK = "chunk"
+    # Embedding of the chunks of one document.
+    EMBED = "embed"
+    # Write of the chunks of one document to the index.
+    UPSERT = "upsert"
+    # Removal of the chunks of a deleted document.
+    DELETE = "delete"
+
+
 # --- Span names emitted by ctxflow components or read by the reconciler ---
 
 # The span of a `conversation()` block. It carries the conversation mark
-# (`gen_ai.conversation.id`, `user.id`, `session.id`, `ctxflow.conversation.title`). Kind
+# (`ctxflow.conversation.id`, `ctxflow.end_user.id`, `ctxflow.conversation.title`). Kind
 # INTERNAL.
 CONVERSATION_SPAN: Final[str] = "conversation"
 # The span of a `pipeline()` block that has no name and no step. It carries the pipeline mark
@@ -661,11 +791,11 @@ N8N_EXECUTION_SPAN: Final[str] = "ctxflow.n8n.execution"
 N8N_NODE_SPAN: Final[str] = "node.execute"
 # n8n workflow span.
 N8N_WORKFLOW_SPAN: Final[str] = "workflow.execute"
-# One ingestion run over a corpus version. Like the other ingest.* spans it is a step with a
-# known name, not a generic one: see STEP_SPAN_FMT for the generic N:M step.
+# One ingestion run over a corpus version. The kind of an ingest span is the attribute
+# ctxflow.ingest.operation; the span name is only a label.
 INGEST_RUN_SPAN: Final[str] = "ingest.run"
-# Ingestion of one document. An ingest.* span is a step with a known name that handles one
-# document; a step with many inputs and outputs is a step span (STEP_SPAN_FMT). No SDK emits it.
+# Ingestion of one document. The kind of an ingest span is the attribute
+# ctxflow.ingest.operation; the span name is only a label. No SDK emits it.
 INGEST_DOCUMENT_SPAN: Final[str] = "ingest.document"
 # Parse of one document.
 INGEST_PARSE_SPAN: Final[str] = "ingest.parse"
@@ -1152,11 +1282,14 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.agent.backend",
     "ctxflow.agent.events_invalid",
     "ctxflow.agent.id",
+    "ctxflow.agent.name",
+    "ctxflow.agent.operation",
     "ctxflow.agent.propagated",
     "ctxflow.agent.tool_calls_seen",
     "ctxflow.chunker_version",
     "ctxflow.chunks.count",
     "ctxflow.chunks.text_hashes",
+    "ctxflow.conversation.id",
     "ctxflow.conversation.title",
     "ctxflow.data.kind",
     "ctxflow.data.operation",
@@ -1170,9 +1303,19 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.data.status",
     "ctxflow.data.truncated",
     "ctxflow.embed_model",
+    "ctxflow.end_user.id",
     "ctxflow.id_mode",
+    "ctxflow.ingest.operation",
     "ctxflow.ingest.skip_reason",
     "ctxflow.ingest.skipped",
+    "ctxflow.llm.model",
+    "ctxflow.llm.operation",
+    "ctxflow.llm.provider",
+    "ctxflow.llm.tokens.cache_read",
+    "ctxflow.llm.tokens.cache_write",
+    "ctxflow.llm.tokens.input",
+    "ctxflow.llm.tokens.output",
+    "ctxflow.llm.tokens.reasoning",
     "ctxflow.observe.config_version",
     "ctxflow.observe.etag",
     "ctxflow.observe.event_id",
@@ -1194,6 +1337,8 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.pipeline.parent_id",
     "ctxflow.reingest",
     "ctxflow.retrieval.item_hashes",
+    "ctxflow.retrieval.item_metadata",
+    "ctxflow.retrieval.item_scores",
     "ctxflow.retrieval.item_verifiable",
     "ctxflow.retrieval.tool",
     "ctxflow.semconv.version",
@@ -1214,6 +1359,9 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.step.output_ids",
     "ctxflow.step.output_kinds",
     "ctxflow.step.truncated",
+    "ctxflow.tool.call_id",
+    "ctxflow.tool.kind",
+    "ctxflow.tool.name",
     "ctxflow.tool.status",
     "ctxflow.turn",
     "ctxflow.usage.complete",
@@ -1237,10 +1385,8 @@ GATED_KEYS: Final[tuple[str, ...]] = (
 
 # Keys marked `baggage`: copied from the baggage to every span, in registry order.
 BAGGAGE_KEYS: Final[tuple[str, ...]] = (
-    "session.id",
-    "gen_ai.conversation.id",
-    "user.id",
-    "ctxflow.turn",
+    "ctxflow.conversation.id",
+    "ctxflow.end_user.id",
     "ctxflow.pipeline.id",
     "ctxflow.pipeline.name",
     "ctxflow.pipeline.parent_id",

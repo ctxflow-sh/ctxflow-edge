@@ -16,11 +16,11 @@ final class Conversation
 {
     /**
      * Open the `conversation` span (kind INTERNAL) and make it current; the caller MUST `end()` the returned scope
-     * (use `finally`). The span carries `gen_ai.conversation.id` and, when passed, `user.id`, `session.id` and
+     * (use `finally`). The span carries `ctxflow.conversation.id` and, when passed, `ctxflow.end_user.id` and
      * `ctxflow.conversation.title`. With `$propagate` (the default) the identity also goes in the baggage, so the
      * identity processor copies it to every span started inside and the baggage propagator carries it to other
      * services; without it the mark is on the `conversation` span alone.
-     * `$turn` is an int in [0, 2**63-1] or a string of ASCII digits in that range. `$title` is the optional
+     * `$title` is the optional
      * readable title of the conversation: it goes in a process-local context key, never in the baggage. A
      * block with the same conversation id inherits the title of the outer one, one with another id starts
      * without it, and an inner `$title` always wins. The ids must already be trimmed; the title is free text, so
@@ -31,33 +31,21 @@ final class Conversation
     public static function start(
         string $conversationId,
         ?string $userId = null,
-        ?string $sessionId = null,
-        mixed $turn = null,
         ?string $title = null,
         bool $propagate = true,
     ): SpanScope {
-        $values = [Semconv::GEN_AI_CONVERSATION_ID => self::text('conversationId', $conversationId)];
+        $values = [Semconv::CONVERSATION_ID => self::text('conversationId', $conversationId)];
         if ($userId !== null) {
-            $values[Semconv::USER_ID] = self::text('userId', $userId);
-        }
-        if ($sessionId !== null) {
-            $values[Semconv::SESSION_ID] = self::text('sessionId', $sessionId);
+            $values[Semconv::END_USER_ID] = self::text('userId', $userId);
         }
         $attributes = $values;
-        if ($turn !== null) {
-            $text = is_int($turn) && $turn >= 0 ? (string) $turn : $turn;
-            if (!is_string($text) || !IdentityProcessor::isTurnString($text)) {
-                throw new InvalidArgumentException('turn must be an int in [0, 2**63-1]');
-            }
-            $values[Semconv::TURN] = $text;
-        }
         $checkedTitle = $title === null ? null : self::title($title);
         if ($checkedTitle !== null) {
             $attributes[Semconv::CONVERSATION_TITLE] = $checkedTitle;
         }
         $context = Context::getCurrent();
         if ($propagate) {
-            $previousId = Baggage::getCurrent()->getValue(Semconv::GEN_AI_CONVERSATION_ID);
+            $previousId = Baggage::getCurrent()->getValue(Semconv::CONVERSATION_ID);
             $builder = Baggage::getCurrent()->toBuilder();
             foreach ($values as $key => $value) {
                 $builder->set($key, $value);

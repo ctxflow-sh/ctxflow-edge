@@ -23,5 +23,5 @@ conversation(function () use ($tracer): void {
     $span->setAttribute('gen_ai.operation.name', 'chat');
     $span->setAttribute('gen_ai.prompt', 'Hi, who are you?');
     $span->end();
-}, 'conv-1', userId: 'u1', turn: 0);
+}, 'conv-1', userId: 'u1');
 // No shutdown call: the spans are flushed when the script ends.

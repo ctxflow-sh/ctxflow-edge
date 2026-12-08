@@ -22,9 +22,13 @@ Every file has the same optional sections:
   never clashes with the rule below. The generator emits `GATED_KEYS` and `is_gated_key(key)` (Python),
   `isGatedKey(key)` (TS and PHP), `gatedKeys` in `schema/content-keys.json` and `x-ctxflow-gated` in the JSON
   Schema. It only declares the mark; applying it is up to the consumer.
-- `baggage`: `true` marks a `string` or `int` key that travels in the W3C baggage and that every SDK copies from the baggage to each span at start (`session.id`, `gen_ai.conversation.id`, `user.id`, `ctxflow.turn` and the `ctxflow.pipeline.*` keys). The generator emits `BAGGAGE_KEYS` (a flat list in registry order) in Python, TS and PHP, so a new baggage key needs no code in the SDKs, except for the validation of an `int` key. It is not allowed on templates, on other types or on a `gated` key.
+- `baggage`: `true` marks a `string` or `int` key that travels in the W3C baggage and that every SDK copies from the baggage to each span at start (`ctxflow.conversation.id`, `ctxflow.end_user.id` and the `ctxflow.pipeline.*` keys). The generator emits `BAGGAGE_KEYS` (a flat list in registry order) in Python, TS and PHP, so a new baggage key needs no code in the SDKs. The conversation title is `gated`, so it is never baggage. It is not allowed on templates, on other types or on a `gated` key.
 - A ctxflow pipeline (C8, `ctxflow.pipeline.*` and `ctxflow.step.*`) is not a workflow of another tool: n8n workflows (`workflow.execute`) and the GenAI `invoke_workflow` operation are other concepts, and they do not use these keys.
-- No attribute here carries content (P1). Content attributes of other conventions live in
+- The SDKs write only `ctxflow.*` keys, with these exceptions: the content keys of a span the helpers
+  set from the app (`input.value`, `output.value`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`)
+  and `error.type`. Every other key of another convention (`gen_ai.*`, `session.id`, `user.id`) is read by
+  the receiver, never written by the SDKs.
+- No `ctxflow.*` attribute here carries content (P1). Content attributes of other conventions live in
   `dialects/`.
 
 ## Adapter schema (deprecated)

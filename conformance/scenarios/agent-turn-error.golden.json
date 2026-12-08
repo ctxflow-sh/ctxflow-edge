@@ -122,21 +122,21 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "error.type",
-                  "value": {
-                    "stringValue": "ScenarioError"
-                  }
-                },
-                {
-                  "key": "gen_ai.agent.name",
+                  "key": "ctxflow.agent.name",
                   "value": {
                     "stringValue": "sync-agent"
                   }
                 },
                 {
-                  "key": "gen_ai.operation.name",
+                  "key": "ctxflow.agent.operation",
                   "value": {
-                    "stringValue": "invoke_agent"
+                    "stringValue": "invoke"
+                  }
+                },
+                {
+                  "key": "error.type",
+                  "value": {
+                    "stringValue": "ScenarioError"
                   }
                 }
               ],
@@ -166,21 +166,21 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "error.type",
-                  "value": {
-                    "stringValue": "ScenarioError"
-                  }
-                },
-                {
-                  "key": "gen_ai.agent.name",
+                  "key": "ctxflow.agent.name",
                   "value": {
                     "stringValue": "async-agent"
                   }
                 },
                 {
-                  "key": "gen_ai.operation.name",
+                  "key": "ctxflow.agent.operation",
                   "value": {
-                    "stringValue": "invoke_agent"
+                    "stringValue": "invoke"
+                  }
+                },
+                {
+                  "key": "error.type",
+                  "value": {
+                    "stringValue": "ScenarioError"
                   }
                 }
               ],

@@ -31,7 +31,7 @@ await conversation("conv-1", { userId: "u1", turn: 0 }, async () => {
 await sdk.shutdown(); // flush the batch before the process exits
 ```
 
-`conversation(id, options?, fn)` runs `fn` inside a `conversation` span that carries the identity, and returns what `fn` returns. The identity is also in the baggage (every span started inside carries it, and it travels to other services); `{ propagate: false }` keeps the baggage out, so the mark is on the `conversation` span alone. Values must be non-empty, without surrounding white space, at most 256 characters; `turn` is an integer in [0, 2^63 - 1] (a `number` up to 2^53 - 1, or a `bigint` or digit string beyond). A bad value throws a `TypeError` that names the argument. `init()` throws on `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`, and warns when `OTEL_PROPAGATORS` has no `baggage`. Export errors (core down, wrong key) are logged, never thrown into your code; `shutdown()` rejects when the last export fails.
+`conversation(id, options?, fn)` runs `fn` inside a `conversation` span that carries the identity, and returns what `fn` returns. The identity is also in the baggage (every span started inside carries it, and it travels to other services); `{ propagate: false }` keeps the baggage out, so the mark is on the `conversation` span alone. Values must be non-empty, without surrounding white space, at most 256 characters. A bad value throws a `TypeError` that names the argument. `init()` throws on `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`, and warns when `OTEL_PROPAGATORS` has no `baggage`. Export errors (core down, wrong key) are logged, never thrown into your code; `shutdown()` rejects when the last export fails.
 
 Optional title: `conversation("conv-42", { title: "Alta de empleado" }, fn)` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it throws `TypeError`). The title is not baggage: it stays in the process and is not sent to other services. A nested call with the same id inherits it, one with another id starts without it, and an inner `title` wins.
 
@@ -56,7 +56,6 @@ await pipeline("sync-2026-12-03", { name: "crm-sync" }, async () => {
 
 Flush: `--import` flushes when the event loop drains and on `SIGTERM` or `SIGINT` (when the app has no handler of its own; the signal then takes its default effect). `process.exit()` and an uncaught crash lose the last batch: `await shutdown()` (exported) or `sdk.shutdown()` before calling it. Export errors are shown as warnings of the OpenTelemetry diagnostics logger (set `OTEL_LOG_LEVEL` or your own logger to change that). `OTEL_BSP_*` and `OTEL_TRACES_EXPORTER` (`none`, `console`) are honoured.
 
-A `ctxflow.turn` above 2^53 - 1 is not copied to a span (an OpenTelemetry JS attribute cannot hold an int64): it is dropped with one warning, like an invalid turn.
 
 ## Record reads
 

@@ -2,7 +2,7 @@ title: Span names emitted by ctxflow components or read by the reconciler
 spans:
   - name: CONVERSATION_SPAN
     value: conversation
-    brief: "The span of a `conversation()` block. It carries the conversation mark (`gen_ai.conversation.id`, `user.id`, `session.id`, `ctxflow.conversation.title`). Kind INTERNAL."
+    brief: "The span of a `conversation()` block. It carries the conversation mark (`ctxflow.conversation.id`, `ctxflow.end_user.id`, `ctxflow.conversation.title`). Kind INTERNAL."
   - name: PIPELINE_SPAN
     value: pipeline
     brief: "The span of a `pipeline()` block that has no name and no step. It carries the pipeline mark (`ctxflow.pipeline.id`, `.name`, `.parent_id`). Kind INTERNAL."
@@ -35,10 +35,10 @@ spans:
     brief: n8n workflow span.
   - name: INGEST_RUN_SPAN
     value: ingest.run
-    brief: "One ingestion run over a corpus version. Like the other ingest.* spans it is a step with a known name, not a generic one: see STEP_SPAN_FMT for the generic N:M step."
+    brief: "One ingestion run over a corpus version. The kind of an ingest span is the attribute ctxflow.ingest.operation; the span name is only a label."
   - name: INGEST_DOCUMENT_SPAN
     value: ingest.document
-    brief: "Ingestion of one document. An ingest.* span is a step with a known name that handles one document; a step with many inputs and outputs is a step span (STEP_SPAN_FMT). No SDK emits it."
+    brief: "Ingestion of one document. The kind of an ingest span is the attribute ctxflow.ingest.operation; the span name is only a label. No SDK emits it."
   - name: INGEST_PARSE_SPAN
     value: ingest.parse
     brief: Parse of one document.

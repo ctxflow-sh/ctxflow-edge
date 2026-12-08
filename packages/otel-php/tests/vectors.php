@@ -150,8 +150,6 @@ foreach (obj($identity['conversation']) as $case) {
         $scope = Conversation::start(
             str($args['conversation_id']),
             isset($args['user_id']) ? str($args['user_id']) : null,
-            isset($args['session_id']) ? str($args['session_id']) : null,
-            $args['turn'] ?? null,
             isset($args['title']) ? str($args['title']) : null,
         );
         $entries = [];

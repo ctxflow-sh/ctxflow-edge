@@ -1,6 +1,6 @@
-/** `agentTurn()`: mark one agent turn by hand, as an `invoke_agent <agent>` span (GenAI semconv). */
+/** `agentTurn()`: mark one agent turn by hand, as an `invoke_agent <agent>` span . */
 import { SpanKind, trace, type Span } from "@opentelemetry/api";
-import { GEN_AI_OPERATION, OPERATION_INVOKE_AGENT } from "@ctxflow/semconv";
+import { AGENT_NAME, AGENT_OPERATION, AgentOperation } from "@ctxflow/semconv";
 import { runInSpan } from "./span-block.js";
 import { VERSION } from "./version.js";
 
@@ -51,7 +51,7 @@ export function agentTurn<T>(agent: string, block: (turn: AgentTurn) => T): T {
     `invoke_agent ${agent}`,
     {
       kind: SpanKind.INTERNAL,
-      attributes: { [GEN_AI_OPERATION]: OPERATION_INVOKE_AGENT, "gen_ai.agent.name": agent },
+      attributes: { [AGENT_OPERATION]: AgentOperation.INVOKE, [AGENT_NAME]: agent },
     },
     (span) =>
       runInSpan(

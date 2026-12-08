@@ -24,7 +24,7 @@ Words: MUST, SHOULD and MAY are used as in RFC 2119. A ctxflow *pipeline* (secti
 | `pipeline()` | Opens the span of a pipeline run (or of a step) with the pipeline keys, and puts them in the baggage for a block of code unless told not to (section 4.8) | MUST | `pipeline` |
 | Step | `pipeline(step=...)`, `artifact()` and the rules of the values: a span `step <name>` with artifacts in and out, and the pure `step_attributes` and `plain_value_id` (section 4.8) | MUST | `pipeline`, `artifact`, `step_attributes`, `plain_value_id` |
 | Chunk id | `chunk_id` / `chunkId`: the deterministic chunk id (C2), uuid5 of `source_id\|source_version\|chunker_version\|ordinal`; vector `chunk-id.json` | MUST | `chunk_id`, `chunkId`, `Hash::chunkId` |
-| Agent turn | A helper that runs a block as one agent turn: a span `invoke_agent <agent>` (`gen_ai.operation.name`, `gen_ai.agent.name`) that is current inside; the block gets a turn object to set the question (`input.value`) and the answer (`output.value`) as plain text; an error marks the span and is rethrown | MUST | `agent_turn`, `agentTurn` |
+| Agent turn | A helper that runs a block as one agent turn: a span `invoke_agent <agent>` (`ctxflow.agent.operation` = `invoke`, `ctxflow.agent.name`) that is current inside; the block gets a turn object to set the question (`input.value`) and the answer (`output.value`) as plain text; an error marks the span and is rethrown | MUST | `agent_turn`, `agentTurn` |
 | Item identity | `ctxflow.retrieval.item_ids`, `item_hashes`, `item_verifiable` on retrieval spans | MUST NOT (left to the core) | `ItemIdentityExporter` |
 | Ingestion extras | `ingest.*` spans, chunk metadata, `delete_span` (the `ingest.delete` span of a deleted document, with C1 and `ctxflow.chunks.ids`); no SDK emits `ingest.document` | Python only | `[llamaindex]`, `[docling]`, `[unstructured]` |
 
@@ -87,40 +87,34 @@ The SDK adds no resource detector (host, process, OS, container, cloud). The res
 
 | Baggage key and span attribute | Constant | Type | Meaning |
 |---|---|---|---|
-| `gen_ai.conversation.id` | `GEN_AI_CONVERSATION_ID` | string | Conversation id (OTel GenAI name) |
-| `session.id` | `SESSION_ID` | string | Conversation id (OpenInference name) |
-| `user.id` | `USER_ID` | string | End user of the agent, as the app sends it |
-| `ctxflow.turn` | `TURN` | int | Index of the turn in the conversation, 0 or more |
+| `ctxflow.conversation.id` | `CONVERSATION_ID` | string | Conversation id |
+| `ctxflow.end_user.id` | `END_USER_ID` | string | End user of the agent, as the app sends it |
 | `ctxflow.pipeline.id` | `PIPELINE_ID` | string | Id of one run of a pipeline (section 4.8) |
 | `ctxflow.pipeline.name` | `PIPELINE_NAME` | string | Name of the pipeline: a job name, never user text |
 | `ctxflow.pipeline.parent_id` | `PIPELINE_PARENT_ID` | string | Id of the pipeline that started this one |
 
-The baggage key and the span attribute have the same name. The constants come from the generated semconv of the language. The keys of this table are the ones marked `baggage: true` in the registry, in the order of the registry: the generated list `BAGGAGE_KEYS` has them, so a new baggage key needs no change in the code of the SDKs (an integer key such as `ctxflow.turn` still needs its own validation).
+The baggage key and the span attribute have the same name. The constants come from the generated semconv of the language. The keys of this table are the ones marked `baggage: true` in the registry, in the order of the registry: the generated list `BAGGAGE_KEYS` has them, so a new baggage key needs no change in the code of the SDKs. The SDK writes only `ctxflow.*` keys, with these exceptions: the content keys the helpers set (`input.value`, `output.value`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`) and `error.type`. The other names of the conversation and the user (`gen_ai.conversation.id`, `session.id`, `user.id`) are read by the receiver and never written by the SDK. The turn index has no key: the receiver ranks the turns of a conversation by start time..
 
 ### 4.2 Identity processor
 
-A span processor. On the provider the SDK creates it is installed before every other processor, so that the processors and the exporter see the identity; on a provider the app owns (`attach()`, or `init()` finding an SDK provider) it is added after the processors that are already there (section 5). On span start, it reads every key of `BAGGAGE_KEYS` (the seven keys of section 4.1) from the baggage of the parent context and sets them as attributes of the span:
+A span processor. On the provider the SDK creates it is installed before every other processor, so that the processors and the exporter see the identity; on a provider the app owns (`attach()`, or `init()` finding an SDK provider) it is added after the processors that are already there (section 5). On span start, it reads every key of `BAGGAGE_KEYS` (the keys of section 4.1) from the baggage of the parent context and sets them as attributes of the span:
 
-- A string key (every key but `ctxflow.turn`) is copied as it is: no trim, empty strings are kept. A value longer than 256 characters is not copied.
+- Every key is a string and is copied as it is: no trim, empty strings are kept. A value longer than 256 characters is not copied.
 - The length is counted in Unicode code points, not in bytes or in UTF-16 units. A value of 256 emoji is valid in every language.
-- `ctxflow.turn` is copied as an integer attribute when the baggage value is a string of ASCII digits (`[0-9]+`, at most 256 characters, leading zeros allowed) whose value is in [0, 2^63 - 1]. Any other value (sign, space, decimal point, non-ASCII digits, empty, too large) is not copied.
 - Other baggage keys are never copied.
 - A rejected value does not affect the other keys.
 - A rejected value logs one warning per key and per identity processor instance (not one per span) that names the key and the reason, and shows the value cut to 64 characters.
 
-The range is a limit per language (decision: user, 2026-11-28). The reference accepts the whole [0, 2^63 - 1]. An SDK whose OpenTelemetry attribute API cannot hold an int64 (JavaScript: a number is exact up to 2^53 - 1) does not copy a turn above its maximum: it treats it as an invalid turn (not copied, the same warning). The cases of `identity.json` that need more than 53 bits carry `"int64_only": true`, so such an SDK expects the drop and the warning for them, or skips them. A JSON reader of the vectors MUST still decode integers beyond 2^53 without loss, in the expected attributes and in the `conversation` arguments (JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`). `conversation()` is not limited the same way (decision: user, 2026-11-28): the baggage is a string that may travel to a service with int64 attributes, so a `bigint` or a digit string up to 2^63 - 1 is accepted and written to the baggage as it is. The local identity processor then drops the turn from the span attributes with the warning above, once per processor. A JavaScript `number` above 2^53 - 1 has already lost its digits, so `conversation()` rejects it like any non-integer. The `int64_only` case of `conversation` therefore passes in JavaScript with a `BigInt` argument and expects the baggage of the vector. The scenarios of section 7 only use turns up to 2^53 - 1. The values come from incoming baggage, so they are only as trustworthy as the caller that sent them.
-
 ### 4.3 `conversation()`
 
-A helper that runs a block (a `with` block, a callback or a scope: whatever the language offers) inside its own span, and restores the previous context on exit. The arguments are the conversation id (required), the user id, the session id, the turn and the title (optional), and `propagate`.
+A helper that runs a block (a `with` block, a callback or a scope: whatever the language offers) inside its own span, and restores the previous context on exit. The arguments are the conversation id (required), the user id and the title (optional), and `propagate`.
 
-- The span is always its own: it is named `conversation` (`CONVERSATION_SPAN`), has kind INTERNAL, is made with the tracer of the SDK and is current while the block runs. It carries `gen_ai.conversation.id` and, when passed, `user.id`, `session.id` and `ctxflow.conversation.title` (the turn is not an attribute of this span; see below). An exception in the block marks the span as an error (the description is the message of the exception, without its type), records an `exception` event and propagates.
+- The span is always its own: it is named `conversation` (`CONVERSATION_SPAN`), has kind INTERNAL, is made with the tracer of the SDK and is current while the block runs. It carries `ctxflow.conversation.id` and, when passed, `ctxflow.end_user.id` and `ctxflow.conversation.title`. An exception in the block marks the span as an error (the description is the message of the exception, without its type), records an `exception` event and propagates.
 - `propagate` (default true; Python `propagate=`, JavaScript `{ propagate }`, PHP `$propagate`) puts the keys of the next points in the baggage for the duration of the block, so the identity processor copies them to every span started inside and the baggage propagator carries them to other services (section 4.4). With `propagate` false nothing is written to the baggage or to the process-local title key: the mark is on the `conversation` span alone. The core reads both shapes (the mark on every span, or the mark on one span of the trace).
 
 - The inner block overrides the keys it sets and keeps the rest of the outer one.
 - A key that is not passed is not touched.
-- The values are validated when the helper is called, not when a span starts: a string must be non-empty, equal to its trimmed form and at most 256 characters; `turn` must be an integer in [0, 2^63 - 1] or a string of ASCII digits with a value in that range (`"3"` is accepted and the baggage keeps the text as passed; a boolean, a decimal number and other text are not). A bad value is an error that names the argument.
-- The turn is written to the baggage as a decimal string.
+- The values are validated when the helper is called, not when a span starts: a string must be non-empty, equal to its trimmed form and at most 256 characters. A bad value is an error that names the argument.
 - Concurrent tasks each see their own scope. In an async runtime, the helper uses the context mechanism of the runtime, not a global.
 
 `identity.json` has the cases of both sides: `cases` (baggage to span attributes and warnings) and `conversation` (arguments to baggage, or the invalid argument; they run with the default `propagate`).
@@ -133,9 +127,9 @@ Optional title (`ctxflow.conversation.title`). The helper of every SDK (Python, 
 
 The baggage propagator MUST be active, so that an HTTP call (the `baggage` header) or an MCP call carries the identity to the next service, which copies it with its own identity processor. If `OTEL_PROPAGATORS` is set without `baggage`, the SDK warns (section 2.2).
 
-Mixed fleets. A service on an SDK older than 0.3 does not copy the `ctxflow.pipeline.*` keys: it takes no error, and its spans lose the pipeline. The pipeline id is not put in `session.id` or `gen_ai.conversation.id`, so the older SDK cannot confuse it with a conversation.
+Mixed fleets. A service on an SDK older than 0.3 does not copy the `ctxflow.pipeline.*` keys: it takes no error, and its spans lose the pipeline. The pipeline id is not put in the conversation id, so the older SDK cannot confuse it with a conversation.
 
-The baggage decoders differ in a detail: Python decodes a value with `unquote_plus().strip()`, so the header `baggage: user.id=John+Smith` gives `John Smith`; the OpenTelemetry PHP propagator uses `rawurldecode` and does not strip, so the same header gives `John+Smith` (a `+` stays a plus, and spaces at the ends stay). The vectors start from the decoded baggage, so they do not cover this; it is a platform difference of the OpenTelemetry propagators, not something the SDK changes.
+The baggage decoders differ in a detail: Python decodes a value with `unquote_plus().strip()`, so the header `baggage: ctxflow.end_user.id=John+Smith` gives `John Smith`; the OpenTelemetry PHP propagator uses `rawurldecode` and does not strip, so the same header gives `John+Smith` (a `+` stays a plus, and spaces at the ends stay). The vectors start from the decoded baggage, so they do not cover this; it is a platform difference of the OpenTelemetry propagators, not something the SDK changes.
 
 ### 4.5 Record reads (`data_read`)
 
@@ -282,7 +276,7 @@ An SDK is conformant when it passes:
    | `text-hash.json`, `source-hash.json`, `chunk-id.json` | Hashes and ids | Ingestion extras, collector |
    | `as-id.json`, `chunk-text-hashes.json` | A chunk id field to the id; chunk texts to their text hashes | Hash helpers (`as_id`, `chunk_text_hashes`) |
 
-   JSON readers MUST decode integers beyond 2^53 without loss (`ctxflow.turn` in `identity.json`, `args.turn` of the `conversation` cases and the integers of `plain-value.json` and `step.json`): JavaScript with a `BigInt` reviver or the source text, PHP with `JSON_BIGINT_AS_STRING`. A case of `plain-value.json` marked `beyond_int64` has an integer that a PHP `int` cannot hold: PHP skips it. Cases marked `int64_only` are the ones an SDK without int64 attributes drops (section 4.2). The `notes` of each file say what is not obvious.
+   JSON readers MUST decode integers beyond 2^53 without loss (the integers of `plain-value.json` and `step.json`): JavaScript with a `BigInt` reviver or the source text, PHP with `JSON_BIGINT_AS_STRING`. A case of `plain-value.json` marked `beyond_int64` has an integer that a PHP `int` cannot hold: PHP skips it. Cases marked `int64_only` are the ones an SDK without int64 attributes drops (section 4.2). The `notes` of each file say what is not obvious.
 
    A vector file changes only for a reason in the behaviour of the reference, never to make an implementation pass.
 
@@ -325,7 +319,7 @@ A UTF-8 JSON file that follows `schema.json`. Top level: `name` (the file name w
 
 | `op` | Fields | What the driver does |
 |---|---|---|
-| `conversation` | `id` (string), `user_id`, `session_id`, `title` (strings, optional), `turn` (integer, optional), `propagate` (boolean, optional), `steps` | Runs the child steps inside `conversation(id, user_id, session_id, turn, title, propagate)` (section 4.3): a span `conversation` that is the parent of the child steps. A field that is absent is not passed. |
+| `conversation` | `id` (string), `user_id`, `title` (strings, optional), `propagate` (boolean, optional), `steps` | Runs the child steps inside `conversation(id, user_id, title, propagate)` (section 4.3): a span `conversation` that is the parent of the child steps. A field that is absent is not passed. |
 | `span` | `name`, `attributes` (object, optional), `steps` (optional) | Starts a span (kind INTERNAL) with these attributes, makes it the current span while the child steps run, ends it after them. |
 | `retrieval` | `name` (default `retrieve`), `query` (optional), `documents`: list of `{id, text, score?}` | A span that is a leaf: attributes `openinference.span.kind` = `RETRIEVER`, `input.value` = `query`, and for the document at index `i` (from 0) `retrieval.documents.<i>.document.id`, `.document.content` and, if `score` is there, `.document.score` (a double). |
 | `llm` | `name` (default `generate`), `model`, `prompt` (optional), `output` | A leaf span: `openinference.span.kind` = `LLM`, `llm.model_name` = `model` (optional), `input.value` = `prompt` (optional), `llm.output_messages.0.message.role` = `assistant` and `llm.output_messages.0.message.content` = `output`. An absent optional field gives no attribute. |

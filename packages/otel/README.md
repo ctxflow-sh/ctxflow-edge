@@ -51,7 +51,7 @@ ctxflow_otel.init()  # idempotent; returns the TracerProvider
 ctxflow_otel.attach(provider)
 ```
 
-Identity: `with ctxflow_otel.conversation("conv-42", user_id="u1", turn=3): ...` opens a `conversation` span that carries it, and puts it in the baggage, so every span started inside carries it too and it travels to other services. `propagate=False` keeps the baggage out: the mark is then on the `conversation` span alone.
+Identity: `with ctxflow_otel.conversation("conv-42", user_id="u1"): ...` opens a `conversation` span that carries it, and puts it in the baggage, so every span started inside carries it too and it travels to other services. `propagate=False` keeps the baggage out: the mark is then on the `conversation` span alone.
 
 Agent turn: `with ctxflow_otel.agent_turn("support-bot") as turn: ...` runs a block as one turn, an `invoke_agent support-bot` span (use it when no instrumented framework makes one). `turn.set_input(question)` and `turn.set_output(answer)` set `input.value` and `output.value` as plain text; they raise `RuntimeError` outside the block and `ValueError` for a non-string.
 

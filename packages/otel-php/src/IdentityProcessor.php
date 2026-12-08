@@ -24,7 +24,6 @@ final class IdentityProcessor implements SpanProcessorInterface
     use LogsMessagesTrait;
 
     public const MAX_LENGTH = 256;
-    private const INT64_MAX = '9223372036854775807';
 
     /** @var array<string, true> */
     private array $warned = [];
@@ -90,24 +89,10 @@ final class IdentityProcessor implements SpanProcessorInterface
         return $text !== '' && Text::length($text) <= self::MAX_LENGTH ? $text : null;
     }
 
-    /** Whether `$value` is a string of ASCII digits (at most 256) in [0, 2^63 - 1]. */
-    public static function isTurnString(string $value): bool
-    {
-        if (strlen($value) > self::MAX_LENGTH || preg_match('/^[0-9]+$/D', $value) !== 1) {
-            return false;
-        }
-        $digits = ltrim($value, '0');
-
-        return strlen($digits) < 19 || (strlen($digits) === 19 && strcmp($digits, self::INT64_MAX) <= 0);
-    }
-
     public function onStart(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
     {
         $baggage = Baggage::fromContext($parentContext);
         foreach (Semconv::BAGGAGE_KEYS as $key) {
-            if ($key === Semconv::TURN) {
-                continue; // an integer: read below
-            }
             $text = $baggage->getValue($key);
             if ($text === null) {
                 continue;
@@ -118,15 +103,6 @@ final class IdentityProcessor implements SpanProcessorInterface
                 $this->warnOnce($key, $text, 'longer than ' . self::MAX_LENGTH . ' characters');
             } else {
                 $span->setAttribute($key, $text);
-            }
-        }
-        $raw = $baggage->getValue(Semconv::TURN);
-        if ($raw !== null) {
-            $text = is_int($raw) ? (string) $raw : $raw; // a real int is fine; a bool or a float is not
-            if (is_string($text) && self::isTurnString($text)) {
-                $span->setAttribute(Semconv::TURN, (int) $text);
-            } else {
-                $this->warnOnce(Semconv::TURN, self::describe($raw), 'not an integer in [0, 2**63-1]');
             }
         }
         $this->copyTitle($span, $parentContext);

@@ -41,7 +41,7 @@ SERVICES = {
     "llm.answer": "agent-mcp-client",
     "tool.lookup": "agent-mcp-server",
 }
-USER_ID, SESSION_ID, TURN = "user-7", "sess-1", "3"
+USER_ID = "user-7"
 PATHS = ("collector", "direct")
 MARKER = "# ctxflow"
 MCP_CALLS = ("MCP send tools/call lookup", "tools/call lookup")
@@ -132,7 +132,10 @@ def split_mcp(
         problems.append(f"MCP spans per tools/call {calls}, expected {expected}")
     for s in mcp:
         attrs = attrs_of(s)
-        if attrs.get("gen_ai.conversation.id") != conv or attrs.get("user.id") != USER_ID:
+        if (
+            attrs.get("ctxflow.conversation.id") != conv
+            or attrs.get("ctxflow.end_user.id") != USER_ID
+        ):
             problems.append(f"{s['name']}: identity is not the client's")
         if attrs["mcp.method.name"] != "server/discover" and s["trace"] != turn_trace:
             problems.append(f"{s['name']}: not in the trace of the turn")
@@ -141,6 +144,8 @@ def split_mcp(
 
 def analyze(name: str, conv: str, spans: list[dict[str, object]], raw: bytes) -> Result:
     """Apply every check to what reached the stub."""
+    # `conversation()` adds a span of its own (SDK level): it is not one of the spans of the turn.
+    spans = [s for s in spans if s["name"] != "conversation"]
     turn = next((s for s in spans if s["name"] == "agent.turn"), None)
     spans, mcp_problems = split_mcp(spans, conv, str(turn["trace"]) if turn else "")
     r = Result(name, spans=len(spans), raw_bytes=len(raw), problems=mcp_problems)
@@ -150,12 +155,7 @@ def analyze(name: str, conv: str, spans: list[dict[str, object]], raw: bytes) ->
     r.traces = len({s["trace"] for s in spans})
     if r.traces != 1:
         r.problems.append(f"{r.traces} trace ids, expected 1")
-    want = {
-        "session.id": SESSION_ID,
-        "gen_ai.conversation.id": conv,
-        "user.id": USER_ID,
-        "ctxflow.turn": TURN,
-    }
+    want = {"ctxflow.conversation.id": conv, "ctxflow.end_user.id": USER_ID}
     pool = {n: list(c) for n, c in expected_content().items()}
     for s in spans:
         attrs = attrs_of(s)

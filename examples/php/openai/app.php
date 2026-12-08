@@ -26,13 +26,13 @@ $factory = OpenAiInstrumentation::factory()->withApiKey(getenv('OPENAI_API_KEY')
 $baseUri = getenv('OPENAI_BASE_URI');
 $client = ($baseUri === false || $baseUri === '' ? $factory : $factory->withBaseUri($baseUri))->make();
 
-foreach (['How long is the warranty on the Aurora kettle?', 'And can I return it?'] as $turn => $question) {
+foreach (['How long is the warranty on the Aurora kettle?', 'And can I return it?'] as $question) {
     // agentTurn() is one agent turn: the core makes the turn of the conversation from its span.
     conversation(fn() => agentTurn(function () use ($client, $question): void {
         $chat = $client->chat()->create(['model' => 'gpt-4o-mini', 'messages' => [['role' => 'user', 'content' => $question]]]);
         echo $chat->choices[0]->message->content, "\n";
         $reply = $client->responses()->create(['model' => 'gpt-4o-mini', 'input' => $question]);
         echo $reply->outputText ?? '', "\n";
-    }, 'support-bot'), 'conv-openai-1', userId: 'u1', turn: $turn);
+    }, 'support-bot'), 'conv-openai-1', userId: 'u1');
 }
 // No shutdown call: the spans are flushed when the script ends.

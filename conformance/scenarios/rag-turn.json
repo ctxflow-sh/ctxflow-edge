@@ -10,12 +10,13 @@
       "op": "conversation",
       "id": "conv-rag-1",
       "user_id": "user-42",
-      "turn": 0,
       "steps": [
         {
           "op": "span",
           "name": "agent.turn",
-          "attributes": { "openinference.span.kind": "AGENT" },
+          "attributes": {
+            "openinference.span.kind": "AGENT"
+          },
           "steps": [
             {
               "op": "retrieval",

@@ -921,6 +921,18 @@
               "kind": 1,
               "attributes": [
                 {
+                  "key": "ctxflow.agent.name",
+                  "value": {
+                    "stringValue": "account-enricher"
+                  }
+                },
+                {
+                  "key": "ctxflow.agent.operation",
+                  "value": {
+                    "stringValue": "invoke"
+                  }
+                },
+                {
                   "key": "ctxflow.pipeline.id",
                   "value": {
                     "stringValue": "crm-sync-1-enrich"
@@ -936,18 +948,6 @@
                   "key": "ctxflow.pipeline.parent_id",
                   "value": {
                     "stringValue": "crm-sync-1"
-                  }
-                },
-                {
-                  "key": "gen_ai.agent.name",
-                  "value": {
-                    "stringValue": "account-enricher"
-                  }
-                },
-                {
-                  "key": "gen_ai.operation.name",
-                  "value": {
-                    "stringValue": "invoke_agent"
                   }
                 }
               ]

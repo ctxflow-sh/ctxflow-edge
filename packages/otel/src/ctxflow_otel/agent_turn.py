@@ -1,4 +1,4 @@
-"""`agent_turn()`: mark one agent turn by hand, as an `invoke_agent <agent>` span (GenAI semconv).
+"""`agent_turn()`: mark one agent turn by hand, as an `invoke_agent <agent>` span.
 
 The LLM calls started inside nest under the span, and the core makes the turn of the conversation
 from it. It is the same span the PHP `agentTurn()` makes; use it when no instrumented agent
@@ -9,7 +9,7 @@ from contextvars import Token
 from types import TracebackType
 from typing import Self
 
-from ctxflow_semconv import GEN_AI_OPERATION, OPERATION_INVOKE_AGENT
+from ctxflow_semconv import AGENT_NAME, AGENT_OPERATION, AgentOperation
 from opentelemetry.context import Context
 from opentelemetry.trace import Span, Status, StatusCode
 
@@ -57,7 +57,7 @@ class agent_turn(AsyncScope):
             raise RuntimeError("an agent turn is used once")
         self._span, self._token = start_current_span(
             f"invoke_agent {self._agent}",
-            {GEN_AI_OPERATION: OPERATION_INVOKE_AGENT, "gen_ai.agent.name": self._agent},
+            {AGENT_OPERATION: AgentOperation.INVOKE.value, AGENT_NAME: self._agent},
         )
         return self
 

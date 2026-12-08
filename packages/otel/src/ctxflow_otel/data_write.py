@@ -11,11 +11,13 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 
 from ctxflow_semconv import (
+    DATA_OPERATION,
     DATA_RECORD_IDS,
     DATA_RECORD_VERSIONS,
     DATA_SOURCE,
     DATA_WRITE_SPAN,
     PIPELINE_ID,
+    DataOperation,
 )
 from opentelemetry import trace
 from opentelemetry.trace import Span
@@ -35,12 +37,18 @@ def data_write(
 ) -> dict[str, AttributeValue]:
     """The C7 attributes of a write of the records `ids` of `source`, with their new `versions`.
 
+    `ctxflow.data.operation` is `write`: it is what tells a write from a read.
+
     Same rules as `data_read`: ids and versions keep their positions (an entry that is not text or
     an integer becomes `""`), versions are never padded, and `{}` if `source` is empty.
     """
     if not isinstance(source, str) or not source:
         return {}
-    attrs: dict[str, AttributeValue] = {DATA_SOURCE: source, DATA_RECORD_IDS: _ids(ids)}
+    attrs: dict[str, AttributeValue] = {
+        DATA_SOURCE: source,
+        DATA_OPERATION: DataOperation.WRITE.value,
+        DATA_RECORD_IDS: _ids(ids),
+    }
     if versions is not None:
         attrs[DATA_RECORD_VERSIONS] = _ids(versions)
     return attrs

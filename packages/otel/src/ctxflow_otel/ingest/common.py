@@ -24,8 +24,13 @@ from ctxflow_semconv import (
     CHUNKS_TEXT_HASHES,
     EMBED_MODEL,
     ID_MODE,
+    INGEST_CHUNK_SPAN,
     INGEST_DELETE_SPAN,
+    INGEST_EMBED_SPAN,
+    INGEST_OPERATION,
     INGEST_PARSE_SPAN,
+    INGEST_RUN_SPAN,
+    INGEST_UPSERT_SPAN,
     NAMESPACE_NAME,
     PARSE_CHARS,
     PIPELINE_ID,
@@ -34,6 +39,7 @@ from ctxflow_semconv import (
     SOURCE_TITLE,
     SOURCE_VERSION,
     IdMode,
+    IngestOperation,
 )
 from opentelemetry import trace
 from opentelemetry.trace import Span, Tracer
@@ -55,6 +61,7 @@ __all__ = [
     "chunk_metadata",
     "current_source_version",
     "is_random_id",
+    "ingest_operation",
     "ingest_span",
     "ingest_tracer",
     "open_parse_span",
@@ -271,6 +278,22 @@ def open_parse_span() -> Span | None:
     return _open_parse.get()
 
 
+_OPERATION_OF_SPAN: Final = {
+    INGEST_RUN_SPAN: IngestOperation.RUN,
+    INGEST_PARSE_SPAN: IngestOperation.PARSE,
+    INGEST_CHUNK_SPAN: IngestOperation.CHUNK,
+    INGEST_EMBED_SPAN: IngestOperation.EMBED,
+    INGEST_UPSERT_SPAN: IngestOperation.UPSERT,
+    INGEST_DELETE_SPAN: IngestOperation.DELETE,
+}
+
+
+def ingest_operation(name: str) -> dict[str, AttributeValue]:
+    """The `ctxflow.ingest.operation` attribute of the `ingest.*` span `name` (`{}` if not one)."""
+    operation = _OPERATION_OF_SPAN.get(name)
+    return {} if operation is None else {INGEST_OPERATION: operation.value}
+
+
 @contextmanager
 def ingest_span(
     name: str,
@@ -283,13 +306,14 @@ def ingest_span(
     start_time: int | None = None,
     parent: Span | None = None,
 ) -> Iterator[Span]:
-    """Current span `name` (one of the `ingest.*` spans) with the C1/C2 attributes that are given.
+    """Current span `name` (one of the `ingest.*` spans) with `ctxflow.ingest.operation` and the
+    C1/C2 attributes that are given.
 
     `parent` is the span to hang from (default: the current one); `start_time` (ns) backdates the
     span. Inside a `pipeline()` block the span also carries `ctxflow.pipeline.id`. An exception
     inside the block marks the span as an error and propagates.
     """
-    attrs: dict[str, AttributeValue] = {}
+    attrs: dict[str, AttributeValue] = ingest_operation(name)
     if (pipeline_id := current_pipeline_id()) is not None:
         attrs[PIPELINE_ID] = pipeline_id
     if source is not None:

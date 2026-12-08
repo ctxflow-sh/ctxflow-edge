@@ -67,19 +67,25 @@ export type IdMode = (typeof IdMode)[keyof typeof IdMode];
 
 // --- C3: Correlation keys (agent, MCP server and action spans) ---
 
-/** Conversation id. */
+/** Id of the conversation, chosen by the application. Text of at most 256 characters. The SDK writes it on the `conversation` span and, unless told not to, in the baggage so that every span inside carries it. */
+export const CONVERSATION_ID = "ctxflow.conversation.id";
+
+/** End user of the agent, as the application names them. Text of at most 256 characters. Travels in the baggage like the conversation id: do not put personal data in it that other services must not see. */
+export const END_USER_ID = "ctxflow.end_user.id";
+
+/** Conversation id, OpenInference name. Read by the receiver as a source of ctxflow.conversation.id; the SDKs no longer write it. */
 export const SESSION_ID = "session.id";
 
-/** Conversation id, OTel GenAI name. */
+/** Conversation id, OTel GenAI name. Read by the receiver as a source of ctxflow.conversation.id; the SDKs no longer write it. */
 export const GEN_AI_CONVERSATION_ID = "gen_ai.conversation.id";
 
-/** End user of the agent, as sent by the app. */
+/** End user of the agent, OpenInference name. Read by the receiver as a source of ctxflow.end_user.id; the SDKs no longer write it. */
 export const USER_ID = "user.id";
 
 /** Readable title of the conversation, set by the application. Optional text, at most 256 characters; not an id, and never sent in baggage. */
 export const CONVERSATION_TITLE = "ctxflow.conversation.title";
 
-/** Index of the turn in the conversation. */
+/** Deprecated: the turn index is the rank of the turn by start time inside the conversation, and no SDK writes this key any more. */
 export const TURN = "ctxflow.turn";
 
 /** Resource attribute. The SEMCONV_VERSION of the contract the SDK was built with. */
@@ -100,11 +106,17 @@ export const ACTION_STATUS = "ctxflow.action.status";
 /** Outcome of the tool call (client side). */
 export const TOOL_STATUS = "ctxflow.tool.status";
 
-/** Which agent, from the MCP gateway token. */
+/** Which agent: a stable id of the agent, chosen by the application or by the MCP gateway token. Without it the receiver uses the agent name. */
 export const AGENT_ID = "ctxflow.agent.id";
 
 /** Agent id, OTel GenAI name. */
 export const GEN_AI_AGENT_ID = "gen_ai.agent.id";
+
+/** Marks a span as an agent invocation (the discriminator of the agent family). Whether the span is the turn of a conversation is decided by the receiver from the structure of the trace, not by this key. */
+export const AGENT_OPERATION = "ctxflow.agent.operation";
+
+/** Name of the agent, as the application calls it. It does not make a span an agent invocation on its own. */
+export const AGENT_NAME = "ctxflow.agent.name";
 
 /** Agent runtime that produced the turn (e.g. codex). */
 export const AGENT_BACKEND = "ctxflow.agent.backend";
@@ -142,6 +154,13 @@ export const OPERATION_INVOKE_AGENT = "invoke_agent";
 /** gen_ai.operation.name of a tool execution. */
 export const OPERATION_EXECUTE_TOOL = "execute_tool";
 
+/** What an agent span does. */
+export const AgentOperation = {
+  /** One invocation of an agent. */
+  INVOKE: "invoke",
+} as const;
+export type AgentOperation = (typeof AgentOperation)[keyof typeof AgentOperation];
+
 /** Outcome of an action or tool call. */
 export const ActionStatus = {
   /** Succeeded. */
@@ -162,7 +181,13 @@ export const RETRIEVAL_ITEM_HASHES = "ctxflow.retrieval.item_hashes";
 /** Same order as the ids. False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale. */
 export const RETRIEVAL_ITEM_VERIFIABLE = "ctxflow.retrieval.item_verifiable";
 
-/** True on a ctxflow tool-call span (`agent.tool_call`, `tool.<name>`, `mcp.tool <name>`, or a span with `ctxflow.action.*` attributes) whose result lists retrieved items, for example an MCP search tool: the call then counts as a retrieval call. It does not deliver chunks (those come from `retrieval.documents.*` and `reranker.output_documents.*`), and OpenInference TOOL and GenAI `execute_tool` spans ignore it. */
+/** Retrieval score of each returned item, same order as the ids. No content. */
+export const RETRIEVAL_ITEM_SCORES = "ctxflow.retrieval.item_scores";
+
+/** One JSON object per returned item, same order as the ids, with the metadata the application declares for it (C1 keys only, no content). An empty object where the item had none. */
+export const RETRIEVAL_ITEM_METADATA = "ctxflow.retrieval.item_metadata";
+
+/** Deprecated: use ctxflow.tool.kind = retrieval. True on a ctxflow tool-call span (`agent.tool_call`, `tool.<name>`, `mcp.tool <name>`, or a span with `ctxflow.action.*` attributes) whose result lists retrieved items, for example an MCP search tool: the call then counts as a retrieval call. It does not deliver chunks (those come from `retrieval.documents.*` and `reranker.output_documents.*`), and OpenInference TOOL and GenAI `execute_tool` spans ignore it. */
 export const RETRIEVAL_TOOL = "ctxflow.retrieval.tool";
 
 /** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`. */
@@ -338,7 +363,7 @@ export const DATA_TRUNCATED = "ctxflow.data.truncated";
 /** Outcome of the read. */
 export const DATA_STATUS = "ctxflow.data.status";
 
-/** What a tool or a call does to the client system, as the app declares it: read, write, update or delete. */
+/** What a tool or a call does to the client system, as the app declares it: read, write, update or delete. On a span that also carries ctxflow.data.source and the record ids, `write`, `update` or `delete` marks a record write; without it the span is a record read. `data_write_span` writes `write`. */
 export const DATA_OPERATION = "ctxflow.data.operation";
 
 /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids that the usage evaluator scored. */
@@ -475,9 +500,90 @@ export const ArtifactBasis = {
 } as const;
 export type ArtifactBasis = (typeof ArtifactBasis)[keyof typeof ArtifactBasis];
 
+// --- C9: Canonical families (LLM call, tool call, ingest operation) ---
+
+/** Marks a span as a model call (the discriminator of the LLM family). */
+export const LLM_OPERATION = "ctxflow.llm.operation";
+
+/** Model that answered the call (the response model when there is one, else the requested one). */
+export const LLM_MODEL = "ctxflow.llm.model";
+
+/** Provider of the model, as a short lowercase name (for example openai). */
+export const LLM_PROVIDER = "ctxflow.llm.provider";
+
+/** Input tokens of the call, as the provider reported them. A non-negative integer. */
+export const LLM_TOKENS_INPUT = "ctxflow.llm.tokens.input";
+
+/** Output tokens of the call, as the provider reported them. A non-negative integer. */
+export const LLM_TOKENS_OUTPUT = "ctxflow.llm.tokens.output";
+
+/** Part of the input tokens that was read from a cache, as reported. */
+export const LLM_TOKENS_CACHE_READ = "ctxflow.llm.tokens.cache_read";
+
+/** Input tokens that were written to a cache, as reported. */
+export const LLM_TOKENS_CACHE_WRITE = "ctxflow.llm.tokens.cache_write";
+
+/** Part of the output tokens spent on reasoning, as reported. */
+export const LLM_TOKENS_REASONING = "ctxflow.llm.tokens.reasoning";
+
+/** Marks a span as a tool call (the discriminator of the tool family). */
+export const TOOL_KIND = "ctxflow.tool.kind";
+
+/** Name of the tool called. A tool span with no name has none; the span name is not used. */
+export const CTXFLOW_TOOL_NAME = "ctxflow.tool.name";
+
+/** Id the model gave to the tool call; it pairs the call with its result. */
+export const TOOL_CALL_ID = "ctxflow.tool.call_id";
+
+/** Marks a span as an ingest operation (the discriminator of the ingest family). The receiver reads this key, never the span name. An ingest span is a step only if it also carries ctxflow.step.name. */
+export const INGEST_OPERATION = "ctxflow.ingest.operation";
+
+/** What kind of model call a span is. */
+export const LlmOperation = {
+  /** A chat completion. */
+  CHAT: "chat",
+  /** A text completion. */
+  TEXT_COMPLETION: "text_completion",
+  /** A content generation call. */
+  GENERATE_CONTENT: "generate_content",
+  /** A model call whose shape is not declared. */
+  LLM: "llm",
+} as const;
+export type LlmOperation = (typeof LlmOperation)[keyof typeof LlmOperation];
+
+/** What kind of tool call a span is. */
+export const ToolKind = {
+  /** A tool the model called. */
+  TOOL: "tool",
+  /** A call that returns retrieved items. */
+  RETRIEVAL: "retrieval",
+  /** A call that reorders retrieved items. */
+  RERANK: "rerank",
+} as const;
+export type ToolKind = (typeof ToolKind)[keyof typeof ToolKind];
+
+/** What an ingest span does. */
+export const IngestOperation = {
+  /** One ingestion run over a corpus version. */
+  RUN: "run",
+  /** Ingestion of one document. */
+  DOCUMENT: "document",
+  /** Parse of one document. */
+  PARSE: "parse",
+  /** Chunking of one document. */
+  CHUNK: "chunk",
+  /** Embedding of the chunks of one document. */
+  EMBED: "embed",
+  /** Write of the chunks of one document to the index. */
+  UPSERT: "upsert",
+  /** Removal of the chunks of a deleted document. */
+  DELETE: "delete",
+} as const;
+export type IngestOperation = (typeof IngestOperation)[keyof typeof IngestOperation];
+
 // --- Span names emitted by ctxflow components or read by the reconciler ---
 
-/** The span of a `conversation()` block. It carries the conversation mark (`gen_ai.conversation.id`, `user.id`, `session.id`, `ctxflow.conversation.title`). Kind INTERNAL. */
+/** The span of a `conversation()` block. It carries the conversation mark (`ctxflow.conversation.id`, `ctxflow.end_user.id`, `ctxflow.conversation.title`). Kind INTERNAL. */
 export const CONVERSATION_SPAN = "conversation";
 
 /** The span of a `pipeline()` block that has no name and no step. It carries the pipeline mark (`ctxflow.pipeline.id`, `.name`, `.parent_id`). Kind INTERNAL. */
@@ -510,10 +616,10 @@ export const N8N_NODE_SPAN = "node.execute";
 /** n8n workflow span. */
 export const N8N_WORKFLOW_SPAN = "workflow.execute";
 
-/** One ingestion run over a corpus version. Like the other ingest.* spans it is a step with a known name, not a generic one: see STEP_SPAN_FMT for the generic N:M step. */
+/** One ingestion run over a corpus version. The kind of an ingest span is the attribute ctxflow.ingest.operation; the span name is only a label. */
 export const INGEST_RUN_SPAN = "ingest.run";
 
-/** Ingestion of one document. An ingest.* span is a step with a known name that handles one document; a step with many inputs and outputs is a step span (STEP_SPAN_FMT). No SDK emits it. */
+/** Ingestion of one document. The kind of an ingest span is the attribute ctxflow.ingest.operation; the span name is only a label. No SDK emits it. */
 export const INGEST_DOCUMENT_SPAN = "ingest.document";
 
 /** Parse of one document. */
@@ -707,11 +813,14 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.agent.backend",
   "ctxflow.agent.events_invalid",
   "ctxflow.agent.id",
+  "ctxflow.agent.name",
+  "ctxflow.agent.operation",
   "ctxflow.agent.propagated",
   "ctxflow.agent.tool_calls_seen",
   "ctxflow.chunker_version",
   "ctxflow.chunks.count",
   "ctxflow.chunks.text_hashes",
+  "ctxflow.conversation.id",
   "ctxflow.conversation.title",
   "ctxflow.data.kind",
   "ctxflow.data.operation",
@@ -725,9 +834,19 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.data.status",
   "ctxflow.data.truncated",
   "ctxflow.embed_model",
+  "ctxflow.end_user.id",
   "ctxflow.id_mode",
+  "ctxflow.ingest.operation",
   "ctxflow.ingest.skip_reason",
   "ctxflow.ingest.skipped",
+  "ctxflow.llm.model",
+  "ctxflow.llm.operation",
+  "ctxflow.llm.provider",
+  "ctxflow.llm.tokens.cache_read",
+  "ctxflow.llm.tokens.cache_write",
+  "ctxflow.llm.tokens.input",
+  "ctxflow.llm.tokens.output",
+  "ctxflow.llm.tokens.reasoning",
   "ctxflow.observe.config_version",
   "ctxflow.observe.etag",
   "ctxflow.observe.event_id",
@@ -749,6 +868,8 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.pipeline.parent_id",
   "ctxflow.reingest",
   "ctxflow.retrieval.item_hashes",
+  "ctxflow.retrieval.item_metadata",
+  "ctxflow.retrieval.item_scores",
   "ctxflow.retrieval.item_verifiable",
   "ctxflow.retrieval.tool",
   "ctxflow.semconv.version",
@@ -769,6 +890,9 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.step.output_ids",
   "ctxflow.step.output_kinds",
   "ctxflow.step.truncated",
+  "ctxflow.tool.call_id",
+  "ctxflow.tool.kind",
+  "ctxflow.tool.name",
   "ctxflow.tool.status",
   "ctxflow.turn",
   "ctxflow.usage.complete",
@@ -793,10 +917,8 @@ export const GATED_KEYS: readonly string[] = [
 
 /** Keys marked `baggage`: copied from the baggage to every span, in registry order. */
 export const BAGGAGE_KEYS: readonly string[] = [
-  "session.id",
-  "gen_ai.conversation.id",
-  "user.id",
-  "ctxflow.turn",
+  "ctxflow.conversation.id",
+  "ctxflow.end_user.id",
   "ctxflow.pipeline.id",
   "ctxflow.pipeline.name",
   "ctxflow.pipeline.parent_id",

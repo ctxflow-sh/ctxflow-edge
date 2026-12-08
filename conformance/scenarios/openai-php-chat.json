@@ -95,7 +95,6 @@
       "op": "conversation",
       "id": "conv-openai-1",
       "user_id": "user-42",
-      "turn": 0,
       "steps": [
         {
           "op": "agent_turn",

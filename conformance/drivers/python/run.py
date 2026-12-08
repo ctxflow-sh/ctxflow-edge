@@ -149,8 +149,6 @@ async def _run_step(tracer: Tracer, step: Step) -> None:
         with conversation(
             step["id"],
             step.get("user_id"),
-            step.get("session_id"),
-            step.get("turn"),
             step.get("title"),
             propagate=step.get("propagate", True),
         ):

@@ -99,7 +99,7 @@ async def measure(mode: str, turns: int) -> Round:
                 cpu_start, exports_start = time.process_time(), exports[0]
             start = time.perf_counter()
             if mode == "on":
-                with ctxflow_otel.conversation(f"conv-{i}", user_id="u", session_id="s", turn=i):
+                with ctxflow_otel.conversation(f"conv-{i}", user_id="u"):
                     await run_turn(call_tool)
             else:
                 await run_turn(call_tool)

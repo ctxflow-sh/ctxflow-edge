@@ -39,10 +39,10 @@ $chat = new OpenAIChat(LlphantInstrumentation::openAiConfig(model: 'gpt-4o-mini'
 $param = new Parameter('product', 'string', 'The name of the product.');
 $chat->addTool(LlphantInstrumentation::tool(new FunctionInfo('lookup_warranty', new Warranty(), 'Gives the warranty terms of a product.', [$param], [$param])));
 
-foreach (['How long is the warranty on the Aurora kettle?', 'And on the Aurora toaster?'] as $turn => $question) {
+foreach (['How long is the warranty on the Aurora kettle?', 'And on the Aurora toaster?'] as $question) {
     // agentTurn() is one agent turn: LLPhant has no agent of its own, and the core makes the turn from this span.
     conversation(fn() => agentTurn(function () use ($chat, $question): void {
         echo $chat->generateText($question), "\n";
-    }, 'support-bot'), 'conv-llphant-1', userId: 'u1', turn: $turn);
+    }, 'support-bot'), 'conv-llphant-1', userId: 'u1');
 }
 // No shutdown call: the spans are flushed when the script ends.

@@ -1,0 +1,106 @@
+contract: C9
+title: Canonical families (LLM call, tool call, ingest operation)
+enums:
+  - name: LlmOperation
+    brief: What kind of model call a span is.
+    members:
+      - name: CHAT
+        value: chat
+        brief: A chat completion.
+      - name: TEXT_COMPLETION
+        value: text_completion
+        brief: A text completion.
+      - name: GENERATE_CONTENT
+        value: generate_content
+        brief: A content generation call.
+      - name: LLM
+        value: llm
+        brief: A model call whose shape is not declared.
+  - name: ToolKind
+    brief: What kind of tool call a span is.
+    members:
+      - name: TOOL
+        value: tool
+        brief: A tool the model called.
+      - name: RETRIEVAL
+        value: retrieval
+        brief: A call that returns retrieved items.
+      - name: RERANK
+        value: rerank
+        brief: A call that reorders retrieved items.
+  - name: IngestOperation
+    brief: What an ingest span does.
+    members:
+      - name: RUN
+        value: run
+        brief: One ingestion run over a corpus version.
+      - name: DOCUMENT
+        value: document
+        brief: Ingestion of one document.
+      - name: PARSE
+        value: parse
+        brief: Parse of one document.
+      - name: CHUNK
+        value: chunk
+        brief: Chunking of one document.
+      - name: EMBED
+        value: embed
+        brief: Embedding of the chunks of one document.
+      - name: UPSERT
+        value: upsert
+        brief: Write of the chunks of one document to the index.
+      - name: DELETE
+        value: delete
+        brief: Removal of the chunks of a deleted document.
+attributes:
+  - name: LLM_OPERATION
+    key: ctxflow.llm.operation
+    type: string
+    enum: LlmOperation
+    brief: Marks a span as a model call (the discriminator of the LLM family).
+  - name: LLM_MODEL
+    key: ctxflow.llm.model
+    type: string
+    brief: Model that answered the call (the response model when there is one, else the requested one).
+  - name: LLM_PROVIDER
+    key: ctxflow.llm.provider
+    type: string
+    brief: Provider of the model, as a short lowercase name (for example openai).
+  - name: LLM_TOKENS_INPUT
+    key: ctxflow.llm.tokens.input
+    type: int
+    brief: Input tokens of the call, as the provider reported them. A non-negative integer.
+  - name: LLM_TOKENS_OUTPUT
+    key: ctxflow.llm.tokens.output
+    type: int
+    brief: Output tokens of the call, as the provider reported them. A non-negative integer.
+  - name: LLM_TOKENS_CACHE_READ
+    key: ctxflow.llm.tokens.cache_read
+    type: int
+    brief: Part of the input tokens that was read from a cache, as reported.
+  - name: LLM_TOKENS_CACHE_WRITE
+    key: ctxflow.llm.tokens.cache_write
+    type: int
+    brief: Input tokens that were written to a cache, as reported.
+  - name: LLM_TOKENS_REASONING
+    key: ctxflow.llm.tokens.reasoning
+    type: int
+    brief: Part of the output tokens spent on reasoning, as reported.
+  - name: TOOL_KIND
+    key: ctxflow.tool.kind
+    type: string
+    enum: ToolKind
+    brief: Marks a span as a tool call (the discriminator of the tool family).
+  - name: CTXFLOW_TOOL_NAME
+    key: ctxflow.tool.name
+    type: string
+    brief: Name of the tool called. A tool span with no name has none; the span name is not used.
+  - name: TOOL_CALL_ID
+    key: ctxflow.tool.call_id
+    type: string
+    brief: Id the model gave to the tool call; it pairs the call with its result.
+  - name: INGEST_OPERATION
+    key: ctxflow.ingest.operation
+    type: string
+    enum: IngestOperation
+    brief: "Marks a span as an ingest operation (the discriminator of the ingest family). The receiver reads this key, never the span name. An ingest span is a step only if it also carries ctxflow.step.name."

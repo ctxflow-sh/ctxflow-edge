@@ -94,7 +94,7 @@
       "additionalProperties": { "$ref": "#/$defs/attributeValue" }
     },
     "conversation": {
-      "description": "`conversation(id, user_id, session_id, turn, title, propagate)` around the child steps: a span `conversation` that carries the conversation keys. A field that is absent is not passed. `propagate: false` keeps the keys off the baggage. The values are the ones of identity.json: `turn` may be above 2^53.",
+      "description": "`conversation(id, user_id, title, propagate)` around the child steps: a span `conversation` that carries the conversation keys. A field that is absent is not passed. `propagate: false` keeps the keys off the baggage.",
       "type": "object",
       "required": ["op", "id", "steps"],
       "additionalProperties": false,
@@ -102,8 +102,6 @@
         "op": { "const": "conversation" },
         "id": { "type": "string" },
         "user_id": { "type": "string" },
-        "session_id": { "type": "string" },
-        "turn": { "type": "integer", "minimum": 0, "maximum": 9223372036854775807 },
         "title": { "type": "string" },
         "propagate": { "type": "boolean", "default": true },
         "steps": { "$ref": "#/$defs/steps" }

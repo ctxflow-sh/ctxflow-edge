@@ -86,8 +86,6 @@ async function runStep(tracer, step) {
   if (step.op === "conversation") {
     const options = {
       userId: step.user_id,
-      sessionId: step.session_id,
-      turn: step.turn,
       title: step.title,
       propagate: step.propagate,
     };

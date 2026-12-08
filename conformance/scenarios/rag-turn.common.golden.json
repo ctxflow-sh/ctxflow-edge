@@ -37,27 +37,21 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
+                  "key": "ctxflow.conversation.id",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "conv-rag-1"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
-                    "stringValue": "conv-rag-1"
+                    "stringValue": "user-42"
                   }
                 },
                 {
                   "key": "openinference.span.kind",
                   "value": {
                     "stringValue": "AGENT"
-                  }
-                },
-                {
-                  "key": "user.id",
-                  "value": {
-                    "stringValue": "user-42"
                   }
                 }
               ]
@@ -70,15 +64,15 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
+                  "key": "ctxflow.conversation.id",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "conv-rag-1"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
-                    "stringValue": "conv-rag-1"
+                    "stringValue": "user-42"
                   }
                 },
                 {
@@ -146,12 +140,6 @@
                   "value": {
                     "doubleValue": 0.44
                   }
-                },
-                {
-                  "key": "user.id",
-                  "value": {
-                    "stringValue": "user-42"
-                  }
                 }
               ]
             },
@@ -163,15 +151,15 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
+                  "key": "ctxflow.conversation.id",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "conv-rag-1"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
-                    "stringValue": "conv-rag-1"
+                    "stringValue": "user-42"
                   }
                 },
                 {
@@ -203,12 +191,6 @@
                   "value": {
                     "stringValue": "LLM"
                   }
-                },
-                {
-                  "key": "user.id",
-                  "value": {
-                    "stringValue": "user-42"
-                  }
                 }
               ]
             }
@@ -227,19 +209,13 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.conversation.id",
                   "value": {
                     "stringValue": "conv-rag-1"
                   }
                 },
                 {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-42"
                   }

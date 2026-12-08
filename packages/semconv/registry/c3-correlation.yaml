@@ -1,24 +1,31 @@
 contract: C3
 title: Correlation keys (agent, MCP server and action spans)
 attributes:
+  - name: CONVERSATION_ID
+    key: ctxflow.conversation.id
+    type: string
+    baggage: true
+    brief: "Id of the conversation, chosen by the application. Text of at most 256 characters. The SDK writes it on the `conversation` span and, unless told not to, in the baggage so that every span inside carries it."
+  - name: END_USER_ID
+    key: ctxflow.end_user.id
+    type: string
+    baggage: true
+    brief: "End user of the agent, as the application names them. Text of at most 256 characters. Travels in the baggage like the conversation id: do not put personal data in it that other services must not see."
   - name: SESSION_ID
     key: session.id
     type: string
-    baggage: true
     external: openinference
-    brief: Conversation id.
+    brief: "Conversation id, OpenInference name. Read by the receiver as a source of ctxflow.conversation.id; the SDKs no longer write it."
   - name: GEN_AI_CONVERSATION_ID
     key: gen_ai.conversation.id
     type: string
-    baggage: true
     external: otel-genai
-    brief: Conversation id, OTel GenAI name.
+    brief: "Conversation id, OTel GenAI name. Read by the receiver as a source of ctxflow.conversation.id; the SDKs no longer write it."
   - name: USER_ID
     key: user.id
     type: string
-    baggage: true
     external: openinference
-    brief: End user of the agent, as sent by the app.
+    brief: "End user of the agent, OpenInference name. Read by the receiver as a source of ctxflow.end_user.id; the SDKs no longer write it."
   - name: CONVERSATION_TITLE
     key: ctxflow.conversation.title
     type: string
@@ -27,8 +34,7 @@ attributes:
   - name: TURN
     key: ctxflow.turn
     type: int
-    baggage: true
-    brief: Index of the turn in the conversation.
+    brief: "Deprecated: the turn index is the rank of the turn by start time inside the conversation, and no SDK writes this key any more."
   - name: RESOURCE_SEMCONV_VERSION
     key: ctxflow.semconv.version
     type: string
@@ -59,12 +65,21 @@ attributes:
   - name: AGENT_ID
     key: ctxflow.agent.id
     type: string
-    brief: Which agent, from the MCP gateway token.
+    brief: "Which agent: a stable id of the agent, chosen by the application or by the MCP gateway token. Without it the receiver uses the agent name."
   - name: GEN_AI_AGENT_ID
     key: gen_ai.agent.id
     type: string
     external: otel-genai
     brief: Agent id, OTel GenAI name.
+  - name: AGENT_OPERATION
+    key: ctxflow.agent.operation
+    type: string
+    enum: AgentOperation
+    brief: "Marks a span as an agent invocation (the discriminator of the agent family). Whether the span is the turn of a conversation is decided by the receiver from the structure of the trace, not by this key."
+  - name: AGENT_NAME
+    key: ctxflow.agent.name
+    type: string
+    brief: Name of the agent, as the application calls it. It does not make a span an agent invocation on its own.
   - name: AGENT_BACKEND
     key: ctxflow.agent.backend
     type: string
@@ -118,6 +133,12 @@ values:
     value: execute_tool
     brief: gen_ai.operation.name of a tool execution.
 enums:
+  - name: AgentOperation
+    brief: What an agent span does.
+    members:
+      - name: INVOKE
+        value: invoke
+        brief: One invocation of an agent.
   - name: ActionStatus
     brief: Outcome of an action or tool call.
     members:

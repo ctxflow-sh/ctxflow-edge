@@ -23,7 +23,6 @@
             {
               "op": "conversation",
               "id": "conv-inner",
-              "turn": 3,
               "steps": [
                 {
                   "op": "span",
@@ -34,7 +33,6 @@
             {
               "op": "conversation",
               "id": "conv-outer",
-              "turn": 4,
               "steps": [
                 {
                   "op": "span",

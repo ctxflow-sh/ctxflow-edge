@@ -4,12 +4,10 @@ from contextvars import ContextVar, Token
 from typing import Self
 
 from ctxflow_semconv import (
+    CONVERSATION_ID,
     CONVERSATION_SPAN,
     CONVERSATION_TITLE,
-    GEN_AI_CONVERSATION_ID,
-    SESSION_ID,
-    TURN,
-    USER_ID,
+    END_USER_ID,
 )
 from opentelemetry import baggage, context
 from opentelemetry.context import Context
@@ -17,7 +15,7 @@ from opentelemetry.trace import Span
 from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel._scope import AsyncScope, end_current_span, mark_error, start_current_span
-from ctxflow_otel.identity import _TITLE_CONTEXT_KEY, MAX_VALUE_LENGTH, _as_turn
+from ctxflow_otel.identity import _TITLE_CONTEXT_KEY, MAX_VALUE_LENGTH
 
 __all__ = ["conversation"]
 
@@ -49,40 +47,31 @@ def _check_title(value: str) -> str:
 class conversation(AsyncScope):  # noqa: N801
     """Context manager: the span `conversation` is current inside, and it marks the conversation.
 
-    The span (kind INTERNAL) carries `gen_ai.conversation.id` and, when passed, `user.id`,
-    `session.id` and `ctxflow.conversation.title`. An exception in the block is recorded, marks
-    the span as an error and propagates. Works with `with` and `async with`, nests and restores the
-    previous context on exit; the same instance may be entered from concurrent tasks.
+    The span (kind INTERNAL) carries `ctxflow.conversation.id` and, when passed,
+    `ctxflow.end_user.id` (`user_id`) and `ctxflow.conversation.title`. An exception in the block
+    is recorded, marks the span as an error and propagates. Works with `with` and `async with`,
+    nests and restores the previous context on exit; the same instance may be entered from
+    concurrent tasks.
 
     With `propagate=True` (the default) the id and the optional keys also go in the baggage, so
     `IdentityProcessor` copies them to every span inside and they travel to other services; the
     inner block overrides the keys it sets and keeps the rest. With `propagate=False` the mark is
     on the `conversation` span alone. Values are validated (non-empty, trimmed, at most 256
-    characters, `turn` an int64 >= 0). `title` is free text: trimmed, kept in a process-local key,
+    characters). `title` is free text: trimmed, kept in a process-local key,
     never in the baggage, inherited by a nested block with the same id.
     """
 
-    def __init__(  # noqa: PLR0913 - the public call of the helper
+    def __init__(
         self,
         conversation_id: str,
         user_id: str | None = None,
-        session_id: str | None = None,
-        turn: int | None = None,
         title: str | None = None,
         *,
         propagate: bool = True,
     ) -> None:
-        self._values: dict[str, str] = {
-            GEN_AI_CONVERSATION_ID: _check("conversation_id", conversation_id)
-        }
+        self._values: dict[str, str] = {CONVERSATION_ID: _check("conversation_id", conversation_id)}
         if user_id is not None:
-            self._values[USER_ID] = _check("user_id", user_id)
-        if session_id is not None:
-            self._values[SESSION_ID] = _check("session_id", session_id)
-        if turn is not None:
-            if _as_turn(turn) is None:
-                raise ValueError("turn must be an int in [0, 2**63-1]")
-            self._values[TURN] = str(turn)
+            self._values[END_USER_ID] = _check("user_id", user_id)
         self._title = _check_title(title) if title is not None else None
         self._propagate = propagate
 
@@ -91,20 +80,18 @@ class conversation(AsyncScope):  # noqa: N801
         ctx = context.get_current()
         if not self._propagate:
             return ctx
-        previous_id = baggage.get_baggage(GEN_AI_CONVERSATION_ID, ctx)
+        previous_id = baggage.get_baggage(CONVERSATION_ID, ctx)
         for key, value in self._values.items():
             ctx = baggage.set_baggage(key, value, ctx)
         if self._title is not None:
             return context.set_value(_TITLE_CONTEXT_KEY, self._title, ctx)
-        if previous_id != self._values[GEN_AI_CONVERSATION_ID]:
+        if previous_id != self._values[CONVERSATION_ID]:
             # A different conversation does not inherit the title of the outer one.
             return context.set_value(_TITLE_CONTEXT_KEY, None, ctx)
         return ctx
 
     def _attributes(self) -> dict[str, AttributeValue]:
-        attributes: dict[str, AttributeValue] = {
-            key: value for key, value in self._values.items() if key != TURN
-        }
+        attributes: dict[str, AttributeValue] = dict(self._values)
         if self._title is not None:
             attributes[CONVERSATION_TITLE] = self._title
         return attributes

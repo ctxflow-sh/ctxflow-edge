@@ -1,11 +1,13 @@
 /** Record writes (C7): which records an app or an ETL wrote, with their new versions, never their content (docs/sdk-spec.md, section 4.6). */
 import { trace, type AnyValue, type Span } from "@opentelemetry/api";
 import {
+  DATA_OPERATION,
   DATA_RECORD_IDS,
   DATA_RECORD_VERSIONS,
   DATA_SOURCE,
   DATA_WRITE_SPAN,
   PIPELINE_ID,
+  DataOperation,
 } from "@ctxflow/semconv";
 import { asIds, type IdLike } from "./data-read.js";
 import { currentPipeline } from "./identity.js";
@@ -23,7 +25,11 @@ export function dataWrite(
   versions?: readonly IdLike[] | null,
 ): Record<string, AnyValue> {
   if (typeof source !== "string" || source === "") return {};
-  const attrs: Record<string, AnyValue> = { [DATA_SOURCE]: source, [DATA_RECORD_IDS]: asIds(ids) };
+  const attrs: Record<string, AnyValue> = {
+    [DATA_SOURCE]: source,
+    [DATA_OPERATION]: DataOperation.WRITE,
+    [DATA_RECORD_IDS]: asIds(ids),
+  };
   if (versions !== undefined && versions !== null) attrs[DATA_RECORD_VERSIONS] = asIds(versions);
   return attrs;
 }
