@@ -96,6 +96,13 @@ function inheritedContext(
   return ctx;
 }
 
+/** `base` without the conversation keys and title: the block of `propagate: false` does not inherit them. */
+function withoutConversation(base: Context): Context {
+  let baggage = propagation.getBaggage(base) ?? propagation.createBaggage();
+  baggage = baggage.removeEntry(CONVERSATION_ID).removeEntry(END_USER_ID);
+  return propagation.setBaggage(base, baggage).setValue(TITLE_CONTEXT_KEY, undefined);
+}
+
 /** The context with the identity in its baggage (and the title, if any, in a local key). Throws `TypeError` naming the invalid argument. */
 export function conversationContext(
   id: string,
@@ -116,7 +123,8 @@ export function conversationContext(
  * after an `await`) carry it and it travels to other services. Nests: the inner call overrides the
  * keys it sets and keeps the rest. The title is kept by an inner call with the same id, dropped by
  * one with another id, and replaced by an inner `title`; it never goes in the baggage. With
- * `propagate: false` the mark is on the `conversation` span alone.
+ * `propagate: false` the mark is on the `conversation` span alone, and the block does not
+ * inherit the conversation of an outer one.
  */
 export function conversation<T>(id: string, fn: () => T): T;
 export function conversation<T>(id: string, options: ConversationOptions, fn: () => T): T;
@@ -125,7 +133,10 @@ export function conversation<T>(id: string, a: ConversationOptions | (() => T), 
   if (fn === undefined) throw new TypeError("conversation() needs a function to run");
   const { entries, title } = conversationMark(id, options);
   const base = context.active();
-  const ctx = options.propagate === false ? base : inheritedContext(id, entries, title, base);
+  const ctx =
+    options.propagate === false
+      ? withoutConversation(base)
+      : inheritedContext(id, entries, title, base);
   const attributes: Attributes = { ...entries };
   if (title !== undefined) attributes[CONVERSATION_TITLE] = title;
   const span = trace

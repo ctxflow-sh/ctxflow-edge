@@ -436,14 +436,19 @@ function resolvedPipeline(mark: PipelineMark, base: Context): PipelineMark {
 
 function markedContext(mark: PipelineMark, base: Context, propagate: boolean): Context {
   let ctx = base.setValue(PIPELINE_CONTEXT_KEY, mark);
-  if (!propagate) return ctx;
   let baggage = propagation.getBaggage(ctx) ?? propagation.createBaggage();
-  baggage = baggage.setEntry(PIPELINE_ID, { value: mark.id });
+  // Without `propagate` the block does not inherit the outer pipeline either: it drops its keys.
+  baggage = propagate
+    ? baggage.setEntry(PIPELINE_ID, { value: mark.id })
+    : baggage.removeEntry(PIPELINE_ID);
   for (const [key, value] of [
     [PIPELINE_NAME, mark.name],
     [PIPELINE_PARENT_ID, mark.parent],
   ] as const) {
-    baggage = value === undefined ? baggage.removeEntry(key) : baggage.setEntry(key, { value });
+    baggage =
+      !propagate || value === undefined
+        ? baggage.removeEntry(key)
+        : baggage.setEntry(key, { value });
   }
   ctx = propagation.setBaggage(ctx, baggage);
   return ctx;

@@ -14,7 +14,7 @@ This note covers a breaking change in the Python (`ctxflow-otel`), Node.js (`@ct
 
 ## New option: `propagate`
 
-`propagate` is `True` by default, so the baggage behaves as before: the identity processor copies the keys to every span started inside, and the baggage propagator sends them to other services. With `propagate=False` (`{ propagate: false }` in JavaScript, `propagate: false` in PHP) the mark is on the wrapper span only: no baggage, nothing is copied to the spans inside, nothing travels. The conversation title never goes in the baggage in either mode. The pipeline id stays available inside the block to `ingest_span`, `data_write_span` and a nested `pipeline`, whatever `propagate` says.
+`propagate` is `True` by default, so the baggage behaves as before: the identity processor copies the keys to every span started inside, and the baggage propagator sends them to other services. With `propagate=False` (`{ propagate: false }` in JavaScript, `propagate: false` in PHP) the mark is on the wrapper span only: nothing is copied to the spans inside, nothing travels, and the block does not inherit the outer mark of the same kind (a conversation block removes the conversation keys from the baggage, a pipeline block removes the pipeline keys, for the duration of the block; the outer baggage is back when it ends). Keys of the other kind stay. The conversation title never goes in the baggage in either mode. The pipeline id, name and parent stay available inside the block, from a process-local mark, to `ingest_span`, `data_write_span` (which write all three) and a nested `pipeline`, whatever `propagate` says.
 
 ## How to migrate
 

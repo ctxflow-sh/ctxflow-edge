@@ -77,7 +77,10 @@ class conversation(AsyncScope):  # noqa: N801
         """The context for the block: the baggage and the title, as they are to be inherited."""
         ctx = context.get_current()
         if not self._propagate:
-            return ctx
+            # The block does not inherit the outer conversation: no conversation key below.
+            for key in (CONVERSATION_ID, END_USER_ID):
+                ctx = baggage.remove_baggage(key, ctx)
+            return context.set_value(_TITLE_CONTEXT_KEY, None, ctx)
         previous_id = baggage.get_baggage(CONVERSATION_ID, ctx)
         for key, value in self._values.items():
             ctx = baggage.set_baggage(key, value, ctx)

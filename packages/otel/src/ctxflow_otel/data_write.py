@@ -16,7 +16,6 @@ from ctxflow_semconv import (
     DATA_RECORD_VERSIONS,
     DATA_SOURCE,
     DATA_WRITE_SPAN,
-    PIPELINE_ID,
     DataOperation,
 )
 from opentelemetry import trace
@@ -25,7 +24,7 @@ from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel._version import dist_version
 from ctxflow_otel.data_read import _ids
-from ctxflow_otel.identity import current_pipeline_id
+from ctxflow_otel.identity import current_pipeline_mark
 
 __all__ = ["data_write", "data_write_span"]
 
@@ -60,15 +59,12 @@ def data_write_span(
     ids: Sequence[str | int],
     versions: Sequence[str | int] | None = None,
 ) -> Iterator[Span]:
-    """Run the block inside a `data.write` span with `data_write(...)` as attributes.
+    """Run the block in a `data.write` span; inside a `pipeline()` it carries that pipeline's keys.
 
-    Call it after the write, with the new versions. Inside a `pipeline()` block the span also
-    carries `ctxflow.pipeline.id`. An exception inside the block marks the span as an error and
-    propagates.
+    Call it after the write, with the new versions. An exception marks the span as an error.
     """
     attributes = data_write(source, ids, versions)
-    if (pipeline_id := current_pipeline_id()) is not None:
-        attributes[PIPELINE_ID] = pipeline_id
+    attributes.update(current_pipeline_mark())
     tracer = trace.get_tracer("ctxflow_otel", dist_version("ctxflow-otel"))
     with tracer.start_as_current_span(DATA_WRITE_SPAN, attributes=attributes) as span:
         yield span

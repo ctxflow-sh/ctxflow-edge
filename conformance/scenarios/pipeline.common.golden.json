@@ -1217,7 +1217,13 @@
                 {
                   "key": "ctxflow.pipeline.name",
                   "value": {
-                    "stringValue": "outer"
+                    "stringValue": "inner"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.parent_id",
+                  "value": {
+                    "stringValue": "p-out"
                   }
                 }
               ]

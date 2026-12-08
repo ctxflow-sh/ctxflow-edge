@@ -93,13 +93,13 @@ final class Pipeline
         $markParent = $checkedParent ?? ($same ? $outerParent : $outerId);
 
         $context = Context::getCurrent()->with(IdentityProcessor::pipelineKey(), [$id, $markName, $markParent]);
-        if ($propagate) {
-            $builder = Baggage::fromContext($context)->toBuilder()->set(Semconv::PIPELINE_ID, $id);
-            foreach ([Semconv::PIPELINE_NAME => $markName, Semconv::PIPELINE_PARENT_ID => $markParent] as $key => $value) {
-                $value === null ? $builder->remove($key) : $builder->set($key, $value);
-            }
-            $context = $builder->build()->storeInContext($context);
+        // Without `$propagate` the block does not inherit the outer pipeline either: it drops its keys.
+        $builder = Baggage::fromContext($context)->toBuilder();
+        $propagate ? $builder->set(Semconv::PIPELINE_ID, $id) : $builder->remove(Semconv::PIPELINE_ID);
+        foreach ([Semconv::PIPELINE_NAME => $markName, Semconv::PIPELINE_PARENT_ID => $markParent] as $key => $value) {
+            $propagate && $value !== null ? $builder->set($key, $value) : $builder->remove($key);
         }
+        $context = $builder->build()->storeInContext($context);
         $attributes = [Semconv::PIPELINE_ID => $id];
         if ($markName !== null) {
             $attributes[Semconv::PIPELINE_NAME] = $markName;

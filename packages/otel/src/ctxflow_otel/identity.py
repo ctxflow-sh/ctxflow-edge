@@ -3,13 +3,21 @@
 import logging
 import threading
 
-from ctxflow_semconv import BAGGAGE_KEYS, CONVERSATION_ID, CONVERSATION_TITLE, END_USER_ID
+from ctxflow_semconv import (
+    BAGGAGE_KEYS,
+    CONVERSATION_ID,
+    CONVERSATION_TITLE,
+    END_USER_ID,
+    PIPELINE_ID,
+    PIPELINE_NAME,
+    PIPELINE_PARENT_ID,
+)
 from opentelemetry import baggage, context
 from opentelemetry.context import Context
 from opentelemetry.sdk.trace import Span, SpanProcessor
 from opentelemetry.util.types import AttributeValue
 
-__all__ = ["IDENTITY_STRING_KEYS", "IdentityProcessor", "current_pipeline_id"]
+__all__ = ["IDENTITY_STRING_KEYS", "IdentityProcessor", "current_pipeline_mark"]
 
 _log = logging.getLogger(__name__)
 
@@ -26,12 +34,17 @@ _TITLE_CONTEXT_KEY: str = context.create_key(CONVERSATION_TITLE)
 _PIPELINE_CONTEXT_KEY: str = context.create_key("ctxflow.pipeline")
 
 
-def current_pipeline_id() -> str | None:
-    """The id of the enclosing `pipeline()` block of this process, or `None` outside one."""
+_MARK_KEYS = (PIPELINE_ID, PIPELINE_NAME, PIPELINE_PARENT_ID)
+
+
+def current_pipeline_mark() -> dict[str, AttributeValue]:
+    """Id, name and parent of the enclosing `pipeline()` block (local mark, not baggage)."""
     value = context.get_value(_PIPELINE_CONTEXT_KEY)
-    if isinstance(value, tuple) and value and isinstance(value[0], str):
-        return value[0]
-    return None
+    if not (
+        isinstance(value, tuple) and len(value) == len(_MARK_KEYS) and isinstance(value[0], str)
+    ):
+        return {}
+    return {k: v for k, v in zip(_MARK_KEYS, value, strict=True) if isinstance(v, str)}
 
 
 def _clean_title(value: object) -> str | None:

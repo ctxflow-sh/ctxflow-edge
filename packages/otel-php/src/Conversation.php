@@ -44,7 +44,13 @@ final class Conversation
             $attributes[Semconv::CONVERSATION_TITLE] = $checkedTitle;
         }
         $context = Context::getCurrent();
-        if ($propagate) {
+        if (!$propagate) {
+            // The block does not inherit the outer conversation: no conversation key below.
+            $builder = Baggage::getCurrent()->toBuilder();
+            $builder->remove(Semconv::CONVERSATION_ID);
+            $builder->remove(Semconv::END_USER_ID);
+            $context = $builder->build()->storeInContext($context)->with(IdentityProcessor::titleKey(), null);
+        } else {
             $previousId = Baggage::getCurrent()->getValue(Semconv::CONVERSATION_ID);
             $builder = Baggage::getCurrent()->toBuilder();
             foreach ($values as $key => $value) {

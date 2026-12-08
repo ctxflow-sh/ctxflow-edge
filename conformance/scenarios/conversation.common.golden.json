@@ -207,20 +207,7 @@
               "parentSpanId": "0000000000000012",
               "name": "inside-inner-local",
               "kind": 1,
-              "attributes": [
-                {
-                  "key": "ctxflow.conversation.id",
-                  "value": {
-                    "stringValue": "conv-outer"
-                  }
-                },
-                {
-                  "key": "ctxflow.end_user.id",
-                  "value": {
-                    "stringValue": "user-outer"
-                  }
-                }
-              ]
+              "attributes": []
             },
             {
               "traceId": "00000000000000000000000000000005",
@@ -437,12 +424,6 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.conversation.id",
-                  "value": {
-                    "stringValue": "conv-outer"
-                  }
-                },
-                {
                   "key": "ctxflow.data.operation",
                   "value": {
                     "stringValue": "write"
@@ -464,12 +445,6 @@
                   "key": "ctxflow.data.source",
                   "value": {
                     "stringValue": "crm.contacts"
-                  }
-                },
-                {
-                  "key": "ctxflow.end_user.id",
-                  "value": {
-                    "stringValue": "user-outer"
                   }
                 }
               ]

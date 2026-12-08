@@ -457,15 +457,16 @@ class pipeline(AsyncScope):
         attributes: dict[str, AttributeValue] = {PIPELINE_ID: pipeline_id}
         if self._propagate:
             ctx = baggage.set_baggage(PIPELINE_ID, pipeline_id, ctx)
+        else:
+            # The block does not inherit the outer pipeline: its children carry no pipeline key.
+            ctx = baggage.remove_baggage(PIPELINE_ID, ctx)
         for key, value in ((PIPELINE_NAME, name), (PIPELINE_PARENT_ID, parent)):
             if value is not None:
                 attributes[key] = value
-            if self._propagate:
-                ctx = (
-                    baggage.remove_baggage(key, ctx)
-                    if value is None
-                    else baggage.set_baggage(key, value, ctx)
-                )
+            if self._propagate and value is not None:
+                ctx = baggage.set_baggage(key, value, ctx)
+            else:
+                ctx = baggage.remove_baggage(key, ctx)
         if self._step is not None:
             span_name = STEP_SPAN_FMT.format(name=self._step)
             attributes.update(_attributes(self._step, self._attempt, self._ledger, MAX_STEP_ITEMS))

@@ -57,10 +57,7 @@ final class DataWrite
     public static function span(callable $block, mixed $source, mixed $ids, mixed $versions = null): mixed
     {
         $attributes = self::attributes($source, $ids, $versions);
-        $pipelineId = IdentityProcessor::currentPipelineId();
-        if ($pipelineId !== null) {
-            $attributes[Semconv::PIPELINE_ID] = $pipelineId;
-        }
+        $attributes = IdentityProcessor::currentPipelineMark() + $attributes;
         $span = Globals::tracerProvider()->getTracer(Ctxflow::DISTRO_NAME)
             ->spanBuilder(Semconv::DATA_WRITE_SPAN)
             ->setSpanKind(SpanKind::KIND_INTERNAL)

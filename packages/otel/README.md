@@ -51,7 +51,7 @@ ctxflow_otel.init()  # idempotent; returns the TracerProvider
 ctxflow_otel.attach(provider)
 ```
 
-Identity: `with ctxflow_otel.conversation("conv-42", end_user_id="u1"): ...` opens a `conversation` span that carries it, and puts it in the baggage, so every span started inside carries it too and it travels to other services. `propagate=False` keeps the baggage out: the mark is then on the `conversation` span alone.
+Identity: `with ctxflow_otel.conversation("conv-42", end_user_id="u1"): ...` opens a `conversation` span that carries it, and puts it in the baggage, so every span started inside carries it too and it travels to other services. `propagate=False` keeps the baggage out: the mark is then on the `conversation` span alone, and the block does not inherit an outer conversation.
 
 Agent turn: `with ctxflow_otel.agent_turn("support-bot") as turn: ...` runs a block as one turn, an `invoke_agent support-bot` span (use it when no instrumented framework makes one). `turn.set_input(question)` and `turn.set_output(answer)` set `input.value` and `output.value` as plain text; they raise `RuntimeError` outside the block and `ValueError` for a non-string.
 
@@ -69,7 +69,7 @@ with pipeline("sync-2026-12-03", name="crm-sync"):
             )
 ```
 
-`pipeline` always opens its own span, `pipeline <name>`, with `ctxflow.pipeline.id` (and the name and the parent). With `step=` the span is the step: `step <name>`, with the inputs when it starts and the outputs when it ends; the same id as the block around it reopens that pipeline. An error marks the span and propagates, and the outputs declared before it are kept. Like `conversation`, it puts its keys in the baggage unless you pass `propagate=False`. `ingest_span` and `data_write_span` inside a `pipeline` block add `ctxflow.pipeline.id`. `chunk_id` gives the deterministic chunk id, and `delete_span` marks the deletion of a document in an ingestion. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
+`pipeline` always opens its own span, `pipeline <name>`, with `ctxflow.pipeline.id` (and the name and the parent). With `step=` the span is the step: `step <name>`, with the inputs when it starts and the outputs when it ends; the same id as the block around it reopens that pipeline. An error marks the span and propagates, and the outputs declared before it are kept. Like `conversation`, it puts its keys in the baggage unless you pass `propagate=False` (the block then does not inherit an outer pipeline). `ingest_span` and `data_write_span` inside a `pipeline` block add its id, name and parent. `chunk_id` gives the deterministic chunk id, and `delete_span` marks the deletion of a document in an ingestion. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
 
 Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it raises `ValueError`). The title is not baggage: it stays in the process and is not sent to other services. A nested block with the same conversation id inherits it; one with another id starts without a title; an inner `title` always wins.
 

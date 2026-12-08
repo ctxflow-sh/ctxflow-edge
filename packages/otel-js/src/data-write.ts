@@ -7,6 +7,8 @@ import {
   DATA_SOURCE,
   DATA_WRITE_SPAN,
   PIPELINE_ID,
+  PIPELINE_NAME,
+  PIPELINE_PARENT_ID,
   DataOperation,
 } from "@ctxflow/semconv";
 import { asIds, type IdLike } from "./data-read.js";
@@ -36,13 +38,17 @@ export function dataWrite(
 
 function pipelineAttributes(): Record<string, AnyValue> {
   const pipeline = currentPipeline();
-  return pipeline === undefined ? {} : { [PIPELINE_ID]: pipeline.id };
+  if (pipeline === undefined) return {};
+  const attrs: Record<string, AnyValue> = { [PIPELINE_ID]: pipeline.id };
+  if (pipeline.name !== undefined) attrs[PIPELINE_NAME] = pipeline.name;
+  if (pipeline.parent !== undefined) attrs[PIPELINE_PARENT_ID] = pipeline.parent;
+  return attrs;
 }
 
 /**
  * Run `block` inside a `data.write` span with `dataWrite(...)` as attributes. Call it after the
- * write, with the new versions. Inside a `pipeline()` block the span also carries `ctxflow.pipeline.id`. An error in the block marks the span and is rethrown. If `block`
- * returns a promise, the span ends when it settles.
+ * write, with the new versions. Inside a `pipeline()` block the span also carries the id, name and parent of that
+ * pipeline. An error in the block marks the span and is rethrown. If `block` returns a promise, the span ends when it settles.
  */
 export function dataWriteSpan<T>(
   source: string,

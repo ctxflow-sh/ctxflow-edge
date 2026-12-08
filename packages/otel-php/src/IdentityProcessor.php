@@ -62,16 +62,26 @@ final class IdentityProcessor implements SpanProcessorInterface
     }
 
     /**
-     * The id of the enclosing `Pipeline::start()` block of this process, or null outside one.
+     * The id, name and parent of the enclosing `Pipeline::start()` block of this process as span attributes,
+     * all three from the process-local mark (never from the baggage); empty outside a block.
      *
      * @internal
+     * @return array<non-empty-string, string>
      */
-    public static function currentPipelineId(): ?string
+    public static function currentPipelineMark(): array
     {
         $mark = Context::getCurrent()->get(self::pipelineKey());
-        $id = is_array($mark) ? ($mark[0] ?? null) : null;
+        if (!is_array($mark) || !is_string($mark[0] ?? null) || $mark[0] === '') {
+            return [];
+        }
+        $attributes = [Semconv::PIPELINE_ID => $mark[0]];
+        foreach ([Semconv::PIPELINE_NAME => $mark[1] ?? null, Semconv::PIPELINE_PARENT_ID => $mark[2] ?? null] as $key => $value) {
+            if (is_string($value)) {
+                $attributes[$key] = $value;
+            }
+        }
 
-        return is_string($id) ? $id : null;
+        return $attributes;
     }
 
     /**
