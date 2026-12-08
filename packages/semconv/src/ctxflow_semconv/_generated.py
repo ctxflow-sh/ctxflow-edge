@@ -21,6 +21,18 @@ __all__ = [
     "AgentOperation",
     "ArtifactBasis",
     "BAGGAGE_KEYS",
+    "CALL_GRAPHQL_TYPE",
+    "CALL_HOST",
+    "CALL_OPERATION",
+    "CALL_PAIR_ID",
+    "CALL_PORT",
+    "CALL_PROTOCOL",
+    "CALL_SCHEME",
+    "CALL_SERVER",
+    "CALL_STATUS_CODE",
+    "CALL_SYSTEM",
+    "CALL_TARGET",
+    "CALL_TARGET_TEMPLATE",
     "CHUNKER_VERSION",
     "CHUNKS_COUNT",
     "CHUNKS_IDS",
@@ -29,6 +41,7 @@ __all__ = [
     "CONVERSATION_SPAN",
     "CONVERSATION_TITLE",
     "CTXFLOW_TOOL_NAME",
+    "CallProtocol",
     "Confidence",
     "ContentKey",
     "ContentKind",
@@ -717,6 +730,52 @@ TOOL_CALL_ID: Final[str] = "ctxflow.tool.call_id"
 # this key, never the span name. An ingest span is a step only if it also carries
 # ctxflow.step.name.
 INGEST_OPERATION: Final[str] = "ctxflow.ingest.operation"
+# Marks a span as an application call (the discriminator of the call family). A receiver reads
+# this key to know the call is HTTP, a database operation or an MCP request. No SDK wrapper
+# emits it: application calls come from the OpenTelemetry HTTP and database auto-
+# instrumentation, and a producer may set it.
+CALL_PROTOCOL: Final[str] = "ctxflow.call.protocol"
+# The operation of the call: the HTTP method, the database verb or the MCP method. No SDK
+# wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-
+# instrumentation, and a producer may set it.
+CALL_OPERATION: Final[str] = "ctxflow.call.operation"
+# Host the call goes to. No SDK wrapper emits it: application calls come from the OpenTelemetry
+# HTTP and database auto-instrumentation, and a producer may set it.
+CALL_HOST: Final[str] = "ctxflow.call.host"
+# Port the call goes to. No SDK wrapper emits it: application calls come from the OpenTelemetry
+# HTTP and database auto-instrumentation, and a producer may set it.
+CALL_PORT: Final[str] = "ctxflow.call.port"
+# Scheme of the call (for example http or https). No SDK wrapper emits it: application calls
+# come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.
+CALL_SCHEME: Final[str] = "ctxflow.call.scheme"
+# What the call acts on: the path, the table or the MCP resource. Never a query string. No SDK
+# wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-
+# instrumentation, and a producer may set it.
+CALL_TARGET: Final[str] = "ctxflow.call.target"
+# The target as a template (for example a route with placeholders), only when the producer
+# declares one. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and
+# database auto-instrumentation, and a producer may set it.
+CALL_TARGET_TEMPLATE: Final[str] = "ctxflow.call.target_template"
+# The database system of a database call. No SDK wrapper emits it: application calls come from
+# the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.
+CALL_SYSTEM: Final[str] = "ctxflow.call.system"
+# Status code of the response, for a protocol that has one. No SDK wrapper emits it: application
+# calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may
+# set it.
+CALL_STATUS_CODE: Final[str] = "ctxflow.call.status_code"
+# GraphQL operation type of the call (query, mutation or subscription), when the call is a
+# GraphQL request. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP
+# and database auto-instrumentation, and a producer may set it.
+CALL_GRAPHQL_TYPE: Final[str] = "ctxflow.call.graphql_type"
+# Name of the server the call goes to; for an MCP call, the MCP server name. A receiver reads
+# the same fact for a tool call and for an application call. No SDK wrapper emits it:
+# application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a
+# producer may set it.
+CALL_SERVER: Final[str] = "ctxflow.call.server"
+# Id that pairs the two sides of one call; for an MCP call, `<mcp session id>:<json-rpc id>`. No
+# SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-
+# instrumentation, and a producer may set it.
+CALL_PAIR_ID: Final[str] = "ctxflow.call.pair_id"
 
 
 class LlmOperation(StrEnum):
@@ -760,6 +819,17 @@ class IngestOperation(StrEnum):
     UPSERT = "upsert"
     # Removal of the chunks of a deleted document.
     DELETE = "delete"
+
+
+class CallProtocol(StrEnum):
+    """What kind of application call a span is. No SDK wrapper writes it."""
+
+    # An HTTP request.
+    HTTP = "http"
+    # A database operation.
+    DB = "db"
+    # A Model Context Protocol request.
+    MCP = "mcp"
 
 
 # --- Span names emitted by ctxflow components or read by the reconciler ---
@@ -1285,6 +1355,18 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.agent.operation",
     "ctxflow.agent.propagated",
     "ctxflow.agent.tool_calls_seen",
+    "ctxflow.call.graphql_type",
+    "ctxflow.call.host",
+    "ctxflow.call.operation",
+    "ctxflow.call.pair_id",
+    "ctxflow.call.port",
+    "ctxflow.call.protocol",
+    "ctxflow.call.scheme",
+    "ctxflow.call.server",
+    "ctxflow.call.status_code",
+    "ctxflow.call.system",
+    "ctxflow.call.target",
+    "ctxflow.call.target_template",
     "ctxflow.chunker_version",
     "ctxflow.chunks.count",
     "ctxflow.chunks.text_hashes",

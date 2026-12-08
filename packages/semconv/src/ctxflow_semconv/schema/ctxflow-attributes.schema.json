@@ -595,6 +595,59 @@
         "upsert",
         "delete"
       ]
+    },
+    "ctxflow.call.protocol": {
+      "description": "Marks a span as an application call (the discriminator of the call family). A receiver reads this key to know the call is HTTP, a database operation or an MCP request. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.",
+      "type": "string",
+      "enum": [
+        "http",
+        "db",
+        "mcp"
+      ]
+    },
+    "ctxflow.call.operation": {
+      "description": "The operation of the call: the HTTP method, the database verb or the MCP method. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.",
+      "type": "string"
+    },
+    "ctxflow.call.host": {
+      "description": "Host the call goes to. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.",
+      "type": "string"
+    },
+    "ctxflow.call.port": {
+      "description": "Port the call goes to. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.",
+      "type": "integer"
+    },
+    "ctxflow.call.scheme": {
+      "description": "Scheme of the call (for example http or https). No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.",
+      "type": "string"
+    },
+    "ctxflow.call.target": {
+      "description": "What the call acts on: the path, the table or the MCP resource. Never a query string. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.",
+      "type": "string"
+    },
+    "ctxflow.call.target_template": {
+      "description": "The target as a template (for example a route with placeholders), only when the producer declares one. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.",
+      "type": "string"
+    },
+    "ctxflow.call.system": {
+      "description": "The database system of a database call. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.",
+      "type": "string"
+    },
+    "ctxflow.call.status_code": {
+      "description": "Status code of the response, for a protocol that has one. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.",
+      "type": "integer"
+    },
+    "ctxflow.call.graphql_type": {
+      "description": "GraphQL operation type of the call (query, mutation or subscription), when the call is a GraphQL request. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.",
+      "type": "string"
+    },
+    "ctxflow.call.server": {
+      "description": "Name of the server the call goes to; for an MCP call, the MCP server name. A receiver reads the same fact for a tool call and for an application call. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.",
+      "type": "string"
+    },
+    "ctxflow.call.pair_id": {
+      "description": "Id that pairs the two sides of one call; for an MCP call, `<mcp session id>:<json-rpc id>`. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it.",
+      "type": "string"
     }
   },
   "patternProperties": {
@@ -630,6 +683,18 @@
           "ctxflow.agent.operation",
           "ctxflow.agent.propagated",
           "ctxflow.agent.tool_calls_seen",
+          "ctxflow.call.graphql_type",
+          "ctxflow.call.host",
+          "ctxflow.call.operation",
+          "ctxflow.call.pair_id",
+          "ctxflow.call.port",
+          "ctxflow.call.protocol",
+          "ctxflow.call.scheme",
+          "ctxflow.call.server",
+          "ctxflow.call.status_code",
+          "ctxflow.call.system",
+          "ctxflow.call.target",
+          "ctxflow.call.target_template",
           "ctxflow.chunker_version",
           "ctxflow.chunks.count",
           "ctxflow.chunks.ids",

@@ -52,6 +52,18 @@ enums:
       - name: DELETE
         value: delete
         brief: Removal of the chunks of a deleted document.
+  - name: CallProtocol
+    brief: What kind of application call a span is. No SDK wrapper writes it.
+    members:
+      - name: HTTP
+        value: http
+        brief: An HTTP request.
+      - name: DB
+        value: db
+        brief: A database operation.
+      - name: MCP
+        value: mcp
+        brief: A Model Context Protocol request.
 attributes:
   - name: LLM_OPERATION
     key: ctxflow.llm.operation
@@ -105,3 +117,52 @@ attributes:
     type: string
     enum: IngestOperation
     brief: "Marks a span as an ingest operation (the discriminator of the ingest family). A receiver reads this key, never the span name. An ingest span is a step only if it also carries ctxflow.step.name."
+  - name: CALL_PROTOCOL
+    key: ctxflow.call.protocol
+    type: string
+    enum: CallProtocol
+    brief: "Marks a span as an application call (the discriminator of the call family). A receiver reads this key to know the call is HTTP, a database operation or an MCP request. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it."
+  - name: CALL_OPERATION
+    key: ctxflow.call.operation
+    type: string
+    brief: "The operation of the call: the HTTP method, the database verb or the MCP method. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it."
+  - name: CALL_HOST
+    key: ctxflow.call.host
+    type: string
+    brief: "Host the call goes to. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it."
+  - name: CALL_PORT
+    key: ctxflow.call.port
+    type: int
+    brief: "Port the call goes to. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it."
+  - name: CALL_SCHEME
+    key: ctxflow.call.scheme
+    type: string
+    brief: "Scheme of the call (for example http or https). No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it."
+  - name: CALL_TARGET
+    key: ctxflow.call.target
+    type: string
+    brief: "What the call acts on: the path, the table or the MCP resource. Never a query string. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it."
+  - name: CALL_TARGET_TEMPLATE
+    key: ctxflow.call.target_template
+    type: string
+    brief: "The target as a template (for example a route with placeholders), only when the producer declares one. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it."
+  - name: CALL_SYSTEM
+    key: ctxflow.call.system
+    type: string
+    brief: "The database system of a database call. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it."
+  - name: CALL_STATUS_CODE
+    key: ctxflow.call.status_code
+    type: int
+    brief: "Status code of the response, for a protocol that has one. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it."
+  - name: CALL_GRAPHQL_TYPE
+    key: ctxflow.call.graphql_type
+    type: string
+    brief: "GraphQL operation type of the call (query, mutation or subscription), when the call is a GraphQL request. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it."
+  - name: CALL_SERVER
+    key: ctxflow.call.server
+    type: string
+    brief: "Name of the server the call goes to; for an MCP call, the MCP server name. A receiver reads the same fact for a tool call and for an application call. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it."
+  - name: CALL_PAIR_ID
+    key: ctxflow.call.pair_id
+    type: string
+    brief: "Id that pairs the two sides of one call; for an MCP call, `<mcp session id>:<json-rpc id>`. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it."

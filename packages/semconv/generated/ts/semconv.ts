@@ -538,6 +538,42 @@ export const TOOL_CALL_ID = "ctxflow.tool.call_id";
 /** Marks a span as an ingest operation (the discriminator of the ingest family). A receiver reads this key, never the span name. An ingest span is a step only if it also carries ctxflow.step.name. */
 export const INGEST_OPERATION = "ctxflow.ingest.operation";
 
+/** Marks a span as an application call (the discriminator of the call family). A receiver reads this key to know the call is HTTP, a database operation or an MCP request. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+export const CALL_PROTOCOL = "ctxflow.call.protocol";
+
+/** The operation of the call: the HTTP method, the database verb or the MCP method. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+export const CALL_OPERATION = "ctxflow.call.operation";
+
+/** Host the call goes to. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+export const CALL_HOST = "ctxflow.call.host";
+
+/** Port the call goes to. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+export const CALL_PORT = "ctxflow.call.port";
+
+/** Scheme of the call (for example http or https). No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+export const CALL_SCHEME = "ctxflow.call.scheme";
+
+/** What the call acts on: the path, the table or the MCP resource. Never a query string. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+export const CALL_TARGET = "ctxflow.call.target";
+
+/** The target as a template (for example a route with placeholders), only when the producer declares one. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+export const CALL_TARGET_TEMPLATE = "ctxflow.call.target_template";
+
+/** The database system of a database call. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+export const CALL_SYSTEM = "ctxflow.call.system";
+
+/** Status code of the response, for a protocol that has one. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+export const CALL_STATUS_CODE = "ctxflow.call.status_code";
+
+/** GraphQL operation type of the call (query, mutation or subscription), when the call is a GraphQL request. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+export const CALL_GRAPHQL_TYPE = "ctxflow.call.graphql_type";
+
+/** Name of the server the call goes to; for an MCP call, the MCP server name. A receiver reads the same fact for a tool call and for an application call. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+export const CALL_SERVER = "ctxflow.call.server";
+
+/** Id that pairs the two sides of one call; for an MCP call, `<mcp session id>:<json-rpc id>`. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+export const CALL_PAIR_ID = "ctxflow.call.pair_id";
+
 /** What kind of model call a span is. */
 export const LlmOperation = {
   /** A chat completion. */
@@ -580,6 +616,17 @@ export const IngestOperation = {
   DELETE: "delete",
 } as const;
 export type IngestOperation = (typeof IngestOperation)[keyof typeof IngestOperation];
+
+/** What kind of application call a span is. No SDK wrapper writes it. */
+export const CallProtocol = {
+  /** An HTTP request. */
+  HTTP: "http",
+  /** A database operation. */
+  DB: "db",
+  /** A Model Context Protocol request. */
+  MCP: "mcp",
+} as const;
+export type CallProtocol = (typeof CallProtocol)[keyof typeof CallProtocol];
 
 // --- Span names emitted by ctxflow components or read by the reconciler ---
 
@@ -817,6 +864,18 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.agent.operation",
   "ctxflow.agent.propagated",
   "ctxflow.agent.tool_calls_seen",
+  "ctxflow.call.graphql_type",
+  "ctxflow.call.host",
+  "ctxflow.call.operation",
+  "ctxflow.call.pair_id",
+  "ctxflow.call.port",
+  "ctxflow.call.protocol",
+  "ctxflow.call.scheme",
+  "ctxflow.call.server",
+  "ctxflow.call.status_code",
+  "ctxflow.call.system",
+  "ctxflow.call.target",
+  "ctxflow.call.target_template",
   "ctxflow.chunker_version",
   "ctxflow.chunks.count",
   "ctxflow.chunks.text_hashes",
