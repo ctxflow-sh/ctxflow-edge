@@ -663,7 +663,13 @@ for (const kind of ["conversation", "pipeline"]) {
       const spans = marksExporter.getFinishedSpans();
       assert.equal(spans.length, 1);
       assert.equal(spans[0].status.code, SpanStatusCode.ERROR);
-      assert.equal(spans[0].events.filter((e) => e.name === "exception").length, 1);
+      const events = spans[0].events.filter((e) => e.name === "exception");
+      assert.equal(events.length, 1);
+      // The run (or conversation) is on the event, not on the span.
+      const markKey = kind === "conversation" ? "ctxflow.conversation.id" : "ctxflow.pipeline.id";
+      assert.equal(events[0].attributes[markKey], kind === "conversation" ? "conv-1" : "run-1");
+      assert.equal(events[0].attributes["exception.message"], "boom");
+      assert.equal(spans[0].attributes[markKey], undefined);
       marksExporter.reset();
       await assert.rejects(async () => mark(failing), /boom/);
       assert.equal(marksExporter.getFinishedSpans().length, 0);

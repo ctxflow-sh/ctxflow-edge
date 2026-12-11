@@ -36,7 +36,7 @@ function conversation(
         return $block();
     } catch (\Throwable $e) {
         // The span that was active at entry gets the error; the scope is detached after (finally).
-        ActiveSpan::recordError($e, $outer);
+        ActiveSpan::recordError($e, $outer, [Semconv::CONVERSATION_ID => $conversationId]);
         throw $e;
     } finally {
         $scope->detach();

@@ -58,7 +58,7 @@ pipeline(fn(Pipeline $run) => $run->output($chunk, [$doc]), 'run-1', 'crm-sync',
 ```
 
 1. Replace each `step(name, inputs, attempt)` by `pipeline(id, step=name, inputs=inputs, attempt=attempt)`. The id is required: a step belongs to a pipeline run. When the step runs inside a `pipeline` block with the same id, it reopens that pipeline and keeps its name and parent.
-2. An outer `pipeline(id)` around steps is still allowed. It opens no span: each step is a span, and without an active span it starts its own trace, with the same `ctxflow.pipeline.id`.
+2. An outer `pipeline(id)` around steps is still allowed. It opens no span: each step is a span, and without an active span it starts its own trace, with the same `ctxflow.pipeline.id`. An error raised in the block outside a step is recorded on the active span (if any) with the run id on the `exception` event, and the run counts as failed.
 3. `conversation()` opens no span either. A turn inside it starts a trace when no span is active, so a trace is one turn, not one conversation: group by `ctxflow.conversation.id`. If an HTTP server span is active, the turn is its child and stays in the trace of the request.
 4. Services that relied on the baggage to label their own spans need the caller to pass `propagate=True`.
 5. A job that starts a new trace marks again: open `conversation(...)` or `pipeline(...)` where the work starts.

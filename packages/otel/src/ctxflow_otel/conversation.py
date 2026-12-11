@@ -109,4 +109,4 @@ class conversation(AsyncScope):  # noqa: N801
         _entries.set(tuple(rest))
         context.detach(token)
         if exc is not None:
-            mark_active_span_error(exc)
+            mark_active_span_error(exc, {CONVERSATION_ID: self._values[CONVERSATION_ID]})

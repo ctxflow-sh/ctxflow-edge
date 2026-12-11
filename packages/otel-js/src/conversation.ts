@@ -128,7 +128,7 @@ export function conversationContext(
  * (`agentTurn`) or a step started inside carries the marks, and with no active span it starts a
  * trace, so two turns are two traces with the same conversation id. An error (a throw or a
  * rejection) is rethrown unchanged, and recorded on the span that was active at the call, if any
- * (exception event, ERROR status). A promise returned by `fn` comes back as a derived promise (the
+ * (exception event with `ctxflow.conversation.id`, ERROR status). A promise returned by `fn` comes back as a derived promise (the
  * result of its `then`), not the same object; it settles like `fn`'s, and the marks reach the
  * spans started after an `await`.
  *
@@ -147,5 +147,7 @@ export function conversation<T>(id: string, a: ConversationOptions | (() => T), 
   if (fn === undefined) throw new TypeError("conversation() needs a function to run");
   const { entries, title } = conversationMark(id, options);
   const base = context.active();
-  return runMarked(markedContext(entries, title, base, options.propagate === true), fn);
+  return runMarked(markedContext(entries, title, base, options.propagate === true), fn, {
+    [CONVERSATION_ID]: entries[CONVERSATION_ID],
+  });
 }

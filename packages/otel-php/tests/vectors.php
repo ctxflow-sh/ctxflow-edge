@@ -667,6 +667,10 @@ foreach (['conversation', 'pipeline'] as $kind) {
     if (count($spans) === 1) {
         $check("$kind: ERROR on the active span", \OpenTelemetry\API\Trace\StatusCode::STATUS_ERROR, $spans[0]->getStatus()->getCode());
         $check("$kind: one exception event", ['exception'], array_map(static fn($e) => $e->getName(), $spans[0]->getEvents()));
+        $markKey = $kind === 'conversation' ? 'ctxflow.conversation.id' : 'ctxflow.pipeline.id';
+        $events = $spans[0]->getEvents();
+        $check("$kind: the mark is on the exception event", $kind === 'conversation' ? 'conv-1' : 'run-1', $events[0]->getAttributes()->get($markKey));
+        $check("$kind: the span has no mark", null, $spans[0]->getAttributes()->get($markKey));
     }
 }
 

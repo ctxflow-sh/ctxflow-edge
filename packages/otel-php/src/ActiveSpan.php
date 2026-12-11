@@ -25,13 +25,15 @@ final class ActiveSpan
     /**
      * Record `$error` on `$span` (default: the current span) if it is recording (exception event, ERROR status);
      * else nothing. For blocks that open no span (`conversation()`, `pipeline()` without a step), which pass the span
-     * that was active when they started.
+     * that was active when they started. `$eventAttributes` go on the exception event only, not on the span.
+     *
+     * @param array<non-empty-string, string> $eventAttributes
      */
-    public static function recordError(Throwable $error, ?SpanInterface $span = null): void
+    public static function recordError(Throwable $error, ?SpanInterface $span = null, array $eventAttributes = []): void
     {
         $span ??= Span::getCurrent();
         if ($span->isRecording()) {
-            $span->recordException($error);
+            $span->recordException($error, $eventAttributes);
             $span->setStatus(StatusCode::STATUS_ERROR, $error->getMessage());
         }
     }

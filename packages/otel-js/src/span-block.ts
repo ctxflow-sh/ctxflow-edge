@@ -1,8 +1,32 @@
 /** Run a block inside a span that ends when the block is done, also when it returns a promise. */
-import { SpanStatusCode, context, trace, type Context, type Span } from "@opentelemetry/api";
+import {
+  SpanStatusCode,
+  context,
+  trace,
+  type Attributes,
+  type Context,
+  type Span,
+} from "@opentelemetry/api";
 
-function markError(span: Span, error: unknown): void {
-  span.recordException(error instanceof Error ? error : String(error));
+/**
+ * Record `error` as an `exception` event and set ERROR. `recordException` takes no attributes, so
+ * with `eventAttributes` the event is written with `addEvent`, with the attributes the OpenTelemetry
+ * SDK gives it (type, message, stack trace) plus `eventAttributes`.
+ */
+function markError(span: Span, error: unknown, eventAttributes?: Attributes): void {
+  if (eventAttributes === undefined) {
+    span.recordException(error instanceof Error ? error : String(error));
+  } else {
+    const attributes: Attributes = { ...eventAttributes };
+    if (error instanceof Error) {
+      attributes["exception.type"] = error.name;
+      attributes["exception.message"] = error.message;
+      if (error.stack !== undefined) attributes["exception.stacktrace"] = error.stack;
+    } else {
+      attributes["exception.message"] = String(error);
+    }
+    span.addEvent("exception", attributes);
+  }
   span.setStatus({
     code: SpanStatusCode.ERROR,
     message: error instanceof Error ? error.message : String(error),
@@ -12,12 +36,13 @@ function markError(span: Span, error: unknown): void {
 /**
  * Run `fn` in `ctx`, which opens no span. An error (a throw or a rejection) is recorded on the span
  * that was active when the call started, if it is recording (exception event, ERROR status), and
- * rethrown unchanged. With no active span nothing is recorded.
+ * rethrown unchanged. With no active span nothing is recorded. `eventAttributes` go on the exception
+ * event only, not on the span.
  */
-export function runMarked<T>(ctx: Context, fn: () => T): T {
+export function runMarked<T>(ctx: Context, fn: () => T, eventAttributes?: Attributes): T {
   const outer = trace.getActiveSpan();
   const record = (error: unknown): void => {
-    if (outer?.isRecording() === true) markError(outer, error);
+    if (outer?.isRecording() === true) markError(outer, error, eventAttributes);
   };
   let result: T;
   try {

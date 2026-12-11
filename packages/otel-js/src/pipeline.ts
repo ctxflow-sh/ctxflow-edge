@@ -495,7 +495,8 @@ export function pipelineContext(
  * `propagate: true` they are also in the baggage, which the propagator sends in plain headers to
  * every service called (third parties too). Either way `dataWriteSpan` inside the block writes the
  * id, name and parent of the local mark. An error in a block without `step` is recorded on the
- * active span, if any (no span is opened) and rethrown.
+ * active span, if any (no span is opened), with `ctxflow.pipeline.id` (and the name, if set) on the
+ * exception event, and rethrown.
  */
 export function pipeline<T>(id: string, fn: (run: PipelineRun) => T): T;
 export function pipeline<T>(id: string, options: PipelineOptions, fn: (run: PipelineRun) => T): T;
@@ -522,7 +523,10 @@ export function pipeline<T>(
         throw new TypeError("output: the pipeline has no step");
       },
     };
-    return runMarked(ctx, () => fn(running));
+    // The error goes to the active span, with the run on the exception event.
+    const eventAttributes: Attributes = { [PIPELINE_ID]: mark.id };
+    if (mark.name !== undefined) eventAttributes[PIPELINE_NAME] = mark.name;
+    return runMarked(ctx, () => fn(running), eventAttributes);
   }
   const attributes: Attributes = { [PIPELINE_ID]: mark.id };
   if (mark.name !== undefined) attributes[PIPELINE_NAME] = mark.name;

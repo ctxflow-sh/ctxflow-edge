@@ -473,6 +473,10 @@ class pipeline(AsyncScope):
             else:
                 ctx = baggage.remove_baggage(key, ctx)
         if self._step is None:
+            # The error of a block with no span goes to the active span, with the run on the event.
+            self._error_event: dict[str, AttributeValue] = {PIPELINE_ID: pipeline_id}
+            if name is not None:
+                self._error_event[PIPELINE_NAME] = name
             _entries.set((*_entries.get(()), (None, context.attach(ctx))))
             return self
         attributes: dict[str, AttributeValue] = {PIPELINE_ID: pipeline_id}
@@ -497,7 +501,7 @@ class pipeline(AsyncScope):
         if span is None:
             context.detach(token)
             if exc is not None:
-                mark_active_span_error(exc)
+                mark_active_span_error(exc, self._error_event)
             return
         try:
             if self._step is not None:

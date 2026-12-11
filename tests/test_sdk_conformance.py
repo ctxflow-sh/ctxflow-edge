@@ -480,6 +480,16 @@ def test_an_error_goes_to_the_active_span_and_opens_none(recorder: _Recorder, ki
     assert request.name == "request"
     assert request.status.status_code is trace.StatusCode.ERROR
     assert [e.name for e in request.events] == ["exception"]
+    # The run (or conversation) is on the event; the span itself carries no mark.
+    mark = (
+        {"ctxflow.conversation.id": "conv-1"}
+        if kind == "conversation"
+        else {"ctxflow.pipeline.id": "run-1"}
+    )
+    event_attributes = dict(request.events[0].attributes or {})
+    assert {k: v for k, v in event_attributes.items() if k.startswith("ctxflow.")} == mark
+    assert event_attributes["exception.message"] == "boom"
+    assert not any(k.startswith("ctxflow.") for k in (request.attributes or {}))
     with pytest.raises(RuntimeError, match="boom"), block():
         raise RuntimeError("boom")
     assert len(recorder.spans()) == 1  # nothing new: no span was opened
@@ -544,3 +554,21 @@ def test_a_local_mark_replaces_the_baggage_conversation_as_a_whole(recorder: _Re
     (span,) = recorder.spans()
     assert _attr(span, "ctxflow.conversation.id") == "c2"
     assert _attr(span, "ctxflow.end_user.id") is None
+
+
+def test_a_pipeline_error_outside_a_step_carries_the_run_name_on_the_event(
+    recorder: _Recorder,
+) -> None:
+    """The exception event has the run id and the name; the span has neither."""
+    tracer = recorder.provider.get_tracer("app")
+    with (
+        pytest.raises(RuntimeError, match="boom"),
+        tracer.start_as_current_span("job", record_exception=False, set_status_on_exception=False),
+        pipeline("run-1", name="crm-sync"),
+    ):
+        raise RuntimeError("boom")
+    (job,) = recorder.spans()
+    attributes = dict(job.events[0].attributes or {})
+    assert attributes["ctxflow.pipeline.id"] == "run-1"
+    assert attributes["ctxflow.pipeline.name"] == "crm-sync"
+    assert "ctxflow.pipeline.id" not in (job.attributes or {})
