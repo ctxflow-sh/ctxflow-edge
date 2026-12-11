@@ -18,11 +18,18 @@ function markError(span: Span, error: unknown, eventAttributes?: Attributes): vo
     span.recordException(error instanceof Error ? error : String(error));
   } else {
     const attributes: Attributes = { ...eventAttributes };
-    if (error instanceof Error) {
-      attributes["exception.type"] = error.name;
-      attributes["exception.message"] = error.message;
-      if (error.stack !== undefined) attributes["exception.stacktrace"] = error.stack;
-    } else {
+    // The rule of OpenTelemetry's `recordException`: `code` before `name`, and no empty value.
+    if (typeof error === "string") {
+      if (error !== "") attributes["exception.message"] = error;
+    } else if (error instanceof Error) {
+      const code = (error as Error & { code?: string | number }).code;
+      const type = code !== undefined && code !== "" ? String(code) : error.name;
+      if (type !== "") attributes["exception.type"] = type;
+      if (error.message !== "") attributes["exception.message"] = error.message;
+      if (error.stack !== undefined && error.stack !== "") {
+        attributes["exception.stacktrace"] = error.stack;
+      }
+    } else if (String(error) !== "") {
       attributes["exception.message"] = String(error);
     }
     span.addEvent("exception", attributes);

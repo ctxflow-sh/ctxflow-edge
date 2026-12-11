@@ -425,7 +425,7 @@ final class Semconv
 
     // --- C8: Pipeline and step (artifacts in and out of a named step) ---
 
-    /** Id of one run of a pipeline, chosen by the application. */
+    /** Id of one run of a pipeline, chosen by the application. An error raised in a pipeline block outside a step is recorded on the active span, and the `exception` event carries this key too (and `ctxflow.pipeline.name`, if set). */
     public const PIPELINE_ID = 'ctxflow.pipeline.id';
 
     /** Readable name of the pipeline, e.g. `crm-sync`: a job name, low cardinality, never user text or PII. It travels in the baggage, unlike the title of a conversation. */

@@ -5,7 +5,7 @@ attributes:
     key: ctxflow.pipeline.id
     type: string
     baggage: true
-    brief: Id of one run of a pipeline, chosen by the application.
+    brief: Id of one run of a pipeline, chosen by the application. An error raised in a pipeline block outside a step is recorded on the active span, and the `exception` event carries this key too (and `ctxflow.pipeline.name`, if set).
   - name: PIPELINE_NAME
     key: ctxflow.pipeline.name
     type: string

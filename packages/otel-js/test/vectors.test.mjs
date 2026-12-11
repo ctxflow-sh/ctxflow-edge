@@ -669,6 +669,7 @@ for (const kind of ["conversation", "pipeline"]) {
       const markKey = kind === "conversation" ? "ctxflow.conversation.id" : "ctxflow.pipeline.id";
       assert.equal(events[0].attributes[markKey], kind === "conversation" ? "conv-1" : "run-1");
       assert.equal(events[0].attributes["exception.message"], "boom");
+      assert.equal(events[0].attributes["exception.type"], "Error");
       assert.equal(spans[0].attributes[markKey], undefined);
       marksExporter.reset();
       await assert.rejects(async () => mark(failing), /boom/);
@@ -676,6 +677,27 @@ for (const kind of ["conversation", "pipeline"]) {
     });
   }
 }
+
+test("pipeline: the exception event has the run name and the type of OpenTelemetry (code before name)", () => {
+  marksExporter.reset();
+  const failure = Object.assign(new Error(""), { code: "E_SYNC" });
+  markTracer.startActiveSpan("request", (request) => {
+    assert.throws(
+      () =>
+        pipeline("run-1", { name: "crm-sync" }, () => {
+          throw failure;
+        }),
+      /./,
+    );
+    request.end();
+  });
+  const [span] = marksExporter.getFinishedSpans();
+  const [event] = span.events.filter((e) => e.name === "exception");
+  assert.equal(event.attributes["ctxflow.pipeline.id"], "run-1");
+  assert.equal(event.attributes["ctxflow.pipeline.name"], "crm-sync");
+  assert.equal(event.attributes["exception.type"], "E_SYNC");
+  assert.equal("exception.message" in event.attributes, false);
+});
 
 for (const [outerPropagates, innerPropagates] of [
   [false, false],

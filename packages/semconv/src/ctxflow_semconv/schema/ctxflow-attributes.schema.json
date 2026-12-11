@@ -425,7 +425,7 @@
       }
     },
     "ctxflow.pipeline.id": {
-      "description": "Id of one run of a pipeline, chosen by the application.",
+      "description": "Id of one run of a pipeline, chosen by the application. An error raised in a pipeline block outside a step is recorded on the active span, and the `exception` event carries this key too (and `ctxflow.pipeline.name`, if set).",
       "type": "string"
     },
     "ctxflow.pipeline.name": {

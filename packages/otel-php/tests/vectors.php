@@ -650,14 +650,14 @@ foreach (['conversation', 'pipeline'] as $kind) {
         $request = $tracer->spanBuilder('request')->startSpan();
         $scope = $request->activate();
         try {
-            $kind === 'conversation' ? \Ctxflow\Otel\conversation($fail, 'conv-1') : \Ctxflow\Otel\pipeline($fail, 'run-1');
+            $kind === 'conversation' ? \Ctxflow\Otel\conversation($fail, 'conv-1') : \Ctxflow\Otel\pipeline($fail, 'run-1', 'crm-sync');
         } catch (RuntimeException) {
             ++$thrown;
         }
         $scope->detach();
         $request->end();
         try {
-            $kind === 'conversation' ? \Ctxflow\Otel\conversation($fail, 'conv-1') : \Ctxflow\Otel\pipeline($fail, 'run-1');
+            $kind === 'conversation' ? \Ctxflow\Otel\conversation($fail, 'conv-1') : \Ctxflow\Otel\pipeline($fail, 'run-1', 'crm-sync');
         } catch (RuntimeException) {
             ++$thrown;
         }
@@ -670,6 +670,9 @@ foreach (['conversation', 'pipeline'] as $kind) {
         $markKey = $kind === 'conversation' ? 'ctxflow.conversation.id' : 'ctxflow.pipeline.id';
         $events = $spans[0]->getEvents();
         $check("$kind: the mark is on the exception event", $kind === 'conversation' ? 'conv-1' : 'run-1', $events[0]->getAttributes()->get($markKey));
+        if ($kind === 'pipeline') {
+            $check('pipeline: the name is on the exception event', 'crm-sync', $events[0]->getAttributes()->get('ctxflow.pipeline.name'));
+        }
         $check("$kind: the span has no mark", null, $spans[0]->getAttributes()->get($markKey));
     }
 }
