@@ -670,6 +670,48 @@ foreach (['conversation', 'pipeline'] as $kind) {
     }
 }
 
+foreach ([[false, false], [true, true], [false, true], [true, false]] as [$outerPropagates, $innerPropagates]) {
+    ++$run;
+    $sameBaggage = $otherBaggage = [];
+    $spans = recorded(static function () use ($outerPropagates, $innerPropagates, &$sameBaggage, &$otherBaggage) {
+        \Ctxflow\Otel\conversation(static function () use ($innerPropagates, &$sameBaggage, &$otherBaggage): void {
+            \Ctxflow\Otel\conversation(static function () use (&$sameBaggage): void {
+                $sameBaggage = currentBaggage();
+                \Ctxflow\Otel\agentTurn(static function (): void {}, 'same');
+            }, 'c1', propagate: $innerPropagates);
+            \Ctxflow\Otel\conversation(static function () use (&$otherBaggage): void {
+                $otherBaggage = currentBaggage();
+                \Ctxflow\Otel\agentTurn(static function (): void {}, 'other');
+            }, 'c2', propagate: $innerPropagates);
+        }, 'c1', 'u1', 'T', $outerPropagates);
+    });
+    $label = 'conversation reopen: outer ' . json_encode($outerPropagates) . ', inner ' . json_encode($innerPropagates);
+    $check("$label (spans)", 2, count($spans));
+    if (count($spans) === 2) {
+        [$same, $other] = $spans;
+        $check("$label: same id keeps user and title", ['u1', 'T'], [attr($same, 'ctxflow.end_user.id'), attr($same, 'ctxflow.conversation.title')]);
+        $check("$label: another id keeps nothing", ['c2', null, null], [attr($other, 'ctxflow.conversation.id'), attr($other, 'ctxflow.end_user.id'), attr($other, 'ctxflow.conversation.title')]);
+    }
+    $check("$label: baggage of another id", $innerPropagates ? ['ctxflow.conversation.id' => 'c2'] : [], $otherBaggage);
+    $check("$label: baggage of the same id", $innerPropagates ? ['ctxflow.conversation.id' => 'c1', 'ctxflow.end_user.id' => 'u1'] : [], $sameBaggage);
+}
+
+++$run;
+$builder = Baggage::getEmpty()->toBuilder();
+$builder->set('ctxflow.conversation.id', 'c1');
+$builder->set('ctxflow.end_user.id', 'u1');
+$incoming = $builder->build()->storeInContext(Context::getCurrent())->activate();
+$spans = recorded(static function () {
+    \Ctxflow\Otel\conversation(static function (): void {
+        \Ctxflow\Otel\agentTurn(static function (): void {}, 'same');
+    }, 'c1');
+    \Ctxflow\Otel\conversation(static function (): void {
+        \Ctxflow\Otel\agentTurn(static function (): void {}, 'other');
+    }, 'c2');
+});
+$incoming->detach();
+$check('conversation reopen: from the incoming baggage', ['u1', null], count($spans) === 2 ? [attr($spans[0], 'ctxflow.end_user.id'), attr($spans[1], 'ctxflow.end_user.id')] : []);
+
 $check('baggage is restored after the scope', 0, iterator_count(Baggage::getCurrent()->getAll()));
 
 echo $failures === [] ? "ok: $run vector cases\n" : implode("\n", $failures) . "\n" . count($failures) . " failed of $run\n";

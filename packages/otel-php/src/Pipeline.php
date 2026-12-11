@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use OpenTelemetry\API\Baggage\Baggage;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
@@ -49,6 +50,7 @@ final class Pipeline
         private readonly StepLedger $ledger,
         private readonly ?SpanInterface $span,
         private readonly ScopeInterface $scope,
+        private readonly ?SpanInterface $outer = null,
     ) {}
 
     /**
@@ -103,7 +105,8 @@ final class Pipeline
         }
         $context = $builder->build()->storeInContext($context);
         if ($checkedStep === null) {
-            return new self(null, null, $ledger, null, $context->activate());
+            // No span of its own: `end($error)` records on the span that is active now, before it detaches.
+            return new self(null, null, $ledger, null, $context->activate(), Span::getCurrent());
         }
         $attributes = [Semconv::PIPELINE_ID => $id];
         if ($markName !== null) {
@@ -170,7 +173,8 @@ final class Pipeline
 
     /**
      * Write the outputs of the step on the span, mark an error if `$error` is given, close the span and restore the context.
-     * Without a step it only restores the context (`$error` is not touched). The second call does nothing.
+     * Without a step no span is opened: `$error` is recorded on the span that was active when `start()` ran, if it is
+     * recording (exception event, ERROR status), and the context is restored. The second call does nothing.
      */
     public function end(?Throwable $error = null): void
     {
@@ -193,12 +197,12 @@ final class Pipeline
             $this->span->recordException($error);
             $this->span->setStatus(StatusCode::STATUS_ERROR, $error->getMessage());
         }
+        if ($this->span === null && $error !== null && $this->outer !== null) {
+            // No span of its own: the error goes to the span that was active at entry, if any.
+            ActiveSpan::recordError($error, $this->outer);
+        }
         $this->scope->detach();
         $this->span?->end();
-        if ($this->span === null && $error !== null) {
-            // No span of its own: the error goes to the active one, if any.
-            ActiveSpan::recordError($error);
-        }
     }
 
     /**

@@ -25,6 +25,11 @@ def _check(name: str, value: str) -> str:
     return value
 
 
+def _text(value: object) -> str | None:
+    """`value` if it is text, else None."""
+    return value if isinstance(value, str) else None
+
+
 def _check_title(value: str) -> str:
     """The title trimmed (free text, often user input); only empty or too long is an error."""
     title = value.strip()
@@ -40,16 +45,15 @@ class conversation(AsyncScope):  # noqa: N801
 
     The marks are `ctxflow.conversation.id` and, when passed, `ctxflow.end_user.id` and
     `ctxflow.conversation.title`; `IdentityProcessor` copies them to every span that starts inside.
-    A turn (`agent_turn`) opened there starts a trace when no span is active, so two turns are two
-    traces with the same conversation id. An exception propagates unchanged; if a span is active,
-    it is recorded on it (exception event, ERROR status). Works with `with` and `async with`.
+    A turn opened there starts a trace when no span is active. An exception propagates unchanged;
+    if a span is active, it is recorded on it. Works with `with` and `async with`.
 
-    By default (`propagate=False`) the marks are process-local: this process's spans carry them
-    and they go to the backend with the spans; the baggage is untouched except that the outer
-    conversation keys leave it inside the block. With `propagate=True` the id and the end user
-    also go in the baggage, which travels in plain headers to every service called, third parties
-    too; the inner block overrides the keys it sets and keeps the rest. `title` is always
-    process-local. Values: non-empty, trimmed, at most 256.
+    The same id as the enclosing conversation (local mark or baggage) reopens it: the outer title
+    and end user are kept unless passed. Another id inherits nothing.
+
+    By default (`propagate=False`) the marks are process-local and the outer conversation keys
+    leave the baggage inside. `propagate=True` also puts the id and end user in the baggage: plain
+    headers to every service called, third parties too. `title` is always process-local.
     """
 
     def __init__(
@@ -66,26 +70,33 @@ class conversation(AsyncScope):  # noqa: N801
         self._title = _check_title(title) if title is not None else None
         self._propagate = propagate
 
+    @staticmethod
+    def _outer(ctx: Context) -> tuple[str | None, str | None, str | None]:
+        """The `(id, end user, title)` around `ctx`: the local mark, else the baggage."""
+        title = context.get_value(_TITLE_CONTEXT_KEY, ctx)
+        local = context.get_value(_CONVERSATION_CONTEXT_KEY, ctx)
+        if isinstance(local, dict) and isinstance(local.get(CONVERSATION_ID), str):
+            user = local.get(END_USER_ID)
+            return local[CONVERSATION_ID], user if isinstance(user, str) else None, _text(title)
+        outer_id = baggage.get_baggage(CONVERSATION_ID, ctx)
+        return _text(outer_id), _text(baggage.get_baggage(END_USER_ID, ctx)), _text(title)
+
     def _context(self) -> Context:
-        """The context for the block: the baggage and the local marks to be inherited."""
+        """The context for the block: the baggage and the local marks, with what a reopen keeps."""
         ctx = context.get_current()
-        if not self._propagate:
-            # The block does not inherit the outer conversation: no conversation key in the baggage.
-            for key in (CONVERSATION_ID, END_USER_ID):
-                ctx = baggage.remove_baggage(key, ctx)
-            ctx = context.set_value(_CONVERSATION_CONTEXT_KEY, dict(self._values), ctx)
-            return context.set_value(_TITLE_CONTEXT_KEY, self._title, ctx)
-        previous_id = baggage.get_baggage(CONVERSATION_ID, ctx)
-        for key, value in self._values.items():
-            ctx = baggage.set_baggage(key, value, ctx)
-        # The baggage carries the marks now: a local mark of an outer block must not hide them.
-        ctx = context.set_value(_CONVERSATION_CONTEXT_KEY, None, ctx)
-        if self._title is not None:
-            return context.set_value(_TITLE_CONTEXT_KEY, self._title, ctx)
-        if previous_id != self._values[CONVERSATION_ID]:
-            # A different conversation does not inherit the title of the outer one.
-            return context.set_value(_TITLE_CONTEXT_KEY, None, ctx)
-        return ctx
+        outer_id, outer_user, outer_title = self._outer(ctx)
+        same = outer_id == self._values[CONVERSATION_ID]
+        values = dict(self._values)
+        if END_USER_ID not in values and same and outer_user is not None:
+            values[END_USER_ID] = outer_user
+        title = self._title if self._title is not None else outer_title if same else None
+        for key in (CONVERSATION_ID, END_USER_ID):
+            ctx = baggage.remove_baggage(key, ctx)  # the outer keys never leak inside
+        if self._propagate:
+            for key, value in values.items():
+                ctx = baggage.set_baggage(key, value, ctx)
+        ctx = context.set_value(_CONVERSATION_CONTEXT_KEY, values, ctx)
+        return context.set_value(_TITLE_CONTEXT_KEY, title, ctx)
 
     def __enter__(self) -> Self:
         """Make the marks current."""

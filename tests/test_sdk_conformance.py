@@ -483,3 +483,48 @@ def test_an_error_goes_to_the_active_span_and_opens_none(recorder: _Recorder, ki
     with pytest.raises(RuntimeError, match="boom"), block():
         raise RuntimeError("boom")
     assert len(recorder.spans()) == 1  # nothing new: no span was opened
+
+
+@pytest.mark.parametrize(("outer_propagates", "inner_propagates"), [(0, 0), (1, 1), (0, 1), (1, 0)])
+def test_the_same_id_reopens_the_conversation_and_another_id_inherits_nothing(
+    recorder: _Recorder, outer_propagates: int, inner_propagates: int
+) -> None:
+    """Same id keeps the outer title and end user; another id keeps neither, in every mode mix."""
+    outer = conversation("c1", end_user_id="u1", title="T", propagate=bool(outer_propagates))
+    with outer:
+        with conversation("c1", propagate=bool(inner_propagates)):
+            same_baggage = {k: str(v) for k, v in baggage.get_all().items()}
+            with agent_turn("same"):
+                pass
+        with conversation("c2", propagate=bool(inner_propagates)):
+            other_baggage = {k: str(v) for k, v in baggage.get_all().items()}
+            with agent_turn("other"):
+                pass
+    same, other = recorder.spans()
+    assert _attr(same, "ctxflow.end_user.id") == "u1"
+    assert _attr(same, "ctxflow.conversation.title") == "T"
+    assert _attr(other, "ctxflow.conversation.id") == "c2"
+    assert _attr(other, "ctxflow.end_user.id") is None
+    assert _attr(other, "ctxflow.conversation.title") is None
+    # The end user is in the baggage only when the inner block propagates, and never for another id.
+    assert other_baggage == ({"ctxflow.conversation.id": "c2"} if inner_propagates else {})
+    assert same_baggage == (
+        {"ctxflow.conversation.id": "c1", "ctxflow.end_user.id": "u1"} if inner_propagates else {}
+    )
+
+
+def test_the_same_id_reopens_from_the_incoming_baggage(recorder: _Recorder) -> None:
+    """Incoming baggage: the same id keeps its end user, another id does not."""
+    ctx = baggage.set_baggage("ctxflow.conversation.id", "c1")
+    ctx = baggage.set_baggage("ctxflow.end_user.id", "u1", ctx)
+    token = context.attach(ctx)
+    try:
+        with conversation("c1"), agent_turn("same"):
+            pass
+        with conversation("c2"), agent_turn("other"):
+            pass
+    finally:
+        context.detach(token)
+    same, other = recorder.spans()
+    assert _attr(same, "ctxflow.end_user.id") == "u1"
+    assert _attr(other, "ctxflow.end_user.id") is None

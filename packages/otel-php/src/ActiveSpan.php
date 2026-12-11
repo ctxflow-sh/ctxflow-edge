@@ -6,6 +6,7 @@ namespace Ctxflow\Otel;
 
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\StatusCode;
 use Throwable;
 
@@ -22,12 +23,13 @@ final class ActiveSpan
     private static array $warned = [];
 
     /**
-     * Record `$error` on the current span (exception event, ERROR status) if there is a recording one; else nothing.
-     * For blocks that open no span (`conversation()`, `pipeline()` without a step).
+     * Record `$error` on `$span` (default: the current span) if it is recording (exception event, ERROR status);
+     * else nothing. For blocks that open no span (`conversation()`, `pipeline()` without a step), which pass the span
+     * that was active when they started.
      */
-    public static function recordError(Throwable $error): void
+    public static function recordError(Throwable $error, ?SpanInterface $span = null): void
     {
-        $span = Span::getCurrent();
+        $span ??= Span::getCurrent();
         if ($span->isRecording()) {
             $span->recordException($error);
             $span->setStatus(StatusCode::STATUS_ERROR, $error->getMessage());

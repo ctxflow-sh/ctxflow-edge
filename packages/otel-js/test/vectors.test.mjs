@@ -670,3 +670,59 @@ for (const kind of ["conversation", "pipeline"]) {
     });
   }
 }
+
+for (const [outerPropagates, innerPropagates] of [
+  [false, false],
+  [true, true],
+  [false, true],
+  [true, false],
+]) {
+  test(`conversation: same id reopens, another id inherits nothing (outer ${String(outerPropagates)}, inner ${String(innerPropagates)})`, () => {
+    marksExporter.reset();
+    const entries = () =>
+      Object.fromEntries(
+        (propagation.getActiveBaggage()?.getAllEntries() ?? []).map(([k, e]) => [k, e.value]),
+      );
+    let sameBaggage;
+    let otherBaggage;
+    conversation("c1", { endUserId: "u1", title: "T", propagate: outerPropagates }, () => {
+      conversation("c1", { propagate: innerPropagates }, () => {
+        sameBaggage = entries();
+        agentTurn("same", () => {});
+      });
+      conversation("c2", { propagate: innerPropagates }, () => {
+        otherBaggage = entries();
+        agentTurn("other", () => {});
+      });
+    });
+    const [same, other] = marksExporter.getFinishedSpans();
+    assert.equal(attr(same, "ctxflow.end_user.id"), "u1");
+    assert.equal(attr(same, "ctxflow.conversation.title"), "T");
+    assert.equal(attr(other, "ctxflow.conversation.id"), "c2");
+    assert.equal(attr(other, "ctxflow.end_user.id"), undefined);
+    assert.equal(attr(other, "ctxflow.conversation.title"), undefined);
+    assert.deepEqual(otherBaggage, innerPropagates ? { "ctxflow.conversation.id": "c2" } : {});
+    assert.deepEqual(
+      sameBaggage,
+      innerPropagates ? { "ctxflow.conversation.id": "c1", "ctxflow.end_user.id": "u1" } : {},
+    );
+  });
+}
+
+test("conversation: the same id reopens from the incoming baggage", () => {
+  marksExporter.reset();
+  const incoming = propagation.setBaggage(
+    context.active(),
+    propagation.createBaggage({
+      "ctxflow.conversation.id": { value: "c1" },
+      "ctxflow.end_user.id": { value: "u1" },
+    }),
+  );
+  context.with(incoming, () => {
+    conversation("c1", () => agentTurn("same", () => {}));
+    conversation("c2", () => agentTurn("other", () => {}));
+  });
+  const [same, other] = marksExporter.getFinishedSpans();
+  assert.equal(attr(same, "ctxflow.end_user.id"), "u1");
+  assert.equal(attr(other, "ctxflow.end_user.id"), undefined);
+});

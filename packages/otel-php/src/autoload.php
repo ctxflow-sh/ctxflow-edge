@@ -6,6 +6,7 @@ namespace Ctxflow\Otel;
 
 use Ctxflow\Semconv\Semconv;
 use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 
@@ -29,11 +30,13 @@ function conversation(
     ?string $title = null,
     bool $propagate = false,
 ): mixed {
+    $outer = Span::getCurrent();
     $scope = Conversation::start($conversationId, $endUserId, $title, $propagate);
     try {
         return $block();
     } catch (\Throwable $e) {
-        ActiveSpan::recordError($e);
+        // The span that was active at entry gets the error; the scope is detached after (finally).
+        ActiveSpan::recordError($e, $outer);
         throw $e;
     } finally {
         $scope->detach();

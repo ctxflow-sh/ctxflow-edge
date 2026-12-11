@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "conversation",
-  "description": "conversation() scopes: a scope opens no span; it marks the spans started inside with the identity. A span outside any scope has no identity; an inner scope overrides the keys it sets and keeps the others; after the scopes end the identity is gone again. The title is trimmed (a title with surrounding white space gets the trimmed value). The title is not in the baggage: an inner scope with the same conversation id inherits the title of the outer one, one with another id starts without it. By default (no `propagate`) a scope keeps the marks in the process-local context: the spans inside carry them, the baggage does not. A default scope inside one with `propagate: true` does not inherit the outer conversation: the spans inside it, a `data.write` included, carry its own keys and no key of the outer one. Nesting `propagate` true, default, true: the innermost scope marks again, its children carry its identity, and after the default scope the outer identity is back. Turns: a turn in a scope with no outer span is its own root trace, so two turns are two traces with the same conversation id; a turn inside an outer span is a child of it and stays in its trace.",
+  "description": "conversation() scopes: a scope opens no span; it marks the spans started inside with the identity. A span outside any scope has no identity; an inner scope with the same conversation id reopens it and keeps the outer end user and title unless it passes its own, and one with another id inherits nothing; after the scopes end the identity is gone again. The title is trimmed (a title with surrounding white space gets the trimmed value). The title is never in the baggage. This holds in both modes and across them: a default scope inside a default one, a `propagate` scope inside a `propagate` one, and a `propagate` scope inside a default one, each with the same id and with another id. By default (no `propagate`) a scope keeps the marks in the process-local context: the spans inside carry them, the baggage does not. A default scope inside one with `propagate: true` does not inherit the outer conversation: the spans inside it, a `data.write` included, carry its own keys and no key of the outer one (another id). Nesting `propagate` true, default, true: the innermost scope marks again, its children carry its identity, and after the default scope the outer identity is back. Turns: a turn in a scope with no outer span is its own root trace, so two turns are two traces with the same conversation id; a turn inside an outer span is a child of it and stays in its trace.",
   "env": {
     "OTEL_SERVICE_NAME": "conformance-conversation"
   },
@@ -185,6 +185,124 @@
           "op": "agent_turn",
           "agent": "assistant",
           "steps": []
+        }
+      ]
+    },
+    {
+      "op": "conversation",
+      "id": "c-def",
+      "end_user_id": "u-def",
+      "title": "Title def",
+      "steps": [
+        {
+          "op": "conversation",
+          "id": "c-def",
+          "steps": [
+            {
+              "op": "span",
+              "name": "def-same"
+            }
+          ]
+        },
+        {
+          "op": "conversation",
+          "id": "c-def-other",
+          "steps": [
+            {
+              "op": "span",
+              "name": "def-other"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "op": "conversation",
+      "id": "c-prop",
+      "end_user_id": "u-prop",
+      "title": "Title prop",
+      "propagate": true,
+      "steps": [
+        {
+          "op": "conversation",
+          "id": "c-prop",
+          "propagate": true,
+          "steps": [
+            {
+              "op": "span",
+              "name": "prop-same"
+            }
+          ]
+        },
+        {
+          "op": "conversation",
+          "id": "c-prop-other",
+          "propagate": true,
+          "steps": [
+            {
+              "op": "span",
+              "name": "prop-other"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "op": "conversation",
+      "id": "c-mix",
+      "end_user_id": "u-mix",
+      "title": "Title mix",
+      "steps": [
+        {
+          "op": "conversation",
+          "id": "c-mix",
+          "propagate": true,
+          "steps": [
+            {
+              "op": "span",
+              "name": "mix-same"
+            }
+          ]
+        },
+        {
+          "op": "conversation",
+          "id": "c-mix-other",
+          "propagate": true,
+          "steps": [
+            {
+              "op": "span",
+              "name": "mix-other"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "op": "conversation",
+      "id": "c-mix2",
+      "end_user_id": "u-mix2",
+      "title": "Title mix2",
+      "propagate": true,
+      "steps": [
+        {
+          "op": "conversation",
+          "id": "c-mix2",
+          "steps": [
+            {
+              "op": "span",
+              "name": "mix2-same"
+            }
+          ]
+        },
+        {
+          "op": "conversation",
+          "id": "c-mix2-other",
+          "steps": [
+            {
+              "op": "span",
+              "name": "mix2-other"
+            }
+          ]
         }
       ]
     },

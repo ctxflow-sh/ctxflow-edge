@@ -68,44 +68,48 @@ function conversationMark(
   return { entries, title };
 }
 
-/** The context for the block: the baggage and the title as they are to be inherited. */
-function inheritedContext(
-  id: string,
-  entries: Record<string, string>,
-  title: string | undefined,
-  base: Context,
-): Context {
-  let baggage = propagation.getBaggage(base) ?? propagation.createBaggage();
-  for (const [key, value] of Object.entries(entries)) baggage = baggage.setEntry(key, { value });
-  const previousId = (propagation.getBaggage(base) ?? propagation.createBaggage()).getEntry(
-    CONVERSATION_ID,
-  )?.value;
-  // The baggage carries the marks now: a local mark of an outer block must not hide them.
-  let ctx = propagation.setBaggage(base, baggage).setValue(CONVERSATION_CONTEXT_KEY, undefined);
-  if (title !== undefined) {
-    ctx = ctx.setValue(TITLE_CONTEXT_KEY, title);
-  } else if (previousId !== id) {
-    // A different conversation does not inherit the title of the outer one.
-    ctx = ctx.setValue(TITLE_CONTEXT_KEY, undefined);
+/** The `(id, end user)` of the conversation around `base`: the local mark, else the baggage. */
+function outerConversation(base: Context): { id?: string; endUser?: string } {
+  const local: unknown = base.getValue(CONVERSATION_CONTEXT_KEY);
+  if (typeof local === "object" && local !== null && CONVERSATION_ID in local) {
+    const { [CONVERSATION_ID]: id, [END_USER_ID]: endUser } = local as Record<string, unknown>;
+    if (typeof id === "string") return { id, ...(typeof endUser === "string" ? { endUser } : {}) };
   }
-  return ctx;
+  const baggage = propagation.getBaggage(base);
+  const id = baggage?.getEntry(CONVERSATION_ID)?.value;
+  const endUser = baggage?.getEntry(END_USER_ID)?.value;
+  return { ...(id === undefined ? {} : { id }), ...(endUser === undefined ? {} : { endUser }) };
 }
 
 /**
- * `base` for a local block: the conversation keys leave the baggage (the block does not
- * inherit an outer conversation) and the marks and the title are in the local context only.
+ * The context for the block. The conversation keys of the baggage around it never leak inside. A
+ * block with the id of the enclosing conversation reopens it and keeps its title and end user
+ * unless it passes its own; another id inherits nothing. The marks and the title are in the local
+ * context; with `propagate` the id and the end user are also in the baggage.
  */
-function localContext(
+function markedContext(
   entries: Record<string, string>,
   title: string | undefined,
   base: Context,
+  propagate: boolean,
 ): Context {
+  const outer = outerConversation(base);
+  const same = outer.id === entries[CONVERSATION_ID];
+  const marks = { ...entries };
+  if (marks[END_USER_ID] === undefined && same && outer.endUser !== undefined) {
+    marks[END_USER_ID] = outer.endUser;
+  }
+  const outerTitle: unknown = base.getValue(TITLE_CONTEXT_KEY);
+  const kept = title ?? (same && typeof outerTitle === "string" ? outerTitle : undefined);
   let baggage = propagation.getBaggage(base) ?? propagation.createBaggage();
   baggage = baggage.removeEntry(CONVERSATION_ID).removeEntry(END_USER_ID);
+  if (propagate) {
+    for (const [key, value] of Object.entries(marks)) baggage = baggage.setEntry(key, { value });
+  }
   return propagation
     .setBaggage(base, baggage)
-    .setValue(CONVERSATION_CONTEXT_KEY, { ...entries })
-    .setValue(TITLE_CONTEXT_KEY, title);
+    .setValue(CONVERSATION_CONTEXT_KEY, marks)
+    .setValue(TITLE_CONTEXT_KEY, kept);
 }
 
 /** The context with the marks (in its baggage only with `propagate: true`; the title, if any, in a local key). Throws `TypeError` naming the invalid argument. */
@@ -115,26 +119,26 @@ export function conversationContext(
   base: Context = context.active(),
 ): Context {
   const { entries, title } = conversationMark(id, options);
-  return options.propagate === true
-    ? inheritedContext(id, entries, title, base)
-    : localContext(entries, title, base);
+  return markedContext(entries, title, base, options.propagate === true);
 }
 
 /**
  * Run `fn` with the spans started inside marked with the conversation: `ctxflow.conversation.id` and,
  * when passed, `ctxflow.end_user.id` and `ctxflow.conversation.title`. It opens no span: a turn
  * (`agentTurn`) or a step started inside carries the marks, and with no active span it starts a
- * trace, so two turns are two traces with the same conversation id. An error propagates unchanged;
- * a promise returned by `fn` is returned as it is, and the marks reach the spans started after an
- * `await`.
+ * trace, so two turns are two traces with the same conversation id. An error (a throw or a
+ * rejection) is rethrown unchanged, and recorded on the span that was active at the call, if any
+ * (exception event, ERROR status). A promise returned by `fn` comes back as a derived promise (the
+ * result of its `then`), not the same object; it settles like `fn`'s, and the marks reach the
+ * spans started after an `await`.
  *
- * With `propagate: true` the identity is also in the baggage and travels to other services, in
- * plain headers, to every service called (third parties too). The default is local.
- * Nests: the inner call overrides the keys it sets and keeps the rest. The title is kept by an
- * inner call with the same id, dropped by one with another id, and replaced by an inner `title`; it
- * never goes in the baggage. By default the marks are in the process-local context
- * only (this process's spans carry them, the baggage does not) and the block does not inherit the
- * conversation of an outer one.
+ * By default the marks are in the process-local context only (this process's spans carry them, the
+ * baggage does not). With `propagate: true` the id and the end user are also in the baggage and
+ * travel to other services, in plain headers, to every service called (third parties too). The
+ * conversation keys of an outer block never leak into the baggage inside. A call with the id of
+ * the enclosing conversation (this process's mark or the baggage) reopens it: it keeps the outer
+ * title and end user unless it passes its own. Another id inherits nothing. The title never goes
+ * in the baggage.
  */
 export function conversation<T>(id: string, fn: () => T): T;
 export function conversation<T>(id: string, options: ConversationOptions, fn: () => T): T;
@@ -143,9 +147,5 @@ export function conversation<T>(id: string, a: ConversationOptions | (() => T), 
   if (fn === undefined) throw new TypeError("conversation() needs a function to run");
   const { entries, title } = conversationMark(id, options);
   const base = context.active();
-  const ctx =
-    options.propagate === true
-      ? inheritedContext(id, entries, title, base)
-      : localContext(entries, title, base);
-  return runMarked(ctx, fn);
+  return runMarked(markedContext(entries, title, base, options.propagate === true), fn);
 }

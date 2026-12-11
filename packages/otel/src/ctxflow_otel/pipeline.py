@@ -3,8 +3,9 @@
 `pipeline(id)` opens no span: it marks the spans started in its block with `ctxflow.pipeline.id`
 and, when there are, its name and its parent. With `step=` it opens the step span (kind INTERNAL):
 it is named `step <name>`, declares its inputs when it starts and its outputs, with what each one
-derives from, when it ends. Without an active span, a step starts a trace. By default the pipeline
-keys also go in the baggage, as `conversation()` does for the identity. An input or an output is a
+derives from, when it ends. Without an active span, a step starts a trace. The pipeline keys are
+process-local by default; `propagate=True` also puts them in the baggage, as `conversation()` does
+for the identity. An input or an output is a
 plain value (text, integer, bytes) or an `artifact(kind, id, hash)`. The SDK hashes a plain value
 that is too long or too large to be an id (`plain_value_id`); content never leaves.
 """
