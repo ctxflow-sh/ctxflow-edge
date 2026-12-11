@@ -54,7 +54,7 @@ async def run_turn(search: Search | None) -> str:
             with tracer.start_as_current_span(f"{sc.OPERATION_EXECUTE_TOOL} search") as tool:
                 tool.set_attribute("openinference.span.kind", "TOOL")
                 tool.set_attribute(sc.TOOL_NAME, "search")
-                tool.set_attribute(sc.TOOL_KIND, "retrieval")
+                tool.set_attribute(sc.TOOL_KIND, sc.ToolKind.RETRIEVAL)
                 tool.set_attribute("input.value", QUESTION)
                 context = await search(QUESTION)
                 tool.set_attribute("output.value", context)  # what the agent received

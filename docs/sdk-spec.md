@@ -38,7 +38,7 @@ An SDK reads a value of the wire (a baggage entry, an environment variable) with
 
 ### 2.1 `CTXFLOW_*` variables
 
-The SDK reads the variables once, when it starts. A value is trimmed of surrounding Unicode white space (Python `str.strip()`, so U+00A0 is trimmed too; ASCII-only trims such as PHP `trim()` are not enough) before it is read. The ingestion extras also read `CTXFLOW_SOURCE_VERSION` and `CTXFLOW_SOURCE_ROOT` (see their sections). Any other `CTXFLOW_*` variable is ignored.
+The SDK reads the variables once, when it starts. A value is trimmed of surrounding Unicode white space (Python `str.strip()`, so U+00A0 is trimmed too; ASCII-only trims such as PHP `trim()` are not enough) before it is read. The ingestion extras of the Python SDK also read `CTXFLOW_SOURCE_VERSION` and `CTXFLOW_SOURCE_ROOT`, at call time (see the package README). Any other `CTXFLOW_*` variable is ignored.
 
 | Variable | Type | Default | Rule |
 |---|---|---|---|
@@ -46,7 +46,7 @@ The SDK reads the variables once, when it starts. A value is trimmed of surround
 
 `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` configured the usage scorer, which was removed in 0.2.2. No SDK reads them any more, whatever the value (never an error); the Python SDK logs one warning if one is set. The vectors in `config.json` include a case with all three set.
 
-`CTXFLOW_DETERMINISTIC_IDS`, `CTXFLOW_SOURCE_VERSION` and `CTXFLOW_SOURCE_ROOT` are the only `CTXFLOW_*` variables an SDK reads (the last two by the ingestion extras only). The collector and `ctxflow-otel check` read `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`; they are not SDK configuration (the SDK sends the key as an OTLP header, section 5).
+`CTXFLOW_DETERMINISTIC_IDS`, `CTXFLOW_SOURCE_VERSION` and `CTXFLOW_SOURCE_ROOT` are the only `CTXFLOW_*` variables an SDK reads (the last two only by the Python ingestion extras). The collector and `ctxflow-otel check` read `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`; they are not SDK configuration (the SDK sends the key as an OTLP header, section 5).
 
 ### 2.2 `OTEL_*` variables
 

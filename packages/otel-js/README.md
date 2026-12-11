@@ -144,7 +144,7 @@ White space is Unicode `White_Space` (not `\s` or `trim()`, which differ), so th
 
 The SDK does not wrap LLM libraries: it installs the OpenTelemetry pipeline, and the instrumentation of your library sends its spans through it. Call `init()` (or use `--import`) first.
 
-- **OpenInference.** Install the instrumentation of your library, for example `@arizeai/openinference-instrumentation-openai`. In ES modules, patch the class by hand: `new OpenAIInstrumentation().manuallyInstrument(OpenAI)`. Put the calls of a turn under one root span (for example of kind `AGENT`, made with `@arizeai/openinference-core` or the OpenTelemetry API, with `openinference.span.kind`). See `examples/js`.
+- **OpenInference.** Install the instrumentation of your library, for example `@arizeai/openinference-instrumentation-openai`. In ES modules, patch the class by hand: `new OpenAIInstrumentation().manuallyInstrument(OpenAI)`. Put the calls of a turn under one root span (for example of kind `AGENT`, made with `@arizeai/openinference-core` or the OpenTelemetry API, with `openinference.span.kind`), or use `agentTurn()`. See `examples/js`.
 - **Vercel AI SDK.** AI SDK 7 (tested): install `@ai-sdk/otel` and call `registerTelemetry(new OpenTelemetry())` once at start-up; calls then emit OTel GenAI spans. AI SDK 6 and older: pass `experimental_telemetry: { isEnabled: true }` to each call (not tested).
 - **OpenLLMetry (Traceloop)** (not tested). Do not call `traceloop.initialize()`: it installs its own provider. Use the instrumentation packages (for example `@traceloop/instrumentation-openai`) and register them with `registerInstrumentations` from `@opentelemetry/instrumentation` after `init()`.
 - **MCP.** `@arizeai/openinference-instrumentation-mcp` propagates the trace context and the baggage (so the identity) in MCP calls.
@@ -157,4 +157,4 @@ The resource has `service.name` (`unknown_service` when you set none, as in Pyth
 
 ## Tests
 
-`make test-js` runs the conformance vectors (`config.json`, `identity.json`); `make conformance-compare` plays the scenarios with the JS driver and compares them with the goldens.
+`make test-js` runs all the conformance vector files; `make conformance-compare` plays the scenarios with the JS driver and compares them with the goldens.

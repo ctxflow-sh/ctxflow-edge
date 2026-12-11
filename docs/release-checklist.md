@@ -259,7 +259,7 @@ Every push to `staging` runs `release.yml` with the CI jobs of `ci.yml` first (c
 | Version | `0.5.0` | `0.5.0-alpha.N`, N = `github.run_number` of `release.yml` (unique, increasing; a re-run keeps it). PyPI writes it `0.5.0aN` (PEP 440) |
 | How it gets into the build | committed (`make gen`) | `make stamp DEV=N` in each build job (`.github/actions/stamp`), never committed |
 | `verify` | tag on `main`, versions, CHANGELOG dates | ref is `staging`, `VERSION` ends with `-dev`; no CHANGELOG check |
-| PyPI | `0.5.0` | `0.5.0aN`: `pip install` skips it unless `--pre` or pinned (`ctxflow-otel==0.5.0aN`, which pulls `ctxflow-semconv>=0.5.0aN,<0.4`) |
+| PyPI | `0.5.0` | `0.5.0aN`: `pip install` skips it unless `--pre` or pinned (`ctxflow-otel==0.5.0aN`, which pulls `ctxflow-semconv>=0.5.0aN,<0.6`) |
 | npm | dist-tag `latest` | dist-tag `dev` (`npm i @ctxflow/otel@dev`); `latest` does not move |
 | Packagist | tag `v0.5.0` on the mirror branch `main` | tag `v0.5.0-alpha.N` on the mirror branch `staging`; installs need `"minimum-stability": "alpha"` (with `"prefer-stable": true`) in the root `composer.json`, because `ctxflow/otel` requires `ctxflow/semconv ^0.5.0-alpha.N` |
 | GHCR | `0.5.0` and `0.5` | `0.5.0-alpha.N` and `dev` |
