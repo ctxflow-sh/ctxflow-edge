@@ -1,5 +1,5 @@
 /** Run a block inside a span that ends when the block is done, also when it returns a promise. */
-import { SpanStatusCode, type Span } from "@opentelemetry/api";
+import { SpanStatusCode, context, trace, type Context, type Span } from "@opentelemetry/api";
 
 function markError(span: Span, error: unknown): void {
   span.recordException(error instanceof Error ? error : String(error));
@@ -7,6 +7,39 @@ function markError(span: Span, error: unknown): void {
     code: SpanStatusCode.ERROR,
     message: error instanceof Error ? error.message : String(error),
   });
+}
+
+/**
+ * Run `fn` in `ctx`, which opens no span. An error (a throw or a rejection) is recorded on the span
+ * that was active when the call started, if it is recording (exception event, ERROR status), and
+ * rethrown unchanged. With no active span nothing is recorded.
+ */
+export function runMarked<T>(ctx: Context, fn: () => T): T {
+  const outer = trace.getActiveSpan();
+  const record = (error: unknown): void => {
+    if (outer?.isRecording() === true) markError(outer, error);
+  };
+  let result: T;
+  try {
+    result = context.with(ctx, fn);
+  } catch (error) {
+    record(error);
+    throw error;
+  }
+  if (typeof result === "object" && result !== null && "then" in result) {
+    const { then } = result;
+    if (typeof then === "function") {
+      return (then as PromiseLike<unknown>["then"]).call(
+        result,
+        (value: unknown) => value,
+        (error: unknown) => {
+          record(error);
+          throw error;
+        },
+      ) as T;
+    }
+  }
+  return result;
 }
 
 /**

@@ -301,7 +301,7 @@ function runPipeline(TracerInterface $tracer, array $spec, ?string $openAiUri): 
             optionalText($spec, 'step'),
             $inputs,
             is_int($attempt) ? $attempt : null,
-            ($spec['propagate'] ?? true) !== false,
+            ($spec['propagate'] ?? false) === true,
         );
     } catch (ScenarioError) {
         // the span ended with the error; the scenario goes on
@@ -327,7 +327,7 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
             text($step['id']),
             optionalText($step, 'end_user_id'),
             optionalText($step, 'title'),
-            ($step['propagate'] ?? true) !== false,
+            ($step['propagate'] ?? false) === true,
         );
 
         return;

@@ -86,7 +86,9 @@ def main() -> None:
         import ctxflow_otel  # ctxflow (import)
 
         ctxflow_otel.init()  # ctxflow
-        identity = ctxflow_otel.conversation(args.conversation, end_user_id=USER_ID)  # ctxflow
+        identity = ctxflow_otel.conversation(
+            args.conversation, end_user_id=USER_ID, propagate=True
+        )  # ctxflow
     asyncio.run(run(args.transport, args.url, args.init, identity))
 
 

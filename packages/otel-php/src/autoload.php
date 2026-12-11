@@ -11,10 +11,12 @@ use OpenTelemetry\API\Trace\StatusCode;
 
 /**
  * Run `$block` with the spans started inside marked with the conversation (see `Conversation::start()`). No span is
- * opened: a turn or a step inside carries the marks, and without an active span it starts a trace. With `$propagate`
- * (the default) the identity also travels to other services; without it the marks are in the process-local context
- * only and the block removes the conversation keys of an outer block from the baggage.
- * Returns what `$block` returns and restores the context on exit; an exception propagates unchanged.
+ * opened: a turn or a step inside carries the marks, and without an active span it starts a trace. By default the marks
+ * are in the process-local context only and the block removes the conversation keys of an outer block from the
+ * baggage. With `$propagate` the identity also goes in the baggage, which travels in plain headers to every service
+ * called, third parties too.
+ * Returns what `$block` returns and restores the context on exit. An exception is recorded on the active span, if any
+ * (ERROR status), and propagates unchanged.
  *
  * @template T
  * @param callable(): T $block
@@ -25,11 +27,14 @@ function conversation(
     string $conversationId,
     ?string $endUserId = null,
     ?string $title = null,
-    bool $propagate = true,
+    bool $propagate = false,
 ): mixed {
     $scope = Conversation::start($conversationId, $endUserId, $title, $propagate);
     try {
         return $block();
+    } catch (\Throwable $e) {
+        ActiveSpan::recordError($e);
+        throw $e;
     } finally {
         $scope->detach();
     }
@@ -143,9 +148,9 @@ function agentTurn(callable $block, string $agent): mixed
  * Without `$step` no span is opened. With `$step` the span `step <step>` is opened, with the inputs; the outputs
  * declared with `$run->output()` go on it when the block ends, and an exception marks it as an error (the message is
  * the description), is recorded and rethrown. Without an active span a step starts a trace.
- * With `$propagate` (the default) the pipeline keys are also in the baggage, so they travel to other services; without
- * it they are in the process-local context only and the block removes the pipeline keys of an outer block from the
- * baggage.
+ * By default the pipeline keys are in the process-local context only and the block removes the pipeline keys of an
+ * outer block from the baggage. With `$propagate` they are also in the baggage, which travels in plain headers to every
+ * service called, third parties too. Without `$step` an exception is recorded on the active span, if any.
  *
  * @template T
  * @param callable(Pipeline): T $block
@@ -160,7 +165,7 @@ function pipeline(
     ?string $step = null,
     iterable $inputs = [],
     ?int $attempt = null,
-    bool $propagate = true,
+    bool $propagate = false,
 ): mixed {
     $run = Pipeline::start($pipelineId, $name, $parent, $step, $inputs, $attempt, $propagate);
     try {

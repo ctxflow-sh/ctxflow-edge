@@ -74,6 +74,13 @@ def end_current_span(span: Span, token: Token[Context]) -> None:
     span.end()
 
 
+def mark_active_span_error(exc: BaseException) -> None:
+    """Record `exc` on the active span and set ERROR, if there is a recording one; else nothing."""
+    span = trace.get_current_span()
+    if span.is_recording():
+        mark_error(span, exc)
+
+
 def mark_error(span: Span, exc: BaseException) -> None:
     """Record `exc` on the span and set its status to ERROR (the message is the description)."""
     span.set_status(Status(StatusCode.ERROR, str(exc)))

@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "conversation",
-  "description": "conversation() scopes: a scope opens no span; it marks the spans started inside with the identity. A span outside any scope has no identity; an inner scope overrides the keys it sets and keeps the others; after the scopes end the identity is gone again. The title is trimmed (a title with surrounding white space gets the trimmed value). The title is not in the baggage: an inner scope with the same conversation id inherits the title of the outer one, one with another id starts without it. A scope with `propagate: false` keeps the marks in the process-local context: the spans inside carry them, the baggage does not. A scope with `propagate: false` inside one with `propagate: true` does not inherit the outer conversation: the spans inside it, a `data.write` included, carry its own keys and no key of the outer one. Nesting true, false, true: the innermost scope marks again, its children carry its identity, and after the false scope the outer identity is back. Turns: a turn in a scope with no outer span is its own root trace, so two turns are two traces with the same conversation id; a turn inside an outer span is a child of it and stays in its trace.",
+  "description": "conversation() scopes: a scope opens no span; it marks the spans started inside with the identity. A span outside any scope has no identity; an inner scope overrides the keys it sets and keeps the others; after the scopes end the identity is gone again. The title is trimmed (a title with surrounding white space gets the trimmed value). The title is not in the baggage: an inner scope with the same conversation id inherits the title of the outer one, one with another id starts without it. By default (no `propagate`) a scope keeps the marks in the process-local context: the spans inside carry them, the baggage does not. A default scope inside one with `propagate: true` does not inherit the outer conversation: the spans inside it, a `data.write` included, carry its own keys and no key of the outer one. Nesting `propagate` true, default, true: the innermost scope marks again, its children carry its identity, and after the default scope the outer identity is back. Turns: a turn in a scope with no outer span is its own root trace, so two turns are two traces with the same conversation id; a turn inside an outer span is a child of it and stays in its trace.",
   "env": {
     "OTEL_SERVICE_NAME": "conformance-conversation"
   },
@@ -28,7 +28,8 @@
                   "op": "span",
                   "name": "inner"
                 }
-              ]
+              ],
+              "propagate": true
             },
             {
               "op": "conversation",
@@ -38,7 +39,8 @@
                   "op": "span",
                   "name": "inner-same-id"
                 }
-              ]
+              ],
+              "propagate": true
             },
             {
               "op": "conversation",
@@ -49,7 +51,8 @@
                   "op": "span",
                   "name": "inner-new-title"
                 }
-              ]
+              ],
+              "propagate": true
             },
             {
               "op": "conversation",
@@ -60,7 +63,8 @@
                   "op": "span",
                   "name": "inner-padded-title"
                 }
-              ]
+              ],
+              "propagate": true
             },
             {
               "op": "span",
@@ -68,13 +72,13 @@
             }
           ]
         }
-      ]
+      ],
+      "propagate": true
     },
     {
       "op": "conversation",
       "id": "conv-local",
       "end_user_id": "user-local",
-      "propagate": false,
       "steps": [
         {
           "op": "span",
@@ -91,7 +95,6 @@
           "op": "conversation",
           "id": "conv-inner-local",
           "end_user_id": "user-inner-local",
-          "propagate": false,
           "steps": [
             {
               "op": "span",
@@ -104,7 +107,8 @@
             }
           ]
         }
-      ]
+      ],
+      "propagate": true
     },
     {
       "op": "conversation",
@@ -115,7 +119,6 @@
           "op": "conversation",
           "id": "conv-t-mid",
           "end_user_id": "user-t-mid",
-          "propagate": false,
           "steps": [
             {
               "op": "span",
@@ -130,7 +133,8 @@
                   "op": "span",
                   "name": "inside-t-in"
                 }
-              ]
+              ],
+              "propagate": true
             }
           ]
         },
@@ -138,7 +142,8 @@
           "op": "span",
           "name": "after-t-mid"
         }
-      ]
+      ],
+      "propagate": true
     },
     {
       "op": "conversation",
@@ -169,12 +174,12 @@
             }
           ]
         }
-      ]
+      ],
+      "propagate": true
     },
     {
       "op": "conversation",
       "id": "conv-turns-local",
-      "propagate": false,
       "steps": [
         {
           "op": "agent_turn",

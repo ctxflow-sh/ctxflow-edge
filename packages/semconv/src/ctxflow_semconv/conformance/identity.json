@@ -298,7 +298,8 @@
     {
       "name": "conversation id only",
       "args": {
-        "conversation_id": "c1"
+        "conversation_id": "c1",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -311,7 +312,8 @@
       "args": {
         "conversation_id": "c1",
         "end_user_id": "u1",
-        "title": "Alta de empleado"
+        "title": "Alta de empleado",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -324,7 +326,8 @@
       "name": "title: the baggage never holds a title",
       "args": {
         "conversation_id": "c1",
-        "title": "Alta de empleado"
+        "title": "Alta de empleado",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -335,7 +338,8 @@
     {
       "name": "a value of exactly 256 characters",
       "args": {
-        "conversation_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        "conversation_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -346,7 +350,8 @@
     {
       "name": "256 astral characters",
       "args": {
-        "conversation_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        "conversation_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -357,7 +362,8 @@
     {
       "name": "empty conversation id is an error",
       "args": {
-        "conversation_id": ""
+        "conversation_id": "",
+        "propagate": true
       },
       "expected": {
         "error": "conversation_id"
@@ -366,7 +372,8 @@
     {
       "name": "leading space is an error",
       "args": {
-        "conversation_id": " c1"
+        "conversation_id": " c1",
+        "propagate": true
       },
       "expected": {
         "error": "conversation_id"
@@ -375,7 +382,8 @@
     {
       "name": "trailing space is an error",
       "args": {
-        "conversation_id": "c1 "
+        "conversation_id": "c1 ",
+        "propagate": true
       },
       "expected": {
         "error": "conversation_id"
@@ -384,7 +392,8 @@
     {
       "name": "whitespace only is an error",
       "args": {
-        "conversation_id": "  "
+        "conversation_id": "  ",
+        "propagate": true
       },
       "expected": {
         "error": "conversation_id"
@@ -393,7 +402,8 @@
     {
       "name": "257 characters is an error",
       "args": {
-        "conversation_id": "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        "conversation_id": "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "propagate": true
       },
       "expected": {
         "error": "conversation_id"
@@ -402,7 +412,8 @@
     {
       "name": "257 astral characters is an error",
       "args": {
-        "conversation_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        "conversation_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "propagate": true
       },
       "expected": {
         "error": "conversation_id"
@@ -412,7 +423,8 @@
       "name": "empty user id is an error",
       "args": {
         "conversation_id": "c1",
-        "end_user_id": ""
+        "end_user_id": "",
+        "propagate": true
       },
       "expected": {
         "error": "end_user_id"
@@ -422,7 +434,8 @@
       "name": "user id with a trailing newline is an error",
       "args": {
         "conversation_id": "c1",
-        "end_user_id": "u\n"
+        "end_user_id": "u\n",
+        "propagate": true
       },
       "expected": {
         "error": "end_user_id"
@@ -432,10 +445,22 @@
       "name": "user id of 257 characters is an error",
       "args": {
         "conversation_id": "c1",
-        "end_user_id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu"
+        "end_user_id": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+        "propagate": true
       },
       "expected": {
         "error": "end_user_id"
+      }
+    },
+    {
+      "name": "default: nothing in the baggage, the end user included",
+      "args": {
+        "conversation_id": "c1",
+        "end_user_id": "u1",
+        "title": "Alta de empleado"
+      },
+      "expected": {
+        "baggage": {}
       }
     }
   ],
@@ -444,7 +469,8 @@
       "name": "no pipeline outside: id only, no parent",
       "baggage": {},
       "args": {
-        "pipeline_id": "run-1"
+        "pipeline_id": "run-1",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -457,7 +483,8 @@
       "baggage": {},
       "args": {
         "pipeline_id": "run-1",
-        "name": "crm-sync"
+        "name": "crm-sync",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -473,7 +500,8 @@
         "ctxflow.pipeline.name": "outer-job"
       },
       "args": {
-        "pipeline_id": "run-2"
+        "pipeline_id": "run-2",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -489,7 +517,8 @@
       },
       "args": {
         "pipeline_id": "run-2",
-        "parent": "other"
+        "parent": "other",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -503,7 +532,8 @@
       "baggage": {},
       "args": {
         "pipeline_id": "run-2",
-        "parent": "run-1"
+        "parent": "run-1",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -520,7 +550,8 @@
         "ctxflow.pipeline.parent_id": "grand"
       },
       "args": {
-        "pipeline_id": "outer"
+        "pipeline_id": "outer",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -539,7 +570,8 @@
       },
       "args": {
         "pipeline_id": "outer",
-        "name": "renamed"
+        "name": "renamed",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -558,7 +590,8 @@
       },
       "args": {
         "pipeline_id": "outer",
-        "parent": "adopted"
+        "parent": "adopted",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -576,7 +609,8 @@
       },
       "args": {
         "pipeline_id": "run-2",
-        "name": "child-job"
+        "name": "child-job",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -594,7 +628,8 @@
         "ctxflow.pipeline.parent_id": "grand"
       },
       "args": {
-        "pipeline_id": "run-2"
+        "pipeline_id": "run-2",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -609,7 +644,8 @@
         "ctxflow.pipeline.parent_id": "stale"
       },
       "args": {
-        "pipeline_id": "run-1"
+        "pipeline_id": "run-1",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -625,7 +661,8 @@
       },
       "args": {
         "pipeline_id": "run-1",
-        "name": "crm-sync"
+        "name": "crm-sync",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -640,7 +677,8 @@
       "name": "a pipeline id of exactly 256 characters",
       "baggage": {},
       "args": {
-        "pipeline_id": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+        "pipeline_id": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -652,7 +690,8 @@
       "name": "256 astral characters",
       "baggage": {},
       "args": {
-        "pipeline_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        "pipeline_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "propagate": true
       },
       "expected": {
         "baggage": {
@@ -665,7 +704,8 @@
       "baggage": {},
       "args": {
         "pipeline_id": "a",
-        "parent": "a"
+        "parent": "a",
+        "propagate": true
       },
       "expected": {
         "error": "parent"
@@ -675,7 +715,8 @@
       "name": "empty pipeline id is an error",
       "baggage": {},
       "args": {
-        "pipeline_id": ""
+        "pipeline_id": "",
+        "propagate": true
       },
       "expected": {
         "error": "pipeline_id"
@@ -685,7 +726,8 @@
       "name": "leading space is an error",
       "baggage": {},
       "args": {
-        "pipeline_id": " run-1"
+        "pipeline_id": " run-1",
+        "propagate": true
       },
       "expected": {
         "error": "pipeline_id"
@@ -695,7 +737,8 @@
       "name": "trailing newline is an error",
       "baggage": {},
       "args": {
-        "pipeline_id": "run-1\n"
+        "pipeline_id": "run-1\n",
+        "propagate": true
       },
       "expected": {
         "error": "pipeline_id"
@@ -705,7 +748,8 @@
       "name": "257 characters is an error",
       "baggage": {},
       "args": {
-        "pipeline_id": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+        "pipeline_id": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "propagate": true
       },
       "expected": {
         "error": "pipeline_id"
@@ -715,7 +759,8 @@
       "name": "257 astral characters is an error",
       "baggage": {},
       "args": {
-        "pipeline_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        "pipeline_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "propagate": true
       },
       "expected": {
         "error": "pipeline_id"
@@ -726,7 +771,8 @@
       "baggage": {},
       "args": {
         "pipeline_id": "run-1",
-        "name": ""
+        "name": "",
+        "propagate": true
       },
       "expected": {
         "error": "name"
@@ -737,7 +783,8 @@
       "baggage": {},
       "args": {
         "pipeline_id": "run-1",
-        "name": "job "
+        "name": "job ",
+        "propagate": true
       },
       "expected": {
         "error": "name"
@@ -748,7 +795,8 @@
       "baggage": {},
       "args": {
         "pipeline_id": "r",
-        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "propagate": true
       },
       "expected": {
         "error": "name"
@@ -759,7 +807,8 @@
       "baggage": {},
       "args": {
         "pipeline_id": "run-1",
-        "parent": ""
+        "parent": "",
+        "propagate": true
       },
       "expected": {
         "error": "parent"
@@ -770,10 +819,38 @@
       "baggage": {},
       "args": {
         "pipeline_id": "r",
-        "parent": " up"
+        "parent": " up",
+        "propagate": true
       },
       "expected": {
         "error": "parent"
+      }
+    },
+    {
+      "name": "default: nothing in the baggage",
+      "baggage": {},
+      "args": {
+        "pipeline_id": "run-1",
+        "name": "crm-sync"
+      },
+      "expected": {
+        "baggage": {}
+      }
+    },
+    {
+      "name": "default: the pipeline keys of the baggage outside leave it inside the block",
+      "baggage": {
+        "ctxflow.pipeline.id": "outer",
+        "ctxflow.pipeline.name": "outer-job",
+        "tenant": "acme"
+      },
+      "args": {
+        "pipeline_id": "run-2"
+      },
+      "expected": {
+        "baggage": {
+          "tenant": "acme"
+        }
       }
     }
   ]

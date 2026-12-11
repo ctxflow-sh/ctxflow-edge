@@ -74,11 +74,11 @@
       ]
     },
     "ctxflow.conversation.id": {
-      "description": "Id of the conversation, chosen by the application. Text of at most 256 characters. `conversation()` marks every span started in its block with it and, unless told not to, puts it in the baggage so that it travels to other services.",
+      "description": "Id of the conversation, chosen by the application. Text of at most 256 characters. `conversation()` marks every span started in its block with it and, with `propagate`, also puts it in the baggage so that it travels to other services.",
       "type": "string"
     },
     "ctxflow.end_user.id": {
-      "description": "End user of the agent, as the application names them. Text of at most 256 characters. Travels in the baggage like the conversation id: do not put personal data in it that other services must not see.",
+      "description": "End user of the agent, as the application names them. Text of at most 256 characters. Process-local by default; with `propagate` it travels in the baggage like the conversation id: do not put personal data in it that other services must not see.",
       "type": "string"
     },
     "session.id": {

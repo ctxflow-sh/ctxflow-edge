@@ -579,6 +579,34 @@ def _pipeline_expected(entries: dict[str, str], args: Json) -> Json:
     return {"baggage": {k: str(v) for k, v in sorted(result.items())}}
 
 
+# `propagate` defaults to false: the marks are process-local and the baggage is empty. The cases
+# above are the baggage cases, so they run with `propagate: true`; the default has its own cases.
+_DEFAULT_CONVERSATION_CASES: list[tuple[str, Json]] = [
+    (
+        "default: nothing in the baggage, the end user included",
+        {"conversation_id": "c1", "end_user_id": "u1", "title": "Alta de empleado"},
+    ),
+]
+_DEFAULT_PIPELINE_CASES: list[tuple[str, dict[str, str], Json]] = [
+    ("default: nothing in the baggage", {}, {"pipeline_id": "run-1", "name": "crm-sync"}),
+    (
+        "default: the pipeline keys of the baggage outside leave it inside the block",
+        {"ctxflow.pipeline.id": "outer", "ctxflow.pipeline.name": "outer-job", "tenant": "acme"},
+        {"pipeline_id": "run-2"},
+    ),
+]
+
+
+def _propagated(cases: list[tuple[str, Json]]) -> list[tuple[str, Json]]:
+    return [(name, {**args, "propagate": True}) for name, args in cases]
+
+
+def _propagated_pipelines(
+    cases: list[tuple[str, dict[str, str], Json]],
+) -> list[tuple[str, dict[str, str], Json]]:
+    return [(name, entries, {**args, "propagate": True}) for name, entries, args in cases]
+
+
 def identity_vectors() -> Json:
     """Span attributes of every baggage case, and the baggage `conversation()` sets."""
     return {
@@ -620,7 +648,7 @@ def identity_vectors() -> Json:
                 "args": args,
                 "expected": _conversation_expected(args),
             }
-            for name, args in CONVERSATION_CASES
+            for name, args in _propagated(CONVERSATION_CASES) + _DEFAULT_CONVERSATION_CASES
         ],
         "pipeline": [
             {
@@ -629,7 +657,8 @@ def identity_vectors() -> Json:
                 "args": args,
                 "expected": _pipeline_expected(entries, args),
             }
-            for name, entries, args in PIPELINE_CASES
+            for name, entries, args in _propagated_pipelines(PIPELINE_CASES)
+            + _DEFAULT_PIPELINE_CASES
         ],
     }
 

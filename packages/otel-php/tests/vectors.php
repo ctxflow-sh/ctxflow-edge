@@ -151,6 +151,7 @@ foreach (obj($identity['conversation']) as $case) {
             str($args['conversation_id']),
             isset($args['end_user_id']) ? str($args['end_user_id']) : null,
             isset($args['title']) ? str($args['title']) : null,
+            ($args['propagate'] ?? false) === true,
         );
         $entries = [];
         foreach (Baggage::getCurrent()->getAll() as $key => $entry) {
@@ -184,6 +185,7 @@ foreach (obj($identity['pipeline']) as $case) {
             str($args['pipeline_id']),
             isset($args['name']) ? str($args['name']) : null,
             isset($args['parent']) ? str($args['parent']) : null,
+            propagate: ($args['propagate'] ?? false) === true,
         );
         $entries = [];
         foreach (Baggage::getCurrent()->getAll() as $key => $entry) {
@@ -538,11 +540,11 @@ $spans = recorded(static function () {
     \Ctxflow\Otel\conversation(static function (): void {
         \Ctxflow\Otel\conversation(static function (): void {
             \Ctxflow\Otel\agentTurn(static function (): void {}, 'bot');
-        }, 'inner', propagate: false);
+        }, 'inner');
         \Ctxflow\Otel\agentTurn(static function (): void {}, 'bot');
-    }, 'outer', 'u-outer', 'Outer');
+    }, 'outer', 'u-outer', 'Outer', true);
 });
-$check('conversation: a local block does not inherit the outer one', 2, count($spans));
+$check('conversation: a default block does not inherit the outer one', 2, count($spans));
 if (count($spans) === 2) {
     $check('conversation: inner marks only', ['inner', null, null], [attr($spans[0], 'ctxflow.conversation.id'), attr($spans[0], 'ctxflow.end_user.id'), attr($spans[0], 'ctxflow.conversation.title')]);
     $check('conversation: outer marks back', ['outer', 'u-outer'], [attr($spans[1], 'ctxflow.conversation.id'), attr($spans[1], 'ctxflow.end_user.id')]);
@@ -583,11 +585,11 @@ $spans = recorded(static function () use (&$seen) {
     \Ctxflow\Otel\pipeline(static function () use (&$seen): void {
         $seen[] = currentBaggage()['ctxflow.pipeline.id'] ?? null;
         \Ctxflow\Otel\agentTurn(static function (): void {}, 'bot');
-    }, 'run-1', name: 'job');
+    }, 'run-1', name: 'job', propagate: true);
     \Ctxflow\Otel\pipeline(static function () use (&$seen): void {
         $seen[] = currentBaggage()['ctxflow.pipeline.id'] ?? null;
         \Ctxflow\Otel\agentTurn(static function (): void {}, 'bot');
-    }, 'run-2', name: 'job2', propagate: false);
+    }, 'run-2', name: 'job2');
 });
 $check('pipeline: baggage only when propagated', ['run-1', null], $seen);
 $check('pipeline: marks reach child spans', 2, count($spans));
@@ -617,6 +619,56 @@ try {
     $message = $e->getMessage();
 }
 $check('conversation: an exception propagates unchanged', 'boom', $message);
+
+++$run;
+$seen = ['x' => 'x'];
+$spans = recorded(static function () use (&$seen) {
+    \Ctxflow\Otel\conversation(static function () use (&$seen): void {
+        \Ctxflow\Otel\pipeline(static function () use (&$seen): void {
+            $seen = currentBaggage();
+            \Ctxflow\Otel\agentTurn(static function (): void {}, 'bot');
+        }, 'run-1');
+    }, 'conv-1', 'u1');
+});
+$check('default: nothing in the baggage', [], $seen);
+$check('default: end user and pipeline on the local span', ['u1', 'run-1'], isset($spans[0]) ? [attr($spans[0], 'ctxflow.end_user.id'), attr($spans[0], 'ctxflow.pipeline.id')] : []);
+
+++$run;
+$seen = [];
+\Ctxflow\Otel\conversation(static function () use (&$seen): void {
+    $seen = currentBaggage();
+}, 'conv-1', 'u1', 'T', true);
+$check('conversation: propagate puts the id and the end user in the baggage, not the title', ['ctxflow.conversation.id' => 'conv-1', 'ctxflow.end_user.id' => 'u1'], $seen);
+
+foreach (['conversation', 'pipeline'] as $kind) {
+    ++$run;
+    $fail = static function (): void {
+        throw new RuntimeException('boom');
+    };
+    $thrown = 0;
+    $spans = recorded(static function ($tracer) use ($kind, $fail, &$thrown) {
+        $request = $tracer->spanBuilder('request')->startSpan();
+        $scope = $request->activate();
+        try {
+            $kind === 'conversation' ? \Ctxflow\Otel\conversation($fail, 'conv-1') : \Ctxflow\Otel\pipeline($fail, 'run-1');
+        } catch (RuntimeException) {
+            ++$thrown;
+        }
+        $scope->detach();
+        $request->end();
+        try {
+            $kind === 'conversation' ? \Ctxflow\Otel\conversation($fail, 'conv-1') : \Ctxflow\Otel\pipeline($fail, 'run-1');
+        } catch (RuntimeException) {
+            ++$thrown;
+        }
+    });
+    $check("$kind: the exception propagates", 2, $thrown);
+    $check("$kind: no span was opened", 1, count($spans));
+    if (count($spans) === 1) {
+        $check("$kind: ERROR on the active span", \OpenTelemetry\API\Trace\StatusCode::STATUS_ERROR, $spans[0]->getStatus()->getCode());
+        $check("$kind: one exception event", ['exception'], array_map(static fn($e) => $e->getName(), $spans[0]->getEvents()));
+    }
+}
 
 $check('baggage is restored after the scope', 0, iterator_count(Baggage::getCurrent()->getAll()));
 

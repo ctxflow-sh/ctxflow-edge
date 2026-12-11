@@ -243,12 +243,12 @@ class IdMode(StrEnum):
 # --- C3: Correlation keys (agent, MCP server and action spans) ---
 
 # Id of the conversation, chosen by the application. Text of at most 256 characters.
-# `conversation()` marks every span started in its block with it and, unless told not to, puts
-# it in the baggage so that it travels to other services.
+# `conversation()` marks every span started in its block with it and, with `propagate`, also
+# puts it in the baggage so that it travels to other services.
 CONVERSATION_ID: Final[str] = "ctxflow.conversation.id"
-# End user of the agent, as the application names them. Text of at most 256 characters. Travels
-# in the baggage like the conversation id: do not put personal data in it that other services
-# must not see.
+# End user of the agent, as the application names them. Text of at most 256 characters. Process-
+# local by default; with `propagate` it travels in the baggage like the conversation id: do not
+# put personal data in it that other services must not see.
 END_USER_ID: Final[str] = "ctxflow.end_user.id"
 # Conversation id, OpenInference name. A receiver reads it as a source of
 # ctxflow.conversation.id. The SDKs do not write it.

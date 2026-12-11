@@ -38,7 +38,7 @@ import {
   currentPipeline,
   type PipelineMark,
 } from "./identity.js";
-import { runInSpan } from "./span-block.js";
+import { runInSpan, runMarked } from "./span-block.js";
 import { VERSION } from "./version.js";
 
 /** Items per list of a step. A larger `maxItems` (up to `LIST_ITEMS_LIMIT`, the receiver's limit) is the caller's risk: a batch over 5 MiB is refused as a whole. */
@@ -86,10 +86,10 @@ export interface PipelineOptions {
   /** Attempt of the step, an integer from 1. Needs `step`. Written only if you pass it; the SDK does not count retries. */
   attempt?: number;
   /**
-   * Put the pipeline keys in the baggage (default `true`): the `IdentityProcessor` copies them to
-   * every span started inside and the baggage propagator sends them to other services. With `false`
-   * the mark is in the process-local context only: the spans of this process carry it, the baggage
-   * does not.
+   * Put the pipeline keys in the baggage (default `false`). By default the mark is in the
+   * process-local context only: the `IdentityProcessor` puts it on the spans of this process, and it
+   * goes to the backend with the spans. With `true` the baggage propagator also sends it to other
+   * services in plain headers: every downstream service sees it, third parties too.
    */
   propagate?: boolean;
 }
@@ -470,7 +470,7 @@ export function pipelineContext(
   return markedContext(
     resolvedPipeline(checkedPipeline(id, options), base),
     base,
-    options.propagate !== false,
+    options.propagate === true,
   );
 }
 
@@ -490,11 +490,12 @@ export function pipelineContext(
  * they are passed. The name is a job name (low cardinality), never user text: it may travel in the
  * baggage.
  *
- * With `propagate` (the default) the pipeline keys are also in the baggage: the baggage propagator
- * carries them to other services. With `propagate: false` they are in the process-local context
- * only (this process's spans carry them, the baggage does not) and the block drops the outer
- * pipeline keys from the baggage. Either way `dataWriteSpan` inside the block writes the id, name
- * and parent of the local mark.
+ * By default the keys are in the process-local context only (this process's spans carry them, the
+ * baggage does not) and the block drops the outer pipeline keys from the baggage. With
+ * `propagate: true` they are also in the baggage, which the propagator sends in plain headers to
+ * every service called (third parties too). Either way `dataWriteSpan` inside the block writes the
+ * id, name and parent of the local mark. An error in a block without `step` is recorded on the
+ * active span, if any (no span is opened) and rethrown.
  */
 export function pipeline<T>(id: string, fn: (run: PipelineRun) => T): T;
 export function pipeline<T>(id: string, options: PipelineOptions, fn: (run: PipelineRun) => T): T;
@@ -513,7 +514,7 @@ export function pipeline<T>(
   const ledger = new Ledger(options.inputs ?? []);
   const base = context.active();
   const mark = resolvedPipeline(checkedPipeline(id, options), base);
-  const ctx = markedContext(mark, base, options.propagate !== false);
+  const ctx = markedContext(mark, base, options.propagate === true);
   if (stepName === undefined) {
     const running: PipelineRun = {
       span: undefined,
@@ -521,7 +522,7 @@ export function pipeline<T>(
         throw new TypeError("output: the pipeline has no step");
       },
     };
-    return context.with(ctx, () => fn(running));
+    return runMarked(ctx, () => fn(running));
   }
   const attributes: Attributes = { [PIPELINE_ID]: mark.id };
   if (mark.name !== undefined) attributes[PIPELINE_NAME] = mark.name;

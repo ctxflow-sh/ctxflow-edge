@@ -126,7 +126,7 @@ async def _run_pipeline(tracer: Tracer, spec: Step) -> None:
             step=spec.get("step"),
             inputs=inputs,
             attempt=spec.get("attempt"),
-            propagate=spec.get("propagate", True),
+            propagate=spec.get("propagate", False),
         )
 
     try:
@@ -159,7 +159,7 @@ async def _run_step(tracer: Tracer, step: Step) -> None:
             step["id"],
             step.get("end_user_id"),
             step.get("title"),
-            propagate=step.get("propagate", True),
+            propagate=step.get("propagate", False),
         ):
             await _run_steps(tracer, step["steps"])
         return

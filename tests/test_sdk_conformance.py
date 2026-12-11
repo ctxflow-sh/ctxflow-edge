@@ -370,9 +370,9 @@ def test_conversation_marks_reach_spans_and_the_baggage_only_when_propagated(
 
 
 def test_a_local_conversation_does_not_inherit_the_outer_one(recorder: _Recorder) -> None:
-    """`propagate=False` inside a propagated block: own marks, no key of the outer one."""
-    with conversation("outer", end_user_id="u-outer", title="Outer"):
-        with conversation("inner", propagate=False), agent_turn("bot"):
+    """A default block inside a propagated one: own marks, no key of the outer one."""
+    with conversation("outer", end_user_id="u-outer", title="Outer", propagate=True):
+        with conversation("inner"), agent_turn("bot"):
             assert baggage.get_all() == {}
         with agent_turn("bot"):
             pass
@@ -417,11 +417,11 @@ def test_pipeline_marks_reach_child_spans_and_the_baggage_only_when_propagated(
     recorder: _Recorder,
 ) -> None:
     """The pipeline keys are on every span of the block; only a propagated one is in the baggage."""
-    with pipeline("run-1", name="job"):
+    with pipeline("run-1", name="job", propagate=True):
         assert baggage.get_baggage("ctxflow.pipeline.id") == "run-1"
         with agent_turn("bot"):
             pass
-    with pipeline("run-2", name="job2", propagate=False):
+    with pipeline("run-2", name="job2"):
         assert baggage.get_all() == {}
         with agent_turn("bot"):
             pass
@@ -438,3 +438,48 @@ def test_attempt_needs_a_step() -> None:
         pipeline("run-1", attempt=2)
     with pytest.raises(ValueError, match="inputs and attempt need a step"):
         pipeline("run-1", inputs=["a"])
+
+
+def test_the_default_keeps_every_mark_out_of_the_baggage(recorder: _Recorder) -> None:
+    """No `propagate`: end user and pipeline are on the local spans, never in the baggage."""
+    with conversation("conv-1", end_user_id="u1"), pipeline("run-1"):
+        assert baggage.get_all() == {}
+        with agent_turn("bot"):
+            pass
+    (turn,) = recorder.spans()
+    assert _attr(turn, "ctxflow.end_user.id") == "u1"
+    assert _attr(turn, "ctxflow.pipeline.id") == "run-1"
+
+
+def test_propagate_puts_the_conversation_and_the_end_user_in_the_baggage() -> None:
+    """With `propagate=True` the id and the end user travel; the title never does."""
+    with conversation("conv-1", end_user_id="u1", title="T", propagate=True):
+        assert {k: str(v) for k, v in baggage.get_all().items()} == {
+            "ctxflow.conversation.id": "conv-1",
+            "ctxflow.end_user.id": "u1",
+        }
+
+
+@pytest.mark.parametrize("kind", ["conversation", "pipeline"])
+def test_an_error_goes_to_the_active_span_and_opens_none(recorder: _Recorder, kind: str) -> None:
+    """Outside a step the error is recorded on the active span (event, ERROR) and propagates."""
+
+    def block() -> conversation | pipeline:
+        return conversation("conv-1") if kind == "conversation" else pipeline("run-1")
+
+    tracer = recorder.provider.get_tracer("app")
+    with (
+        pytest.raises(RuntimeError, match="boom"),
+        tracer.start_as_current_span(
+            "request", record_exception=False, set_status_on_exception=False
+        ),
+        block(),
+    ):
+        raise RuntimeError("boom")
+    (request,) = recorder.spans()
+    assert request.name == "request"
+    assert request.status.status_code is trace.StatusCode.ERROR
+    assert [e.name for e in request.events] == ["exception"]
+    with pytest.raises(RuntimeError, match="boom"), block():
+        raise RuntimeError("boom")
+    assert len(recorder.spans()) == 1  # nothing new: no span was opened

@@ -118,8 +118,8 @@ for (const vector of readVectors("identity").cases) {
 
 for (const vector of readVectors("identity").conversation) {
   test(`conversation: ${vector.name}`, () => {
-    const { conversation_id: id, end_user_id: endUserId, title } = vector.args;
-    const build = () => conversationContext(id, { endUserId, title }, ROOT_CONTEXT);
+    const { conversation_id: id, end_user_id: endUserId, title, propagate } = vector.args;
+    const build = () => conversationContext(id, { endUserId, title, propagate }, ROOT_CONTEXT);
     if (vector.expected.error !== undefined) {
       assert.throws(
         build,
@@ -139,14 +139,14 @@ for (const vector of readVectors("identity").conversation) {
 
 for (const vector of readVectors("identity").pipeline) {
   test(`pipeline: ${vector.name}`, () => {
-    const { pipeline_id: id, name, parent } = vector.args;
+    const { pipeline_id: id, name, parent, propagate } = vector.args;
     const base = propagation.setBaggage(
       ROOT_CONTEXT,
       propagation.createBaggage(
         Object.fromEntries(Object.entries(vector.baggage).map(([k, value]) => [k, { value }])),
       ),
     );
-    const build = () => pipelineContext(id, { name, parent }, base);
+    const build = () => pipelineContext(id, { name, parent, propagate }, base);
     if (vector.expected.error !== undefined) {
       assert.throws(
         build,
@@ -537,10 +537,10 @@ for (const propagate of [true, false]) {
   });
 }
 
-test("conversation: a local block does not inherit the outer one", () => {
+test("conversation: a default block does not inherit the outer one", () => {
   marksExporter.reset();
-  conversation("outer", { endUserId: "u-outer", title: "Outer" }, () => {
-    conversation("inner", { propagate: false }, () => {
+  conversation("outer", { endUserId: "u-outer", title: "Outer", propagate: true }, () => {
+    conversation("inner", () => {
       assert.equal(propagation.getActiveBaggage()?.getAllEntries().length ?? 0, 0);
       agentTurn("bot", () => {});
     });
@@ -593,11 +593,11 @@ for (const propagate of [true, false]) {
 test("pipeline: marks reach child spans, the baggage only when propagated", () => {
   marksExporter.reset();
   const baggageIds = [];
-  pipeline("run-1", { name: "job" }, () => {
+  pipeline("run-1", { name: "job", propagate: true }, () => {
     baggageIds.push(propagation.getActiveBaggage()?.getEntry("ctxflow.pipeline.id")?.value);
     agentTurn("bot", () => {});
   });
-  pipeline("run-2", { name: "job2", propagate: false }, () => {
+  pipeline("run-2", { name: "job2" }, () => {
     baggageIds.push(propagation.getActiveBaggage()?.getEntry("ctxflow.pipeline.id")?.value);
     agentTurn("bot", () => {});
   });
@@ -619,3 +619,54 @@ test("pipeline: attempt and inputs need a step", () => {
     /inputs and attempt need a step/,
   );
 });
+
+test("the default keeps every mark out of the baggage", () => {
+  marksExporter.reset();
+  conversation("conv-1", { endUserId: "u1" }, () => {
+    pipeline("run-1", () => {
+      assert.equal(propagation.getActiveBaggage()?.getAllEntries().length ?? 0, 0);
+      agentTurn("bot", () => {});
+    });
+  });
+  const [turn] = marksExporter.getFinishedSpans();
+  assert.equal(attr(turn, "ctxflow.end_user.id"), "u1");
+  assert.equal(attr(turn, "ctxflow.pipeline.id"), "run-1");
+});
+
+test("conversation: propagate puts the id and the end user in the baggage, not the title", () => {
+  conversation("conv-1", { endUserId: "u1", title: "T", propagate: true }, () => {
+    const entries = Object.fromEntries(
+      (propagation.getActiveBaggage()?.getAllEntries() ?? []).map(([k, e]) => [k, e.value]),
+    );
+    assert.deepEqual(entries, { "ctxflow.conversation.id": "conv-1", "ctxflow.end_user.id": "u1" });
+  });
+});
+
+for (const kind of ["conversation", "pipeline"]) {
+  const mark = (fn) =>
+    kind === "conversation" ? conversation("conv-1", fn) : pipeline("run-1", fn);
+  for (const asyncBlock of [false, true]) {
+    test(`${kind}: an ${asyncBlock ? "async " : ""}error goes to the active span and opens none`, async () => {
+      marksExporter.reset();
+      const boom = new Error("boom");
+      const failing = asyncBlock
+        ? async () => {
+            throw boom;
+          }
+        : () => {
+            throw boom;
+          };
+      await markTracer.startActiveSpan("request", async (request) => {
+        await assert.rejects(async () => mark(failing), /boom/);
+        request.end();
+      });
+      const spans = marksExporter.getFinishedSpans();
+      assert.equal(spans.length, 1);
+      assert.equal(spans[0].status.code, SpanStatusCode.ERROR);
+      assert.equal(spans[0].events.filter((e) => e.name === "exception").length, 1);
+      marksExporter.reset();
+      await assert.rejects(async () => mark(failing), /boom/);
+      assert.equal(marksExporter.getFinishedSpans().length, 0);
+    });
+  }
+}

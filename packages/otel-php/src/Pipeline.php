@@ -58,10 +58,10 @@ final class Pipeline
      * one (else the pipeline of the incoming baggage, else none). The same id reopens that pipeline: it keeps its
      * parent and name unless they are passed. The name is kept only with the same id. It is a job name (low
      * cardinality), never user text: it may travel in the baggage.
-     * With `$propagate` (the default) the pipeline keys also go in the baggage, so the identity processor copies
-     * them to every span started inside and the baggage propagator carries them to other services; without it
-     * they are in a process-local context key only (the spans of this process carry them, the baggage does not) and the
-     * block removes the pipeline keys of an outer block from the baggage. `$inputs` and `$attempt` need a `$step`;
+     * By default the pipeline keys are in a process-local context key only (the spans of this process carry them, the
+     * baggage does not) and the block removes the pipeline keys of an outer block from the baggage. With `$propagate`
+     * they also go in the baggage, which the propagator sends in plain headers to every service called, third parties too.
+     * Without a `$step`, `end($error)` records the error on the active span, if any. `$inputs` and `$attempt` need a `$step`;
      * `$attempt` (an integer from 1) is `ctxflow.step.attempt`, written only if you pass it: the SDK does not count retries.
      *
      * @param iterable<mixed> $inputs strings, integers, `Bytes` or `Artifact`
@@ -74,7 +74,7 @@ final class Pipeline
         ?string $step = null,
         iterable $inputs = [],
         ?int $attempt = null,
-        bool $propagate = true,
+        bool $propagate = false,
     ): self {
         $id = Conversation::text('pipelineId', $pipelineId);
         $checkedName = $name === null ? null : Conversation::text('name', $name);
@@ -195,6 +195,10 @@ final class Pipeline
         }
         $this->scope->detach();
         $this->span?->end();
+        if ($this->span === null && $error !== null) {
+            // No span of its own: the error goes to the active one, if any.
+            ActiveSpan::recordError($error);
+        }
     }
 
     /**

@@ -207,10 +207,13 @@ Details, the check table and limits are in `examples/agent-mcp/RESULTS.md` (repo
 from ctxflow_otel import conversation
 
 with conversation("conv-42", end_user_id="u1"):  # also `async with`
-    ...  # every span started here carries the conversation; MCP calls propagate it
+    ...  # every span started here carries the conversation
+
+with conversation("conv-42", end_user_id="u1", propagate=True):
+    ...  # also in the baggage: MCP and HTTP calls carry it to the service they call
 ```
 
-`conversation()` and `pipeline()` mark the spans in their block; they open no span. A turn (`agent_turn`) and a step (`pipeline(id, step=...)`) each open a span, and without an active span they start a trace: two turns in a conversation are two traces that share `ctxflow.conversation.id`. Inside an active span (for example an HTTP request) the turn is its child. `conversation()` validates its values (non-empty, trimmed, at most 256 characters) and can be shared between concurrent tasks. The identity goes in the baggage by default; `propagate=False` keeps it in the process-local context only, so this process's spans carry it but it does not travel to other services. `pipeline()` works the same way (see the package READMEs).
+`conversation()` and `pipeline()` mark the spans in their block; they open no span. A turn (`agent_turn`) and a step (`pipeline(id, step=...)`) each open a span, and without an active span they start a trace: two turns in a conversation are two traces that share `ctxflow.conversation.id`. Inside an active span (for example an HTTP request) the turn is its child. `conversation()` validates its values (non-empty, trimmed, at most 256 characters) and can be shared between concurrent tasks. By default the marks are process-local: this process's spans carry them and they reach the backend with the spans, which resolves them per trace. `propagate=True` also puts the conversation id and the end user in the baggage, so they travel to the services you call. The baggage travels in plain HTTP headers to every service the process calls, third parties too; the backend resolves the marks per trace from the spans, so downstream spans do not need them. Code outside a step or a turn is observed only through the active span: an exception in `conversation()` or `pipeline()` without a step is recorded on it, if there is one. `pipeline()` works the same way (see the package READMEs).
 
 Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `params._meta` (stdio and streamable HTTP), with the MCP Python SDK 1.24 or later, 1.x or 2.x (`mcp>=1.24,<3`). `ctxflow-instrument` and `init()` enable it (`ctxflow_otel.mcp.instrument_mcp()`); `attach()` does not, so call `instrument_mcp()` yourself if you own the provider. Needs `baggage` in `OTEL_PROPAGATORS` (the default; the configurator warns otherwise). Trace context and baggage travel exactly once with either major version:
 
@@ -220,7 +223,7 @@ Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `param
 The notes about transports below are for mcp 1.x. With mcp 1.24-1.30 use `streamable_http_client`: the deprecated `streamablehttp_client` is not instrumented.
 
 - With mcp 1.x and `init()`, call the MCP client transports as module attributes (`from mcp.client import stdio; stdio.stdio_client(...)`) or call `init()` before importing them: the instrumentation replaces the function in its module, so `from mcp.client.stdio import stdio_client` done earlier keeps the uninstrumented one and the client sends no context. The same goes for servers: FastMCP binds `stdio_server` when it is imported, so with `init()` import `mcp.server.fastmcp` after calling it. `ctxflow-instrument` has no such limit (it instruments before the app starts).
-- Baggage, `ctxflow.end_user.id` included, travels in `_meta` to every MCP server you call, third-party ones too. Do not put in `conversation()` what those servers must not see.
+- Baggage, `ctxflow.end_user.id` included when you pass `propagate=True`, travels in `_meta` to every MCP server you call, third-party ones too. The default `conversation()` keeps it local: pass `propagate=True` only when the server needs it, and do not put in it what those servers must not see.
 - Stdio servers get a minimal environment from the MCP SDK. `ctxflow_otel.mcp.child_env("my-server")` builds one that forwards `OTEL_*` and `CTXFLOW_*` (secrets included: only for trusted servers). The SDK closes the server's stdin, waits 2 s and then sends SIGTERM, so for stdio servers set `OTEL_EXPORTER_OTLP_TIMEOUT` below 2000 and a low `OTEL_BSP_SCHEDULE_DELAY` (`child_env` defaults to 1500 and 200) or the last spans are lost.
 
 ### Ingestion extras

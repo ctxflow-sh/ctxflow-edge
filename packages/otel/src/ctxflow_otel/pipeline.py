@@ -41,7 +41,13 @@ from opentelemetry.context import Context
 from opentelemetry.trace import Span
 from opentelemetry.util.types import AttributeValue
 
-from ctxflow_otel._scope import AsyncScope, end_current_span, mark_error, start_current_span
+from ctxflow_otel._scope import (
+    AsyncScope,
+    end_current_span,
+    mark_active_span_error,
+    mark_error,
+    start_current_span,
+)
 from ctxflow_otel.identity import _PIPELINE_CONTEXT_KEY, MAX_VALUE_LENGTH
 from ctxflow_otel.ingest.common import content_hash, source_hash
 
@@ -377,16 +383,15 @@ class pipeline(AsyncScope):
 
     The mark is `ctxflow.pipeline.id` and, when there are, the name and the parent;
     `IdentityProcessor` copies it to every span that starts inside. Without `step` the block opens
-    no span, and `attempt` and `inputs` are errors. With `step` it opens the span `step <step>`
-    (kind INTERNAL, current inside), which takes `inputs` and `output(value, derived_from)`;
-    `attempt` is `ctxflow.step.attempt`. A step is used once, starts a trace when no span is
-    active, and an exception marks it as an error and propagates; declared outputs are kept.
+    no span (an exception is recorded on the active span, if any), and `attempt` and `inputs` are
+    errors. With `step` it opens the span `step <step>` (kind INTERNAL, current inside), which takes
+    `inputs` and `output(value, derived_from)`; `attempt` is `ctxflow.step.attempt`. A step is used
+    once, starts a trace when no span is active, and marks an exception as an error.
 
-    The parent is `parent`, else the id of the enclosing block of this process when it is another
-    one (else the pipeline of incoming baggage); the same id reopens that pipeline. With
-    `propagate=True` the keys also go in the baggage and travel to other services; with `False`
-    they are in the process-local context only and the outer pipeline keys leave the baggage
-    inside. `ingest_span` and `data_write_span` inside write the local id, name and parent.
+    The parent is `parent`, else the enclosing block's id when it is another one (else the pipeline
+    of incoming baggage); the same id reopens that pipeline. By default the keys are process-local
+    and the outer pipeline keys leave the baggage inside. `propagate=True` also puts them in the
+    baggage: plain headers to every service called, third parties too.
     """
 
     def __init__(  # noqa: PLR0913 - the public call of the helper
@@ -398,7 +403,7 @@ class pipeline(AsyncScope):
         step: str | None = None,
         inputs: Sequence[PlainValue | Artifact] = (),
         attempt: int | None = None,
-        propagate: bool = True,
+        propagate: bool = False,
     ) -> None:
         """Check the arguments here, where the call is written."""
         self._id = _check("pipeline_id", pipeline_id)
@@ -490,6 +495,8 @@ class pipeline(AsyncScope):
         _entries.set(tuple(rest))
         if span is None:
             context.detach(token)
+            if exc is not None:
+                mark_active_span_error(exc)
             return
         try:
             if self._step is not None:

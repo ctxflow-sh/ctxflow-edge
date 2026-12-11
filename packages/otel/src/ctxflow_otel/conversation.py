@@ -7,7 +7,7 @@ from ctxflow_semconv import CONVERSATION_ID, END_USER_ID
 from opentelemetry import baggage, context
 from opentelemetry.context import Context
 
-from ctxflow_otel._scope import AsyncScope
+from ctxflow_otel._scope import AsyncScope, mark_active_span_error
 from ctxflow_otel.identity import _CONVERSATION_CONTEXT_KEY, _TITLE_CONTEXT_KEY, MAX_VALUE_LENGTH
 
 __all__ = ["conversation"]
@@ -41,14 +41,15 @@ class conversation(AsyncScope):  # noqa: N801
     The marks are `ctxflow.conversation.id` and, when passed, `ctxflow.end_user.id` and
     `ctxflow.conversation.title`; `IdentityProcessor` copies them to every span that starts inside.
     A turn (`agent_turn`) opened there starts a trace when no span is active, so two turns are two
-    traces with the same conversation id. An exception propagates unchanged. Works with `with` and
-    `async with`, nests, and may be entered concurrently.
+    traces with the same conversation id. An exception propagates unchanged; if a span is active,
+    it is recorded on it (exception event, ERROR status). Works with `with` and `async with`.
 
-    With `propagate=True` (the default) the keys go in the baggage and travel to other services; the
-    inner block overrides the keys it sets and keeps the rest. With `propagate=False` they are in
-    the process-local context only: this process's spans carry them, the baggage does not, and the
-    block does not inherit the outer conversation. `title` is trimmed and process-local in both
-    modes, never baggage (free text may name a person). Values: non-empty, trimmed, at most 256.
+    By default (`propagate=False`) the marks are process-local: this process's spans carry them
+    and they go to the backend with the spans; the baggage is untouched except that the outer
+    conversation keys leave it inside the block. With `propagate=True` the id and the end user
+    also go in the baggage, which travels in plain headers to every service called, third parties
+    too; the inner block overrides the keys it sets and keeps the rest. `title` is always
+    process-local. Values: non-empty, trimmed, at most 256.
     """
 
     def __init__(
@@ -57,7 +58,7 @@ class conversation(AsyncScope):  # noqa: N801
         end_user_id: str | None = None,
         title: str | None = None,
         *,
-        propagate: bool = True,
+        propagate: bool = False,
     ) -> None:
         self._values: dict[str, str] = {CONVERSATION_ID: _check("conversation_id", conversation_id)}
         if end_user_id is not None:
@@ -92,7 +93,9 @@ class conversation(AsyncScope):  # noqa: N801
         return self
 
     def __exit__(self, kind: object, exc: BaseException | None, trace_back: object) -> None:
-        """Restore the previous context. An exception is not touched: it propagates."""
+        """Restore the previous context; record an exception on the active span, if any."""
         *rest, token = _entries.get()
         _entries.set(tuple(rest))
         context.detach(token)
+        if exc is not None:
+            mark_active_span_error(exc)

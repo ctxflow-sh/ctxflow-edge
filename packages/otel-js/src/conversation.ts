@@ -1,5 +1,6 @@
 /** `conversation()`: marks the spans of a block with the conversation; it opens no span (docs/sdk-spec.md, section 4.3). */
 import { context, propagation, type Context } from "@opentelemetry/api";
+import { runMarked } from "./span-block.js";
 import { CONVERSATION_ID, END_USER_ID } from "@ctxflow/semconv";
 import { pyTrim } from "./config.js";
 import {
@@ -20,10 +21,10 @@ export interface ConversationOptions {
    */
   title?: string;
   /**
-   * Put the identity keys in the baggage (default `true`): the `IdentityProcessor` copies them to
-   * every span started inside and the baggage propagator sends them to other services. With `false`
-   * the marks are in the process-local context only: the spans of this process carry them, the
-   * baggage does not, and nothing crosses a service boundary.
+   * Put the id and the end user in the baggage (default `false`). By default the marks are in the
+   * process-local context only: the `IdentityProcessor` puts them on the spans of this process, and
+   * they go to the backend with the spans. With `true` the baggage propagator also sends them to
+   * other services in plain headers: every downstream service sees them, third parties too.
    */
   propagate?: boolean;
 }
@@ -91,7 +92,7 @@ function inheritedContext(
 }
 
 /**
- * `base` for a `propagate: false` block: the conversation keys leave the baggage (the block does not
+ * `base` for a local block: the conversation keys leave the baggage (the block does not
  * inherit an outer conversation) and the marks and the title are in the local context only.
  */
 function localContext(
@@ -107,14 +108,16 @@ function localContext(
     .setValue(TITLE_CONTEXT_KEY, title);
 }
 
-/** The context with the identity in its baggage (and the title, if any, in a local key). Throws `TypeError` naming the invalid argument. */
+/** The context with the marks (in its baggage only with `propagate: true`; the title, if any, in a local key). Throws `TypeError` naming the invalid argument. */
 export function conversationContext(
   id: string,
   options: ConversationOptions = {},
   base: Context = context.active(),
 ): Context {
   const { entries, title } = conversationMark(id, options);
-  return inheritedContext(id, entries, title, base);
+  return options.propagate === true
+    ? inheritedContext(id, entries, title, base)
+    : localContext(entries, title, base);
 }
 
 /**
@@ -125,10 +128,11 @@ export function conversationContext(
  * a promise returned by `fn` is returned as it is, and the marks reach the spans started after an
  * `await`.
  *
- * With `propagate` (the default) the identity is also in the baggage and travels to other services.
+ * With `propagate: true` the identity is also in the baggage and travels to other services, in
+ * plain headers, to every service called (third parties too). The default is local.
  * Nests: the inner call overrides the keys it sets and keeps the rest. The title is kept by an
  * inner call with the same id, dropped by one with another id, and replaced by an inner `title`; it
- * never goes in the baggage. With `propagate: false` the marks are in the process-local context
+ * never goes in the baggage. By default the marks are in the process-local context
  * only (this process's spans carry them, the baggage does not) and the block does not inherit the
  * conversation of an outer one.
  */
@@ -140,8 +144,8 @@ export function conversation<T>(id: string, a: ConversationOptions | (() => T), 
   const { entries, title } = conversationMark(id, options);
   const base = context.active();
   const ctx =
-    options.propagate === false
-      ? localContext(entries, title, base)
-      : inheritedContext(id, entries, title, base);
-  return context.with(ctx, fn);
+    options.propagate === true
+      ? inheritedContext(id, entries, title, base)
+      : localContext(entries, title, base);
+  return runMarked(ctx, fn);
 }

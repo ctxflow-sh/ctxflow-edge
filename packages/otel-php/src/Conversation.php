@@ -19,9 +19,10 @@ final class Conversation
      * `ctxflow.conversation.title`; the identity processor copies them to every span started inside, so a turn
      * (`agentTurn()`) or a step opened in the block carries them. Without an active span, the first of those spans
      * starts a trace.
-     * With `$propagate` (the default) the identity also goes in the baggage, so the baggage propagator carries it to
-     * other services; without it the marks are in a process-local context key only (the spans of this process carry
-     * them, the baggage does not) and the block removes the conversation keys of an outer block from the baggage.
+     * By default the marks are in a process-local context key only (the spans of this process carry them, the baggage
+     * does not) and the block removes the conversation keys of an outer block from the baggage. With `$propagate` the
+     * identity also goes in the baggage, so the propagator sends it to other services in plain headers: every
+     * downstream service sees it, third parties too.
      * `$title` is the optional readable title of the conversation: it goes in a process-local context key in both
      * modes, never in the baggage, because it is free text that may name a person. A block with the same conversation
      * id inherits the title of the outer one, one with another id starts without it, and an inner `$title` always wins.
@@ -34,7 +35,7 @@ final class Conversation
         string $conversationId,
         ?string $endUserId = null,
         ?string $title = null,
-        bool $propagate = true,
+        bool $propagate = false,
     ): ScopeInterface {
         $values = [Semconv::CONVERSATION_ID => self::text('conversationId', $conversationId)];
         if ($endUserId !== null) {

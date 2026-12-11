@@ -6,6 +6,8 @@ namespace Ctxflow\Otel;
 
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\StatusCode;
+use Throwable;
 
 /**
  * Write attributes on the current span, with one warning per helper when there is none to write on.
@@ -18,6 +20,19 @@ final class ActiveSpan
 
     /** @var array<string, true> */
     private static array $warned = [];
+
+    /**
+     * Record `$error` on the current span (exception event, ERROR status) if there is a recording one; else nothing.
+     * For blocks that open no span (`conversation()`, `pipeline()` without a step).
+     */
+    public static function recordError(Throwable $error): void
+    {
+        $span = Span::getCurrent();
+        if ($span->isRecording()) {
+            $span->recordException($error);
+            $span->setStatus(StatusCode::STATUS_ERROR, $error->getMessage());
+        }
+    }
 
     /**
      * Set `$attributes` on the current span. With no active span, or one that is not recording (for

@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "pipeline",
-  "description": "pipeline(): `pipeline(id)` opens no span; it marks the spans started in its block with the pipeline keys, and a step (`step`) opens the step span. With no active span a step starts its own trace, so the steps of a pipeline are separate traces that share `ctxflow.pipeline.id`. A one-off step with its own pipeline id, a named pipeline with an OCR step that fails and is retried (attempt 1 and 2, bytes as input, the output declared before the failure is kept), a split 1 to 3, a merge 3 to 1, an embed in pairs in the async form, and a child pipeline whose spans carry the id of the outer one as parent, with a step nested in a step that also holds an agent turn (`agent_turn`, with an LLM call inside). The same id as the enclosing pipeline reopens it (it keeps its name). A pipeline with `propagate: false` marks the spans of its block in the process-local context and puts nothing in the baggage: the spans inside it carry the pipeline keys, and a span that leaves the process would not. A pipeline with `propagate: false` inside one with `propagate: true` does not inherit the outer pipeline: the spans inside it carry its own id, name and parent (a `data_write` inside included) and no key of the outer one. Nesting true, false, true: the innermost pipeline marks again, its children carry its keys, and after the false block the outer pipeline is back.",
+  "description": "pipeline(): `pipeline(id)` opens no span; it marks the spans started in its block with the pipeline keys, and a step (`step`) opens the step span. With no active span a step starts its own trace, so the steps of a pipeline are separate traces that share `ctxflow.pipeline.id`. A one-off step with its own pipeline id, a named pipeline with an OCR step that fails and is retried (attempt 1 and 2, bytes as input, the output declared before the failure is kept), a split 1 to 3, a merge 3 to 1, an embed in pairs in the async form, and a child pipeline whose spans carry the id of the outer one as parent, with a step nested in a step that also holds an agent turn (`agent_turn`, with an LLM call inside). The same id as the enclosing pipeline reopens it (it keeps its name). By default (no `propagate`) a pipeline marks the spans of its block in the process-local context and puts nothing in the baggage: the spans inside it carry the pipeline keys, and a call that leaves the process would not. A default pipeline inside one with `propagate: true` does not inherit the outer pipeline: the spans inside it carry its own id, name and parent (a `data_write` inside included) and no key of the outer one. Nesting `propagate` true, default, true: the innermost pipeline marks again, its children carry its keys, and after the default block the outer pipeline is back.",
   "env": {
     "OTEL_SERVICE_NAME": "conformance-pipeline"
   },
@@ -253,17 +253,19 @@
                     }
                   ]
                 }
-              ]
+              ],
+              "propagate": true
             }
-          ]
+          ],
+          "propagate": true
         }
-      ]
+      ],
+      "propagate": true
     },
     {
       "op": "pipeline",
       "id": "local-1",
       "name": "local-job",
-      "propagate": false,
       "steps": [
         {
           "op": "span",
@@ -291,7 +293,6 @@
           "op": "pipeline",
           "id": "p-in",
           "name": "inner",
-          "propagate": false,
           "steps": [
             {
               "op": "span",
@@ -304,7 +305,8 @@
             }
           ]
         }
-      ]
+      ],
+      "propagate": true
     },
     {
       "op": "pipeline",
@@ -315,7 +317,6 @@
           "op": "pipeline",
           "id": "t-mid",
           "name": "t-middle",
-          "propagate": false,
           "steps": [
             {
               "op": "span",
@@ -330,7 +331,8 @@
                   "op": "span",
                   "name": "inside-t-in"
                 }
-              ]
+              ],
+              "propagate": true
             }
           ]
         },
@@ -338,7 +340,8 @@
           "op": "span",
           "name": "after-t-mid"
         }
-      ]
+      ],
+      "propagate": true
     }
   ]
 }
