@@ -182,6 +182,15 @@ A step is one named unit of work of a job that has artifacts in and out: an OCR,
 
 `pipeline(id, name, parent, step, inputs, attempt, propagate)` runs a block inside the span of a pipeline run (kind INTERNAL, tracer of the SDK), which is current while the block runs. The span carries the pipeline keys `ctxflow.pipeline.id`, `ctxflow.pipeline.name` and `ctxflow.pipeline.parent_id` (section 4.1; the last two only when there are). It is named `pipeline <name>` (`PIPELINE_SPAN_FMT`), or `pipeline` (`PIPELINE_SPAN`) when there is no name; with a `step` it is named `step <step>` (`STEP_SPAN_FMT`, below).
 
+A call without a `step` is a block: its span is the block itself, and it carries two more keys that no other span carries:
+
+| Key | Constant | Type | Meaning |
+|---|---|---|---|
+| `ctxflow.pipeline.operation` | `PIPELINE_OPERATION` | string | `block` (`PipelineOperation.BLOCK`). Written only on the span of a `pipeline()` call without a `step`. |
+| `ctxflow.pipeline.attempt` | `PIPELINE_ATTEMPT` | int | Attempt of the whole run, an integer from 1. Written only on a block span, and only if the application passes `attempt`. |
+
+Neither key is in the baggage or in the process-local mark, so the spans inside the block, `data_write_span` and `ingest_span` never carry them, and a span of `pipeline(..., step=...)` does not carry them either (its mark is `ctxflow.step.name`). A receiver finds the block span by `ctxflow.pipeline.operation`, not by the name of the span or the shape of the tree. Blocks of the same run id with the same attempt (or none) are parts of one execution; a higher attempt replaces the earlier ones for the status of the run. The SDK does not count attempts: relaunching a run with the same id is a new attempt of the whole run only if the application passes a higher `attempt`.
+
 - `id` is required; `name` and `parent` are optional. Every value is validated like the strings of `conversation()` (non-empty, equal to its trimmed form, at most 256 code points); `parent` equal to `id` is an error that names `parent`.
 - The pipeline of a block is kept in a process-local context variable, always, whatever `propagate` says. The parent is `parent` if given; else the pipeline id of the enclosing `pipeline` block of the same process, when it is another id; else, when there is no such block, the pipeline id of the baggage outside the block (a pipeline of an upstream service), when it is another id; else none. The same id as the one outside reopens that pipeline: it keeps its parent and its name unless they are passed. The name is kept only with the same id; another id starts without one.
 - `propagate` (default true) puts the three keys in the baggage for the duration of the block (a `ctxflow.pipeline.name` or `ctxflow.pipeline.parent_id` the block does not have is removed from the baggage), as section 4.3 says for the conversation. The identity processor then copies them to every span started inside. With `propagate` false the keys are on the pipeline span alone, and the block does not inherit the outer pipeline: the three pipeline keys are removed from the baggage for the duration of the block, so the spans inside carry no pipeline key from the baggage (the keys of other kinds stay). `data_write_span` and `ingest_span` take the pipeline id, name and parent together from the process-local mark, never from the baggage.
@@ -192,10 +201,10 @@ A step is one named unit of work of a job that has artifacts in and out: an OCR,
 
 With a `step`, the span is a step: one named unit of work with artifacts in and out. `step` is validated like the pipeline name and goes in `ctxflow.step.name`; the receiver recognizes a step by that attribute on a span that also carries `ctxflow.pipeline.id`, not by the name of the span. `ctxflow.step.name` is never written to another span (not in the baggage).
 
-- `inputs` and `attempt` need a `step`: without it they are an error that names `inputs`. `output()` of a pipeline without a step is an error that names `output`.
+- `inputs` need a `step`: without it they are an error that names `inputs`. `attempt` is allowed without a `step`: it is then the attempt of the block (`ctxflow.pipeline.attempt`, see above); with a `step` it is the attempt of the step. `output()` of a pipeline without a step is an error that names `output`.
 - Inputs go on the span when it starts. The block declares the outputs with `output(value, derived_from)` on the object the pipeline gives to the block; the outputs and their derivation go on the span when it ends, also when the block fails. The outputs declared before a failure are written.
 - `output()` after the step ended is an error that names `output`. In JavaScript the step ends when a block that returns a promise settles, so it is an error after that too.
-- `attempt` is an integer from 1 and is written only if the application passes it; the SDK does not count retries. Temporal gives it as `attempt`, Celery as `request.retries + 1`.
+- `attempt` is an integer from 1 (an error that names `attempt` otherwise) and is written only if the application passes it, as `ctxflow.step.attempt` on a step span and as `ctxflow.pipeline.attempt` on a block span; the SDK does not count retries. Temporal gives it as `attempt`, Celery as `request.retries + 1`.
 - A step is used once. Python: `with pipeline(id, step=...) as p:` and `async with`; JavaScript: a block that returns a value or a promise and receives the pipeline object; PHP: a callable that receives the `Pipeline`, or `Pipeline::start()` and `end()` (`end($error)` marks the error, the second call does nothing). A bad argument fails where the call is written, not when the span ends.
 
 A value of a step (an input, an output or an element of `derived_from`) is a plain value or an artifact:
@@ -222,7 +231,7 @@ Wire. The attributes are in `registry/c8-pipeline.yaml`. The lists are parallel 
 
 Limit. A list has at most `MAX_STEP_ITEMS` entries (2000), which includes the total of `output_derived_from`: a step with 10000 hashed artifacts per side is about 3 MB, and the receiver refuses an OTLP body of 5 MiB, which loses the whole batch. When a list reaches the limit, the SDK leaves out the entries after it, writes `ctxflow.step.truncated = true` and logs one warning per step; it never raises an error. An output whose whole derivation does not fit, or that derives from an input that was left out, is left out with the outputs after it: a derivation is never written in part. Only the pure `step_attributes` builders take `max_items` (smaller, or larger up to 10000 at the risk of the caller); the live pipeline steps always use `MAX_STEP_ITEMS`. With `ctxflow.step.truncated` true the receiver must not infer dropped inputs, because the inputs that only covered the outputs left out look uncovered. A larger job is split by the application into several steps with the same name, in batches (for example an embedding of 2048 texts at a time). A `413` from the receiver is fixed with smaller steps or a smaller `maxExportBatchSize` of the batch processor. Span events are not used: they have the same limit per span, and the receiver does not read them.
 
-The vectors of this section are `plain-value.json`, `step.json` and the `pipeline` cases of `identity.json` (section 6); the scenario is `pipeline` (section 7.5).
+The vectors of this section are `plain-value.json`, `step.json`, `pipeline-block.json` and the `pipeline` cases of `identity.json` (section 6); the scenario is `pipeline` (section 7.5).
 
 ## 5. Export
 
@@ -273,6 +282,7 @@ An SDK is conformant when it passes:
    | `data-operation.json` | `data_operation()` argument to the C7 attribute of a declared operation | `data_operation` |
    | `plain-value.json` | A value of a step to its id and basis, or the error; `artifact()` arguments to the artifact or the error | `plain_value_id`, `artifact` |
    | `step.json` | `step_attributes()` arguments to the C8 attributes of a step, or the invalid argument | `step_attributes`, `pipeline(step=...)` |
+   | `pipeline-block.json` | `pipeline()` arguments without a step to the attributes of the block span, of a `data_write` span inside it and the baggage inside it, or the invalid argument | `pipeline` |
    | `text-hash.json`, `source-hash.json`, `chunk-id.json` | Hashes and ids | Ingestion extras, collector |
    | `as-id.json`, `chunk-text-hashes.json` | A chunk id field to the id; chunk texts to their text hashes | Hash helpers (`as_id`, `chunk_text_hashes`) |
 

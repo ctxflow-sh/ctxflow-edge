@@ -434,6 +434,12 @@ final class Semconv
     /** Id of the pipeline that started this one (a nested pipeline). */
     public const PIPELINE_PARENT_ID = 'ctxflow.pipeline.parent_id';
 
+    /** Marks the span of a `pipeline()` block itself: the value is `block`. Written only on the span that `pipeline(...)` opens without a `step`; never in the baggage, never on a child span, on `ingest_span` or on `data_write_span`. A `pipeline(..., step=...)` span does not carry it: its mark is `ctxflow.step.name`. */
+    public const PIPELINE_OPERATION = 'ctxflow.pipeline.operation';
+
+    /** Attempt of the whole run, from 1. Written only on the block span, and only when the application gives it. Blocks of the same pipeline id with the same attempt (or none) are parts of one execution; a higher attempt replaces the earlier ones for the status of the run. Never in the baggage. */
+    public const PIPELINE_ATTEMPT = 'ctxflow.pipeline.attempt';
+
     /** Name of the step, e.g. `ocr`, `split`, `embed`. The receiver recognizes a step by this key, not by the span name. */
     public const STEP_NAME = 'ctxflow.step.name';
 
@@ -475,6 +481,9 @@ final class Semconv
 
     /** A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are written when it starts; outputs and their derivation when it ends. */
     public const STEP_SPAN_FMT = 'step {name}';
+
+    /** PipelineOperation: The span of a `pipeline()` block itself, opened without a `step`. */
+    public const PIPELINE_OPERATION_BLOCK = 'block';
 
     /** ArtifactBasis: The application declared it with `artifact(kind, id, hash)`. */
     public const ARTIFACT_BASIS_DECLARED = 'declared';
@@ -624,7 +633,7 @@ final class Semconv
     /** The span of a `conversation()` block. It carries the conversation mark (`ctxflow.conversation.id`, `ctxflow.end_user.id`, `ctxflow.conversation.title`). Kind INTERNAL. */
     public const CONVERSATION_SPAN = 'conversation';
 
-    /** The span of a `pipeline()` block that has no name and no step. It carries the pipeline mark (`ctxflow.pipeline.id`, `.name`, `.parent_id`). Kind INTERNAL. */
+    /** The span of a `pipeline()` block that has no name and no step. It carries the pipeline mark (`ctxflow.pipeline.id`, `.name`, `.parent_id`) and the block marker `ctxflow.pipeline.operation`. Kind INTERNAL. */
     public const PIPELINE_SPAN = 'pipeline';
 
     /** The span of a named `pipeline()` block without a step. With a `step`, the span is `step {name}` (STEP_SPAN_FMT) and also carries the step attributes. */
@@ -755,8 +764,10 @@ final class Semconv
         'ctxflow.observe.text_hash',
         'ctxflow.observe.version',
         'ctxflow.parse.chars',
+        'ctxflow.pipeline.attempt',
         'ctxflow.pipeline.id',
         'ctxflow.pipeline.name',
+        'ctxflow.pipeline.operation',
         'ctxflow.pipeline.parent_id',
         'ctxflow.reingest',
         'ctxflow.retrieval.item_hashes',

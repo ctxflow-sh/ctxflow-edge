@@ -194,6 +194,12 @@
               "kind": 1,
               "attributes": [
                 {
+                  "key": "ctxflow.pipeline.attempt",
+                  "value": {
+                    "intValue": "2"
+                  }
+                },
+                {
                   "key": "ctxflow.pipeline.id",
                   "value": {
                     "stringValue": "crm-sync-1"
@@ -203,6 +209,12 @@
                   "key": "ctxflow.pipeline.name",
                   "value": {
                     "stringValue": "crm-sync"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.operation",
+                  "value": {
+                    "stringValue": "block"
                   }
                 }
               ]
@@ -859,6 +871,12 @@
                   }
                 },
                 {
+                  "key": "ctxflow.pipeline.operation",
+                  "value": {
+                    "stringValue": "block"
+                  }
+                },
+                {
                   "key": "ctxflow.pipeline.parent_id",
                   "value": {
                     "stringValue": "crm-sync-1"
@@ -1115,6 +1133,12 @@
                   "value": {
                     "stringValue": "local-job"
                   }
+                },
+                {
+                  "key": "ctxflow.pipeline.operation",
+                  "value": {
+                    "stringValue": "block"
+                  }
                 }
               ]
             },
@@ -1211,6 +1235,12 @@
                   "value": {
                     "stringValue": "outer"
                   }
+                },
+                {
+                  "key": "ctxflow.pipeline.operation",
+                  "value": {
+                    "stringValue": "block"
+                  }
                 }
               ]
             },
@@ -1231,6 +1261,12 @@
                   "key": "ctxflow.pipeline.name",
                   "value": {
                     "stringValue": "inner"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.operation",
+                  "value": {
+                    "stringValue": "block"
                   }
                 },
                 {
@@ -1310,6 +1346,12 @@
                   "value": {
                     "stringValue": "t-outer"
                   }
+                },
+                {
+                  "key": "ctxflow.pipeline.operation",
+                  "value": {
+                    "stringValue": "block"
+                  }
                 }
               ]
             },
@@ -1330,6 +1372,12 @@
                   "key": "ctxflow.pipeline.name",
                   "value": {
                     "stringValue": "t-middle"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.operation",
+                  "value": {
+                    "stringValue": "block"
                   }
                 },
                 {
@@ -1357,6 +1405,12 @@
                   "key": "ctxflow.pipeline.name",
                   "value": {
                     "stringValue": "t-inner"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.operation",
+                  "value": {
+                    "stringValue": "block"
                   }
                 },
                 {

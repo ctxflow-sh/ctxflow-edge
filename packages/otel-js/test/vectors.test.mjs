@@ -1,4 +1,4 @@
-// Tier 1: the language-neutral vectors of `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `text-hash.json`, `source-hash.json`, `as-id.json`, `chunk-text-hashes.json` and `chunk-id.json` (docs/sdk-spec.md, section 6).
+// Tier 1: the language-neutral vectors of `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `pipeline-block.json`, `text-hash.json`, `source-hash.json`, `as-id.json`, `chunk-text-hashes.json` and `chunk-id.json` (docs/sdk-spec.md, section 6).
 // Runs against the built package: `npm run build --workspaces && npm test -w @ctxflow/otel`.
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
@@ -247,6 +247,44 @@ for (const vector of readVectors("step").cases) {
     );
   });
 }
+
+for (const vector of readVectors("pipeline-block").cases) {
+  test(`pipeline block: ${vector.name}`, () => {
+    const { pipeline_id: id, name, parent, attempt, propagate } = vector.args;
+    const { expected } = vector;
+    const options = { name, parent, attempt, propagate };
+    if (expected.error !== undefined) {
+      assert.throws(
+        () => pipeline(id, options, () => undefined),
+        (error) => error instanceof TypeError && argumentOf(error) === expected.error,
+      );
+      return;
+    }
+    writeExporter.reset();
+    let inside;
+    pipeline(id, options, () => {
+      inside = Object.fromEntries(
+        propagation
+          .getBaggage(context.active())
+          .getAllEntries()
+          .map(([key, entry]) => [key, entry.value]),
+      );
+      dataWriteSpan("client.orders", ["1"], ["2"], () => undefined);
+    });
+    assert.deepEqual(inside, expected.baggage);
+    const [child, block] = writeExporter.getFinishedSpans();
+    assert.deepEqual({ ...block.attributes }, expected.block);
+    const mark = Object.fromEntries(
+      Object.entries(child.attributes).filter(([key]) => key.startsWith("ctxflow.pipeline.")),
+    );
+    assert.deepEqual(mark, expected.child);
+  });
+}
+
+test("pipeline: inputs need a step, an attempt does not", () => {
+  assert.throws(() => pipeline("run-1", { inputs: ["a"] }, () => undefined), TypeError);
+  pipeline("run-1", { attempt: 2 }, () => undefined);
+});
 
 /** The `data_read` vector arguments as the SDK takes them. */
 function dataReadArgs(args) {

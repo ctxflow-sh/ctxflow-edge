@@ -121,11 +121,14 @@ __all__ = [
     "ObserveLevel",
     "OmissionKind",
     "PARSE_CHARS",
+    "PIPELINE_ATTEMPT",
     "PIPELINE_ID",
     "PIPELINE_NAME",
+    "PIPELINE_OPERATION",
     "PIPELINE_PARENT_ID",
     "PIPELINE_SPAN",
     "PIPELINE_SPAN_FMT",
+    "PipelineOperation",
     "REINGEST",
     "RESOURCE_SEMCONV_VERSION",
     "RETRIEVAL_DOC_ID_FMT",
@@ -651,6 +654,16 @@ PIPELINE_ID: Final[str] = "ctxflow.pipeline.id"
 PIPELINE_NAME: Final[str] = "ctxflow.pipeline.name"
 # Id of the pipeline that started this one (a nested pipeline).
 PIPELINE_PARENT_ID: Final[str] = "ctxflow.pipeline.parent_id"
+# Marks the span of a `pipeline()` block itself: the value is `block`. Written only on the span
+# that `pipeline(...)` opens without a `step`; never in the baggage, never on a child span, on
+# `ingest_span` or on `data_write_span`. A `pipeline(..., step=...)` span does not carry it: its
+# mark is `ctxflow.step.name`.
+PIPELINE_OPERATION: Final[str] = "ctxflow.pipeline.operation"
+# Attempt of the whole run, from 1. Written only on the block span, and only when the
+# application gives it. Blocks of the same pipeline id with the same attempt (or none) are parts
+# of one execution; a higher attempt replaces the earlier ones for the status of the run. Never
+# in the baggage.
+PIPELINE_ATTEMPT: Final[str] = "ctxflow.pipeline.attempt"
 # Name of the step, e.g. `ocr`, `split`, `embed`. The receiver recognizes a step by this key,
 # not by the span name.
 STEP_NAME: Final[str] = "ctxflow.step.name"
@@ -686,6 +699,13 @@ STEP_TRUNCATED: Final[str] = "ctxflow.step.truncated"
 # A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are
 # written when it starts; outputs and their derivation when it ends.
 STEP_SPAN_FMT: Final[str] = "step {name}"
+
+
+class PipelineOperation(StrEnum):
+    """What a span with the pipeline mark is."""
+
+    # The span of a `pipeline()` block itself, opened without a `step`.
+    BLOCK = "block"
 
 
 class ArtifactBasis(StrEnum):
@@ -850,7 +870,8 @@ class CallStatus(StrEnum):
 # INTERNAL.
 CONVERSATION_SPAN: Final[str] = "conversation"
 # The span of a `pipeline()` block that has no name and no step. It carries the pipeline mark
-# (`ctxflow.pipeline.id`, `.name`, `.parent_id`). Kind INTERNAL.
+# (`ctxflow.pipeline.id`, `.name`, `.parent_id`) and the block marker
+# `ctxflow.pipeline.operation`. Kind INTERNAL.
 PIPELINE_SPAN: Final[str] = "pipeline"
 # The span of a named `pipeline()` block without a step. With a `step`, the span is `step
 # {name}` (STEP_SPAN_FMT) and also carries the step attributes.
@@ -976,8 +997,10 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.observe.text_hash",
     "ctxflow.observe.version",
     "ctxflow.parse.chars",
+    "ctxflow.pipeline.attempt",
     "ctxflow.pipeline.id",
     "ctxflow.pipeline.name",
+    "ctxflow.pipeline.operation",
     "ctxflow.pipeline.parent_id",
     "ctxflow.reingest",
     "ctxflow.retrieval.item_hashes",

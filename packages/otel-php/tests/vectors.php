@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `text-hash.json`, `source-hash.json`, `as-id.json`, `chunk-text-hashes.json` and `chunk-id.json` against the SDK.
+ * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `pipeline-block.json`, `text-hash.json`, `source-hash.json`, `as-id.json`, `chunk-text-hashes.json` and `chunk-id.json` against the SDK.
  * Usage: `php tests/vectors.php`. Exits with 1 and lists the failed cases when any case fails.
  */
 
@@ -304,6 +304,54 @@ foreach (obj(vectors('step')['cases']) as $case) {
     ksort($attributes);
     $check("$name (on the span)", ['ctxflow.pipeline.id' => 'run-1'] + obj(obj($case['expected'])['attributes']), $attributes);
     $check("$name (span name)", 'step ' . str($args['name']), $written instanceof SpanDataInterface ? $written->getName() : '');
+}
+foreach (obj(vectors('pipeline-block')['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    $args = obj($case['args']);
+    $expected = obj($case['expected']);
+    $exporter = new InMemoryExporter();
+    $provider = new TracerProvider([new SimpleSpanProcessor($exporter)]);
+    $scope = Context::getCurrent()->with(ContextKeys::tracerProvider(), $provider)->activate();
+    try {
+        $attempt = $args['attempt'] ?? null;
+        if ($attempt !== null && !is_int($attempt)) {
+            // The strict `?int` type of the SDK rejects it (a boolean, text, a decimal or an integer past int64).
+            throw new InvalidArgumentException('attempt must be an integer >= 1');
+        }
+        $running = Pipeline::start(
+            str($args['pipeline_id']),
+            isset($args['name']) ? str($args['name']) : null,
+            isset($args['parent']) ? str($args['parent']) : null,
+            null,
+            [],
+            $attempt,
+            ($args['propagate'] ?? true) !== false,
+        );
+        $entries = [];
+        foreach (Baggage::getCurrent()->getAll() as $key => $entry) {
+            if ($entry instanceof Entry && is_string($key)) {
+                $entries[$key] = $entry->getValue();
+            }
+        }
+        ksort($entries);
+        DataWrite::span(static fn(): null => null, 'client.orders', ['1'], ['2']);
+        $running->end();
+        $spans = $exporter->getSpans();
+        $attributesOf = static function (mixed $span): array {
+            $attributes = $span instanceof SpanDataInterface ? $span->getAttributes()->toArray() : [];
+            ksort($attributes);
+
+            return $attributes;
+        };
+        $mark = array_filter($attributesOf($spans[0] ?? null), static fn(string $key): bool => str_starts_with($key, 'ctxflow.pipeline.'), ARRAY_FILTER_USE_KEY);
+        $actual = ['block' => $attributesOf($spans[1] ?? null), 'child' => $mark, 'baggage' => $entries];
+    } catch (InvalidArgumentException $e) {
+        $actual = ['error' => argumentOf($e)];
+    } finally {
+        $scope->detach();
+    }
+    $check('pipeline block: ' . str($case['name']), $expected, $actual);
 }
 foreach (obj(vectors('data-read')['cases']) as $case) {
     $case = obj($case);

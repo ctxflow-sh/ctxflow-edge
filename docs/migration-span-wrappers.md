@@ -10,6 +10,7 @@ This note covers a breaking change in the Python (`ctxflow-otel`), Node.js (`@ct
 | `pipeline(id, name, parent)` only changed the baggage. | It opens a span `pipeline <name>` (`pipeline` with no name) that carries `ctxflow.pipeline.id`, `ctxflow.pipeline.name` and `ctxflow.pipeline.parent_id`. The baggage is still on by default. |
 | `step(name, inputs, attempt)` was a separate helper and span. | Removed, with the `Step` type. Use `pipeline(id, step=name, inputs=..., attempt=...)`: the span is `step <name>`, carries the pipeline keys and the same `ctxflow.step.*` attributes, and `.output(value, derived_from)` is on the object that `pipeline` gives to the block. |
 | The parent of a nested pipeline came from the baggage. | It is `parent` if given, else the id of the enclosing `pipeline` block of the same process (a context variable), else the pipeline of incoming baggage. |
+| A `pipeline` block had no mark of its own. | The span of a `pipeline` call without `step=` also carries `ctxflow.pipeline.operation` = `block`, and `ctxflow.pipeline.attempt` when you pass `attempt=` (an integer from 1; a higher attempt of the same run id replaces the earlier ones). Neither key goes in the baggage or on a child span, `ingest_span` or `data_write_span`. `attempt=` without `step=` was an error before; `inputs=` still needs a step. |
 | `ingest_span` and `data_write_span` had the pipeline id only through the baggage. | Inside a `pipeline` block they also write `ctxflow.pipeline.id` themselves (`ingest_span` is Python only). |
 
 ## New option: `propagate`

@@ -26,6 +26,9 @@ Files:
   arguments of `artifact()` -> the artifact, or the argument that is invalid.
 - `step.json`: the arguments of `step_attributes()` -> the C8 attributes of a step, or the argument
   that is invalid.
+- `pipeline-block.json`: the arguments of `pipeline(...)` without a step -> the attributes of the
+  block span, those of a `data.write` span inside it and the baggage inside it, or the argument
+  that is invalid.
 """
 
 from __future__ import annotations
@@ -1411,6 +1414,78 @@ def step_vectors() -> Json:
     }
 
 
+# --- pipeline-block.json ----------------------------------------------------------------------
+
+# `pipeline(...)` without a step. `expected` is the attributes of the block span, those of a
+# `data.write` span opened inside it (the pipeline mark only) and the baggage inside the block.
+# The block marker and the attempt are on the block span alone.
+_BLOCK: Json = {"ctxflow.pipeline.operation": "block"}
+PIPELINE_BLOCK_CASES: list[tuple[str, Json]] = [
+    ("a block", {"pipeline_id": "run-1"}),
+    ("a block with a name", {"pipeline_id": "run-1", "name": "crm-sync"}),
+    ("a block with a name and a parent", {"pipeline_id": "run-1", "name": "j", "parent": "run-0"}),
+    ("attempt 1", {"pipeline_id": "run-1", "attempt": 1}),
+    ("attempt 3 with a name", {"pipeline_id": "run-1", "name": "crm-sync", "attempt": 3}),
+    ("the largest attempt every SDK takes", {"pipeline_id": "run-1", "attempt": SAFE_INT_MAX}),
+    (
+        "without propagation the block and its children keep their own mark, no baggage",
+        {"pipeline_id": "run-1", "name": "crm-sync", "attempt": 2, "propagate": False},
+    ),
+    ("attempt 0 is an error", {"pipeline_id": "run-1", "attempt": 0}),
+    ("a negative attempt is an error", {"pipeline_id": "run-1", "attempt": -1}),
+    ("a boolean attempt is an error", {"pipeline_id": "run-1", "attempt": True}),
+    ("a text attempt is an error", {"pipeline_id": "run-1", "attempt": "1"}),
+    ("a decimal attempt is an error", {"pipeline_id": "run-1", "attempt": 1.5}),
+    ("an attempt above int64 is an error", {"pipeline_id": "run-1", "attempt": INT64_MAX + 1}),
+]
+
+
+def _pipeline_block_expected(args: Json) -> Json:
+    attempt = args.get("attempt")
+    if attempt is not None and (
+        isinstance(attempt, bool) or not isinstance(attempt, int) or not 1 <= attempt <= INT64_MAX
+    ):
+        return {"error": "attempt"}
+    mark: Json = {"ctxflow.pipeline.id": args["pipeline_id"]}
+    if "name" in args:
+        mark["ctxflow.pipeline.name"] = args["name"]
+    if "parent" in args:
+        mark["ctxflow.pipeline.parent_id"] = args["parent"]
+    block = {**mark, **_BLOCK}
+    if attempt is not None:
+        block["ctxflow.pipeline.attempt"] = attempt
+    return {
+        "block": dict(sorted(block.items())),
+        "child": dict(sorted(mark.items())),
+        "baggage": {} if args.get("propagate") is False else dict(sorted(mark.items())),
+    }
+
+
+def pipeline_block_vectors() -> Json:
+    """The attributes of a `pipeline()` block span, of a child span, and the baggage."""
+    return {
+        "notes": [
+            "`args`: the arguments of `pipeline(pipeline_id, name, parent, attempt, propagate)` "
+            "without a `step`; an absent key is not passed. `expected` is `{block, child, "
+            "baggage}` or `{error}`: the name of the argument that is invalid. `block` is the "
+            "attributes of the span the call opens, `child` those of a `data_write` span opened "
+            "inside the block (its pipeline mark), `baggage` the pipeline keys in the baggage "
+            "inside the block.",
+            "`ctxflow.pipeline.operation` (`block`) is written only on the block span, and "
+            "`ctxflow.pipeline.attempt` (an integer from 1) only on the block span and only when "
+            "the application gives it. Neither is in the baggage, on a child span, on "
+            "`ingest_span` or on `data_write_span`; a `pipeline(..., step=...)` span carries "
+            "neither (see `step.json`).",
+            "Blocks of the same run id with the same attempt (or none) are parts of one "
+            "execution; a higher attempt replaces the earlier ones for the status of the run.",
+        ],
+        "cases": [
+            {"name": name, "args": args, "expected": _pipeline_block_expected(args)}
+            for name, args in PIPELINE_BLOCK_CASES
+        ],
+    }
+
+
 FILES: dict[str, Any] = {
     "as-id.json": as_id_vectors,
     "chunk-text-hashes.json": chunk_text_hashes_vectors,
@@ -1420,6 +1495,7 @@ FILES: dict[str, Any] = {
     "data-read.json": data_read_vectors,
     "data-write.json": data_write_vectors,
     "identity.json": identity_vectors,
+    "pipeline-block.json": pipeline_block_vectors,
     "plain-value.json": plain_value_vectors,
     "source-hash.json": source_vectors,
     "step.json": step_vectors,

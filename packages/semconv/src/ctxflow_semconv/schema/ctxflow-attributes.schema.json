@@ -436,6 +436,17 @@
       "description": "Id of the pipeline that started this one (a nested pipeline).",
       "type": "string"
     },
+    "ctxflow.pipeline.operation": {
+      "description": "Marks the span of a `pipeline()` block itself: the value is `block`. Written only on the span that `pipeline(...)` opens without a `step`; never in the baggage, never on a child span, on `ingest_span` or on `data_write_span`. A `pipeline(..., step=...)` span does not carry it: its mark is `ctxflow.step.name`.",
+      "type": "string",
+      "enum": [
+        "block"
+      ]
+    },
+    "ctxflow.pipeline.attempt": {
+      "description": "Attempt of the whole run, from 1. Written only on the block span, and only when the application gives it. Blocks of the same pipeline id with the same attempt (or none) are parts of one execution; a higher attempt replaces the earlier ones for the status of the run. Never in the baggage.",
+      "type": "integer"
+    },
     "ctxflow.step.name": {
       "description": "Name of the step, e.g. `ocr`, `split`, `embed`. The receiver recognizes a step by this key, not by the span name.",
       "type": "string"
@@ -752,8 +763,10 @@
           "ctxflow.observe.text_hash",
           "ctxflow.observe.version",
           "ctxflow.parse.chars",
+          "ctxflow.pipeline.attempt",
           "ctxflow.pipeline.id",
           "ctxflow.pipeline.name",
+          "ctxflow.pipeline.operation",
           "ctxflow.pipeline.parent_id",
           "ctxflow.reingest",
           "ctxflow.retrieval.item_hashes",

@@ -17,8 +17,10 @@ from dataclasses import dataclass
 from typing import Final, Self
 
 from ctxflow_semconv import (
+    PIPELINE_ATTEMPT,
     PIPELINE_ID,
     PIPELINE_NAME,
+    PIPELINE_OPERATION,
     PIPELINE_PARENT_ID,
     PIPELINE_SPAN,
     PIPELINE_SPAN_FMT,
@@ -37,6 +39,7 @@ from ctxflow_semconv import (
     STEP_SPAN_FMT,
     STEP_TRUNCATED,
     ArtifactBasis,
+    PipelineOperation,
 )
 from opentelemetry import baggage, context
 from opentelemetry.context import Context
@@ -377,17 +380,17 @@ class pipeline(AsyncScope):
     """Context manager (`with` or `async with`): the span of a pipeline run is current inside.
 
     The span (kind INTERNAL) carries `ctxflow.pipeline.id` and, when there are, the name and the
-    parent. It is `pipeline <name>`, or `step <step>` with `step`, which also takes the step
-    attributes: `inputs` when it starts, `output(value, derived_from)` when it ends. `attempt`
-    (from 1) is written only if you pass it. A step is used once; an exception marks the span as an
-    error and propagates, and the outputs declared before it are kept.
+    parent. Without `step` it also carries `ctxflow.pipeline.operation` = `block` and, if you pass
+    `attempt` (from 1), `ctxflow.pipeline.attempt`, on this span alone: a higher attempt of the same
+    run id replaces the earlier ones. With `step` the span is `step <step>`, takes `inputs` and
+    `output(value, derived_from)`, and `attempt` is `ctxflow.step.attempt`; a step is used once.
+    An exception marks the span as an error and propagates; declared outputs are kept.
 
-    The parent is `parent`, else the id of the enclosing `pipeline` block of this process when it
-    is another one (else the pipeline of incoming baggage). The same id reopens that pipeline and
-    keeps its parent and name. With `propagate=True` (the default) the keys also go in the baggage,
-    as in `conversation()`; with `False` they are on this span alone and the block drops the outer
-    pipeline keys from the baggage. `ingest_span` and `data_write_span` inside the block write the
-    id, name and parent of the local mark either way.
+    The parent is `parent`, else the id of the enclosing block of this process when it is another
+    one (else the pipeline of incoming baggage); the same id reopens that pipeline. With
+    `propagate=True` the id, name and parent also go in the baggage; with `False` they are on this
+    span alone and the outer keys leave the baggage. `ingest_span` and `data_write_span` inside
+    write the local id, name and parent, never the operation or the attempt.
     """
 
     def __init__(  # noqa: PLR0913 - the public call of the helper
@@ -408,8 +411,8 @@ class pipeline(AsyncScope):
         if self._parent == self._id:
             raise ValueError("parent must differ from pipeline_id")
         self._step = None if step is None else _check("step", step)
-        if self._step is None and (attempt is not None or len(inputs) > 0):
-            raise ValueError("inputs and attempt need a step")
+        if self._step is None and len(inputs) > 0:
+            raise ValueError("inputs need a step")
         self._attempt = _check_attempt(attempt)
         self._ledger = _Ledger(inputs)
         self._propagate = propagate
@@ -472,6 +475,10 @@ class pipeline(AsyncScope):
             span_name = STEP_SPAN_FMT.format(name=self._step)
             attributes.update(_attributes(self._step, self._attempt, self._ledger, MAX_STEP_ITEMS))
         else:
+            # The block marker and the run attempt are on this span alone: never in the baggage.
+            attributes[PIPELINE_OPERATION] = PipelineOperation.BLOCK
+            if self._attempt is not None:
+                attributes[PIPELINE_ATTEMPT] = self._attempt
             span_name = PIPELINE_SPAN_FMT.format(name=name) if name else PIPELINE_SPAN
         self._span, token = start_current_span(span_name, attributes, ctx)
         _entries.set((*_entries.get(()), (self._span, token)))

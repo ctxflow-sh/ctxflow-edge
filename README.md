@@ -210,7 +210,7 @@ with conversation("conv-42", end_user_id="u1"):  # also `async with`
     ...  # a `conversation` span marks it; every span started here carries it too; MCP calls propagate it
 ```
 
-`conversation()` opens its own span, validates its values (non-empty, trimmed, at most 256 characters) and can be shared between concurrent tasks. The identity goes in the baggage by default; `propagate=False` keeps it on the `conversation` span alone. `pipeline()` works the same way (see the package READMEs).
+`conversation()` opens its own span, validates its values (non-empty, trimmed, at most 256 characters) and can be shared between concurrent tasks. The identity goes in the baggage by default; `propagate=False` keeps it on the `conversation` span alone. `pipeline()` works the same way (see the package READMEs). A `pipeline()` block without `step` also marks its own span with `ctxflow.pipeline.operation` = `block` and, if you pass `attempt`, `ctxflow.pipeline.attempt`; neither goes in the baggage.
 
 Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `params._meta` (stdio and streamable HTTP), with the MCP Python SDK 1.24 or later, 1.x or 2.x (`mcp>=1.24,<3`). `ctxflow-instrument` and `init()` enable it (`ctxflow_otel.mcp.instrument_mcp()`); `attach()` does not, so call `instrument_mcp()` yourself if you own the provider. Needs `baggage` in `OTEL_PROPAGATORS` (the default; the configurator warns otherwise). Trace context and baggage travel exactly once with either major version:
 

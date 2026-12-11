@@ -11,8 +11,11 @@ import {
 } from "@opentelemetry/api";
 import {
   ArtifactBasis,
+  PipelineOperation,
+  PIPELINE_ATTEMPT,
   PIPELINE_ID,
   PIPELINE_NAME,
+  PIPELINE_OPERATION,
   PIPELINE_PARENT_ID,
   PIPELINE_SPAN,
   PIPELINE_SPAN_FMT,
@@ -85,7 +88,12 @@ export interface PipelineOptions {
   step?: string;
   /** Inputs of the step. Needs `step`. */
   inputs?: readonly StepValue[];
-  /** Attempt of the step, an integer from 1. Needs `step`. Written only if you pass it; the SDK does not count retries. */
+  /**
+   * Attempt, an integer from 1. Written only if you pass it; the SDK does not count retries. With `step` it is
+   * `ctxflow.step.attempt`; without, it is `ctxflow.pipeline.attempt` on the block span: blocks of the same run id
+   * with the same attempt (or none) are parts of one execution, and a higher attempt replaces the earlier ones for
+   * the status of the run.
+   */
   attempt?: number;
   /**
    * Put the pipeline keys in the baggage (default `true`): the `IdentityProcessor` then copies them
@@ -503,8 +511,8 @@ export function pipeline<T>(
   const [options, fn] = typeof a === "function" ? [{}, a] : [a, b];
   if (fn === undefined) throw new TypeError("pipeline() needs a function to run");
   const stepName = options.step === undefined ? undefined : checked("step", options.step);
-  if (stepName === undefined && (options.attempt !== undefined || options.inputs?.length)) {
-    throw new TypeError("inputs and attempt need a step");
+  if (stepName === undefined && options.inputs?.length) {
+    throw new TypeError("inputs need a step");
   }
   const attempt = checkAttempt(options.attempt);
   const ledger = new Ledger(options.inputs ?? []);
@@ -514,6 +522,11 @@ export function pipeline<T>(
   const attributes: Attributes = { [PIPELINE_ID]: mark.id };
   if (mark.name !== undefined) attributes[PIPELINE_NAME] = mark.name;
   if (mark.parent !== undefined) attributes[PIPELINE_PARENT_ID] = mark.parent;
+  if (stepName === undefined) {
+    // The block marker and the run attempt are on this span alone: never in the baggage.
+    attributes[PIPELINE_OPERATION] = PipelineOperation.BLOCK;
+    if (attempt !== undefined) attributes[PIPELINE_ATTEMPT] = attempt;
+  }
   let spanName =
     mark.name === undefined
       ? PIPELINE_SPAN

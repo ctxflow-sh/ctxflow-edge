@@ -59,8 +59,11 @@ final class Pipeline
      * cardinality), never user text: it may travel in the baggage.
      * With `$propagate` (the default) the pipeline keys also go in the baggage, so the identity processor copies
      * them to every span started inside and the baggage propagator carries them to other services; without it
-     * they are on this span alone and the block removes the pipeline keys of an outer block from the baggage. `$inputs` and `$attempt` need a `$step`; `$attempt` (an integer from 1) is
-     * written only if you pass it: the SDK does not count retries.
+     * they are on this span alone and the block removes the pipeline keys of an outer block from the baggage. `$inputs` need a `$step`. `$attempt` (an integer from 1) is
+     * written only if you pass it: the SDK does not count retries. With a `$step` it is `ctxflow.step.attempt`; without, it is
+     * `ctxflow.pipeline.attempt` on the block span, which also carries `ctxflow.pipeline.operation` = `block` (never the
+     * children): blocks of the same run id with the same attempt (or none) are parts of one execution, and a higher
+     * attempt replaces the earlier ones for the status of the run.
      *
      * @param iterable<mixed> $inputs strings, integers, `Bytes` or `Artifact`
      * @throws InvalidArgumentException on a bad argument; the message starts with its name
@@ -82,8 +85,8 @@ final class Pipeline
         }
         $checkedStep = $step === null ? null : Conversation::text('step', $step);
         $ledger = new StepLedger($inputs);
-        if ($checkedStep === null && ($attempt !== null || $ledger->inputs() !== [])) {
-            throw new InvalidArgumentException('inputs and attempt need a step');
+        if ($checkedStep === null && $ledger->inputs() !== []) {
+            throw new InvalidArgumentException('inputs need a step');
         }
         $checkedAttempt = self::attempt($attempt);
 
@@ -111,6 +114,11 @@ final class Pipeline
             $spanName = str_replace('{name}', $checkedStep, Semconv::STEP_SPAN_FMT);
             $attributes += self::build($checkedStep, $checkedAttempt, $ledger, self::MAX_ITEMS);
         } else {
+            // The block marker and the run attempt are on this span alone: never in the baggage.
+            $attributes[Semconv::PIPELINE_OPERATION] = Semconv::PIPELINE_OPERATION_BLOCK;
+            if ($checkedAttempt !== null) {
+                $attributes[Semconv::PIPELINE_ATTEMPT] = $checkedAttempt;
+            }
             $spanName = $markName === null ? Semconv::PIPELINE_SPAN : str_replace('{name}', $markName, Semconv::PIPELINE_SPAN_FMT);
         }
         $span = Globals::tracerProvider()->getTracer(Ctxflow::DISTRO_NAME)

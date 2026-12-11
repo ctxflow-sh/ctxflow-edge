@@ -49,6 +49,7 @@ DATA_WRITE = _load("data-write.json")
 DATA_OPERATION = _load("data-operation.json")
 PLAIN_VALUE = _load("plain-value.json")
 STEP = _load("step.json")
+PIPELINE_BLOCK = _load("pipeline-block.json")
 
 
 @pytest.mark.parametrize("case", CONFIG["cases"], ids=lambda c: c["name"])
@@ -175,6 +176,39 @@ def test_pipeline_baggage(case: Case) -> None:
             assert {k: str(v) for k, v in baggage.get_all().items()} == expected["baggage"]
     finally:
         context.detach(token)
+
+
+def _tuples(attributes: dict[str, Any]) -> dict[str, Any]:
+    return {k: tuple(v) if isinstance(v, list) else v for k, v in attributes.items()}
+
+
+@pytest.mark.parametrize("case", PIPELINE_BLOCK["cases"], ids=lambda c: c["name"])
+def test_pipeline_block(case: Case, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A block marks its own span (operation, attempt); the children and the baggage do not."""
+    args = case["args"]
+    expected = case["expected"]
+    if "error" in expected:
+        with pytest.raises((ValueError, TypeError), match=expected["error"]):
+            pipeline(**args)
+        return
+    provider = TracerProvider()
+    monkeypatch.setattr(trace, "get_tracer", lambda name, *_: provider.get_tracer(name))
+    with pipeline(**args) as running:
+        assert {k: str(v) for k, v in baggage.get_all().items()} == expected["baggage"]
+        with data_write_span("client.orders", ["1"], ["2"]) as child:
+            pass
+    assert dict(getattr(running.span, "attributes", None) or {}) == expected["block"]
+    child_attributes = dict(getattr(child, "attributes", None) or {})
+    assert {k: v for k, v in child_attributes.items() if k.startswith("ctxflow.pipeline.")} == (
+        expected["child"]
+    )
+
+
+def test_pipeline_inputs_need_a_step() -> None:
+    """`inputs` without a step is an error; `attempt` without a step is the attempt of the block."""
+    with pytest.raises(ValueError, match="inputs"):
+        pipeline("run-1", inputs=["a"])
+    pipeline("run-1", attempt=2)
 
 
 def _fields(raw: object) -> dict[str, object]:
