@@ -5,7 +5,7 @@
 import { createServer } from "node:http";
 import { trace } from "@opentelemetry/api";
 import { OpenAIInstrumentation } from "@arizeai/openinference-instrumentation-openai";
-import { conversation } from "@ctxflow/otel";
+import { agentTurn, conversation } from "@ctxflow/otel";
 import OpenAI from "openai";
 
 const KB = [
@@ -48,9 +48,8 @@ new OpenAIInstrumentation().manuallyInstrument(OpenAI);
 const tracer = trace.getTracer("my-rag-agent");
 
 async function answer(question) {
-  return tracer.startActiveSpan(
-    "agent.turn",
-    { attributes: { "openinference.span.kind": "AGENT" } },
+  return agentTurn(
+    "my-rag-agent",
     async (turn) => {
       tracer.startActiveSpan(
         "retrieve",
@@ -71,9 +70,8 @@ async function answer(question) {
         ],
       });
       const reply = completion.choices[0]?.message.content ?? "";
-      turn.setAttribute("input.value", question);
-      turn.setAttribute("output.value", reply);
-      turn.end();
+      turn.setInput(question);
+      turn.setOutput(reply);
       return reply;
     },
   );

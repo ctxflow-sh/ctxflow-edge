@@ -115,7 +115,7 @@ function dataWriteSpan(callable $block, mixed $source, mixed $ids, mixed $versio
 
 /**
  * Run `$block` as one agent turn: an `invoke_agent <agent>` span (GenAI semconv) that is current while
- * the block runs, so the LLM calls inside nest under it. A receiver can make the turn of the conversation
+ * the block runs, so the LLM calls inside nest under it. A receiver identifies the turn
  * from this span. An exception is recorded (ERROR status, `error.type`) and rethrown unchanged. The block
  * receives the turn: `$turn->setInput($question)` and `$turn->setOutput($answer)` set `input.value` and
  * `output.value` on the span, as plain text. A block without parameter works.

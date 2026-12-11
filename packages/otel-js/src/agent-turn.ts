@@ -34,7 +34,7 @@ function setErrorType(span: Span, error: unknown): void {
 
 /**
  * Run `block` as one agent turn: an `invoke_agent <agent>` span that is current while it runs, so
- * the LLM calls inside nest under it. A receiver can make the turn of the conversation from this span.
+ * the LLM calls inside nest under it. A receiver identifies the turn from this span.
  * An error is recorded on the span (exception event, ERROR status, `error.type`: the class name of the error) and rethrown unchanged. If `block`
  * returns a promise, the span ends when it settles. Same span as the PHP `agentTurn()`.
  *
