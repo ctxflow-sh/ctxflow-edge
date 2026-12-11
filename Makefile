@@ -97,13 +97,19 @@ test-php:
 	uv run python conformance/harness.py compare php
 
 # The same PHP checks against the lowest versions that composer.json allows (the floors must be true).
-# It rewrites vendor/ and then restores the locked versions; composer.lock is put back untouched.
+# LLPhant 1.10.x accepts only openai-php/client 0.19.x, and Composer blocks those versions by a security advisory,
+# so LLPhant is removed from the dev tree for this run and the scenario that needs it is skipped. The normal PHP
+# job still checks LLPhant at its locked version. composer.json and composer.lock are put back, and vendor/ is
+# reinstalled from them.
+LOWEST_SCENARIOS = $(filter-out $(NEEDS_LLPHANT) conformance/scenarios/schema.json %.golden.json,$(wildcard conformance/scenarios/*.json))
 test-php-lowest:
-	cd packages/otel-php && cp composer.lock composer.lock.bak && cd ../otel-prism && cp composer.lock composer.lock.bak && \
-		{ cd ../otel-php && composer update --prefer-lowest --no-interaction --quiet && php tests/vectors.php && \
-		vendor/bin/phpstan analyse --no-progress && cd ../otel-prism && composer update --prefer-lowest --no-interaction --quiet && \
-		vendor/bin/phpstan analyse --no-progress && cd ../.. && uv run python conformance/harness.py compare php; }; \
-		status=$$?; cd $(CURDIR)/packages/otel-php && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet; \
+	cd packages/otel-php && cp composer.json composer.json.bak && cp composer.lock composer.lock.bak && cd ../otel-prism && cp composer.lock composer.lock.bak && \
+		{ cd ../otel-php && composer remove --dev theodo-group/llphant --no-update --no-interaction --quiet && \
+		composer update --prefer-lowest --no-interaction --quiet && php tests/vectors.php && \
+		$(PHPSTAN_NO_LLPHANT_NEON) && vendor/bin/phpstan analyse --no-progress -c phpstan.no-llphant.neon && \
+		cd ../otel-prism && composer update --prefer-lowest --no-interaction --quiet && \
+		vendor/bin/phpstan analyse --no-progress && cd ../.. && uv run python conformance/harness.py compare php $(LOWEST_SCENARIOS); }; \
+		status=$$?; cd $(CURDIR)/packages/otel-php && rm -f phpstan.no-llphant.neon && mv composer.json.bak composer.json && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet; \
 		cd $(CURDIR)/packages/otel-prism && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet; exit $$status
 
 # The same PHP checks with openai-php/client at the latest version that composer.json allows. LLPhant pins that
@@ -112,6 +118,8 @@ test-php-lowest:
 # Guzzle 8 tree of otel-php it fatals (mixed vendor trees), so the Prism scenario is skipped as well.
 # composer.json and composer.lock are put back, and vendor/ is reinstalled from them.
 NEEDS_LLPHANT := conformance/scenarios/llphant-chat.json
+# PHPStan config without the LLPhant code, for the runs that remove LLPhant from the dev tree.
+PHPSTAN_NO_LLPHANT_NEON := printf 'includes:\n\t- phpstan.neon\nparameters:\n\texcludePaths:\n\t\t- src/Instrumentation/LLPhant\n\t\t- ../../examples/php/llphant\n\t\t- ../../conformance/drivers/php/run.php\n' > phpstan.no-llphant.neon
 NEEDS_PRISM_VENDOR := conformance/scenarios/prism-openai-chat.json
 LATEST_SCENARIOS := $(filter-out $(NEEDS_LLPHANT) $(NEEDS_PRISM_VENDOR) conformance/scenarios/schema.json %.golden.json,$(wildcard conformance/scenarios/*.json))
 test-php-latest:
@@ -119,9 +127,9 @@ test-php-latest:
 		{ composer remove --dev theodo-group/llphant --no-interaction --quiet && \
 		composer update openai-php/client guzzlehttp/guzzle --with-all-dependencies --no-interaction --quiet && \
 		composer show openai-php/client | grep -E '^versions' && composer show guzzlehttp/guzzle | grep -E '^versions' && php tests/vectors.php && \
-		printf 'includes:\n\t- phpstan.neon\nparameters:\n\texcludePaths:\n\t\t- src/Instrumentation/LLPhant\n\t\t- ../../examples/php/llphant\n\t\t- ../../conformance/drivers/php/run.php\n' > phpstan.latest.neon && \
-		vendor/bin/phpstan analyse --no-progress -c phpstan.latest.neon && cd ../.. && uv run python conformance/harness.py compare php $(LATEST_SCENARIOS); }; \
-		status=$$?; cd $(CURDIR)/packages/otel-php && rm -f phpstan.latest.neon && mv composer.json.bak composer.json && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet; exit $$status
+		$(PHPSTAN_NO_LLPHANT_NEON) && \
+		vendor/bin/phpstan analyse --no-progress -c phpstan.no-llphant.neon && cd ../.. && uv run python conformance/harness.py compare php $(LATEST_SCENARIOS); }; \
+		status=$$?; cd $(CURDIR)/packages/otel-php && rm -f phpstan.no-llphant.neon && mv composer.json.bak composer.json && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet; exit $$status
 
 # Collector version: change together in this file, collector/builder-config.yaml
 # (every gomod; dist.version is the ctxflow distribution version, not the OCB one) and the OCB_VERSION ARG in collector/Dockerfile.
