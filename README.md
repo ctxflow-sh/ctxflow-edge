@@ -49,7 +49,7 @@ Everything of ctxflow that runs in your environment. All of it is Apache-2.0.
 | **[`ctxflow-otel`](packages/otel)** (Python 3.11+) | OpenTelemetry distribution: conversation and pipeline identity, `pipeline` (with steps) and `artifact`, retrieval identity, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
 | **[`@ctxflow/otel`](packages/otel-js)** (Node.js 22.15+) | The same SDK specification for Node.js and TypeScript. |
 | **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-prism`](packages/otel-prism)** (PHP 8.2+) | The same SDK specification for PHP, plus GenAI spans for Laravel Prism. |
-| **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions and the content-key maps of OpenInference, OTel GenAI and OpenLLMetry, generated from one registry. |
+| **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions with the JSON Schema of span attributes and the `gated` and `baggage` key lists, generated from one registry. |
 | **[Collector](collector)** (optional) | An OpenTelemetry Collector distribution built from upstream components. It keeps the API key in one place in your network. |
 
 ## Quickstart

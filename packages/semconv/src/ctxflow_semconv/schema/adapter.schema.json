@@ -215,7 +215,7 @@
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
         },
         "connection": {
-          "description": "Name of a connection. The observer reads the root of the source (a directory, or a bucket name) from the environment ; the adapter never carries it. S3 credentials and endpoint come from the standard AWS environment of the observer.",
+          "description": "Name of a connection. The observer reads the root of the source (a directory, or a bucket name) from the environment; the adapter never carries it. S3 credentials and endpoint come from the standard AWS environment of the observer.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{0,62}$"
         },

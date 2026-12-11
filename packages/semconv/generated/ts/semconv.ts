@@ -214,7 +214,7 @@ export const OBSERVE_OBSERVED_AT = "ctxflow.observe.observed_at";
 /** Deprecated: no SDK writes it; kept so that older data can be read. Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity). */
 export const OBSERVE_POLL_INTERVAL_S = "ctxflow.observe.poll_interval_s";
 
-/** Deprecated: no SDK writes it; kept so that older data can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS). */
 export const OBSERVE_CONFIG_VERSION = "ctxflow.observe.config_version";
 
 /** Deprecated: no SDK writes it; kept so that older data can be read. The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time. */

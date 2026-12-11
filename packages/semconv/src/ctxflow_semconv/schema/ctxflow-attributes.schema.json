@@ -258,7 +258,7 @@
       "type": "number"
     },
     "ctxflow.observe.config_version": {
-      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS).",
       "type": "string"
     },
     "ctxflow.observe.resync": {

@@ -84,7 +84,7 @@ attributes:
   - name: OBSERVE_CONFIG_VERSION
     key: ctxflow.observe.config_version
     type: string
-    brief: "Deprecated: no SDK writes it; kept so that older data can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value."
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS)."
   - name: OBSERVE_RESYNC
     key: ctxflow.observe.resync
     type: bool

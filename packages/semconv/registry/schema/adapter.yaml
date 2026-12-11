@@ -1,15 +1,13 @@
-# JSON Schema (draft 2020-12) of the declarative adapter that tells an observer how to read one
-# observed system. Written here as YAML; `tools/semconv_gen.py` turns it into
-# `ctxflow_semconv/schema/adapter.schema.json` and adds `$id` (with the semconv version).
+# JSON Schema (draft 2020-12) of the declarative adapter that describes how to read one observed
+# system. Deprecated: kept so that older adapters can be read. Written here as YAML;
+# `tools/semconv_gen.py` turns it into `ctxflow_semconv/schema/adapter.schema.json` and adds `$id`
+# (with the semconv version).
 #
 # Declarative only: names of tables, columns and a connection, never credentials or code.
-# Adapters may arrive over the network, so the observer treats them as untrusted: besides this
-# schema it reads only a view that the customer reviewed and created (never the base table),
-# checks that view against the database catalog and caps every value it reads.
 #
 # Digest of an adapter (`config_version` = `<name>@<version>+<digest>`): first 16 hex chars of the
 # sha256 of the adapter document (the JSON object this schema validates) canonicalized with
-# RFC 8785 (JCS), UTF-8. The control plane signs the same canonical bytes.
+# RFC 8785 (JCS), UTF-8.
 #
 # `kind` selects the branch: `index` (Postgres/pgvector table of chunks) or `source` (a directory or
 # an S3 bucket of original documents). A source adapter names a connection; the observer maps it to
@@ -134,7 +132,7 @@ $defs:
         type: string
         pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
       connection:
-        description: Name of a connection. The observer reads the root of the source (a directory, or a bucket name) from the environment ; the adapter never carries it. S3 credentials and endpoint come from the standard AWS environment of the observer.
+        description: Name of a connection. The observer reads the root of the source (a directory, or a bucket name) from the environment; the adapter never carries it. S3 credentials and endpoint come from the standard AWS environment of the observer.
         type: string
         pattern: "^[a-z][a-z0-9_]{0,62}$"
       backend:

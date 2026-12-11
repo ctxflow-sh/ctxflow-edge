@@ -387,8 +387,7 @@ OBSERVE_OBSERVED_AT: Final[str] = "ctxflow.observe.observed_at"
 OBSERVE_POLL_INTERVAL_S: Final[str] = "ctxflow.observe.poll_interval_s"
 # Deprecated: no SDK writes it; kept so that older data can be read. Adapter that produced the
 # span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the
-# adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same
-# value.
+# adapter document canonicalized with RFC 8785 (JCS).
 OBSERVE_CONFIG_VERSION: Final[str] = "ctxflow.observe.config_version"
 # Deprecated: no SDK writes it; kept so that older data can be read. The event belongs to a
 # baseline. The observer had no usable state (first run, lost state file, changed adapter layout
