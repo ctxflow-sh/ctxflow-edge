@@ -382,11 +382,9 @@ def set_parse_chars(span: Span, chars: int) -> None:
 
 @contextmanager
 def delete_span(source: ChunkSource, chunk_ids: Sequence[str]) -> Iterator[Span]:
-    """Run the block in an `ingest.delete` span with the C1 identity and the ids of the chunks.
+    """Run the block in an `ingest.delete` span: only these chunk ids leave the index.
 
-    With chunk ids only those chunks leave the index.
-    Pass an empty list to delete the whole document.
-    """
+    An empty list deletes the whole document."""
     with ingest_span(INGEST_DELETE_SPAN, source) as span:
         set_chunks(span, chunk_ids)
         yield span
