@@ -374,7 +374,7 @@ OBSERVE_OP: Final[str] = "ctxflow.observe.op"
 # version seen.
 OBSERVE_VERSION: Final[str] = "ctxflow.observe.version"
 # Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text,
-# computed inside the customer's database (level N2 only).
+# computed inside the observed database (level N2 only).
 OBSERVE_TEXT_HASH: Final[str] = "ctxflow.observe.text_hash"
 # Deprecated: no SDK writes it; kept so that older data can be read. Observation level that
 # produced the span.
@@ -425,7 +425,7 @@ class ObserveLevel(StrEnum):
 
     # Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source).
     N1 = "N1"
-    # Adds a hash computed inside the customer's system (text_hash of a chunk, sha256 of an
+    # Adds a hash computed inside the observed system (text_hash of a chunk, sha256 of an
     # original).
     N2 = "N2"
 

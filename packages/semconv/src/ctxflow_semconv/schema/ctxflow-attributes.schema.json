@@ -238,7 +238,7 @@
       "type": "string"
     },
     "ctxflow.observe.text_hash": {
-      "description": "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the customer's database (level N2 only).",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (level N2 only).",
       "type": "string"
     },
     "ctxflow.observe.level": {

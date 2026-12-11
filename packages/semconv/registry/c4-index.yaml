@@ -21,7 +21,7 @@ enums:
         brief: Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source).
       - name: N2
         value: N2
-        brief: Adds a hash computed inside the customer's system (text_hash of a chunk, sha256 of an original).
+        brief: Adds a hash computed inside the observed system (text_hash of a chunk, sha256 of an original).
 attributes:
   - name: RETRIEVAL_ITEM_IDS
     key: ctxflow.retrieval.item_ids
@@ -67,7 +67,7 @@ attributes:
   - name: OBSERVE_TEXT_HASH
     key: ctxflow.observe.text_hash
     type: string
-    brief: "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the customer's database (level N2 only)."
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (level N2 only)."
   - name: OBSERVE_LEVEL
     key: ctxflow.observe.level
     type: string

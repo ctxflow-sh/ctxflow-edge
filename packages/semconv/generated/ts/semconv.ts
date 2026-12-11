@@ -202,7 +202,7 @@ export const OBSERVE_OP = "ctxflow.observe.op";
 /** Deprecated: no SDK writes it; kept so that older data can be read. Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen. */
 export const OBSERVE_VERSION = "ctxflow.observe.version";
 
-/** Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the customer's database (level N2 only). */
+/** Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (level N2 only). */
 export const OBSERVE_TEXT_HASH = "ctxflow.observe.text_hash";
 
 /** Deprecated: no SDK writes it; kept so that older data can be read. Observation level that produced the span. */
@@ -241,7 +241,7 @@ export type IndexOp = (typeof IndexOp)[keyof typeof IndexOp];
 export const ObserveLevel = {
   /** Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source). */
   N1: "N1",
-  /** Adds a hash computed inside the customer's system (text_hash of a chunk, sha256 of an original). */
+  /** Adds a hash computed inside the observed system (text_hash of a chunk, sha256 of an original). */
   N2: "N2",
 } as const;
 export type ObserveLevel = (typeof ObserveLevel)[keyof typeof ObserveLevel];

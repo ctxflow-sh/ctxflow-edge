@@ -125,18 +125,18 @@
           "pattern": "^[a-z][a-z0-9_]{0,62}$"
         },
         "level": {
-          "description": "N1 reads id, version and C1 keys. N2 adds a text hash computed by a view in the customer's database.",
+          "description": "N1 reads id, version and C1 keys. N2 adds a text hash computed by a view in the observed database.",
           "enum": [
             "N1",
             "N2"
           ]
         },
         "table": {
-          "description": "Base table the view is generated from (`observe index --print-view`). The observer never reads it; its role needs no privilege on it.",
+          "description": "Base table the view is generated from. The observer never reads it; its role needs no privilege on it.",
           "$ref": "#/$defs/relation"
         },
         "view": {
-          "description": "View the observer reads, at every level. The customer reviews and creates it; the observer's role gets SELECT only on it. It exposes `id`, `version` and one column per mapped C1 key (`source_id`, ...) as text, plus `text_hash` at N2. The observer checks the target is a view.",
+          "description": "View the observer reads, at every level. The observer's role gets SELECT only on it. It exposes `id`, `version` and one column per mapped C1 key (`source_id`, ...) as text, plus `text_hash` at N2. The observer checks the target is a view.",
           "$ref": "#/$defs/relation"
         },
         "id_column": {

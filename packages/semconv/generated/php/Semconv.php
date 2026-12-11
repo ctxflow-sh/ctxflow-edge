@@ -201,7 +201,7 @@ final class Semconv
     /** Deprecated: no SDK writes it; kept so that older data can be read. Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen. */
     public const OBSERVE_VERSION = 'ctxflow.observe.version';
 
-    /** Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the customer's database (level N2 only). */
+    /** Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (level N2 only). */
     public const OBSERVE_TEXT_HASH = 'ctxflow.observe.text_hash';
 
     /** Deprecated: no SDK writes it; kept so that older data can be read. Observation level that produced the span. */
@@ -237,7 +237,7 @@ final class Semconv
     /** ObserveLevel: Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source). */
     public const OBSERVE_LEVEL_N1 = 'N1';
 
-    /** ObserveLevel: Adds a hash computed inside the customer's system (text_hash of a chunk, sha256 of an original). */
+    /** ObserveLevel: Adds a hash computed inside the observed system (text_hash of a chunk, sha256 of an original). */
     public const OBSERVE_LEVEL_N2 = 'N2';
 
     // --- C5: Context usage and omissions ---
