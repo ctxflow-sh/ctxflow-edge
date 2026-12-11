@@ -34,7 +34,7 @@ _TITLE_CONTEXT_KEY: str = context.create_key(CONVERSATION_TITLE)
 _PIPELINE_CONTEXT_KEY: str = context.create_key("ctxflow.pipeline")
 
 
-# Process-local context key of the conversation marks of a `conversation(propagate=False)` block: a
+# Process-local context key of the conversation marks of a `conversation()` block (always set): a
 # dict of `ctxflow.conversation.id` / `ctxflow.end_user.id`. `IdentityProcessor` copies it to every
 # span started inside; it is never in the baggage, so it does not cross a service boundary.
 _CONVERSATION_CONTEXT_KEY: str = context.create_key("ctxflow.conversation")
@@ -64,8 +64,8 @@ class IdentityProcessor(SpanProcessor):
     """On span start, set every key of `BAGGAGE_KEYS` (`ctxflow.conversation.id`,
     `ctxflow.end_user.id` and the `ctxflow.pipeline.*` keys) from baggage. String values longer
     than 256 characters are skipped, with a warning logged once per key. The process-local marks
-    of a `conversation(propagate=False)` or `pipeline(propagate=False)` block are copied too, and
-    win over the baggage. `ctxflow.conversation.title` is copied from the process-local context
+    of a `conversation()` or `pipeline()` block are copied too, and replace the baggage keys of
+    their kind as a whole. `ctxflow.conversation.title` is copied from the process-local context
     key that `conversation(title=...)` sets (never from baggage); an invalid value is skipped the
     same way.
 
@@ -88,9 +88,11 @@ class IdentityProcessor(SpanProcessor):
         self, attributes: dict[str, AttributeValue], parent_context: Context | None
     ) -> None:
         """Put the process-local marks over the baggage values (a local mark replaces the whole
-        pipeline mark: a key it lacks is not taken from the baggage)."""
+        mark of its kind: a key it lacks is not taken from the baggage)."""
         local = context.get_value(_CONVERSATION_CONTEXT_KEY, parent_context)
-        if isinstance(local, dict):
+        if isinstance(local, dict) and isinstance(local.get(CONVERSATION_ID), str):
+            attributes.pop(CONVERSATION_ID, None)
+            attributes.pop(END_USER_ID, None)
             attributes.update({k: v for k, v in local.items() if isinstance(v, str)})
         pipeline_mark = current_pipeline_mark(parent_context)
         if pipeline_mark:

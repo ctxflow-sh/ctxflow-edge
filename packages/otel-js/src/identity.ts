@@ -9,7 +9,9 @@ import {
 import type { Span, SpanProcessor } from "@opentelemetry/sdk-trace";
 import {
   BAGGAGE_KEYS,
+  CONVERSATION_ID,
   CONVERSATION_TITLE,
+  END_USER_ID,
   PIPELINE_ID,
   PIPELINE_NAME,
   PIPELINE_PARENT_ID,
@@ -25,8 +27,8 @@ export const MAX_VALUE_LENGTH = 256;
  */
 export const TITLE_CONTEXT_KEY = createContextKey(CONVERSATION_TITLE);
 /**
- * Process-local context key of the conversation marks of a `conversation({ propagate: false })`
- * block: a record of `ctxflow.conversation.id` / `ctxflow.end_user.id`. The `IdentityProcessor`
+ * Process-local context key of the conversation marks of a `conversation()`
+ * block (always set): a record of `ctxflow.conversation.id` / `ctxflow.end_user.id`. The `IdentityProcessor`
  * copies it to every span started inside; it is never in the baggage, so it does not cross a
  * service boundary.
  */
@@ -79,7 +81,7 @@ export function cleanTitle(value: unknown): string | undefined {
 
 /**
  * On span start, copies the identity keys from the baggage to the span, then the process-local marks
- * of a `propagate: false` block (they win over the baggage). Never throws.
+ * of the enclosing `conversation()` and `pipeline()` blocks (each replaces the keys of its kind as a whole). Never throws.
  */
 export class IdentityProcessor implements SpanProcessor {
   private readonly warned = new Set<string>();
@@ -98,8 +100,12 @@ export class IdentityProcessor implements SpanProcessor {
   /** The attributes with the process-local marks over the baggage values; a local pipeline mark replaces the whole pipeline mark. */
   private withLocalMarks(attributes: Attributes, parentContext: Context): Attributes {
     const local: unknown = parentContext.getValue(CONVERSATION_CONTEXT_KEY);
-    const marks: Attributes = { ...attributes };
-    if (typeof local === "object" && local !== null) {
+    let marks: Attributes = { ...attributes };
+    if (typeof local === "object" && local !== null && CONVERSATION_ID in local) {
+      // The local mark replaces both keys: a missing end user is not taken from the baggage.
+      marks = Object.fromEntries(
+        Object.entries(marks).filter(([key]) => key !== CONVERSATION_ID && key !== END_USER_ID),
+      );
       for (const [key, value] of Object.entries(local)) {
         if (typeof value === "string") marks[key] = value;
       }

@@ -17,8 +17,8 @@ use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
 
 /**
  * On span start, copies the keys of `Semconv::BAGGAGE_KEYS` (the identity and pipeline keys) from the baggage of
- * the parent context to the span (sdk-spec 4.2), then the process-local marks of a `propagate: false` block
- * (they win over the baggage). Never throws: a bad value is dropped, with one warning per key and instance.
+ * the parent context to the span (sdk-spec 4.2), then the process-local marks of the
+ * enclosing `conversation()` and `pipeline()` blocks (each replaces the keys of its kind as a whole). Never throws: a bad value is dropped, with one warning per key and instance.
  */
 final class IdentityProcessor implements SpanProcessorInterface
 {
@@ -49,7 +49,7 @@ final class IdentityProcessor implements SpanProcessorInterface
     private static ?ContextKeyInterface $conversationKey = null;
 
     /**
-     * Process-local context key of the conversation marks of a `conversation(propagate: false)` block: an array of
+     * Process-local context key of the conversation marks of a `conversation()` block (always set): an array of
      * `ctxflow.conversation.id` / `ctxflow.end_user.id`. The processor copies it to every span started inside; it is
      * never in the baggage, so it does not cross a service boundary.
      *
@@ -144,8 +144,8 @@ final class IdentityProcessor implements SpanProcessorInterface
     }
 
     /**
-     * Put the process-local marks over `$attributes` (the values from the baggage): the conversation marks of a
-     * `propagate: false` block, and the pipeline mark, which replaces the three pipeline keys as a whole (a key it
+     * Put the process-local marks over `$attributes` (the values from the baggage): the conversation mark, which
+     * replaces both conversation keys as a whole, and the pipeline mark, which replaces the three pipeline keys as a whole (a key it
      * lacks is not taken from the baggage).
      *
      * @param array<non-empty-string, string> $attributes
@@ -153,7 +153,8 @@ final class IdentityProcessor implements SpanProcessorInterface
     private static function overlayLocalMarks(ContextInterface $parentContext, array &$attributes): void
     {
         $conversation = $parentContext->get(self::conversationKey());
-        if (is_array($conversation)) {
+        if (is_array($conversation) && is_string($conversation[Semconv::CONVERSATION_ID] ?? null)) {
+            unset($attributes[Semconv::CONVERSATION_ID], $attributes[Semconv::END_USER_ID]);
             foreach ([Semconv::CONVERSATION_ID, Semconv::END_USER_ID] as $key) {
                 if (is_string($conversation[$key] ?? null)) {
                     $attributes[$key] = $conversation[$key];

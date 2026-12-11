@@ -712,6 +712,22 @@ $spans = recorded(static function () {
 $incoming->detach();
 $check('conversation reopen: from the incoming baggage', ['u1', null], count($spans) === 2 ? [attr($spans[0], 'ctxflow.end_user.id'), attr($spans[1], 'ctxflow.end_user.id')] : []);
 
+++$run;
+$spans = recorded(static function () {
+    \Ctxflow\Otel\conversation(static function (): void {
+        $builder = Baggage::getEmpty()->toBuilder();
+        $builder->set('ctxflow.conversation.id', 'c1');
+        $builder->set('ctxflow.end_user.id', 'u1');
+        $scope = $builder->build()->storeInContext(Context::getCurrent())->activate();
+        try {
+            \Ctxflow\Otel\agentTurn(static function (): void {}, 't');
+        } finally {
+            $scope->detach();
+        }
+    }, 'c2');
+});
+$check('conversation: a local mark replaces the baggage conversation as a whole', ['c2', null], count($spans) === 1 ? [attr($spans[0], 'ctxflow.conversation.id'), attr($spans[0], 'ctxflow.end_user.id')] : []);
+
 $check('baggage is restored after the scope', 0, iterator_count(Baggage::getCurrent()->getAll()));
 
 echo $failures === [] ? "ok: $run vector cases\n" : implode("\n", $failures) . "\n" . count($failures) . " failed of $run\n";

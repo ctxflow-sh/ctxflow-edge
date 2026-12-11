@@ -528,3 +528,19 @@ def test_the_same_id_reopens_from_the_incoming_baggage(recorder: _Recorder) -> N
     same, other = recorder.spans()
     assert _attr(same, "ctxflow.end_user.id") == "u1"
     assert _attr(other, "ctxflow.end_user.id") is None
+
+
+def test_a_local_mark_replaces_the_baggage_conversation_as_a_whole(recorder: _Recorder) -> None:
+    """Baggage attached inside a block (incoming headers) never fills the block's end user."""
+    with conversation("c2"):
+        ctx = baggage.set_baggage("ctxflow.conversation.id", "c1")
+        ctx = baggage.set_baggage("ctxflow.end_user.id", "u1", ctx)
+        token = context.attach(ctx)
+        try:
+            with agent_turn("t"):
+                pass
+        finally:
+            context.detach(token)
+    (span,) = recorder.spans()
+    assert _attr(span, "ctxflow.conversation.id") == "c2"
+    assert _attr(span, "ctxflow.end_user.id") is None

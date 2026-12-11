@@ -726,3 +726,20 @@ test("conversation: the same id reopens from the incoming baggage", () => {
   assert.equal(attr(same, "ctxflow.end_user.id"), "u1");
   assert.equal(attr(other, "ctxflow.end_user.id"), undefined);
 });
+
+test("conversation: a local mark replaces the baggage conversation as a whole", () => {
+  marksExporter.reset();
+  conversation("c2", () => {
+    const incoming = propagation.setBaggage(
+      context.active(),
+      propagation.createBaggage({
+        "ctxflow.conversation.id": { value: "c1" },
+        "ctxflow.end_user.id": { value: "u1" },
+      }),
+    );
+    context.with(incoming, () => agentTurn("t", () => {}));
+  });
+  const [span] = marksExporter.getFinishedSpans();
+  assert.equal(attr(span, "ctxflow.conversation.id"), "c2");
+  assert.equal(attr(span, "ctxflow.end_user.id"), undefined);
+});
