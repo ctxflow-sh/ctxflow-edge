@@ -32,7 +32,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000001",
-              "parentSpanId": "0000000000000007",
+              "parentSpanId": "0000000000000006",
               "name": "chat gpt-prism-text",
               "kind": 3,
               "attributes": [
@@ -131,7 +131,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000002",
-              "parentSpanId": "0000000000000007",
+              "parentSpanId": "0000000000000006",
               "name": "chat gpt-prism-structured",
               "kind": 3,
               "attributes": [
@@ -230,7 +230,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000003",
-              "parentSpanId": "0000000000000007",
+              "parentSpanId": "0000000000000006",
               "name": "chat gpt-prism-tool",
               "kind": 3,
               "attributes": [
@@ -323,7 +323,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000004",
-              "parentSpanId": "0000000000000007",
+              "parentSpanId": "0000000000000006",
               "name": "chat gpt-prism-tool",
               "kind": 3,
               "attributes": [
@@ -416,7 +416,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000005",
-              "parentSpanId": "0000000000000007",
+              "parentSpanId": "0000000000000006",
               "name": "chat gpt-prism-error",
               "kind": 3,
               "attributes": [
@@ -479,27 +479,6 @@
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000006",
               "parentSpanId": "",
-              "name": "conversation",
-              "kind": 1,
-              "attributes": [
-                {
-                  "key": "ctxflow.conversation.id",
-                  "value": {
-                    "stringValue": "conv-prism-1"
-                  }
-                },
-                {
-                  "key": "ctxflow.end_user.id",
-                  "value": {
-                    "stringValue": "user-42"
-                  }
-                }
-              ]
-            },
-            {
-              "traceId": "00000000000000000000000000000001",
-              "spanId": "0000000000000007",
-              "parentSpanId": "0000000000000006",
               "name": "invoke_agent support-bot",
               "kind": 1,
               "attributes": [

@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "conversation",
-  "description": "conversation() scopes: each opens a `conversation` span with the identity; a span outside any scope has no identity; an inner scope overrides the keys it sets and keeps the others; after the scopes end the identity is gone again. The title is trimmed (a title with surrounding white space gets the trimmed value). The title is not in the baggage: an inner scope with the same conversation id inherits the title of the outer one, one with another id starts without it. A scope with `propagate: false` marks its own span only: the spans inside have no identity. A scope with `propagate: false` inside one with `propagate: true` keeps its own mark on its span, and the block does not inherit the outer conversation: the spans inside it, a `data.write` included, carry no conversation key. Nesting true, false, true: the innermost scope marks again, its children carry its identity, and after the false scope the outer identity is back.",
+  "description": "conversation() scopes: a scope opens no span; it marks the spans started inside with the identity. A span outside any scope has no identity; an inner scope overrides the keys it sets and keeps the others; after the scopes end the identity is gone again. The title is trimmed (a title with surrounding white space gets the trimmed value). The title is not in the baggage: an inner scope with the same conversation id inherits the title of the outer one, one with another id starts without it. A scope with `propagate: false` keeps the marks in the process-local context: the spans inside carry them, the baggage does not. A scope with `propagate: false` inside one with `propagate: true` does not inherit the outer conversation: the spans inside it, a `data.write` included, carry its own keys and no key of the outer one. Nesting true, false, true: the innermost scope marks again, its children carry its identity, and after the false scope the outer identity is back. Turns: a turn in a scope with no outer span is its own root trace, so two turns are two traces with the same conversation id; a turn inside an outer span is a child of it and stays in its trace.",
   "env": {
     "OTEL_SERVICE_NAME": "conformance-conversation"
   },
@@ -137,6 +137,49 @@
         {
           "op": "span",
           "name": "after-t-mid"
+        }
+      ]
+    },
+    {
+      "op": "conversation",
+      "id": "conv-turns",
+      "end_user_id": "user-turns",
+      "steps": [
+        {
+          "op": "agent_turn",
+          "agent": "assistant",
+          "input": "first question",
+          "steps": []
+        },
+        {
+          "op": "agent_turn",
+          "agent": "assistant",
+          "input": "second question",
+          "steps": []
+        },
+        {
+          "op": "span",
+          "name": "http-request",
+          "steps": [
+            {
+              "op": "agent_turn",
+              "agent": "assistant",
+              "input": "question inside a request",
+              "steps": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "op": "conversation",
+      "id": "conv-turns-local",
+      "propagate": false,
+      "steps": [
+        {
+          "op": "agent_turn",
+          "agent": "assistant",
+          "steps": []
         }
       ]
     },

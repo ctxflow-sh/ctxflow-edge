@@ -16,15 +16,6 @@ attributes:
     type: string
     baggage: true
     brief: Id of the pipeline that started this one (a nested pipeline).
-  - name: PIPELINE_OPERATION
-    key: ctxflow.pipeline.operation
-    type: string
-    enum: PipelineOperation
-    brief: "Marks the span of a `pipeline()` block itself: the value is `block`. Written only on the span that `pipeline(...)` opens without a `step`; never in the baggage, never on a child span, on `ingest_span` or on `data_write_span`. A `pipeline(..., step=...)` span does not carry it: its mark is `ctxflow.step.name`."
-  - name: PIPELINE_ATTEMPT
-    key: ctxflow.pipeline.attempt
-    type: int
-    brief: "Attempt of the whole run, from 1. Written only on the block span, and only when the application gives it. Blocks of the same pipeline id with the same attempt (or none) are parts of one execution; a higher attempt replaces the earlier ones for the status of the run. Never in the baggage."
   - name: STEP_NAME
     key: ctxflow.step.name
     type: string
@@ -84,12 +75,6 @@ spans:
     value: step {name}
     brief: "A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are written when it starts; outputs and their derivation when it ends."
 enums:
-  - name: PipelineOperation
-    brief: What a span with the pipeline mark is.
-    members:
-      - name: BLOCK
-        value: block
-        brief: The span of a `pipeline()` block itself, opened without a `step`.
   - name: ArtifactBasis
     brief: "Where the id of an artifact in a step comes from, not how much its link is trusted."
     members:

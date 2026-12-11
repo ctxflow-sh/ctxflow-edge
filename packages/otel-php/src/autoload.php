@@ -10,10 +10,11 @@ use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 
 /**
- * Run `$block` inside a `conversation` span that carries the identity (see `Conversation::start()`). With
- * `$propagate` (the default) every span started inside carries it too and it travels to other services; without it
- * the block removes the conversation keys of an outer block from the baggage.
- * Returns what `$block` returns, restores the context on exit and marks the span as an error when `$block` throws.
+ * Run `$block` with the spans started inside marked with the conversation (see `Conversation::start()`). No span is
+ * opened: a turn or a step inside carries the marks, and without an active span it starts a trace. With `$propagate`
+ * (the default) the identity also travels to other services; without it the marks are in the process-local context
+ * only and the block removes the conversation keys of an outer block from the baggage.
+ * Returns what `$block` returns and restores the context on exit; an exception propagates unchanged.
  *
  * @template T
  * @param callable(): T $block
@@ -29,11 +30,8 @@ function conversation(
     $scope = Conversation::start($conversationId, $endUserId, $title, $propagate);
     try {
         return $block();
-    } catch (\Throwable $e) {
-        $scope->end($e);
-        throw $e;
     } finally {
-        $scope->end();
+        $scope->detach();
     }
 }
 
@@ -141,11 +139,13 @@ function agentTurn(callable $block, string $agent): mixed
 }
 
 /**
- * Run `$block(Pipeline $run)` inside the span of a pipeline run: `pipeline <name>`, or `step <step>` when `$step`
- * is given, with the inputs. The outputs declared with `$run->output()` go on it when the block ends. An exception
- * marks the span as an error (the message is the description), is recorded and rethrown (see `Pipeline::start()`).
- * With `$propagate` (the default) the pipeline keys are also in the baggage of the spans started inside; without it the
- * block removes the pipeline keys of an outer block from the baggage.
+ * Run `$block(Pipeline $run)` with the spans started inside marked with the pipeline (see `Pipeline::start()`).
+ * Without `$step` no span is opened. With `$step` the span `step <step>` is opened, with the inputs; the outputs
+ * declared with `$run->output()` go on it when the block ends, and an exception marks it as an error (the message is
+ * the description), is recorded and rethrown. Without an active span a step starts a trace.
+ * With `$propagate` (the default) the pipeline keys are also in the baggage, so they travel to other services; without
+ * it they are in the process-local context only and the block removes the pipeline keys of an outer block from the
+ * baggage.
  *
  * @template T
  * @param callable(Pipeline): T $block

@@ -32,7 +32,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000001",
-              "parentSpanId": "0000000000000003",
+              "parentSpanId": "",
               "name": "parent",
               "kind": 1,
               "attributes": [
@@ -55,34 +55,6 @@
               "spanId": "0000000000000002",
               "parentSpanId": "0000000000000001",
               "name": "child",
-              "kind": 1,
-              "attributes": [
-                {
-                  "key": "ctxflow.conversation.id",
-                  "value": {
-                    "stringValue": "conv-identity"
-                  }
-                },
-                {
-                  "key": "ctxflow.end_user.id",
-                  "value": {
-                    "stringValue": "usuario-ñandú-🚀"
-                  }
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "scope": {
-            "name": "ctxflow/otel"
-          },
-          "spans": [
-            {
-              "traceId": "00000000000000000000000000000001",
-              "spanId": "0000000000000003",
-              "parentSpanId": "",
-              "name": "conversation",
               "kind": 1,
               "attributes": [
                 {

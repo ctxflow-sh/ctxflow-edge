@@ -1,22 +1,13 @@
-/** `conversation()`: a `conversation` span that marks the conversation, with the identity in the baggage by default (docs/sdk-spec.md, section 4.3). */
-import {
-  context,
-  propagation,
-  SpanKind,
-  trace,
-  type Attributes,
-  type Context,
-} from "@opentelemetry/api";
-import {
-  CONVERSATION_ID,
-  CONVERSATION_SPAN,
-  CONVERSATION_TITLE,
-  END_USER_ID,
-} from "@ctxflow/semconv";
+/** `conversation()`: marks the spans of a block with the conversation; it opens no span (docs/sdk-spec.md, section 4.3). */
+import { context, propagation, type Context } from "@opentelemetry/api";
+import { CONVERSATION_ID, END_USER_ID } from "@ctxflow/semconv";
 import { pyTrim } from "./config.js";
-import { MAX_VALUE_LENGTH, TITLE_CONTEXT_KEY, codePointLength } from "./identity.js";
-import { runInSpan } from "./span-block.js";
-import { VERSION } from "./version.js";
+import {
+  CONVERSATION_CONTEXT_KEY,
+  MAX_VALUE_LENGTH,
+  TITLE_CONTEXT_KEY,
+  codePointLength,
+} from "./identity.js";
 
 export interface ConversationOptions {
   /** The end user of the conversation: `ctxflow.end_user.id`. */
@@ -24,13 +15,15 @@ export interface ConversationOptions {
   /**
    * Readable title of the conversation, set as `ctxflow.conversation.title` on the spans started
    * inside. Free text: it is trimmed, and only an empty one (after trimming) or one longer than
-   * 256 characters throws. Never put in the baggage: it stays in the process.
+   * 256 characters throws. Never put in the baggage, with or without `propagate`: it stays in the
+   * process, because free text may name a person.
    */
   title?: string;
   /**
-   * Put the identity keys in the baggage (default `true`): the `IdentityProcessor` then copies them
-   * to every span started inside and the baggage propagator sends them to other services. With
-   * `false` the mark is on the `conversation` span alone and nothing travels.
+   * Put the identity keys in the baggage (default `true`): the `IdentityProcessor` copies them to
+   * every span started inside and the baggage propagator sends them to other services. With `false`
+   * the marks are in the process-local context only: the spans of this process carry them, the
+   * baggage does not, and nothing crosses a service boundary.
    */
   propagate?: boolean;
 }
@@ -60,7 +53,7 @@ export function checkedTitle(value: string): string {
   return title;
 }
 
-/** The validated mark of a conversation: the baggage entries, the span attributes and the title. */
+/** The validated mark of a conversation: the id and end user entries, and the title. */
 function conversationMark(
   id: string,
   options: ConversationOptions,
@@ -86,7 +79,8 @@ function inheritedContext(
   const previousId = (propagation.getBaggage(base) ?? propagation.createBaggage()).getEntry(
     CONVERSATION_ID,
   )?.value;
-  let ctx = propagation.setBaggage(base, baggage);
+  // The baggage carries the marks now: a local mark of an outer block must not hide them.
+  let ctx = propagation.setBaggage(base, baggage).setValue(CONVERSATION_CONTEXT_KEY, undefined);
   if (title !== undefined) {
     ctx = ctx.setValue(TITLE_CONTEXT_KEY, title);
   } else if (previousId !== id) {
@@ -96,11 +90,21 @@ function inheritedContext(
   return ctx;
 }
 
-/** `base` without the conversation keys and title: the block of `propagate: false` does not inherit them. */
-function withoutConversation(base: Context): Context {
+/**
+ * `base` for a `propagate: false` block: the conversation keys leave the baggage (the block does not
+ * inherit an outer conversation) and the marks and the title are in the local context only.
+ */
+function localContext(
+  entries: Record<string, string>,
+  title: string | undefined,
+  base: Context,
+): Context {
   let baggage = propagation.getBaggage(base) ?? propagation.createBaggage();
   baggage = baggage.removeEntry(CONVERSATION_ID).removeEntry(END_USER_ID);
-  return propagation.setBaggage(base, baggage).setValue(TITLE_CONTEXT_KEY, undefined);
+  return propagation
+    .setBaggage(base, baggage)
+    .setValue(CONVERSATION_CONTEXT_KEY, { ...entries })
+    .setValue(TITLE_CONTEXT_KEY, title);
 }
 
 /** The context with the identity in its baggage (and the title, if any, in a local key). Throws `TypeError` naming the invalid argument. */
@@ -114,17 +118,19 @@ export function conversationContext(
 }
 
 /**
- * Run `fn` inside a `conversation` span (kind INTERNAL, current inside) that carries
- * `ctxflow.conversation.id` and, when passed, `ctxflow.end_user.id` and
- * `ctxflow.conversation.title`. An error marks the span and is rethrown; if `fn` returns a
- * promise, the span ends when it settles.
+ * Run `fn` with the spans started inside marked with the conversation: `ctxflow.conversation.id` and,
+ * when passed, `ctxflow.end_user.id` and `ctxflow.conversation.title`. It opens no span: a turn
+ * (`agentTurn`) or a step started inside carries the marks, and with no active span it starts a
+ * trace, so two turns are two traces with the same conversation id. An error propagates unchanged;
+ * a promise returned by `fn` is returned as it is, and the marks reach the spans started after an
+ * `await`.
  *
- * With `propagate` (the default) the identity is also in the baggage: spans started inside (also
- * after an `await`) carry it and it travels to other services. Nests: the inner call overrides the
- * keys it sets and keeps the rest. The title is kept by an inner call with the same id, dropped by
- * one with another id, and replaced by an inner `title`; it never goes in the baggage. With
- * `propagate: false` the mark is on the `conversation` span alone, and the block does not
- * inherit the conversation of an outer one.
+ * With `propagate` (the default) the identity is also in the baggage and travels to other services.
+ * Nests: the inner call overrides the keys it sets and keeps the rest. The title is kept by an
+ * inner call with the same id, dropped by one with another id, and replaced by an inner `title`; it
+ * never goes in the baggage. With `propagate: false` the marks are in the process-local context
+ * only (this process's spans carry them, the baggage does not) and the block does not inherit the
+ * conversation of an outer one.
  */
 export function conversation<T>(id: string, fn: () => T): T;
 export function conversation<T>(id: string, options: ConversationOptions, fn: () => T): T;
@@ -135,12 +141,7 @@ export function conversation<T>(id: string, a: ConversationOptions | (() => T), 
   const base = context.active();
   const ctx =
     options.propagate === false
-      ? withoutConversation(base)
+      ? localContext(entries, title, base)
       : inheritedContext(id, entries, title, base);
-  const attributes: Attributes = { ...entries };
-  if (title !== undefined) attributes[CONVERSATION_TITLE] = title;
-  const span = trace
-    .getTracer("@ctxflow/otel", VERSION)
-    .startSpan(CONVERSATION_SPAN, { kind: SpanKind.INTERNAL, attributes }, ctx);
-  return context.with(trace.setSpan(ctx, span), () => runInSpan(span, fn));
+  return context.with(ctx, fn);
 }

@@ -32,7 +32,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000001",
-              "parentSpanId": "0000000000000004",
+              "parentSpanId": "",
               "name": "agent.turn",
               "kind": 1,
               "attributes": [
@@ -190,34 +190,6 @@
                   "key": "openinference.span.kind",
                   "value": {
                     "stringValue": "LLM"
-                  }
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "scope": {
-            "name": "ctxflow/otel"
-          },
-          "spans": [
-            {
-              "traceId": "00000000000000000000000000000001",
-              "spanId": "0000000000000004",
-              "parentSpanId": "",
-              "name": "conversation",
-              "kind": 1,
-              "attributes": [
-                {
-                  "key": "ctxflow.conversation.id",
-                  "value": {
-                    "stringValue": "conv-rag-1"
-                  }
-                },
-                {
-                  "key": "ctxflow.end_user.id",
-                  "value": {
-                    "stringValue": "user-42"
                   }
                 }
               ]

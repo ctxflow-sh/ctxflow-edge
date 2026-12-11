@@ -95,7 +95,7 @@
       "additionalProperties": { "$ref": "#/$defs/attributeValue" }
     },
     "conversation": {
-      "description": "`conversation(id, end_user_id, title, propagate)` around the child steps: a span `conversation` that carries the conversation keys. A field that is absent is not passed. `propagate: false` keeps the keys off the baggage.",
+      "description": "`conversation(id, end_user_id, title, propagate)` around the child steps: it opens no span; it marks the spans started in the block with the conversation keys. A field that is absent is not passed. `propagate: false` keeps the keys off the baggage (they stay in the process-local context).",
       "type": "object",
       "required": ["op", "id", "steps"],
       "additionalProperties": false,
@@ -187,7 +187,7 @@
       ]
     },
     "pipeline": {
-      "description": "`pipeline(id, name, parent, step, inputs, attempt, propagate)` around the child steps (sdk-spec 4.8): a span that carries the pipeline keys, named `pipeline <name>` (`pipeline` with no name), or `step <step>` when `step` is given. A field that is absent is not passed. With `step`, the child steps run inside it, then it declares the `outputs` (each with the inputs it derives from, absent: all of them), then, with `error`, the driver throws an exception with that message inside the block and swallows it after the span ended (the span must end with status ERROR and the outputs written). With `async` the driver plays the block in the async form of its language (Python `async with`, JavaScript an async block that awaits); PHP has no async form and plays it as a normal one. `propagate: false` keeps the pipeline keys off the baggage.",
+      "description": "`pipeline(id, name, parent, step, inputs, attempt, propagate)` around the child steps (sdk-spec 4.8): without `step` it opens no span and marks the spans started in the block with the pipeline keys; with `step` it opens the span `step <step>`, which also carries them. A field that is absent is not passed. With `step`, the child steps run inside it, then it declares the `outputs` (each with the inputs it derives from, absent: all of them), then, with `error`, the driver throws an exception with that message inside the block and swallows it after the span ended (the span must end with status ERROR and the outputs written). With `async` the driver plays the block in the async form of its language (Python `async with`, JavaScript an async block that awaits); PHP has no async form and plays it as a normal one. `propagate: false` keeps the pipeline keys off the baggage (they stay in the process-local context).",
       "type": "object",
       "required": ["op", "id"],
       "additionalProperties": false,

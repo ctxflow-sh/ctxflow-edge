@@ -1,12 +1,12 @@
-"""`pipeline()` and `artifact()`: a pipeline run as a span; a step has artifacts in and out (C8).
+"""`pipeline()` and `artifact()`: the pipeline mark, and the step span with artifacts (C8).
 
-`pipeline` opens its own span (kind INTERNAL) that carries the pipeline mark: `ctxflow.pipeline.id`
-and, when there are, its name and its parent. With `step=` the same span is the step: it is named
-`step <name>`, declares its inputs when it starts and its outputs, with what each one derives
-from, when it ends. By default the pipeline keys also go in the baggage, as `conversation()` does
-for the identity. An input or an output is a plain value (text, integer, bytes) or an
-`artifact(kind, id, hash)`. The SDK hashes a plain value that is too long or too large to be an
-id (`plain_value_id`); content never leaves.
+`pipeline(id)` opens no span: it marks the spans started in its block with `ctxflow.pipeline.id`
+and, when there are, its name and its parent. With `step=` it opens the step span (kind INTERNAL):
+it is named `step <name>`, declares its inputs when it starts and its outputs, with what each one
+derives from, when it ends. Without an active span, a step starts a trace. By default the pipeline
+keys also go in the baggage, as `conversation()` does for the identity. An input or an output is a
+plain value (text, integer, bytes) or an `artifact(kind, id, hash)`. The SDK hashes a plain value
+that is too long or too large to be an id (`plain_value_id`); content never leaves.
 """
 
 import logging
@@ -17,13 +17,9 @@ from dataclasses import dataclass
 from typing import Final, Self
 
 from ctxflow_semconv import (
-    PIPELINE_ATTEMPT,
     PIPELINE_ID,
     PIPELINE_NAME,
-    PIPELINE_OPERATION,
     PIPELINE_PARENT_ID,
-    PIPELINE_SPAN,
-    PIPELINE_SPAN_FMT,
     STEP_ATTEMPT,
     STEP_INPUT_BASIS,
     STEP_INPUT_HASHES,
@@ -39,7 +35,6 @@ from ctxflow_semconv import (
     STEP_SPAN_FMT,
     STEP_TRUNCATED,
     ArtifactBasis,
-    PipelineOperation,
 )
 from opentelemetry import baggage, context
 from opentelemetry.context import Context
@@ -75,8 +70,9 @@ _KIND: Final = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
 
 PlainValue = str | int | bytes | bytearray | memoryview
 
-# Entry stack per execution context, as in `conversation`: concurrent tasks do not mix spans.
-_entries: ContextVar[tuple[tuple[Span, Token[Context]], ...]] = ContextVar(
+# Entry stack per execution context, as in `conversation`: concurrent tasks do not mix spans. A
+# block without a step has no span.
+_entries: ContextVar[tuple[tuple[Span | None, Token[Context]], ...]] = ContextVar(
     "ctxflow_pipeline_entries"
 )
 
@@ -377,20 +373,20 @@ def _enclosing(ctx: Context) -> tuple[str | None, str | None, str | None]:
 
 
 class pipeline(AsyncScope):
-    """Context manager (`with` or `async with`): the span of a pipeline run is current inside.
+    """Context manager (`with` or `async with`): marks the spans of the block with the pipeline.
 
-    The span (kind INTERNAL) carries `ctxflow.pipeline.id` and, when there are, the name and the
-    parent. Without `step` it also carries `ctxflow.pipeline.operation` = `block` and, if you pass
-    `attempt` (from 1), `ctxflow.pipeline.attempt`, on this span alone: a higher attempt of the same
-    run id replaces the earlier ones. With `step` the span is `step <step>`, takes `inputs` and
-    `output(value, derived_from)`, and `attempt` is `ctxflow.step.attempt`; a step is used once.
-    An exception marks the span as an error and propagates; declared outputs are kept.
+    The mark is `ctxflow.pipeline.id` and, when there are, the name and the parent;
+    `IdentityProcessor` copies it to every span that starts inside. Without `step` the block opens
+    no span, and `attempt` and `inputs` are errors. With `step` it opens the span `step <step>`
+    (kind INTERNAL, current inside), which takes `inputs` and `output(value, derived_from)`;
+    `attempt` is `ctxflow.step.attempt`. A step is used once, starts a trace when no span is
+    active, and an exception marks it as an error and propagates; declared outputs are kept.
 
     The parent is `parent`, else the id of the enclosing block of this process when it is another
     one (else the pipeline of incoming baggage); the same id reopens that pipeline. With
-    `propagate=True` the id, name and parent also go in the baggage; with `False` they are on this
-    span alone and the outer keys leave the baggage. `ingest_span` and `data_write_span` inside
-    write the local id, name and parent, never the operation or the attempt.
+    `propagate=True` the keys also go in the baggage and travel to other services; with `False`
+    they are in the process-local context only and the outer pipeline keys leave the baggage
+    inside. `ingest_span` and `data_write_span` inside write the local id, name and parent.
     """
 
     def __init__(  # noqa: PLR0913 - the public call of the helper
@@ -411,8 +407,8 @@ class pipeline(AsyncScope):
         if self._parent == self._id:
             raise ValueError("parent must differ from pipeline_id")
         self._step = None if step is None else _check("step", step)
-        if self._step is None and len(inputs) > 0:
-            raise ValueError("inputs need a step")
+        if self._step is None and (attempt is not None or len(inputs) > 0):
+            raise ValueError("inputs and attempt need a step")
         self._attempt = _check_attempt(attempt)
         self._ledger = _Ledger(inputs)
         self._propagate = propagate
@@ -422,7 +418,9 @@ class pipeline(AsyncScope):
 
     @property
     def span(self) -> Span:
-        """The span of the pipeline (inside the block)."""
+        """The step span (inside the block); a pipeline without a step has none."""
+        if self._step is None:
+            raise RuntimeError("the pipeline has no span: it has no step")
         if self._span is None:
             raise RuntimeError("the pipeline has not started")
         return self._span
@@ -450,7 +448,7 @@ class pipeline(AsyncScope):
         return self._id, name, parent
 
     def __enter__(self) -> Self:
-        """Start the span with its mark (and inputs) and make it the current one."""
+        """Make the mark current; with a step, also start its span and make it current."""
         if self._step is not None:
             if self._entered:
                 raise RuntimeError("a step is used once")
@@ -458,29 +456,31 @@ class pipeline(AsyncScope):
         ctx = context.get_current()
         pipeline_id, name, parent = self._mark(ctx)
         ctx = context.set_value(_PIPELINE_CONTEXT_KEY, (pipeline_id, name, parent), ctx)
-        attributes: dict[str, AttributeValue] = {PIPELINE_ID: pipeline_id}
         if self._propagate:
             ctx = baggage.set_baggage(PIPELINE_ID, pipeline_id, ctx)
         else:
-            # The block does not inherit the outer pipeline: its children carry no pipeline key.
+            # The block does not inherit the outer pipeline: its keys leave the baggage.
             ctx = baggage.remove_baggage(PIPELINE_ID, ctx)
         for key, value in ((PIPELINE_NAME, name), (PIPELINE_PARENT_ID, parent)):
-            if value is not None:
-                attributes[key] = value
             if self._propagate and value is not None:
                 ctx = baggage.set_baggage(key, value, ctx)
             else:
                 ctx = baggage.remove_baggage(key, ctx)
-        if self._step is not None:
-            span_name = STEP_SPAN_FMT.format(name=self._step)
-            attributes.update(_attributes(self._step, self._attempt, self._ledger, MAX_STEP_ITEMS))
-        else:
-            # The block marker and the run attempt are on this span alone: never in the baggage.
-            attributes[PIPELINE_OPERATION] = PipelineOperation.BLOCK
-            if self._attempt is not None:
-                attributes[PIPELINE_ATTEMPT] = self._attempt
-            span_name = PIPELINE_SPAN_FMT.format(name=name) if name else PIPELINE_SPAN
-        self._span, token = start_current_span(span_name, attributes, ctx)
+        if self._step is None:
+            _entries.set((*_entries.get(()), (None, context.attach(ctx))))
+            return self
+        attributes: dict[str, AttributeValue] = {PIPELINE_ID: pipeline_id}
+        attributes.update(
+            {
+                k: v
+                for k, v in ((PIPELINE_NAME, name), (PIPELINE_PARENT_ID, parent))
+                if v is not None
+            }
+        )
+        attributes.update(_attributes(self._step, self._attempt, self._ledger, MAX_STEP_ITEMS))
+        self._span, token = start_current_span(
+            STEP_SPAN_FMT.format(name=self._step), attributes, ctx
+        )
         _entries.set((*_entries.get(()), (self._span, token)))
         return self
 
@@ -488,6 +488,9 @@ class pipeline(AsyncScope):
         """Write the outputs, mark an error, end the span and restore the context."""
         *rest, (span, token) = _entries.get()
         _entries.set(tuple(rest))
+        if span is None:
+            context.detach(token)
+            return
         try:
             if self._step is not None:
                 self._closed = True

@@ -17,7 +17,8 @@ use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
 
 /**
  * On span start, copies the keys of `Semconv::BAGGAGE_KEYS` (the identity and pipeline keys) from the baggage of
- * the parent context to the span (sdk-spec 4.2). Never throws: a bad value is dropped, with one warning per key and instance.
+ * the parent context to the span (sdk-spec 4.2), then the process-local marks of a `propagate: false` block
+ * (they win over the baggage). Never throws: a bad value is dropped, with one warning per key and instance.
  */
 final class IdentityProcessor implements SpanProcessorInterface
 {
@@ -45,6 +46,23 @@ final class IdentityProcessor implements SpanProcessorInterface
     }
 
     /** @var ContextKeyInterface<mixed>|null */
+    private static ?ContextKeyInterface $conversationKey = null;
+
+    /**
+     * Process-local context key of the conversation marks of a `conversation(propagate: false)` block: an array of
+     * `ctxflow.conversation.id` / `ctxflow.end_user.id`. The processor copies it to every span started inside; it is
+     * never in the baggage, so it does not cross a service boundary.
+     *
+     * @internal Used by `Conversation`; not part of the public API.
+     *
+     * @return ContextKeyInterface<mixed>
+     */
+    public static function conversationKey(): ContextKeyInterface
+    {
+        return self::$conversationKey ??= Context::createKey('ctxflow.conversation');
+    }
+
+    /** @var ContextKeyInterface<mixed>|null */
     private static ?ContextKeyInterface $pipelineKey = null;
 
     /**
@@ -66,11 +84,12 @@ final class IdentityProcessor implements SpanProcessorInterface
      * all three from the process-local mark (never from the baggage); empty outside a block.
      *
      * @internal
+     * @param ContextInterface|null $context the context to read (default: the current one)
      * @return array<non-empty-string, string>
      */
-    public static function currentPipelineMark(): array
+    public static function currentPipelineMark(?ContextInterface $context = null): array
     {
-        $mark = Context::getCurrent()->get(self::pipelineKey());
+        $mark = ($context ?? Context::getCurrent())->get(self::pipelineKey());
         if (!is_array($mark) || !is_string($mark[0] ?? null) || $mark[0] === '') {
             return [];
         }
@@ -102,6 +121,8 @@ final class IdentityProcessor implements SpanProcessorInterface
     public function onStart(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
     {
         $baggage = Baggage::fromContext($parentContext);
+        /** @var array<non-empty-string, string> $attributes */
+        $attributes = [];
         foreach (Semconv::BAGGAGE_KEYS as $key) {
             $text = $baggage->getValue($key);
             if ($text === null) {
@@ -112,10 +133,40 @@ final class IdentityProcessor implements SpanProcessorInterface
             } elseif (Text::length($text) > self::MAX_LENGTH) {
                 $this->warnOnce($key, $text, 'longer than ' . self::MAX_LENGTH . ' characters');
             } else {
-                $this->setMissing($span, $key, $text);
+                $attributes[$key] = $text;
             }
         }
+        self::overlayLocalMarks($parentContext, $attributes);
+        foreach ($attributes as $key => $value) {
+            $this->setMissing($span, $key, $value);
+        }
         $this->copyTitle($span, $parentContext);
+    }
+
+    /**
+     * Put the process-local marks over `$attributes` (the values from the baggage): the conversation marks of a
+     * `propagate: false` block, and the pipeline mark, which replaces the three pipeline keys as a whole (a key it
+     * lacks is not taken from the baggage).
+     *
+     * @param array<non-empty-string, string> $attributes
+     */
+    private static function overlayLocalMarks(ContextInterface $parentContext, array &$attributes): void
+    {
+        $conversation = $parentContext->get(self::conversationKey());
+        if (is_array($conversation)) {
+            foreach ([Semconv::CONVERSATION_ID, Semconv::END_USER_ID] as $key) {
+                if (is_string($conversation[$key] ?? null)) {
+                    $attributes[$key] = $conversation[$key];
+                }
+            }
+        }
+        $pipeline = self::currentPipelineMark($parentContext);
+        if ($pipeline !== []) {
+            foreach ([Semconv::PIPELINE_ID, Semconv::PIPELINE_NAME, Semconv::PIPELINE_PARENT_ID] as $key) {
+                unset($attributes[$key]);
+            }
+            $attributes = $pipeline + $attributes;
+        }
     }
 
     /**

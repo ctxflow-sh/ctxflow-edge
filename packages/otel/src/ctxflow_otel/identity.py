@@ -34,12 +34,17 @@ _TITLE_CONTEXT_KEY: str = context.create_key(CONVERSATION_TITLE)
 _PIPELINE_CONTEXT_KEY: str = context.create_key("ctxflow.pipeline")
 
 
+# Process-local context key of the conversation marks of a `conversation(propagate=False)` block: a
+# dict of `ctxflow.conversation.id` / `ctxflow.end_user.id`. `IdentityProcessor` copies it to every
+# span started inside; it is never in the baggage, so it does not cross a service boundary.
+_CONVERSATION_CONTEXT_KEY: str = context.create_key("ctxflow.conversation")
+
 _MARK_KEYS = (PIPELINE_ID, PIPELINE_NAME, PIPELINE_PARENT_ID)
 
 
-def current_pipeline_mark() -> dict[str, AttributeValue]:
+def current_pipeline_mark(parent_context: Context | None = None) -> dict[str, AttributeValue]:
     """Id, name and parent of the enclosing `pipeline()` block (local mark, not baggage)."""
-    value = context.get_value(_PIPELINE_CONTEXT_KEY)
+    value = context.get_value(_PIPELINE_CONTEXT_KEY, parent_context)
     if not (
         isinstance(value, tuple) and len(value) == len(_MARK_KEYS) and isinstance(value[0], str)
     ):
@@ -58,9 +63,11 @@ def _clean_title(value: object) -> str | None:
 class IdentityProcessor(SpanProcessor):
     """On span start, set every key of `BAGGAGE_KEYS` (`ctxflow.conversation.id`,
     `ctxflow.end_user.id` and the `ctxflow.pipeline.*` keys) from baggage. String values longer
-    than 256 characters are skipped, with a warning logged once per key.
-    `ctxflow.conversation.title` is copied from the process-local context key that
-    `conversation(title=...)` sets (never from baggage); an invalid value is skipped the same way.
+    than 256 characters are skipped, with a warning logged once per key. The process-local marks
+    of a `conversation(propagate=False)` or `pipeline(propagate=False)` block are copied too, and
+    win over the baggage. `ctxflow.conversation.title` is copied from the process-local context
+    key that `conversation(title=...)` sets (never from baggage); an invalid value is skipped the
+    same way.
 
     Trust boundary: the values come from incoming baggage, so they are only as trustworthy
     as the caller that sent them.
@@ -77,6 +84,20 @@ class IdentityProcessor(SpanProcessor):
             self._warned.add(key)
         _log.warning("Ignoring %s=%.64r: %s", key, value, reason)
 
+    def _overlay_local_marks(
+        self, attributes: dict[str, AttributeValue], parent_context: Context | None
+    ) -> None:
+        """Put the process-local marks over the baggage values (a local mark replaces the whole
+        pipeline mark: a key it lacks is not taken from the baggage)."""
+        local = context.get_value(_CONVERSATION_CONTEXT_KEY, parent_context)
+        if isinstance(local, dict):
+            attributes.update({k: v for k, v in local.items() if isinstance(v, str)})
+        pipeline_mark = current_pipeline_mark(parent_context)
+        if pipeline_mark:
+            for key in _MARK_KEYS:
+                attributes.pop(key, None)
+            attributes.update(pipeline_mark)
+
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
         attributes: dict[str, AttributeValue] = {}
         for key in BAGGAGE_KEYS:
@@ -88,6 +109,7 @@ class IdentityProcessor(SpanProcessor):
                 self._warn_once(key, text, f"longer than {MAX_VALUE_LENGTH} characters")
             else:
                 attributes[key] = text
+        self._overlay_local_marks(attributes, parent_context)
         raw_title = context.get_value(_TITLE_CONTEXT_KEY, parent_context)
         if raw_title is not None:
             title = _clean_title(raw_title)

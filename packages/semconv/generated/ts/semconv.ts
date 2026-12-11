@@ -67,7 +67,7 @@ export type IdMode = (typeof IdMode)[keyof typeof IdMode];
 
 // --- C3: Correlation keys (agent, MCP server and action spans) ---
 
-/** Id of the conversation, chosen by the application. Text of at most 256 characters. The SDK writes it on the `conversation` span and, unless told not to, in the baggage so that every span inside carries it. */
+/** Id of the conversation, chosen by the application. Text of at most 256 characters. `conversation()` marks every span started in its block with it and, unless told not to, puts it in the baggage so that it travels to other services. */
 export const CONVERSATION_ID = "ctxflow.conversation.id";
 
 /** End user of the agent, as the application names them. Text of at most 256 characters. Travels in the baggage like the conversation id: do not put personal data in it that other services must not see. */
@@ -447,12 +447,6 @@ export const PIPELINE_NAME = "ctxflow.pipeline.name";
 /** Id of the pipeline that started this one (a nested pipeline). */
 export const PIPELINE_PARENT_ID = "ctxflow.pipeline.parent_id";
 
-/** Marks the span of a `pipeline()` block itself: the value is `block`. Written only on the span that `pipeline(...)` opens without a `step`; never in the baggage, never on a child span, on `ingest_span` or on `data_write_span`. A `pipeline(..., step=...)` span does not carry it: its mark is `ctxflow.step.name`. */
-export const PIPELINE_OPERATION = "ctxflow.pipeline.operation";
-
-/** Attempt of the whole run, from 1. Written only on the block span, and only when the application gives it. Blocks of the same pipeline id with the same attempt (or none) are parts of one execution; a higher attempt replaces the earlier ones for the status of the run. Never in the baggage. */
-export const PIPELINE_ATTEMPT = "ctxflow.pipeline.attempt";
-
 /** Name of the step, e.g. `ocr`, `split`, `embed`. The receiver recognizes a step by this key, not by the span name. */
 export const STEP_NAME = "ctxflow.step.name";
 
@@ -494,13 +488,6 @@ export const STEP_TRUNCATED = "ctxflow.step.truncated";
 
 /** A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are written when it starts; outputs and their derivation when it ends. */
 export const STEP_SPAN_FMT = "step {name}";
-
-/** What a span with the pipeline mark is. */
-export const PipelineOperation = {
-  /** The span of a `pipeline()` block itself, opened without a `step`. */
-  BLOCK: "block",
-} as const;
-export type PipelineOperation = (typeof PipelineOperation)[keyof typeof PipelineOperation];
 
 /** Where the id of an artifact in a step comes from, not how much its link is trusted. */
 export const ArtifactBasis = {
@@ -655,15 +642,6 @@ export type CallStatus = (typeof CallStatus)[keyof typeof CallStatus];
 
 // --- Span names emitted by ctxflow components or read by the reconciler ---
 
-/** The span of a `conversation()` block. It carries the conversation mark (`ctxflow.conversation.id`, `ctxflow.end_user.id`, `ctxflow.conversation.title`). Kind INTERNAL. */
-export const CONVERSATION_SPAN = "conversation";
-
-/** The span of a `pipeline()` block that has no name and no step. It carries the pipeline mark (`ctxflow.pipeline.id`, `.name`, `.parent_id`) and the block marker `ctxflow.pipeline.operation`. Kind INTERNAL. */
-export const PIPELINE_SPAN = "pipeline";
-
-/** The span of a named `pipeline()` block without a step. With a `step`, the span is `step {name}` (STEP_SPAN_FMT) and also carries the step attributes. */
-export const PIPELINE_SPAN_FMT = "pipeline {name}";
-
 /** One turn of the agent. */
 export const AGENT_TURN_SPAN = "agent.turn";
 
@@ -789,10 +767,8 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.observe.text_hash",
   "ctxflow.observe.version",
   "ctxflow.parse.chars",
-  "ctxflow.pipeline.attempt",
   "ctxflow.pipeline.id",
   "ctxflow.pipeline.name",
-  "ctxflow.pipeline.operation",
   "ctxflow.pipeline.parent_id",
   "ctxflow.reingest",
   "ctxflow.retrieval.item_hashes",

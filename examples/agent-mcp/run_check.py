@@ -144,8 +144,6 @@ def split_mcp(
 
 def analyze(name: str, conv: str, spans: list[dict[str, object]], raw: bytes) -> Result:
     """Apply every check to what reached the stub."""
-    # `conversation()` adds a span of its own (SDK level): it is not one of the spans of the turn.
-    spans = [s for s in spans if s["name"] != "conversation"]
     turn = next((s for s in spans if s["name"] == "agent.turn"), None)
     spans, mcp_problems = split_mcp(spans, conv, str(turn["trace"]) if turn else "")
     r = Result(name, spans=len(spans), raw_bytes=len(raw), problems=mcp_problems)

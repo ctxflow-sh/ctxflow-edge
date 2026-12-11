@@ -32,7 +32,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000001",
-              "parentSpanId": "0000000000000010",
+              "parentSpanId": "000000000000000e",
               "name": "summarize",
               "kind": 1,
               "attributes": [
@@ -89,31 +89,82 @@
             {
               "traceId": "00000000000000000000000000000002",
               "spanId": "0000000000000002",
-              "parentSpanId": "0000000000000012",
+              "parentSpanId": "",
               "name": "inside-local",
               "kind": 1,
-              "attributes": []
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "local-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "local-job"
+                  }
+                }
+              ]
             },
             {
               "traceId": "00000000000000000000000000000003",
               "spanId": "0000000000000003",
-              "parentSpanId": "0000000000000015",
+              "parentSpanId": "",
               "name": "inside-p-in",
               "kind": 1,
-              "attributes": []
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "p-in"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "inner"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.parent_id",
+                  "value": {
+                    "stringValue": "p-out"
+                  }
+                }
+              ]
             },
             {
               "traceId": "00000000000000000000000000000004",
               "spanId": "0000000000000004",
-              "parentSpanId": "0000000000000018",
+              "parentSpanId": "",
               "name": "inside-t-mid",
               "kind": 1,
-              "attributes": []
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "t-mid"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "t-middle"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.parent_id",
+                  "value": {
+                    "stringValue": "t-out"
+                  }
+                }
+              ]
             },
             {
-              "traceId": "00000000000000000000000000000004",
+              "traceId": "00000000000000000000000000000005",
               "spanId": "0000000000000005",
-              "parentSpanId": "0000000000000019",
+              "parentSpanId": "",
               "name": "inside-t-in",
               "kind": 1,
               "attributes": [
@@ -138,9 +189,9 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000004",
+              "traceId": "00000000000000000000000000000006",
               "spanId": "0000000000000006",
-              "parentSpanId": "0000000000000017",
+              "parentSpanId": "",
               "name": "after-t-mid",
               "kind": 1,
               "attributes": [
@@ -166,7 +217,7 @@
           },
           "spans": [
             {
-              "traceId": "00000000000000000000000000000005",
+              "traceId": "00000000000000000000000000000007",
               "spanId": "0000000000000007",
               "parentSpanId": "",
               "name": "step outside",
@@ -187,42 +238,9 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000001",
+              "traceId": "00000000000000000000000000000008",
               "spanId": "0000000000000008",
               "parentSpanId": "",
-              "name": "pipeline crm-sync",
-              "kind": 1,
-              "attributes": [
-                {
-                  "key": "ctxflow.pipeline.attempt",
-                  "value": {
-                    "intValue": "2"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.id",
-                  "value": {
-                    "stringValue": "crm-sync-1"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.name",
-                  "value": {
-                    "stringValue": "crm-sync"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.operation",
-                  "value": {
-                    "stringValue": "block"
-                  }
-                }
-              ]
-            },
-            {
-              "traceId": "00000000000000000000000000000001",
-              "spanId": "0000000000000009",
-              "parentSpanId": "0000000000000008",
               "name": "step ocr",
               "kind": 1,
               "attributes": [
@@ -318,9 +336,9 @@
               }
             },
             {
-              "traceId": "00000000000000000000000000000001",
-              "spanId": "000000000000000a",
-              "parentSpanId": "0000000000000008",
+              "traceId": "00000000000000000000000000000009",
+              "spanId": "0000000000000009",
+              "parentSpanId": "",
               "name": "step ocr",
               "kind": 1,
               "attributes": [
@@ -423,9 +441,9 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000001",
-              "spanId": "000000000000000b",
-              "parentSpanId": "0000000000000008",
+              "traceId": "0000000000000000000000000000000a",
+              "spanId": "000000000000000a",
+              "parentSpanId": "",
               "name": "step split",
               "kind": 1,
               "attributes": [
@@ -552,9 +570,9 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000001",
-              "spanId": "000000000000000c",
-              "parentSpanId": "0000000000000008",
+              "traceId": "0000000000000000000000000000000b",
+              "spanId": "000000000000000b",
+              "parentSpanId": "",
               "name": "step merge",
               "kind": 1,
               "attributes": [
@@ -681,9 +699,9 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000001",
-              "spanId": "000000000000000d",
-              "parentSpanId": "0000000000000008",
+              "traceId": "0000000000000000000000000000000c",
+              "spanId": "000000000000000c",
+              "parentSpanId": "",
               "name": "step embed",
               "kind": 1,
               "attributes": [
@@ -853,41 +871,8 @@
             },
             {
               "traceId": "00000000000000000000000000000001",
-              "spanId": "000000000000000e",
-              "parentSpanId": "0000000000000008",
-              "name": "pipeline enrich",
-              "kind": 1,
-              "attributes": [
-                {
-                  "key": "ctxflow.pipeline.id",
-                  "value": {
-                    "stringValue": "crm-sync-1-enrich"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.name",
-                  "value": {
-                    "stringValue": "enrich"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.operation",
-                  "value": {
-                    "stringValue": "block"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.parent_id",
-                  "value": {
-                    "stringValue": "crm-sync-1"
-                  }
-                }
-              ]
-            },
-            {
-              "traceId": "00000000000000000000000000000001",
-              "spanId": "000000000000000f",
-              "parentSpanId": "000000000000000e",
+              "spanId": "000000000000000d",
+              "parentSpanId": "",
               "name": "step lookup",
               "kind": 1,
               "attributes": [
@@ -997,8 +982,8 @@
             },
             {
               "traceId": "00000000000000000000000000000001",
-              "spanId": "0000000000000010",
-              "parentSpanId": "000000000000000f",
+              "spanId": "000000000000000e",
+              "parentSpanId": "000000000000000d",
               "name": "invoke_agent account-enricher",
               "kind": 1,
               "attributes": [
@@ -1036,8 +1021,8 @@
             },
             {
               "traceId": "00000000000000000000000000000001",
-              "spanId": "0000000000000011",
-              "parentSpanId": "000000000000000f",
+              "spanId": "000000000000000f",
+              "parentSpanId": "000000000000000d",
               "name": "step fetch",
               "kind": 1,
               "attributes": [
@@ -1116,36 +1101,9 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000002",
-              "spanId": "0000000000000012",
+              "traceId": "0000000000000000000000000000000d",
+              "spanId": "0000000000000010",
               "parentSpanId": "",
-              "name": "pipeline local-job",
-              "kind": 1,
-              "attributes": [
-                {
-                  "key": "ctxflow.pipeline.id",
-                  "value": {
-                    "stringValue": "local-1"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.name",
-                  "value": {
-                    "stringValue": "local-job"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.operation",
-                  "value": {
-                    "stringValue": "block"
-                  }
-                }
-              ]
-            },
-            {
-              "traceId": "00000000000000000000000000000002",
-              "spanId": "0000000000000013",
-              "parentSpanId": "0000000000000012",
               "name": "step only-step",
               "kind": 1,
               "attributes": [
@@ -1218,69 +1176,9 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000003",
-              "spanId": "0000000000000014",
+              "traceId": "0000000000000000000000000000000e",
+              "spanId": "0000000000000011",
               "parentSpanId": "",
-              "name": "pipeline outer",
-              "kind": 1,
-              "attributes": [
-                {
-                  "key": "ctxflow.pipeline.id",
-                  "value": {
-                    "stringValue": "p-out"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.name",
-                  "value": {
-                    "stringValue": "outer"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.operation",
-                  "value": {
-                    "stringValue": "block"
-                  }
-                }
-              ]
-            },
-            {
-              "traceId": "00000000000000000000000000000003",
-              "spanId": "0000000000000015",
-              "parentSpanId": "0000000000000014",
-              "name": "pipeline inner",
-              "kind": 1,
-              "attributes": [
-                {
-                  "key": "ctxflow.pipeline.id",
-                  "value": {
-                    "stringValue": "p-in"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.name",
-                  "value": {
-                    "stringValue": "inner"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.operation",
-                  "value": {
-                    "stringValue": "block"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.parent_id",
-                  "value": {
-                    "stringValue": "p-out"
-                  }
-                }
-              ]
-            },
-            {
-              "traceId": "00000000000000000000000000000003",
-              "spanId": "0000000000000016",
-              "parentSpanId": "0000000000000015",
               "name": "data.write",
               "kind": 1,
               "attributes": [
@@ -1324,99 +1222,6 @@
                   "key": "ctxflow.pipeline.parent_id",
                   "value": {
                     "stringValue": "p-out"
-                  }
-                }
-              ]
-            },
-            {
-              "traceId": "00000000000000000000000000000004",
-              "spanId": "0000000000000017",
-              "parentSpanId": "",
-              "name": "pipeline t-outer",
-              "kind": 1,
-              "attributes": [
-                {
-                  "key": "ctxflow.pipeline.id",
-                  "value": {
-                    "stringValue": "t-out"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.name",
-                  "value": {
-                    "stringValue": "t-outer"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.operation",
-                  "value": {
-                    "stringValue": "block"
-                  }
-                }
-              ]
-            },
-            {
-              "traceId": "00000000000000000000000000000004",
-              "spanId": "0000000000000018",
-              "parentSpanId": "0000000000000017",
-              "name": "pipeline t-middle",
-              "kind": 1,
-              "attributes": [
-                {
-                  "key": "ctxflow.pipeline.id",
-                  "value": {
-                    "stringValue": "t-mid"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.name",
-                  "value": {
-                    "stringValue": "t-middle"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.operation",
-                  "value": {
-                    "stringValue": "block"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.parent_id",
-                  "value": {
-                    "stringValue": "t-out"
-                  }
-                }
-              ]
-            },
-            {
-              "traceId": "00000000000000000000000000000004",
-              "spanId": "0000000000000019",
-              "parentSpanId": "0000000000000018",
-              "name": "pipeline t-inner",
-              "kind": 1,
-              "attributes": [
-                {
-                  "key": "ctxflow.pipeline.id",
-                  "value": {
-                    "stringValue": "t-in"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.name",
-                  "value": {
-                    "stringValue": "t-inner"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.operation",
-                  "value": {
-                    "stringValue": "block"
-                  }
-                },
-                {
-                  "key": "ctxflow.pipeline.parent_id",
-                  "value": {
-                    "stringValue": "t-mid"
                   }
                 }
               ]

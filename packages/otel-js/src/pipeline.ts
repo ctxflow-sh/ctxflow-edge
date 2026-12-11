@@ -1,4 +1,4 @@
-/** `pipeline()` and `artifact()`: a pipeline run as a span, and the step it can be, with artifacts in and out (docs/sdk-spec.md, section 4.8). */
+/** `pipeline()` and `artifact()`: the pipeline mark, and the step span with artifacts in and out (docs/sdk-spec.md, section 4.8). */
 import {
   context,
   diag,
@@ -11,14 +11,9 @@ import {
 } from "@opentelemetry/api";
 import {
   ArtifactBasis,
-  PipelineOperation,
-  PIPELINE_ATTEMPT,
   PIPELINE_ID,
   PIPELINE_NAME,
-  PIPELINE_OPERATION,
   PIPELINE_PARENT_ID,
-  PIPELINE_SPAN,
-  PIPELINE_SPAN_FMT,
   STEP_ATTEMPT,
   STEP_INPUT_BASIS,
   STEP_INPUT_HASHES,
@@ -84,28 +79,27 @@ export interface PipelineOptions {
   name?: string;
   /** Id of the parent pipeline. Default: the enclosing `pipeline` block of this process. */
   parent?: string;
-  /** Makes the block a step: the span is `step <step>` and carries the step attributes. */
+  /** Makes the block a step: it opens the span `step <step>`, which carries the step attributes. Without it the block opens no span. */
   step?: string;
   /** Inputs of the step. Needs `step`. */
   inputs?: readonly StepValue[];
-  /**
-   * Attempt, an integer from 1. Written only if you pass it; the SDK does not count retries. With `step` it is
-   * `ctxflow.step.attempt`; without, it is `ctxflow.pipeline.attempt` on the block span: blocks of the same run id
-   * with the same attempt (or none) are parts of one execution, and a higher attempt replaces the earlier ones for
-   * the status of the run.
-   */
+  /** Attempt of the step, an integer from 1. Needs `step`. Written only if you pass it; the SDK does not count retries. */
   attempt?: number;
   /**
-   * Put the pipeline keys in the baggage (default `true`): the `IdentityProcessor` then copies them
-   * to every span started inside and the baggage propagator sends them to other services. With
-   * `false` the mark is on the pipeline span alone.
+   * Put the pipeline keys in the baggage (default `true`): the `IdentityProcessor` copies them to
+   * every span started inside and the baggage propagator sends them to other services. With `false`
+   * the mark is in the process-local context only: the spans of this process carry it, the baggage
+   * does not.
    */
   propagate?: boolean;
 }
 
-/** A running pipeline block: `span` is its span; `output` declares an output of the step and what it derives from. */
+/**
+ * A running pipeline block: `span` is the step span (`undefined` in a block without `step`, which
+ * opens none); `output` declares an output of the step and what it derives from.
+ */
 export interface PipelineRun {
-  readonly span: Span;
+  readonly span: Span | undefined;
   output(value: StepValue, options?: { derivedFrom?: readonly StepValue[] }): void;
 }
 
@@ -481,25 +475,26 @@ export function pipelineContext(
 }
 
 /**
- * Run `fn` inside the span of a pipeline run (kind INTERNAL, current inside). The span carries
- * `ctxflow.pipeline.id` and, when there are, the name and the parent; it is called
- * `pipeline <name>` (`pipeline` with no name). With `options.step` it is a step of the pipeline:
- * the span is `step <step>` and also carries the step attributes. `options.inputs` go on the span
- * when it starts; `run.output(...)` declares the outputs and what they derive from, which go on it
- * when it ends, also with an error. An error marks the span (the message is the description) and
- * is rethrown. If `fn` returns a promise, the span ends when it settles. A bad argument is an
- * error here, where the call is written; `run.output()` after the span ended is an error too.
+ * Run `fn` with the spans started inside marked with the pipeline: `ctxflow.pipeline.id` and, when
+ * there are, the name and the parent. Without `options.step` it opens no span. With `options.step`
+ * it opens the step span `step <step>` (kind INTERNAL, current inside), which also carries the step
+ * attributes; without an active span it starts a trace. `options.inputs` go on the step span when
+ * it starts; `run.output(...)` declares the outputs and what they derive from, which go on it when
+ * it ends, also with an error. An error marks the step span (the message is the description) and
+ * is rethrown; in a block without a step it is rethrown unchanged. If `fn` returns a promise, the
+ * step span ends when it settles. A bad argument is an error here, where the call is written
+ * (`inputs` and `attempt` need a step); `run.output()` after the step ended is an error too.
  *
  * The parent is `options.parent`, else the id of the enclosing `pipeline` block of this process
  * when it is another one. The same id reopens that pipeline: it keeps its parent and name unless
  * they are passed. The name is a job name (low cardinality), never user text: it may travel in the
  * baggage.
  *
- * With `propagate` (the default) the pipeline keys are also in the baggage: `IdentityProcessor`
- * copies them to the spans started inside (also after an `await`) and the baggage propagator
- * carries them to other services. With `propagate: false` they are on this span alone and the
- * block drops the outer pipeline keys from the baggage. Either way `dataWriteSpan` inside the
- * block writes the id, name and parent of the local mark.
+ * With `propagate` (the default) the pipeline keys are also in the baggage: the baggage propagator
+ * carries them to other services. With `propagate: false` they are in the process-local context
+ * only (this process's spans carry them, the baggage does not) and the block drops the outer
+ * pipeline keys from the baggage. Either way `dataWriteSpan` inside the block writes the id, name
+ * and parent of the local mark.
  */
 export function pipeline<T>(id: string, fn: (run: PipelineRun) => T): T;
 export function pipeline<T>(id: string, options: PipelineOptions, fn: (run: PipelineRun) => T): T;
@@ -511,45 +506,42 @@ export function pipeline<T>(
   const [options, fn] = typeof a === "function" ? [{}, a] : [a, b];
   if (fn === undefined) throw new TypeError("pipeline() needs a function to run");
   const stepName = options.step === undefined ? undefined : checked("step", options.step);
-  if (stepName === undefined && options.inputs?.length) {
-    throw new TypeError("inputs need a step");
+  if (stepName === undefined && (options.attempt !== undefined || options.inputs?.length)) {
+    throw new TypeError("inputs and attempt need a step");
   }
   const attempt = checkAttempt(options.attempt);
   const ledger = new Ledger(options.inputs ?? []);
   const base = context.active();
   const mark = resolvedPipeline(checkedPipeline(id, options), base);
   const ctx = markedContext(mark, base, options.propagate !== false);
+  if (stepName === undefined) {
+    const running: PipelineRun = {
+      span: undefined,
+      output() {
+        throw new TypeError("output: the pipeline has no step");
+      },
+    };
+    return context.with(ctx, () => fn(running));
+  }
   const attributes: Attributes = { [PIPELINE_ID]: mark.id };
   if (mark.name !== undefined) attributes[PIPELINE_NAME] = mark.name;
   if (mark.parent !== undefined) attributes[PIPELINE_PARENT_ID] = mark.parent;
-  if (stepName === undefined) {
-    // The block marker and the run attempt are on this span alone: never in the baggage.
-    attributes[PIPELINE_OPERATION] = PipelineOperation.BLOCK;
-    if (attempt !== undefined) attributes[PIPELINE_ATTEMPT] = attempt;
-  }
-  let spanName =
-    mark.name === undefined
-      ? PIPELINE_SPAN
-      : PIPELINE_SPAN_FMT.replace("{name}", () => mark.name ?? "");
-  if (stepName !== undefined) {
-    spanName = STEP_SPAN_FMT.replace("{name}", () => stepName);
-    Object.assign(attributes, attributesOf(stepName, attempt, ledger, MAX_STEP_ITEMS));
-  }
-  const span = trace
-    .getTracer("@ctxflow/otel", VERSION)
-    .startSpan(spanName, { kind: SpanKind.INTERNAL, attributes }, ctx);
+  Object.assign(attributes, attributesOf(stepName, attempt, ledger, MAX_STEP_ITEMS));
+  const span = trace.getTracer("@ctxflow/otel", VERSION).startSpan(
+    STEP_SPAN_FMT.replace("{name}", () => stepName),
+    { kind: SpanKind.INTERNAL, attributes },
+    ctx,
+  );
   let ended = false;
   const running: PipelineRun = {
     span,
     output(value, outputOptions = {}) {
-      if (stepName === undefined) throw new TypeError("output: the pipeline has no step");
       if (ended) throw new TypeError("output: the step has ended");
       ledger.addOutput(value, outputOptions.derivedFrom);
     },
   };
   const end = (): void => {
     ended = true;
-    if (stepName === undefined) return;
     const attrs = attributesOf(stepName, attempt, ledger, MAX_STEP_ITEMS);
     if (attrs[STEP_TRUNCATED] === true) {
       diag.warn(

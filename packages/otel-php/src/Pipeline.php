@@ -17,10 +17,11 @@ use OpenTelemetry\Context\ScopeInterface;
 use Throwable;
 
 /**
- * A pipeline run as a span (sdk-spec 4.8). `Pipeline::start()` opens the span and makes it current; it carries
- * the pipeline keys (`ctxflow.pipeline.id`, and the name and the parent when there are). With a `$step` the span
- * is the step: `step <step>`, with the inputs; `output()` declares the outputs and what each one derives from;
- * `end()` writes them on the span and closes it, with an error if you pass one.
+ * The pipeline mark, and the step span (sdk-spec 4.8). `Pipeline::start()` makes the pipeline keys
+ * (`ctxflow.pipeline.id`, and the name and the parent when there are) current for the spans started inside. Without a
+ * `$step` it opens no span. With a `$step` it opens the span `step <step>`, with the inputs, and makes it current;
+ * `output()` declares the outputs and what each one derives from; `end()` writes them on the span and closes it, with
+ * an error if you pass one.
  */
 final class Pipeline
 {
@@ -46,24 +47,22 @@ final class Pipeline
         private readonly ?string $step,
         private readonly ?int $attempt,
         private readonly StepLedger $ledger,
-        private readonly SpanInterface $span,
+        private readonly ?SpanInterface $span,
         private readonly ScopeInterface $scope,
     ) {}
 
     /**
-     * Open the pipeline span and make it current; the caller MUST `end()` it (use `finally`).
-     * The span is `pipeline <name>` (`pipeline` with no name), or `step <step>` with a `$step`.
+     * Make the pipeline mark current; the caller MUST `end()` it (use `finally`). Without a `$step` no span is opened.
+     * With a `$step` the span `step <step>` is opened and made current; without an active span it starts a trace.
      * The parent is `$parent` if given, else the id of the enclosing pipeline of this process when it is another
      * one (else the pipeline of the incoming baggage, else none). The same id reopens that pipeline: it keeps its
      * parent and name unless they are passed. The name is kept only with the same id. It is a job name (low
      * cardinality), never user text: it may travel in the baggage.
      * With `$propagate` (the default) the pipeline keys also go in the baggage, so the identity processor copies
      * them to every span started inside and the baggage propagator carries them to other services; without it
-     * they are on this span alone and the block removes the pipeline keys of an outer block from the baggage. `$inputs` need a `$step`. `$attempt` (an integer from 1) is
-     * written only if you pass it: the SDK does not count retries. With a `$step` it is `ctxflow.step.attempt`; without, it is
-     * `ctxflow.pipeline.attempt` on the block span, which also carries `ctxflow.pipeline.operation` = `block` (never the
-     * children): blocks of the same run id with the same attempt (or none) are parts of one execution, and a higher
-     * attempt replaces the earlier ones for the status of the run.
+     * they are in a process-local context key only (the spans of this process carry them, the baggage does not) and the
+     * block removes the pipeline keys of an outer block from the baggage. `$inputs` and `$attempt` need a `$step`;
+     * `$attempt` (an integer from 1) is `ctxflow.step.attempt`, written only if you pass it: the SDK does not count retries.
      *
      * @param iterable<mixed> $inputs strings, integers, `Bytes` or `Artifact`
      * @throws InvalidArgumentException on a bad argument; the message starts with its name
@@ -85,8 +84,8 @@ final class Pipeline
         }
         $checkedStep = $step === null ? null : Conversation::text('step', $step);
         $ledger = new StepLedger($inputs);
-        if ($checkedStep === null && $ledger->inputs() !== []) {
-            throw new InvalidArgumentException('inputs need a step');
+        if ($checkedStep === null && ($attempt !== null || $ledger->inputs() !== [])) {
+            throw new InvalidArgumentException('inputs and attempt need a step');
         }
         $checkedAttempt = self::attempt($attempt);
 
@@ -103,6 +102,9 @@ final class Pipeline
             $propagate && $value !== null ? $builder->set($key, $value) : $builder->remove($key);
         }
         $context = $builder->build()->storeInContext($context);
+        if ($checkedStep === null) {
+            return new self(null, null, $ledger, null, $context->activate());
+        }
         $attributes = [Semconv::PIPELINE_ID => $id];
         if ($markName !== null) {
             $attributes[Semconv::PIPELINE_NAME] = $markName;
@@ -110,19 +112,9 @@ final class Pipeline
         if ($markParent !== null) {
             $attributes[Semconv::PIPELINE_PARENT_ID] = $markParent;
         }
-        if ($checkedStep !== null) {
-            $spanName = str_replace('{name}', $checkedStep, Semconv::STEP_SPAN_FMT);
-            $attributes += self::build($checkedStep, $checkedAttempt, $ledger, self::MAX_ITEMS);
-        } else {
-            // The block marker and the run attempt are on this span alone: never in the baggage.
-            $attributes[Semconv::PIPELINE_OPERATION] = Semconv::PIPELINE_OPERATION_BLOCK;
-            if ($checkedAttempt !== null) {
-                $attributes[Semconv::PIPELINE_ATTEMPT] = $checkedAttempt;
-            }
-            $spanName = $markName === null ? Semconv::PIPELINE_SPAN : str_replace('{name}', $markName, Semconv::PIPELINE_SPAN_FMT);
-        }
+        $attributes += self::build($checkedStep, $checkedAttempt, $ledger, self::MAX_ITEMS);
         $span = Globals::tracerProvider()->getTracer(Ctxflow::DISTRO_NAME)
-            ->spanBuilder($spanName)
+            ->spanBuilder(str_replace('{name}', $checkedStep, Semconv::STEP_SPAN_FMT))
             ->setParent($context)
             ->setSpanKind(SpanKind::KIND_INTERNAL)
             ->setAttributes($attributes)
@@ -153,7 +145,8 @@ final class Pipeline
         ];
     }
 
-    public function span(): SpanInterface
+    /** The step span; null in a pipeline without a step, which opens none. */
+    public function span(): ?SpanInterface
     {
         return $this->span;
     }
@@ -177,7 +170,7 @@ final class Pipeline
 
     /**
      * Write the outputs of the step on the span, mark an error if `$error` is given, close the span and restore the context.
-     * The second call does nothing.
+     * Without a step it only restores the context (`$error` is not touched). The second call does nothing.
      */
     public function end(?Throwable $error = null): void
     {
@@ -185,7 +178,7 @@ final class Pipeline
             return;
         }
         $this->ended = true;
-        if ($this->step !== null) {
+        if ($this->step !== null && $this->span !== null) {
             $attributes = self::build($this->step, $this->attempt, $this->ledger, self::MAX_ITEMS);
             if (($attributes[Semconv::STEP_TRUNCATED] ?? false) === true) {
                 self::logWarning(sprintf('step %s: a list reached %d items and the rest was left out', $this->step, self::MAX_ITEMS));
@@ -196,12 +189,12 @@ final class Pipeline
                 }
             }
         }
-        if ($error !== null) {
+        if ($this->span !== null && $error !== null) {
             $this->span->recordException($error);
             $this->span->setStatus(StatusCode::STATUS_ERROR, $error->getMessage());
         }
         $this->scope->detach();
-        $this->span->end();
+        $this->span?->end();
     }
 
     /**

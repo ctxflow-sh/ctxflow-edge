@@ -15,6 +15,7 @@ from ctxflow_otel import (
     Config,
     IdentityProcessor,
     PlainValue,
+    agent_turn,
     artifact,
     conversation,
     data_operation,
@@ -31,7 +32,9 @@ from ctxflow_otel.distro import _ENV_DEFAULTS
 from ctxflow_otel.pipeline import MAX_STEP_ITEMS
 from ctxflow_semconv import conformance_vectors
 from opentelemetry import baggage, context, trace
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 Case = dict[str, Any]
 
@@ -49,7 +52,6 @@ DATA_WRITE = _load("data-write.json")
 DATA_OPERATION = _load("data-operation.json")
 PLAIN_VALUE = _load("plain-value.json")
 STEP = _load("step.json")
-PIPELINE_BLOCK = _load("pipeline-block.json")
 
 
 @pytest.mark.parametrize("case", CONFIG["cases"], ids=lambda c: c["name"])
@@ -178,39 +180,6 @@ def test_pipeline_baggage(case: Case) -> None:
         context.detach(token)
 
 
-def _tuples(attributes: dict[str, Any]) -> dict[str, Any]:
-    return {k: tuple(v) if isinstance(v, list) else v for k, v in attributes.items()}
-
-
-@pytest.mark.parametrize("case", PIPELINE_BLOCK["cases"], ids=lambda c: c["name"])
-def test_pipeline_block(case: Case, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A block marks its own span (operation, attempt); the children and the baggage do not."""
-    args = case["args"]
-    expected = case["expected"]
-    if "error" in expected:
-        with pytest.raises((ValueError, TypeError), match=expected["error"]):
-            pipeline(**args)
-        return
-    provider = TracerProvider()
-    monkeypatch.setattr(trace, "get_tracer", lambda name, *_: provider.get_tracer(name))
-    with pipeline(**args) as running:
-        assert {k: str(v) for k, v in baggage.get_all().items()} == expected["baggage"]
-        with data_write_span("client.orders", ["1"], ["2"]) as child:
-            pass
-    assert dict(getattr(running.span, "attributes", None) or {}) == expected["block"]
-    child_attributes = dict(getattr(child, "attributes", None) or {})
-    assert {k: v for k, v in child_attributes.items() if k.startswith("ctxflow.pipeline.")} == (
-        expected["child"]
-    )
-
-
-def test_pipeline_inputs_need_a_step() -> None:
-    """`inputs` without a step is an error; `attempt` without a step is the attempt of the block."""
-    with pytest.raises(ValueError, match="inputs"):
-        pipeline("run-1", inputs=["a"])
-    pipeline("run-1", attempt=2)
-
-
 def _fields(raw: object) -> dict[str, object]:
     """The entries of a JSON object, or an error."""
     if not isinstance(raw, dict):
@@ -325,3 +294,147 @@ def test_step_attributes(case: Case, monkeypatch: pytest.MonkeyPatch) -> None:
         "ctxflow.pipeline.id": "run-1",
         **{k: tuple(v) if isinstance(v, list) else v for k, v in expected["attributes"].items()},
     }
+
+
+class _Recorder:
+    """A provider with the identity processor and an in-memory exporter, as the global tracer."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.exporter = InMemorySpanExporter()
+        self.provider = TracerProvider()
+        self.provider.add_span_processor(IdentityProcessor())
+        self.provider.add_span_processor(SimpleSpanProcessor(self.exporter))
+        monkeypatch.setattr(trace, "get_tracer", lambda name, *_: self.provider.get_tracer(name))
+
+    def spans(self) -> list[ReadableSpan]:
+        """The finished spans, in end order."""
+        return list(self.exporter.get_finished_spans())
+
+
+@pytest.fixture
+def recorder(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
+    """Spans of the SDK wrappers go to an in-memory exporter."""
+    return _Recorder(monkeypatch)
+
+
+def _attr(span: ReadableSpan, key: str) -> object:
+    return (span.attributes or {}).get(key)
+
+
+def test_conversation_opens_no_span_and_two_turns_are_two_traces(recorder: _Recorder) -> None:
+    """With no outer span each turn starts its own trace; both carry the conversation id."""
+    with conversation("conv-1", end_user_id="u1", title="Hello"):
+        with agent_turn("bot"):
+            pass
+        with agent_turn("bot"):
+            pass
+    first, second = recorder.spans()
+    assert [s.name for s in (first, second)] == ["invoke_agent bot", "invoke_agent bot"]
+    assert first.parent is None and second.parent is None
+    assert first.context.trace_id != second.context.trace_id
+    for span in (first, second):
+        assert _attr(span, "ctxflow.conversation.id") == "conv-1"
+        assert _attr(span, "ctxflow.end_user.id") == "u1"
+        assert _attr(span, "ctxflow.conversation.title") == "Hello"
+
+
+def test_a_turn_inside_an_outer_span_is_its_child(recorder: _Recorder) -> None:
+    """An active span (for example an HTTP request) keeps the turn in its trace."""
+    tracer = recorder.provider.get_tracer("app")
+    with conversation("conv-1"), tracer.start_as_current_span("request"), agent_turn("bot"):
+        pass
+    turn, request = recorder.spans()
+    assert request.name == "request" and request.parent is None
+    assert turn.parent is not None and turn.parent.span_id == request.context.span_id
+    assert turn.context.trace_id == request.context.trace_id
+    assert _attr(turn, "ctxflow.conversation.id") == "conv-1"
+
+
+@pytest.mark.parametrize("propagate", [True, False])
+def test_conversation_marks_reach_spans_and_the_baggage_only_when_propagated(
+    recorder: _Recorder, propagate: bool
+) -> None:
+    """The marks are on every span of the block; only `propagate=True` puts them in the baggage."""
+    with conversation("conv-1", end_user_id="u1", title="Hello", propagate=propagate):
+        seen = {k: str(v) for k, v in baggage.get_all().items()}
+        with agent_turn("bot"):
+            pass
+    (turn,) = recorder.spans()
+    assert _attr(turn, "ctxflow.conversation.id") == "conv-1"
+    assert _attr(turn, "ctxflow.end_user.id") == "u1"
+    assert _attr(turn, "ctxflow.conversation.title") == "Hello"
+    # The title is never in the baggage, with or without propagation.
+    assert seen == (
+        {"ctxflow.conversation.id": "conv-1", "ctxflow.end_user.id": "u1"} if propagate else {}
+    )
+
+
+def test_a_local_conversation_does_not_inherit_the_outer_one(recorder: _Recorder) -> None:
+    """`propagate=False` inside a propagated block: own marks, no key of the outer one."""
+    with conversation("outer", end_user_id="u-outer", title="Outer"):
+        with conversation("inner", propagate=False), agent_turn("bot"):
+            assert baggage.get_all() == {}
+        with agent_turn("bot"):
+            pass
+    inner, outer = recorder.spans()
+    assert _attr(inner, "ctxflow.conversation.id") == "inner"
+    assert _attr(inner, "ctxflow.end_user.id") is None
+    assert _attr(inner, "ctxflow.conversation.title") is None
+    assert _attr(outer, "ctxflow.conversation.id") == "outer"
+    assert _attr(outer, "ctxflow.end_user.id") == "u-outer"
+
+
+def test_an_error_in_a_conversation_propagates_unchanged(recorder: _Recorder) -> None:
+    """There is no span to mark: the exception passes through."""
+    with pytest.raises(RuntimeError, match="boom"), conversation("conv-1"):
+        raise RuntimeError("boom")
+    assert recorder.spans() == []
+
+
+@pytest.mark.parametrize("propagate", [True, False])
+def test_steps_in_a_pipeline_are_separate_traces_that_share_the_pipeline_id(
+    recorder: _Recorder, propagate: bool
+) -> None:
+    """`pipeline(id)` opens no span; each step is a root span with the pipeline keys."""
+    with pipeline("run-1", name="crm-sync", propagate=propagate) as block:
+        with pytest.raises(RuntimeError, match="no span"):
+            block.span  # noqa: B018 - the property raises
+        with pipeline("run-1", step="a"), pipeline("run-1", step="b"):
+            pass
+        with pipeline("run-1", step="c"):
+            pass
+    names = {s.name: s for s in recorder.spans()}
+    assert set(names) == {"step a", "step b", "step c"}
+    assert names["step a"].parent is None and names["step c"].parent is None
+    assert names["step b"].parent is not None  # b is nested inside a here
+    assert names["step a"].context.trace_id != names["step c"].context.trace_id
+    for span in names.values():
+        assert _attr(span, "ctxflow.pipeline.id") == "run-1"
+        assert _attr(span, "ctxflow.pipeline.name") == "crm-sync"
+
+
+def test_pipeline_marks_reach_child_spans_and_the_baggage_only_when_propagated(
+    recorder: _Recorder,
+) -> None:
+    """The pipeline keys are on every span of the block; only a propagated one is in the baggage."""
+    with pipeline("run-1", name="job"):
+        assert baggage.get_baggage("ctxflow.pipeline.id") == "run-1"
+        with agent_turn("bot"):
+            pass
+    with pipeline("run-2", name="job2", propagate=False):
+        assert baggage.get_all() == {}
+        with agent_turn("bot"):
+            pass
+    propagated, local = recorder.spans()
+    assert _attr(propagated, "ctxflow.pipeline.id") == "run-1"
+    assert _attr(propagated, "ctxflow.pipeline.name") == "job"
+    assert _attr(local, "ctxflow.pipeline.id") == "run-2"
+    assert _attr(local, "ctxflow.pipeline.name") == "job2"
+
+
+def test_attempt_needs_a_step() -> None:
+    """`attempt` and `inputs` are valid only with a step."""
+    with pytest.raises(ValueError, match="inputs and attempt need a step"):
+        pipeline("run-1", attempt=2)
+    with pytest.raises(ValueError, match="inputs and attempt need a step"):
+        pipeline("run-1", inputs=["a"])

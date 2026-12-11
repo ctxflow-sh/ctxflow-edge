@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `pipeline-block.json`, `text-hash.json`, `source-hash.json`, `as-id.json`, `chunk-text-hashes.json` and `chunk-id.json` against the SDK.
+ * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `text-hash.json`, `source-hash.json`, `as-id.json`, `chunk-text-hashes.json` and `chunk-id.json` against the SDK.
  * Usage: `php tests/vectors.php`. Exits with 1 and lists the failed cases when any case fails.
  */
 
@@ -305,54 +305,6 @@ foreach (obj(vectors('step')['cases']) as $case) {
     $check("$name (on the span)", ['ctxflow.pipeline.id' => 'run-1'] + obj(obj($case['expected'])['attributes']), $attributes);
     $check("$name (span name)", 'step ' . str($args['name']), $written instanceof SpanDataInterface ? $written->getName() : '');
 }
-foreach (obj(vectors('pipeline-block')['cases']) as $case) {
-    $case = obj($case);
-    ++$run;
-    $args = obj($case['args']);
-    $expected = obj($case['expected']);
-    $exporter = new InMemoryExporter();
-    $provider = new TracerProvider([new SimpleSpanProcessor($exporter)]);
-    $scope = Context::getCurrent()->with(ContextKeys::tracerProvider(), $provider)->activate();
-    try {
-        $attempt = $args['attempt'] ?? null;
-        if ($attempt !== null && !is_int($attempt)) {
-            // The strict `?int` type of the SDK rejects it (a boolean, text, a decimal or an integer past int64).
-            throw new InvalidArgumentException('attempt must be an integer >= 1');
-        }
-        $running = Pipeline::start(
-            str($args['pipeline_id']),
-            isset($args['name']) ? str($args['name']) : null,
-            isset($args['parent']) ? str($args['parent']) : null,
-            null,
-            [],
-            $attempt,
-            ($args['propagate'] ?? true) !== false,
-        );
-        $entries = [];
-        foreach (Baggage::getCurrent()->getAll() as $key => $entry) {
-            if ($entry instanceof Entry && is_string($key)) {
-                $entries[$key] = $entry->getValue();
-            }
-        }
-        ksort($entries);
-        DataWrite::span(static fn(): null => null, 'client.orders', ['1'], ['2']);
-        $running->end();
-        $spans = $exporter->getSpans();
-        $attributesOf = static function (mixed $span): array {
-            $attributes = $span instanceof SpanDataInterface ? $span->getAttributes()->toArray() : [];
-            ksort($attributes);
-
-            return $attributes;
-        };
-        $mark = array_filter($attributesOf($spans[0] ?? null), static fn(string $key): bool => str_starts_with($key, 'ctxflow.pipeline.'), ARRAY_FILTER_USE_KEY);
-        $actual = ['block' => $attributesOf($spans[1] ?? null), 'child' => $mark, 'baggage' => $entries];
-    } catch (InvalidArgumentException $e) {
-        $actual = ['error' => argumentOf($e)];
-    } finally {
-        $scope->detach();
-    }
-    $check('pipeline block: ' . str($case['name']), $expected, $actual);
-}
 foreach (obj(vectors('data-read')['cases']) as $case) {
     $case = obj($case);
     ++$run;
@@ -483,6 +435,189 @@ foreach (obj(vectors('chunk-text-hashes')['cases']) as $case) {
     $texts = array_map(static fn(mixed $t): ?string => $t === null ? null : str($t), obj($case['texts']));
     $check('chunk_text_hashes: ' . json_encode($case['texts']), $case['hashes'], Hash::chunkTextHashes($texts));
 }
+// `conversation()` and `pipeline()` mark the spans of their block; a turn and a step each open a span.
+/**
+ * Run `$body` with a provider that has the identity processor, and return the finished spans by name.
+ *
+ * @param callable(\OpenTelemetry\API\Trace\TracerInterface): void $body
+ * @return list<SpanDataInterface>
+ */
+function recorded(callable $body): array
+{
+    $exporter = new InMemoryExporter();
+    $provider = new TracerProvider([new IdentityProcessor(), new SimpleSpanProcessor($exporter)]);
+    $scope = Context::getCurrent()->with(ContextKeys::tracerProvider(), $provider)->activate();
+    try {
+        $body($provider->getTracer('app'));
+    } finally {
+        $scope->detach();
+    }
+
+    $spans = [];
+    foreach ($exporter->getSpans() as $span) {
+        if ($span instanceof SpanDataInterface) {
+            $spans[] = $span;
+        }
+    }
+
+    return $spans;
+}
+
+/** @return array<string, string> the baggage of the current context */
+function currentBaggage(): array
+{
+    $entries = [];
+    foreach (Baggage::getCurrent()->getAll() as $key => $entry) {
+        $value = $entry instanceof Entry ? $entry->getValue() : null;
+        if (is_string($key) && is_string($value)) {
+            $entries[$key] = $value;
+        }
+    }
+    ksort($entries);
+
+    return $entries;
+}
+
+function attr(SpanDataInterface $span, string $key): mixed
+{
+    return $span->getAttributes()->toArray()[$key] ?? null;
+}
+
+++$run;
+$spans = recorded(static function () {
+    \Ctxflow\Otel\conversation(static function (): void {
+        \Ctxflow\Otel\agentTurn(static function (): void {}, 'bot');
+        \Ctxflow\Otel\agentTurn(static function (): void {}, 'bot');
+    }, 'conv-1', 'u1', 'Hello');
+});
+$check('conversation: two turns are two spans', 2, count($spans));
+if (count($spans) === 2) {
+    $check('conversation: no span of its own', ['invoke_agent bot', 'invoke_agent bot'], [$spans[0]->getName(), $spans[1]->getName()]);
+    $check('conversation: a turn with no outer span is a root', [false, false], [$spans[0]->getParentContext()->isValid(), $spans[1]->getParentContext()->isValid()]);
+    $check('conversation: two turns are two traces', true, $spans[0]->getTraceId() !== $spans[1]->getTraceId());
+    foreach ($spans as $span) {
+        $check('conversation: marks on a turn', ['conv-1', 'u1', 'Hello'], [attr($span, 'ctxflow.conversation.id'), attr($span, 'ctxflow.end_user.id'), attr($span, 'ctxflow.conversation.title')]);
+    }
+}
+
+++$run;
+$spans = recorded(static function ($tracer) {
+    \Ctxflow\Otel\conversation(static function () use ($tracer): void {
+        $request = $tracer->spanBuilder('request')->startSpan();
+        $scope = $request->activate();
+        \Ctxflow\Otel\agentTurn(static function (): void {}, 'bot');
+        $scope->detach();
+        $request->end();
+    }, 'conv-1');
+});
+$check('conversation: a turn inside an outer span is its child', 2, count($spans));
+if (count($spans) === 2) {
+    [$turn, $request] = $spans;
+    $check('conversation: same trace as the outer span', $request->getTraceId(), $turn->getTraceId());
+    $check('conversation: parent is the outer span', $request->getSpanId(), $turn->getParentSpanId());
+    $check('conversation: mark on the child', 'conv-1', attr($turn, 'ctxflow.conversation.id'));
+}
+
+foreach ([true, false] as $propagate) {
+    ++$run;
+    $seen = [];
+    $spans = recorded(static function () use ($propagate, &$seen) {
+        \Ctxflow\Otel\conversation(static function () use (&$seen): void {
+            $seen = currentBaggage();
+            \Ctxflow\Otel\agentTurn(static function (): void {}, 'bot');
+        }, 'conv-1', 'u1', 'Hello', $propagate);
+    });
+    $label = 'conversation: propagate=' . json_encode($propagate);
+    // The title is never in the baggage.
+    $check("$label baggage", $propagate ? ['ctxflow.conversation.id' => 'conv-1', 'ctxflow.end_user.id' => 'u1'] : [], $seen);
+    $check("$label marks on the span", ['conv-1', 'u1', 'Hello'], isset($spans[0]) ? [attr($spans[0], 'ctxflow.conversation.id'), attr($spans[0], 'ctxflow.end_user.id'), attr($spans[0], 'ctxflow.conversation.title')] : []);
+}
+
+++$run;
+$spans = recorded(static function () {
+    \Ctxflow\Otel\conversation(static function (): void {
+        \Ctxflow\Otel\conversation(static function (): void {
+            \Ctxflow\Otel\agentTurn(static function (): void {}, 'bot');
+        }, 'inner', propagate: false);
+        \Ctxflow\Otel\agentTurn(static function (): void {}, 'bot');
+    }, 'outer', 'u-outer', 'Outer');
+});
+$check('conversation: a local block does not inherit the outer one', 2, count($spans));
+if (count($spans) === 2) {
+    $check('conversation: inner marks only', ['inner', null, null], [attr($spans[0], 'ctxflow.conversation.id'), attr($spans[0], 'ctxflow.end_user.id'), attr($spans[0], 'ctxflow.conversation.title')]);
+    $check('conversation: outer marks back', ['outer', 'u-outer'], [attr($spans[1], 'ctxflow.conversation.id'), attr($spans[1], 'ctxflow.end_user.id')]);
+}
+
+foreach ([true, false] as $propagate) {
+    ++$run;
+    $spans = recorded(static function () use ($propagate) {
+        \Ctxflow\Otel\pipeline(static function (Pipeline $block): void {
+            $block->span() === null ?: throw new RuntimeException('a pipeline without a step has no span');
+            \Ctxflow\Otel\pipeline(static function (): void {
+                \Ctxflow\Otel\pipeline(static function (): void {}, 'run-1', step: 'b');
+            }, 'run-1', step: 'a');
+            \Ctxflow\Otel\pipeline(static function (): void {}, 'run-1', step: 'c');
+        }, 'run-1', name: 'crm-sync', propagate: $propagate);
+    });
+    $label = 'pipeline: propagate=' . json_encode($propagate);
+    $byName = [];
+    foreach ($spans as $span) {
+        $byName[$span->getName()] = $span;
+    }
+    ksort($byName);
+    $check("$label steps only", ['step a', 'step b', 'step c'], array_keys($byName));
+    if (count($byName) === 3) {
+        $check("$label step a is a root", false, $byName['step a']->getParentContext()->isValid());
+        $check("$label step c is a root", false, $byName['step c']->getParentContext()->isValid());
+        $check("$label step b is a child of a", $byName['step a']->getSpanId(), $byName['step b']->getParentSpanId());
+        $check("$label two traces", true, $byName['step a']->getTraceId() !== $byName['step c']->getTraceId());
+        foreach ($byName as $name => $span) {
+            $check("$label mark on $name", ['run-1', 'crm-sync'], [attr($span, 'ctxflow.pipeline.id'), attr($span, 'ctxflow.pipeline.name')]);
+        }
+    }
+}
+
+++$run;
+$seen = [];
+$spans = recorded(static function () use (&$seen) {
+    \Ctxflow\Otel\pipeline(static function () use (&$seen): void {
+        $seen[] = currentBaggage()['ctxflow.pipeline.id'] ?? null;
+        \Ctxflow\Otel\agentTurn(static function (): void {}, 'bot');
+    }, 'run-1', name: 'job');
+    \Ctxflow\Otel\pipeline(static function () use (&$seen): void {
+        $seen[] = currentBaggage()['ctxflow.pipeline.id'] ?? null;
+        \Ctxflow\Otel\agentTurn(static function (): void {}, 'bot');
+    }, 'run-2', name: 'job2', propagate: false);
+});
+$check('pipeline: baggage only when propagated', ['run-1', null], $seen);
+$check('pipeline: marks reach child spans', 2, count($spans));
+if (count($spans) === 2) {
+    $check('pipeline: marks on a propagated child', ['run-1', 'job'], [attr($spans[0], 'ctxflow.pipeline.id'), attr($spans[0], 'ctxflow.pipeline.name')]);
+    $check('pipeline: marks on a local child', ['run-2', 'job2'], [attr($spans[1], 'ctxflow.pipeline.id'), attr($spans[1], 'ctxflow.pipeline.name')]);
+}
+
+foreach (['attempt', 'inputs'] as $label) {
+    ++$run;
+    $message = '';
+    try {
+        $label === 'attempt' ? Pipeline::start('run-1', attempt: 2) : Pipeline::start('run-1', inputs: ['a']);
+    } catch (InvalidArgumentException $e) {
+        $message = $e->getMessage();
+    }
+    $check("pipeline: $label needs a step", 'inputs and attempt need a step', $message);
+}
+
+++$run;
+$message = '';
+try {
+    \Ctxflow\Otel\conversation(static function (): void {
+        throw new RuntimeException('boom');
+    }, 'conv-1');
+} catch (RuntimeException $e) {
+    $message = $e->getMessage();
+}
+$check('conversation: an exception propagates unchanged', 'boom', $message);
+
 $check('baggage is restored after the scope', 0, iterator_count(Baggage::getCurrent()->getAll()));
 
 echo $failures === [] ? "ok: $run vector cases\n" : implode("\n", $failures) . "\n" . count($failures) . " failed of $run\n";

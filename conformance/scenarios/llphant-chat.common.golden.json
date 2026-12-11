@@ -32,7 +32,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000001",
-              "parentSpanId": "0000000000000006",
+              "parentSpanId": "0000000000000005",
               "name": "execute_tool lookup_warranty",
               "kind": 1,
               "attributes": [
@@ -96,7 +96,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000002",
-              "parentSpanId": "0000000000000006",
+              "parentSpanId": "0000000000000005",
               "name": "chat gpt-conformance-tools",
               "kind": 3,
               "attributes": [
@@ -183,7 +183,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000003",
-              "parentSpanId": "0000000000000006",
+              "parentSpanId": "0000000000000005",
               "name": "chat gpt-conformance-tools",
               "kind": 3,
               "attributes": [
@@ -270,7 +270,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000004",
-              "parentSpanId": "0000000000000006",
+              "parentSpanId": "0000000000000005",
               "name": "chat gpt-conformance-error",
               "kind": 3,
               "attributes": [
@@ -333,27 +333,6 @@
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000005",
               "parentSpanId": "",
-              "name": "conversation",
-              "kind": 1,
-              "attributes": [
-                {
-                  "key": "ctxflow.conversation.id",
-                  "value": {
-                    "stringValue": "conv-llphant-1"
-                  }
-                },
-                {
-                  "key": "ctxflow.end_user.id",
-                  "value": {
-                    "stringValue": "user-42"
-                  }
-                }
-              ]
-            },
-            {
-              "traceId": "00000000000000000000000000000001",
-              "spanId": "0000000000000006",
-              "parentSpanId": "0000000000000005",
               "name": "invoke_agent support-bot",
               "kind": 1,
               "attributes": [
