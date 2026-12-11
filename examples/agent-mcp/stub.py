@@ -19,7 +19,7 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
 )
 from opentelemetry.proto.common.v1.common_pb2 import AnyValue
 
-IDENTITY = ("session.id", "gen_ai.conversation.id", "user.id", "ctxflow.turn")
+IDENTITY = ("ctxflow.conversation.id", "ctxflow.end_user.id")
 
 
 def render(value: AnyValue) -> str:

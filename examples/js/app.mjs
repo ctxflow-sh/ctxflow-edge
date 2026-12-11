@@ -79,7 +79,7 @@ async function answer(question) {
   );
 }
 
-const reply = await conversation("conv-js-1", { userId: "u1", turn: 0 }, () =>
+const reply = await conversation("conv-js-1", { endUserId: "u1" }, () =>
   answer("How long does shipping take?"),
 );
 console.log(reply);

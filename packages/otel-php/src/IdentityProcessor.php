@@ -17,14 +17,14 @@ use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
 
 /**
  * On span start, copies the keys of `Semconv::BAGGAGE_KEYS` (the identity and pipeline keys) from the baggage of
- * the parent context to the span (sdk-spec 4.2). Never throws: a bad value is dropped, with one warning per key and instance.
+ * the parent context to the span (sdk-spec 4.2), then the process-local marks of the
+ * enclosing `conversation()` and `pipeline()` blocks (each replaces the keys of its kind as a whole). Never throws: a bad value is dropped, with one warning per key and instance.
  */
 final class IdentityProcessor implements SpanProcessorInterface
 {
     use LogsMessagesTrait;
 
     public const MAX_LENGTH = 256;
-    private const INT64_MAX = '9223372036854775807';
 
     /** @var array<string, true> */
     private array $warned = [];
@@ -45,6 +45,64 @@ final class IdentityProcessor implements SpanProcessorInterface
         return self::$titleKey ??= Context::createKey(Semconv::CONVERSATION_TITLE);
     }
 
+    /** @var ContextKeyInterface<mixed>|null */
+    private static ?ContextKeyInterface $conversationKey = null;
+
+    /**
+     * Process-local context key of the conversation marks of a `conversation()` block (always set): an array of
+     * `ctxflow.conversation.id` / `ctxflow.end_user.id`. The processor copies it to every span started inside; it is
+     * never in the baggage, so it does not cross a service boundary.
+     *
+     * @internal Used by `Conversation`; not part of the public API.
+     *
+     * @return ContextKeyInterface<mixed>
+     */
+    public static function conversationKey(): ContextKeyInterface
+    {
+        return self::$conversationKey ??= Context::createKey('ctxflow.conversation');
+    }
+
+    /** @var ContextKeyInterface<mixed>|null */
+    private static ?ContextKeyInterface $pipelineKey = null;
+
+    /**
+     * Process-local context key of the enclosing `Pipeline::start()` block: `[id, name, parent]`. It is set whether
+     * or not the pipeline goes to the baggage, so the parent of a nested pipeline and the id on `DataWrite::span()`
+     * do not depend on the baggage.
+     *
+     * @internal Used by `Pipeline` and `DataWrite`; not part of the public API.
+     *
+     * @return ContextKeyInterface<mixed>
+     */
+    public static function pipelineKey(): ContextKeyInterface
+    {
+        return self::$pipelineKey ??= Context::createKey('ctxflow.pipeline');
+    }
+
+    /**
+     * The id, name and parent of the enclosing `Pipeline::start()` block of this process as span attributes,
+     * all three from the process-local mark (never from the baggage); empty outside a block.
+     *
+     * @internal
+     * @param ContextInterface|null $context the context to read (default: the current one)
+     * @return array<non-empty-string, string>
+     */
+    public static function currentPipelineMark(?ContextInterface $context = null): array
+    {
+        $mark = ($context ?? Context::getCurrent())->get(self::pipelineKey());
+        if (!is_array($mark) || !is_string($mark[0] ?? null) || $mark[0] === '') {
+            return [];
+        }
+        $attributes = [Semconv::PIPELINE_ID => $mark[0]];
+        foreach ([Semconv::PIPELINE_NAME => $mark[1] ?? null, Semconv::PIPELINE_PARENT_ID => $mark[2] ?? null] as $key => $value) {
+            if (is_string($value)) {
+                $attributes[$key] = $value;
+            }
+        }
+
+        return $attributes;
+    }
+
     /**
      * `$value` trimmed, if it is a string of 1 to 256 characters once trimmed, else null.
      *
@@ -60,24 +118,12 @@ final class IdentityProcessor implements SpanProcessorInterface
         return $text !== '' && Text::length($text) <= self::MAX_LENGTH ? $text : null;
     }
 
-    /** Whether `$value` is a string of ASCII digits (at most 256) in [0, 2^63 - 1]. */
-    public static function isTurnString(string $value): bool
-    {
-        if (strlen($value) > self::MAX_LENGTH || preg_match('/^[0-9]+$/D', $value) !== 1) {
-            return false;
-        }
-        $digits = ltrim($value, '0');
-
-        return strlen($digits) < 19 || (strlen($digits) === 19 && strcmp($digits, self::INT64_MAX) <= 0);
-    }
-
     public function onStart(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
     {
         $baggage = Baggage::fromContext($parentContext);
+        /** @var array<non-empty-string, string> $attributes */
+        $attributes = [];
         foreach (Semconv::BAGGAGE_KEYS as $key) {
-            if ($key === Semconv::TURN) {
-                continue; // an integer: read below
-            }
             $text = $baggage->getValue($key);
             if ($text === null) {
                 continue;
@@ -87,19 +133,53 @@ final class IdentityProcessor implements SpanProcessorInterface
             } elseif (Text::length($text) > self::MAX_LENGTH) {
                 $this->warnOnce($key, $text, 'longer than ' . self::MAX_LENGTH . ' characters');
             } else {
-                $span->setAttribute($key, $text);
+                $attributes[$key] = $text;
             }
         }
-        $raw = $baggage->getValue(Semconv::TURN);
-        if ($raw !== null) {
-            $text = is_int($raw) ? (string) $raw : $raw; // a real int is fine; a bool or a float is not
-            if (is_string($text) && self::isTurnString($text)) {
-                $span->setAttribute(Semconv::TURN, (int) $text);
-            } else {
-                $this->warnOnce(Semconv::TURN, self::describe($raw), 'not an integer in [0, 2**63-1]');
-            }
+        self::overlayLocalMarks($parentContext, $attributes);
+        foreach ($attributes as $key => $value) {
+            $this->setMissing($span, $key, $value);
         }
         $this->copyTitle($span, $parentContext);
+    }
+
+    /**
+     * Put the process-local marks over `$attributes` (the values from the baggage): the conversation mark, which
+     * replaces both conversation keys as a whole, and the pipeline mark, which replaces the three pipeline keys as a whole (a key it
+     * lacks is not taken from the baggage).
+     *
+     * @param array<non-empty-string, string> $attributes
+     */
+    private static function overlayLocalMarks(ContextInterface $parentContext, array &$attributes): void
+    {
+        $conversation = $parentContext->get(self::conversationKey());
+        if (is_array($conversation) && is_string($conversation[Semconv::CONVERSATION_ID] ?? null)) {
+            unset($attributes[Semconv::CONVERSATION_ID], $attributes[Semconv::END_USER_ID]);
+            foreach ([Semconv::CONVERSATION_ID, Semconv::END_USER_ID] as $key) {
+                if (is_string($conversation[$key] ?? null)) {
+                    $attributes[$key] = $conversation[$key];
+                }
+            }
+        }
+        $pipeline = self::currentPipelineMark($parentContext);
+        if ($pipeline !== []) {
+            foreach ([Semconv::PIPELINE_ID, Semconv::PIPELINE_NAME, Semconv::PIPELINE_PARENT_ID] as $key) {
+                unset($attributes[$key]);
+            }
+            $attributes = $pipeline + $attributes;
+        }
+    }
+
+    /**
+     * Set `$key` unless the span has it at start (the mark of a wrapper): the baggage never overwrites it.
+     *
+     * @param non-empty-string $key
+     */
+    private function setMissing(ReadWriteSpanInterface $span, string $key, string $value): void
+    {
+        if ($span->getAttribute($key) === null) {
+            $span->setAttribute($key, $value);
+        }
     }
 
     private function copyTitle(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
@@ -110,7 +190,7 @@ final class IdentityProcessor implements SpanProcessorInterface
         }
         $title = self::cleanTitle($raw);
         if ($title !== null) {
-            $span->setAttribute(Semconv::CONVERSATION_TITLE, $title);
+            $this->setMissing($span, Semconv::CONVERSATION_TITLE, $title);
 
             return;
         }

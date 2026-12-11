@@ -46,7 +46,7 @@ Everything of ctxflow that runs in your environment. All of it is Apache-2.0.
 
 | Component | What it does |
 |---|---|
-| **[`ctxflow-otel`](packages/otel)** (Python 3.11+) | OpenTelemetry distribution: conversation and pipeline identity, `step` and `artifact`, retrieval identity, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
+| **[`ctxflow-otel`](packages/otel)** (Python 3.11+) | OpenTelemetry distribution: conversation and pipeline identity, `pipeline` (with steps) and `artifact`, retrieval identity, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
 | **[`@ctxflow/otel`](packages/otel-js)** (Node.js 22.15+) | The same SDK specification for Node.js and TypeScript. |
 | **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-prism`](packages/otel-prism)** (PHP 8.2+) | The same SDK specification for PHP, plus GenAI spans for Laravel Prism. |
 | **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions and the content-key maps of OpenInference, OTel GenAI and OpenLLMetry, generated from one registry. |
@@ -122,10 +122,10 @@ The registry in `packages/semconv/registry/` (YAML, format in its `README.md`) i
 |---|---|
 | `packages/semconv/src/ctxflow_semconv/_generated.py` | Python: `from ctxflow_semconv import SOURCE_ID, IdMode` |
 | `packages/semconv/src/ctxflow_semconv/schema/ctxflow-attributes.schema.json` | Validation of a span's `attributes` (`ctxflow_semconv.attributes_schema()`); unknown `ctxflow.*` keys are errors |
-| `packages/semconv/generated/ts/semconv.ts` | The core, copied at a fixed tag; also has the dialect maps. `packages/semconv-js/` builds it as the npm package `@ctxflow/semconv` (`make pack-js` makes the tarball; `release.yml` publishes it from `v0.2.2`) |
-| `packages/semconv/generated/php/Semconv.php` | PHP: one `final class Ctxflow\Semconv\Semconv` with the constants (an enum member is `<ENUM>_<MEMBER>`, for example `ID_MODE_DETERMINISTIC`), `DIALECTS`, `contentKind()` and `isContentKey()` |
+| `packages/semconv/generated/ts/semconv.ts` | The core, copied at a fixed tag. `packages/semconv-js/` builds it as the npm package `@ctxflow/semconv` (`make pack-js` makes the tarball; `release.yml` publishes it from `v0.2.2`) |
+| `packages/semconv/generated/php/Semconv.php` | PHP: one `final class Ctxflow\Semconv\Semconv` with the constants (an enum member is `<ENUM>_<MEMBER>`, for example `ID_MODE_DETERMINISTIC`) |
 
-The dialect maps (`registry/dialects/`) list the keys of OpenInference, OTel GenAI and OpenLLMetry that carry content, each with a pinned convention version. They are generated as `DIALECTS` (Python, TS, PHP and `content-keys.json`). `ctxflow_semconv.content_kind(key)` and `isContentKey`/`contentKind` in TS give the same answer from the same compiled patterns.
+The registry defines the `ctxflow.*` attributes, their enums, the `gated` and `baggage` marks and the key lists that follow from them.
 
 Change the YAML, run `make gen` and commit the registry and the outputs together. Never edit the outputs by hand. `make gen-check` fails if any output (Python, schema, TS or PHP) is stale, or if `packages/semconv-js/package.json` has another version than `ctxflow-semconv`.
 
@@ -183,8 +183,8 @@ Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `
 
 | Baggage key / attribute | Type |
 |---|---|
-| `session.id`, `gen_ai.conversation.id`, `user.id` | string |
-| `ctxflow.turn` | `int` in [0, 2^63-1] (anything else is skipped, one warning logged) |
+| `ctxflow.conversation.id`, `ctxflow.end_user.id` | string |
+| `ctxflow.pipeline.id`, `ctxflow.pipeline.name`, `ctxflow.pipeline.parent_id` | string |
 
 `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ADR-016: no custody; use self-hosting). `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` have no effect since 0.2.2 (the usage judgement was removed), with one warning at startup.
 
@@ -206,11 +206,14 @@ Details, the check table and limits are in `examples/agent-mcp/RESULTS.md` (repo
 ```python
 from ctxflow_otel import conversation
 
-with conversation("conv-42", user_id="u1", session_id="s1", turn=3):  # also `async with`
-    ...  # every span started here carries the identity; MCP calls propagate it
+with conversation("conv-42", end_user_id="u1"):  # also `async with`
+    ...  # every span started here carries the conversation
+
+with conversation("conv-42", end_user_id="u1", propagate=True):
+    ...  # also in the baggage: MCP and HTTP calls carry it to the service they call
 ```
 
-`conversation()` validates its values (non-empty, trimmed, at most 256 characters, `turn` an int64 >= 0) and can be shared between concurrent tasks.
+`conversation()` and `pipeline()` mark the spans in their block; they open no span. A turn (`agent_turn`) and a step (`pipeline(id, step=...)`) each open a span, and without an active span they start a trace: two turns in a conversation are two traces that share `ctxflow.conversation.id`. Inside an active span (for example an HTTP request) the turn is its child. `conversation()` validates its values (non-empty, trimmed, at most 256 characters) and can be shared between concurrent tasks. By default the marks are process-local: this process's spans carry them and they reach the backend with the spans, which resolves them per trace. `propagate=True` also puts the conversation id and the end user in the baggage, so they travel to the services you call. The baggage travels in plain HTTP headers to every service the process calls, third parties too; the backend resolves the marks per trace from the spans, so downstream spans do not need them. Code outside a step or a turn is observed only through the active span: an exception in `conversation()` or `pipeline()` without a step is recorded on it, if there is one, and the `exception` event carries the id (`ctxflow.conversation.id`, or `ctxflow.pipeline.id` and the name for a pipeline run, which the backend counts as failed). See the package READMEs.
 
 Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `params._meta` (stdio and streamable HTTP), with the MCP Python SDK 1.24 or later, 1.x or 2.x (`mcp>=1.24,<3`). `ctxflow-instrument` and `init()` enable it (`ctxflow_otel.mcp.instrument_mcp()`); `attach()` does not, so call `instrument_mcp()` yourself if you own the provider. Needs `baggage` in `OTEL_PROPAGATORS` (the default; the configurator warns otherwise). Trace context and baggage travel exactly once with either major version:
 
@@ -220,7 +223,7 @@ Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `param
 The notes about transports below are for mcp 1.x. With mcp 1.24-1.30 use `streamable_http_client`: the deprecated `streamablehttp_client` is not instrumented.
 
 - With mcp 1.x and `init()`, call the MCP client transports as module attributes (`from mcp.client import stdio; stdio.stdio_client(...)`) or call `init()` before importing them: the instrumentation replaces the function in its module, so `from mcp.client.stdio import stdio_client` done earlier keeps the uninstrumented one and the client sends no context. The same goes for servers: FastMCP binds `stdio_server` when it is imported, so with `init()` import `mcp.server.fastmcp` after calling it. `ctxflow-instrument` has no such limit (it instruments before the app starts).
-- Baggage, `user.id` included, travels in `_meta` to every MCP server you call, third-party ones too. Do not put in `conversation()` what those servers must not see.
+- Baggage, `ctxflow.end_user.id` included when you pass `propagate=True`, travels in `_meta` to every MCP server you call, third-party ones too. The default `conversation()` keeps it local: pass `propagate=True` only when the server needs it, and do not put in it what those servers must not see.
 - Stdio servers get a minimal environment from the MCP SDK. `ctxflow_otel.mcp.child_env("my-server")` builds one that forwards `OTEL_*` and `CTXFLOW_*` (secrets included: only for trusted servers). The SDK closes the server's stdin, waits 2 s and then sends SIGTERM, so for stdio servers set `OTEL_EXPORTER_OTLP_TIMEOUT` below 2000 and a low `OTEL_BSP_SCHEDULE_DELAY` (`child_env` defaults to 1500 and 200) or the last spans are lost.
 
 ### Ingestion extras
@@ -262,7 +265,7 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 
 | Path | Package | What it is |
 |---|---|---|
-| `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C7), JSON Schema and dialect maps |
+| `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C7), JSON Schema and key lists |
 | `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
 | `packages/otel-js/` | `@ctxflow/otel` | OpenTelemetry distribution for Node.js (`make test-js`, `make conformance-compare`; `examples/js`) |
 | `packages/semconv-js/` | `@ctxflow/semconv` | npm package built from the generated TS constants (`package.json`, `tsconfig`; no sources of its own) |
@@ -278,7 +281,7 @@ The edge worker (`packages/worker/`, `ctxflow-edge-worker`) was removed before 0
 make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
 make collector-run   # runs the default config (text passes)
 make collector-validate  # validates the default config
-docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.3.2-alpha.0 .   # optional, distroless
+docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.5.0-alpha.0 .   # optional, distroless
 ```
 
 ### Compatibility and releases
@@ -317,7 +320,7 @@ Ingestion extras, tested on 2026-11-22 (Python 3.12 and 3.13) the same way (buil
 | `[docling]` | 3.13 | not tested | not tested |
 | `[docling]` | any | docling older than 2.151.1 | not tested |
 
-The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once on Python 3.12 and once on Python 3.11, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.3.2a0,<0.4`; all packages share one version, written by hand only in `VERSION` (repository root). `make gen` writes it into the manifests, the ranges between the packages, the collector build, the examples and the generated files (`SEMCONV_VERSION` in TS and PHP, schema `$id`, `content-keys.json`, goldens); `make gen-check` (CI) fails when a copy differs. To change it, edit `VERSION`, run `make gen lock` and commit the result.
+The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once on Python 3.12 and once on Python 3.11, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.5.0a0,<0.6`; all packages share one version, written by hand only in `VERSION` (repository root). `make gen` writes it into the manifests, the ranges between the packages, the collector build, the examples and the generated files (`SEMCONV_VERSION` in TS and PHP, schema `$id`, `content-keys.json`, goldens); `make gen-check` (CI) fails when a copy differs. To change it, edit `VERSION`, run `make gen lock` and commit the result.
 
 Branches: `main` is what is released; `staging` is the integration branch. Open `fix/*` and `feature/*` pull requests against `staging`. On `staging`, `VERSION` holds the next patch with `-dev` (`0.3.1-dev`), and every push to `staging` publishes a dev pre-release of every artifact (same workflow, after the CI jobs): `ctxflow-semconv` and `ctxflow-otel` `0.3.1aN` on PyPI (`pip install --pre`, or pin the version), `@ctxflow/semconv` and `@ctxflow/otel` `0.3.1-alpha.N` on npm under the dist-tag `dev` (`npm i @ctxflow/otel@dev`), `ctxflow/*` `0.3.1-alpha.N` on Packagist (stability `alpha`: the root `composer.json` needs `"minimum-stability": "alpha"` with `"prefer-stable": true`), and the collector image `0.3.1-alpha.N` and `dev` on GHCR. N is the run number of the workflow, written into the build (`make stamp`) and never committed. A release is a pull request `staging` > `main` that sets `VERSION` to the release, then the tag (below); `main` is then merged back into `staging`, which moves to the next `-dev` version. Details: [docs/release-checklist.md](docs/release-checklist.md).
 

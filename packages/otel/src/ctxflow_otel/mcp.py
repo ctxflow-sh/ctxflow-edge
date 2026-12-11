@@ -38,8 +38,8 @@ __all__ = ["child_env", "instrument_mcp", "native_propagation"]
 _log = logging.getLogger(__name__)
 _PREFIXES: Final = ("OTEL_", "CTXFLOW_")
 _patched = {"server": False, "warned": False, "io_warned": False}
-# Content keys of the OTel GenAI conventions (not generated constants: the registry lists them only
-# as dialect patterns). The core stores them as the tool call's input and output text.
+# Content keys of the OTel GenAI conventions (not generated constants). The core stores them as the
+# tool call's input and output text.
 _TOOL_ARGUMENTS: Final = "gen_ai.tool.call.arguments"
 _TOOL_RESULT: Final = "gen_ai.tool.call.result"
 _OTEL_MIDDLEWARE: Final = "OpenTelemetryMiddleware"  # the MCP server's span middleware (2.x)

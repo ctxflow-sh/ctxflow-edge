@@ -6,7 +6,7 @@
           {
             "key": "ctxflow.semconv.version",
             "value": {
-              "stringValue": "0.3.2a0"
+              "stringValue": "0.5.0a0"
             }
           },
           {
@@ -45,19 +45,19 @@
               "kind": 1,
               "attributes": [
                 {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-outer"
+                  }
+                },
+                {
                   "key": "ctxflow.conversation.title",
                   "value": {
                     "stringValue": "Alta de empleado"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-outer"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-outer"
                   }
@@ -72,21 +72,9 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
-                  "value": {
-                    "intValue": "3"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.conversation.id",
                   "value": {
                     "stringValue": "conv-inner"
-                  }
-                },
-                {
-                  "key": "user.id",
-                  "value": {
-                    "stringValue": "user-outer"
                   }
                 }
               ]
@@ -99,25 +87,19 @@
               "kind": 1,
               "attributes": [
                 {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-outer"
+                  }
+                },
+                {
                   "key": "ctxflow.conversation.title",
                   "value": {
                     "stringValue": "Alta de empleado"
                   }
                 },
                 {
-                  "key": "ctxflow.turn",
-                  "value": {
-                    "intValue": "4"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-outer"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-outer"
                   }
@@ -132,21 +114,15 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.conversation.title",
-                  "value": {
-                    "stringValue": "Baja de empleado"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.conversation.id",
                   "value": {
                     "stringValue": "conv-inner2"
                   }
                 },
                 {
-                  "key": "user.id",
+                  "key": "ctxflow.conversation.title",
                   "value": {
-                    "stringValue": "user-outer"
+                    "stringValue": "Baja de empleado"
                   }
                 }
               ]
@@ -159,21 +135,15 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.conversation.title",
-                  "value": {
-                    "stringValue": "Cambio de puesto"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.conversation.id",
                   "value": {
                     "stringValue": "conv-inner3"
                   }
                 },
                 {
-                  "key": "user.id",
+                  "key": "ctxflow.conversation.title",
                   "value": {
-                    "stringValue": "user-outer"
+                    "stringValue": "Cambio de puesto"
                   }
                 }
               ]
@@ -186,19 +156,19 @@
               "kind": 1,
               "attributes": [
                 {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-outer"
+                  }
+                },
+                {
                   "key": "ctxflow.conversation.title",
                   "value": {
                     "stringValue": "Alta de empleado"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-outer"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-outer"
                   }
@@ -209,9 +179,499 @@
               "traceId": "00000000000000000000000000000003",
               "spanId": "0000000000000008",
               "parentSpanId": "",
+              "name": "inside-local",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-local"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-local"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000004",
+              "spanId": "0000000000000009",
+              "parentSpanId": "",
+              "name": "inside-inner-local",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-inner-local"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-inner-local"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000005",
+              "spanId": "000000000000000a",
+              "parentSpanId": "",
+              "name": "inside-t-mid",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-t-mid"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-t-mid"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000006",
+              "spanId": "000000000000000b",
+              "parentSpanId": "",
+              "name": "inside-t-in",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-t-in"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-t-in"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000007",
+              "spanId": "000000000000000c",
+              "parentSpanId": "",
+              "name": "after-t-mid",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-t-out"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-t-out"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000008",
+              "spanId": "000000000000000d",
+              "parentSpanId": "",
+              "name": "http-request",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-turns"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-turns"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000009",
+              "spanId": "000000000000000e",
+              "parentSpanId": "",
+              "name": "def-same",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "c-def"
+                  }
+                },
+                {
+                  "key": "ctxflow.conversation.title",
+                  "value": {
+                    "stringValue": "Title def"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "u-def"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "0000000000000000000000000000000a",
+              "spanId": "000000000000000f",
+              "parentSpanId": "",
+              "name": "def-other",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "c-def-other"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "0000000000000000000000000000000b",
+              "spanId": "0000000000000010",
+              "parentSpanId": "",
+              "name": "prop-same",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "c-prop"
+                  }
+                },
+                {
+                  "key": "ctxflow.conversation.title",
+                  "value": {
+                    "stringValue": "Title prop"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "u-prop"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "0000000000000000000000000000000c",
+              "spanId": "0000000000000011",
+              "parentSpanId": "",
+              "name": "prop-other",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "c-prop-other"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "0000000000000000000000000000000d",
+              "spanId": "0000000000000012",
+              "parentSpanId": "",
+              "name": "mix-same",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "c-mix"
+                  }
+                },
+                {
+                  "key": "ctxflow.conversation.title",
+                  "value": {
+                    "stringValue": "Title mix"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "u-mix"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "0000000000000000000000000000000e",
+              "spanId": "0000000000000013",
+              "parentSpanId": "",
+              "name": "mix-other",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "c-mix-other"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "0000000000000000000000000000000f",
+              "spanId": "0000000000000014",
+              "parentSpanId": "",
+              "name": "mix2-same",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "c-mix2"
+                  }
+                },
+                {
+                  "key": "ctxflow.conversation.title",
+                  "value": {
+                    "stringValue": "Title mix2"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "u-mix2"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000010",
+              "spanId": "0000000000000015",
+              "parentSpanId": "",
+              "name": "mix2-other",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "c-mix2-other"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000011",
+              "spanId": "0000000000000016",
+              "parentSpanId": "",
               "name": "after",
               "kind": 1,
               "attributes": []
+            }
+          ]
+        },
+        {
+          "scope": {
+            "name": "ctxflow/otel"
+          },
+          "spans": [
+            {
+              "traceId": "00000000000000000000000000000012",
+              "spanId": "0000000000000017",
+              "parentSpanId": "",
+              "name": "data.write",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-inner-local"
+                  }
+                },
+                {
+                  "key": "ctxflow.data.operation",
+                  "value": {
+                    "stringValue": "write"
+                  }
+                },
+                {
+                  "key": "ctxflow.data.record_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "c-1"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.data.source",
+                  "value": {
+                    "stringValue": "crm.contacts"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-inner-local"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000013",
+              "spanId": "0000000000000018",
+              "parentSpanId": "",
+              "name": "invoke_agent assistant",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.agent.name",
+                  "value": {
+                    "stringValue": "assistant"
+                  }
+                },
+                {
+                  "key": "ctxflow.agent.operation",
+                  "value": {
+                    "stringValue": "invoke"
+                  }
+                },
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-turns"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-turns"
+                  }
+                },
+                {
+                  "key": "input.value",
+                  "value": {
+                    "stringValue": "first question"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000014",
+              "spanId": "0000000000000019",
+              "parentSpanId": "",
+              "name": "invoke_agent assistant",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.agent.name",
+                  "value": {
+                    "stringValue": "assistant"
+                  }
+                },
+                {
+                  "key": "ctxflow.agent.operation",
+                  "value": {
+                    "stringValue": "invoke"
+                  }
+                },
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-turns"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-turns"
+                  }
+                },
+                {
+                  "key": "input.value",
+                  "value": {
+                    "stringValue": "second question"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000008",
+              "spanId": "000000000000001a",
+              "parentSpanId": "000000000000000d",
+              "name": "invoke_agent assistant",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.agent.name",
+                  "value": {
+                    "stringValue": "assistant"
+                  }
+                },
+                {
+                  "key": "ctxflow.agent.operation",
+                  "value": {
+                    "stringValue": "invoke"
+                  }
+                },
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-turns"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-turns"
+                  }
+                },
+                {
+                  "key": "input.value",
+                  "value": {
+                    "stringValue": "question inside a request"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000015",
+              "spanId": "000000000000001b",
+              "parentSpanId": "",
+              "name": "invoke_agent assistant",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.agent.name",
+                  "value": {
+                    "stringValue": "assistant"
+                  }
+                },
+                {
+                  "key": "ctxflow.agent.operation",
+                  "value": {
+                    "stringValue": "invoke"
+                  }
+                },
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-turns-local"
+                  }
+                }
+              ]
             }
           ]
         }

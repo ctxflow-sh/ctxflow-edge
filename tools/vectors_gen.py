@@ -343,57 +343,37 @@ INT64_MAX = 2**63 - 1
 SAFE_INT_MAX = 2**53 - 1  # the largest integer a JavaScript number holds exactly
 # Four UTF-8 bytes and two UTF-16 units each: the length is in code points, in every language.
 _ASTRAL = "\U0001f600"
+CID = "ctxflow.conversation.id"
+UID = "ctxflow.end_user.id"
 IDENTITY_CASES: list[tuple[str, dict[str, str]]] = [
     ("no baggage: no attributes", {}),
-    ("conversation id only", {"gen_ai.conversation.id": "conv-1"}),
-    (
-        "all four keys",
-        {
-            "gen_ai.conversation.id": "conv-1",
-            "user.id": "user-7",
-            "session.id": "sess-3",
-            "ctxflow.turn": "4",
-        },
-    ),
+    ("conversation id only", {CID: "conv-1"}),
+    ("both identity keys", {CID: "conv-1", UID: "user-7"}),
     (
         "a title in the baggage is not copied (it is never baggage)",
-        {"gen_ai.conversation.id": "c", "ctxflow.conversation.title": "Alta de empleado"},
+        {CID: "c", "ctxflow.conversation.title": "Alta de empleado"},
     ),
-    ("other baggage keys are not copied", {"tenant": "acme", "gen_ai.conversation.id": "c"}),
-    ("values are kept as they are: no trim", {"user.id": "  padded  "}),
-    ("an empty string is kept", {"session.id": ""}),
-    ("unicode values", {"user.id": "usuario-ñ-你好"}),
-    ("a value of exactly 256 characters is kept", {"user.id": "u" * _MAX}),
-    ("a value of 257 characters is dropped, with a warning", {"user.id": "u" * (_MAX + 1)}),
+    ("other baggage keys are not copied", {"tenant": "acme", CID: "c"}),
+    (
+        "the names of other conventions are not copied",
+        {"gen_ai.conversation.id": "c", "session.id": "s", "user.id": "u", "ctxflow.turn": "4"},
+    ),
+    ("values are kept as they are: no trim", {UID: "  padded  "}),
+    ("an empty string is kept", {UID: ""}),
+    ("unicode values", {UID: "usuario-ñ-你好"}),
+    ("a value of exactly 256 characters is kept", {UID: "u" * _MAX}),
+    ("a value of 257 characters is dropped, with a warning", {UID: "u" * (_MAX + 1)}),
     (
         "length counts characters, not bytes or UTF-16 units (256 astral characters are kept)",
-        {"gen_ai.conversation.id": _ASTRAL * _MAX},
+        {CID: _ASTRAL * _MAX},
     ),
     (
         "257 astral characters are dropped",
-        {"gen_ai.conversation.id": _ASTRAL * (_MAX + 1)},
+        {CID: _ASTRAL * (_MAX + 1)},
     ),
     (
         "one long value does not drop the others",
-        {"session.id": "s" * (_MAX + 1), "user.id": "u", "ctxflow.turn": "1"},
-    ),
-    ("turn: zero", {"ctxflow.turn": "0"}),
-    ("turn: leading zeros", {"ctxflow.turn": "007"}),
-    ("turn: int64 maximum", {"ctxflow.turn": str(INT64_MAX)}),
-    ("turn: above int64 is dropped, with a warning", {"ctxflow.turn": str(INT64_MAX + 1)}),
-    ("turn: negative is dropped, with a warning", {"ctxflow.turn": "-1"}),
-    ("turn: a decimal is dropped, with a warning", {"ctxflow.turn": "1.5"}),
-    ("turn: surrounding space is dropped, with a warning", {"ctxflow.turn": " 1"}),
-    ("turn: a plus sign is dropped, with a warning", {"ctxflow.turn": "+1"}),
-    ("turn: not a number is dropped, with a warning", {"ctxflow.turn": "first"}),
-    ("turn: empty is dropped, with a warning", {"ctxflow.turn": ""}),
-    (
-        "turn: only ASCII digits count (Arabic-Indic digits are dropped)",
-        {"ctxflow.turn": "١٢"},
-    ),
-    (
-        "a bad turn does not drop the other keys",
-        {"gen_ai.conversation.id": "c", "ctxflow.turn": "x"},
+        {CID: "c" * (_MAX + 1), UID: "u"},
     ),
     (
         "pipeline keys are copied",
@@ -407,9 +387,8 @@ IDENTITY_CASES: list[tuple[str, dict[str, str]]] = [
     (
         "pipeline and conversation keys live together",
         {
-            "gen_ai.conversation.id": "conv-1",
-            "user.id": "user-7",
-            "ctxflow.turn": "2",
+            CID: "conv-1",
+            UID: "user-7",
             "ctxflow.pipeline.id": "run-1",
             "ctxflow.pipeline.name": "crm-sync",
         },
@@ -432,7 +411,7 @@ IDENTITY_CASES: list[tuple[str, dict[str, str]]] = [
         {
             "ctxflow.pipeline.id": "run-1",
             "ctxflow.pipeline.name": "n" * (_MAX + 1),
-            "gen_ai.conversation.id": "c",
+            CID: "c",
         },
     ),
 ]
@@ -515,21 +494,11 @@ PIPELINE_CASES: list[tuple[str, dict[str, str], Json]] = [
 # Arguments of `conversation(...)`; an absent key is not passed.
 CONVERSATION_CASES: list[tuple[str, Json]] = [
     ("conversation id only", {"conversation_id": "c1"}),
-    (
-        "all arguments",
-        {"conversation_id": "c1", "user_id": "u1", "session_id": "s1", "turn": 3},
-    ),
+    ("all arguments", {"conversation_id": "c1", "end_user_id": "u1", "title": "Alta de empleado"}),
     (
         "title: the baggage never holds a title",
         {"conversation_id": "c1", "title": "Alta de empleado"},
     ),
-    ("turn zero", {"conversation_id": "c1", "turn": 0}),
-    ("turn as a digit string is accepted", {"conversation_id": "c1", "turn": "3"}),
-    ("turn as a negative string is an error", {"conversation_id": "c1", "turn": "-1"}),
-    ("turn as text is an error", {"conversation_id": "c1", "turn": "x"}),
-    ("turn as a boolean is an error", {"conversation_id": "c1", "turn": True}),
-    ("turn as a decimal number is an error", {"conversation_id": "c1", "turn": 1.5}),
-    ("turn int64 maximum", {"conversation_id": "c1", "turn": INT64_MAX}),
     ("a value of exactly 256 characters", {"conversation_id": "c" * _MAX}),
     ("256 astral characters", {"conversation_id": _ASTRAL * _MAX}),
     ("empty conversation id is an error", {"conversation_id": ""}),
@@ -538,27 +507,13 @@ CONVERSATION_CASES: list[tuple[str, Json]] = [
     ("whitespace only is an error", {"conversation_id": "  "}),
     ("257 characters is an error", {"conversation_id": "c" * (_MAX + 1)}),
     ("257 astral characters is an error", {"conversation_id": _ASTRAL * (_MAX + 1)}),
-    ("empty user id is an error", {"conversation_id": "c1", "user_id": ""}),
-    ("user id with a trailing newline is an error", {"conversation_id": "c1", "user_id": "u\n"}),
+    ("empty user id is an error", {"conversation_id": "c1", "end_user_id": ""}),
     (
-        "session id of 257 characters is an error",
-        {"conversation_id": "c1", "session_id": "s" * (_MAX + 1)},
+        "user id with a trailing newline is an error",
+        {"conversation_id": "c1", "end_user_id": "u\n"},
     ),
-    ("negative turn is an error", {"conversation_id": "c1", "turn": -1}),
-    ("turn above int64 is an error", {"conversation_id": "c1", "turn": INT64_MAX + 1}),
+    ("user id of 257 characters is an error", {"conversation_id": "c1", "end_user_id": "u" * 257}),
 ]
-
-
-def _int64_only(turn: object) -> bool:
-    """A valid turn that needs more than 53 bits."""
-    try:
-        return SAFE_INT_MAX < int(str(turn)) <= INT64_MAX
-    except ValueError:
-        return False
-
-
-def _flag(turn: object) -> Json:
-    return {"int64_only": True} if _int64_only(turn) else {}
 
 
 class _Warnings(logging.Handler):
@@ -624,6 +579,34 @@ def _pipeline_expected(entries: dict[str, str], args: Json) -> Json:
     return {"baggage": {k: str(v) for k, v in sorted(result.items())}}
 
 
+# `propagate` defaults to false: the marks are process-local and the baggage is empty. The cases
+# above are the baggage cases, so they run with `propagate: true`; the default has its own cases.
+_DEFAULT_CONVERSATION_CASES: list[tuple[str, Json]] = [
+    (
+        "default: nothing in the baggage, the end user included",
+        {"conversation_id": "c1", "end_user_id": "u1", "title": "Alta de empleado"},
+    ),
+]
+_DEFAULT_PIPELINE_CASES: list[tuple[str, dict[str, str], Json]] = [
+    ("default: nothing in the baggage", {}, {"pipeline_id": "run-1", "name": "crm-sync"}),
+    (
+        "default: the pipeline keys of the baggage outside leave it inside the block",
+        {"ctxflow.pipeline.id": "outer", "ctxflow.pipeline.name": "outer-job", "tenant": "acme"},
+        {"pipeline_id": "run-2"},
+    ),
+]
+
+
+def _propagated(cases: list[tuple[str, Json]]) -> list[tuple[str, Json]]:
+    return [(name, {**args, "propagate": True}) for name, args in cases]
+
+
+def _propagated_pipelines(
+    cases: list[tuple[str, dict[str, str], Json]],
+) -> list[tuple[str, dict[str, str], Json]]:
+    return [(name, entries, {**args, "propagate": True}) for name, entries, args in cases]
+
+
 def identity_vectors() -> Json:
     """Span attributes of every baggage case, and the baggage `conversation()` sets."""
     return {
@@ -633,21 +616,14 @@ def identity_vectors() -> Json:
             "the baggage keys the SDK warns about (one warning per key and process: the "
             "vector has one span per case). A dropped value never drops the other keys.",
             "Length is in Unicode code points, not bytes or UTF-16 units.",
-            "`ctxflow.turn` is an integer attribute in [0, 2**63-1] (beyond 2**53 a JSON reader "
-            "must keep the digits: JavaScript needs `BigInt`); the other keys (identity and "
-            "pipeline) are strings.",
-            "A JSON reader MUST decode integers beyond 2**53 without loss, both in "
-            "`expected.attributes` (`ctxflow.turn`) and in `conversation[].args.turn` "
-            "(JavaScript: a `BigInt` reviver or the source text; PHP: `JSON_BIGINT_AS_STRING`).",
-            "A case with `int64_only: true` has a valid turn above 2**53-1. An SDK whose "
-            "OpenTelemetry attribute API cannot hold an int64 (JavaScript) does not copy it: "
-            "the attribute is absent and the SDK warns about the key, as for an invalid turn; "
-            "it may also skip the case. The scenarios (tier 2) never use such a turn.",
+            "Only the keys marked `baggage` in the registry are copied: `ctxflow.conversation.id`, "
+            "`ctxflow.end_user.id` and the `ctxflow.pipeline.*` keys, all strings. The names of "
+            "other conventions (`gen_ai.conversation.id`, `session.id`, `user.id`, `ctxflow.turn`) "
+            "are not copied.",
             "`conversation`: the arguments of the `conversation()` helper -> the baggage it sets "
-            "(values as strings), or `error`: the argument that is invalid. `turn` may be an "
-            "integer or a string of ASCII digits (a boolean is not an integer; the baggage keeps "
-            "the text). Unlike the span side, the helper rejects bad values (it fails where the "
-            "app writes them).",
+            "(values as strings), or `error`: the argument that is invalid. Unlike the span side, "
+            "the helper rejects bad values (it fails where the app writes them). The helper opens "
+            "no span: it only sets marks.",
             "`pipeline`: the baggage of the context `pipeline()` is called in, its arguments "
             "(`pipeline_id`, `name`, `parent`; an absent key is not passed) -> the whole baggage "
             "inside the block, or `error`: the argument that is invalid. The parent is `parent` "
@@ -655,12 +631,12 @@ def identity_vectors() -> Json:
             "`ctxflow.pipeline.parent_id` left in the baggage is removed). The same id as the one "
             "outside reopens that pipeline and keeps its parent and name unless passed; the name "
             "is not inherited by another id. The pipeline keys are baggage, so they are copied to "
-            "the spans like the identity keys (`cases`).",
+            "the spans like the identity keys (`cases`). `pipeline()` without a step opens no "
+            "span either.",
         ],
         "cases": [
             {
                 "name": name,
-                **_flag(entries.get("ctxflow.turn")),
                 "baggage": entries,
                 "expected": _identity_expected(entries),
             }
@@ -669,11 +645,10 @@ def identity_vectors() -> Json:
         "conversation": [
             {
                 "name": name,
-                **_flag(args.get("turn")),
                 "args": args,
                 "expected": _conversation_expected(args),
             }
-            for name, args in CONVERSATION_CASES
+            for name, args in _propagated(CONVERSATION_CASES) + _DEFAULT_CONVERSATION_CASES
         ],
         "pipeline": [
             {
@@ -682,7 +657,8 @@ def identity_vectors() -> Json:
                 "args": args,
                 "expected": _pipeline_expected(entries, args),
             }
-            for name, entries, args in PIPELINE_CASES
+            for name, entries, args in _propagated_pipelines(PIPELINE_CASES)
+            + _DEFAULT_PIPELINE_CASES
         ],
     }
 

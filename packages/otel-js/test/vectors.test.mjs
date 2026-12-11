@@ -30,6 +30,8 @@ import {
   chunkId,
   chunkTextHashes,
   contentHash,
+  agentTurn,
+  conversation,
   conversationContext,
   dataOperation,
   dataRead,
@@ -38,10 +40,10 @@ import {
   declareDataOperation,
   declareDataRead,
   normalizeText,
+  pipeline,
   pipelineContext,
   plainValueId,
   sourceHash,
-  step,
   stepAttributes,
   textHash,
 } from "@ctxflow/otel";
@@ -107,10 +109,7 @@ function spanAttributes(entries) {
 for (const vector of readVectors("identity").cases) {
   test(`identity: ${vector.name}`, () => {
     const { attributes, warnings } = spanAttributes(vector.baggage);
-    // An SDK without int64 attributes drops a turn above 2**53-1 with the warning of an invalid turn.
-    const expected = vector.int64_only
-      ? { attributes: {}, warnings: ["ctxflow.turn"] }
-      : vector.expected;
+    const { expected } = vector;
     assert.deepEqual(attributes, expected.attributes);
     assert.equal(warnings.length, expected.warnings.length);
     expected.warnings.forEach((key, i) => assert.ok(warnings[i].includes(key)));
@@ -119,14 +118,8 @@ for (const vector of readVectors("identity").cases) {
 
 for (const vector of readVectors("identity").conversation) {
   test(`conversation: ${vector.name}`, () => {
-    const {
-      conversation_id: id,
-      user_id: userId,
-      session_id: sessionId,
-      turn,
-      title,
-    } = vector.args;
-    const build = () => conversationContext(id, { userId, sessionId, turn, title }, ROOT_CONTEXT);
+    const { conversation_id: id, end_user_id: endUserId, title, propagate } = vector.args;
+    const build = () => conversationContext(id, { endUserId, title, propagate }, ROOT_CONTEXT);
     if (vector.expected.error !== undefined) {
       assert.throws(
         build,
@@ -146,14 +139,14 @@ for (const vector of readVectors("identity").conversation) {
 
 for (const vector of readVectors("identity").pipeline) {
   test(`pipeline: ${vector.name}`, () => {
-    const { pipeline_id: id, name, parent } = vector.args;
+    const { pipeline_id: id, name, parent, propagate } = vector.args;
     const base = propagation.setBaggage(
       ROOT_CONTEXT,
       propagation.createBaggage(
         Object.fromEntries(Object.entries(vector.baggage).map(([k, value]) => [k, { value }])),
       ),
     );
-    const build = () => pipelineContext(id, { name, parent }, base);
+    const build = () => pipelineContext(id, { name, parent, propagate }, base);
     if (vector.expected.error !== undefined) {
       assert.throws(
         build,
@@ -241,16 +234,19 @@ for (const vector of readVectors("step").cases) {
       return;
     }
     assert.deepEqual(stepAttributes(...stepArguments(args)), expected.attributes);
-    if (args.max_items !== undefined) return; // `step()` always uses the default limit
-    // The helper starts a `step <name>` span with the same attributes.
+    if (args.max_items !== undefined) return; // `pipeline(step=...)` always uses the default limit
+    // `pipeline(step=...)` starts a `step <name>` span with the same attributes and the pipeline id.
     const [name, inputs, outputs] = stepArguments(args);
     writeExporter.reset();
-    step(name, { inputs, attempt: args.attempt }, (running) => {
+    pipeline("run-1", { step: name, inputs, attempt: args.attempt }, (running) => {
       for (const { value, derivedFrom } of outputs) running.output(value, { derivedFrom });
     });
     const [span] = writeExporter.getFinishedSpans();
     assert.equal(span.name, `step ${name}`);
-    assert.deepEqual({ ...span.attributes }, expected.attributes);
+    assert.deepEqual(
+      { ...span.attributes },
+      { "ctxflow.pipeline.id": "run-1", ...expected.attributes },
+    );
   });
 }
 
@@ -308,9 +304,10 @@ test("declareDataRead warns once when the active span has ended", () => {
 });
 
 const writeExporter = new InMemorySpanExporter();
-trace.setGlobalTracerProvider(
-  new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter: writeExporter })] }),
-);
+const globalProvider = new TracerProvider({
+  spanProcessors: [new IdentityProcessor(), new SimpleSpanProcessor({ exporter: writeExporter })],
+});
+trace.setGlobalTracerProvider(globalProvider);
 
 for (const vector of readVectors("data-write").cases) {
   test(`data_write: ${vector.name}`, () => {
@@ -372,12 +369,12 @@ const throwingThenables = {
 };
 
 for (const [label, thenable] of Object.entries(throwingThenables)) {
-  test(`step: a block that returns a thenable with ${label} ends the span once as an error`, () => {
+  test(`pipeline step: a block that returns a thenable with ${label} ends the span once as an error`, () => {
     writeExporter.reset();
     let running;
     assert.throws(
       () =>
-        step("ocr", {}, (current) => {
+        pipeline("run-1", { step: "ocr" }, (current) => {
           running = current;
           return thenable;
         }),
@@ -387,7 +384,7 @@ for (const [label, thenable] of Object.entries(throwingThenables)) {
     assert.equal(spans.length, 1);
     assert.equal(spans[0].status.code, SpanStatusCode.ERROR);
     assert.equal(spans[0].ended, true);
-    assert.equal(running.span.isRecording(), false);
+    assert.equal(running.span?.isRecording(), false);
     assert.throws(() => running.output("late"));
   });
 
@@ -474,4 +471,303 @@ test("chunk-text-hashes: one hash per text, empty where there is none", () => {
   for (const { texts, hashes } of readVectors("chunk-text-hashes").cases) {
     assert.deepEqual(chunkTextHashes(texts), hashes, JSON.stringify(texts));
   }
+});
+
+// `conversation()` and `pipeline()` mark the spans of their block; a turn and a step each open a span.
+const marksExporter = writeExporter;
+const markTracer = globalProvider.getTracer("app");
+
+/** The attribute `key` of a span, or `undefined`. */
+const attr = (span, key) => span.attributes[key];
+
+test("conversation: opens no span; two turns are two traces with the same conversation id", () => {
+  marksExporter.reset();
+  conversation("conv-1", { endUserId: "u1", title: "Hello" }, () => {
+    agentTurn("bot", () => {});
+    agentTurn("bot", () => {});
+  });
+  const [first, second] = marksExporter.getFinishedSpans();
+  assert.equal(marksExporter.getFinishedSpans().length, 2);
+  assert.equal(first.name, "invoke_agent bot");
+  assert.equal(first.parentSpanContext, undefined);
+  assert.equal(second.parentSpanContext, undefined);
+  assert.notEqual(first.spanContext().traceId, second.spanContext().traceId);
+  for (const span of [first, second]) {
+    assert.equal(attr(span, "ctxflow.conversation.id"), "conv-1");
+    assert.equal(attr(span, "ctxflow.end_user.id"), "u1");
+    assert.equal(attr(span, "ctxflow.conversation.title"), "Hello");
+  }
+});
+
+test("conversation: a turn inside an outer active span is its child", () => {
+  marksExporter.reset();
+  conversation("conv-1", () => {
+    markTracer.startActiveSpan("request", (request) => {
+      agentTurn("bot", () => {});
+      request.end();
+    });
+  });
+  const [turn, request] = marksExporter.getFinishedSpans();
+  assert.equal(request.name, "request");
+  assert.equal(turn.parentSpanContext?.spanId, request.spanContext().spanId);
+  assert.equal(turn.spanContext().traceId, request.spanContext().traceId);
+  assert.equal(attr(turn, "ctxflow.conversation.id"), "conv-1");
+});
+
+for (const propagate of [true, false]) {
+  test(`conversation: marks reach the spans, the baggage only with propagate=${String(propagate)}`, async () => {
+    marksExporter.reset();
+    let seen;
+    await conversation("conv-1", { endUserId: "u1", title: "Hello", propagate }, async () => {
+      await Promise.resolve();
+      seen = Object.fromEntries(
+        (propagation.getActiveBaggage()?.getAllEntries() ?? []).map(([k, e]) => [k, e.value]),
+      );
+      agentTurn("bot", () => {});
+    });
+    const [turn] = marksExporter.getFinishedSpans();
+    assert.equal(attr(turn, "ctxflow.conversation.id"), "conv-1");
+    assert.equal(attr(turn, "ctxflow.end_user.id"), "u1");
+    assert.equal(attr(turn, "ctxflow.conversation.title"), "Hello");
+    // The title is never in the baggage.
+    assert.deepEqual(
+      seen,
+      propagate ? { "ctxflow.conversation.id": "conv-1", "ctxflow.end_user.id": "u1" } : {},
+    );
+  });
+}
+
+test("conversation: a default block does not inherit the outer one", () => {
+  marksExporter.reset();
+  conversation("outer", { endUserId: "u-outer", title: "Outer", propagate: true }, () => {
+    conversation("inner", () => {
+      assert.equal(propagation.getActiveBaggage()?.getAllEntries().length ?? 0, 0);
+      agentTurn("bot", () => {});
+    });
+    agentTurn("bot", () => {});
+  });
+  const [inner, outer] = marksExporter.getFinishedSpans();
+  assert.equal(attr(inner, "ctxflow.conversation.id"), "inner");
+  assert.equal(attr(inner, "ctxflow.end_user.id"), undefined);
+  assert.equal(attr(inner, "ctxflow.conversation.title"), undefined);
+  assert.equal(attr(outer, "ctxflow.conversation.id"), "outer");
+  assert.equal(attr(outer, "ctxflow.end_user.id"), "u-outer");
+});
+
+test("conversation: an error in the block propagates unchanged", () => {
+  marksExporter.reset();
+  assert.throws(
+    () =>
+      conversation("conv-1", () => {
+        throw new Error("boom");
+      }),
+    /boom/,
+  );
+  assert.equal(marksExporter.getFinishedSpans().length, 0);
+});
+
+for (const propagate of [true, false]) {
+  test(`pipeline: steps are separate traces that share the pipeline id (propagate=${String(propagate)})`, () => {
+    marksExporter.reset();
+    pipeline("run-1", { name: "crm-sync", propagate }, (block) => {
+      assert.equal(block.span, undefined);
+      assert.throws(() => block.output("x"), /no step/);
+      pipeline("run-1", { step: "a" }, () => {
+        pipeline("run-1", { step: "b" }, () => {});
+      });
+      pipeline("run-1", { step: "c" }, () => {});
+    });
+    const spans = Object.fromEntries(marksExporter.getFinishedSpans().map((s) => [s.name, s]));
+    assert.deepEqual(Object.keys(spans).sort(), ["step a", "step b", "step c"]);
+    assert.equal(spans["step a"].parentSpanContext, undefined);
+    assert.equal(spans["step c"].parentSpanContext, undefined);
+    assert.equal(spans["step b"].parentSpanContext?.spanId, spans["step a"].spanContext().spanId);
+    assert.notEqual(spans["step a"].spanContext().traceId, spans["step c"].spanContext().traceId);
+    for (const span of Object.values(spans)) {
+      assert.equal(attr(span, "ctxflow.pipeline.id"), "run-1");
+      assert.equal(attr(span, "ctxflow.pipeline.name"), "crm-sync");
+    }
+  });
+}
+
+test("pipeline: marks reach child spans, the baggage only when propagated", () => {
+  marksExporter.reset();
+  const baggageIds = [];
+  pipeline("run-1", { name: "job", propagate: true }, () => {
+    baggageIds.push(propagation.getActiveBaggage()?.getEntry("ctxflow.pipeline.id")?.value);
+    agentTurn("bot", () => {});
+  });
+  pipeline("run-2", { name: "job2" }, () => {
+    baggageIds.push(propagation.getActiveBaggage()?.getEntry("ctxflow.pipeline.id")?.value);
+    agentTurn("bot", () => {});
+  });
+  assert.deepEqual(baggageIds, ["run-1", undefined]);
+  const [propagated, local] = marksExporter.getFinishedSpans();
+  assert.equal(attr(propagated, "ctxflow.pipeline.id"), "run-1");
+  assert.equal(attr(propagated, "ctxflow.pipeline.name"), "job");
+  assert.equal(attr(local, "ctxflow.pipeline.id"), "run-2");
+  assert.equal(attr(local, "ctxflow.pipeline.name"), "job2");
+});
+
+test("pipeline: attempt and inputs need a step", () => {
+  assert.throws(
+    () => pipeline("run-1", { attempt: 2 }, () => {}),
+    /inputs and attempt need a step/,
+  );
+  assert.throws(
+    () => pipeline("run-1", { inputs: ["a"] }, () => {}),
+    /inputs and attempt need a step/,
+  );
+});
+
+test("the default keeps every mark out of the baggage", () => {
+  marksExporter.reset();
+  conversation("conv-1", { endUserId: "u1" }, () => {
+    pipeline("run-1", () => {
+      assert.equal(propagation.getActiveBaggage()?.getAllEntries().length ?? 0, 0);
+      agentTurn("bot", () => {});
+    });
+  });
+  const [turn] = marksExporter.getFinishedSpans();
+  assert.equal(attr(turn, "ctxflow.end_user.id"), "u1");
+  assert.equal(attr(turn, "ctxflow.pipeline.id"), "run-1");
+});
+
+test("conversation: propagate puts the id and the end user in the baggage, not the title", () => {
+  conversation("conv-1", { endUserId: "u1", title: "T", propagate: true }, () => {
+    const entries = Object.fromEntries(
+      (propagation.getActiveBaggage()?.getAllEntries() ?? []).map(([k, e]) => [k, e.value]),
+    );
+    assert.deepEqual(entries, { "ctxflow.conversation.id": "conv-1", "ctxflow.end_user.id": "u1" });
+  });
+});
+
+for (const kind of ["conversation", "pipeline"]) {
+  const mark = (fn) =>
+    kind === "conversation" ? conversation("conv-1", fn) : pipeline("run-1", fn);
+  for (const asyncBlock of [false, true]) {
+    test(`${kind}: an ${asyncBlock ? "async " : ""}error goes to the active span and opens none`, async () => {
+      marksExporter.reset();
+      const boom = new Error("boom");
+      const failing = asyncBlock
+        ? async () => {
+            throw boom;
+          }
+        : () => {
+            throw boom;
+          };
+      await markTracer.startActiveSpan("request", async (request) => {
+        await assert.rejects(async () => mark(failing), /boom/);
+        request.end();
+      });
+      const spans = marksExporter.getFinishedSpans();
+      assert.equal(spans.length, 1);
+      assert.equal(spans[0].status.code, SpanStatusCode.ERROR);
+      const events = spans[0].events.filter((e) => e.name === "exception");
+      assert.equal(events.length, 1);
+      // The run (or conversation) is on the event, not on the span.
+      const markKey = kind === "conversation" ? "ctxflow.conversation.id" : "ctxflow.pipeline.id";
+      assert.equal(events[0].attributes[markKey], kind === "conversation" ? "conv-1" : "run-1");
+      assert.equal(events[0].attributes["exception.message"], "boom");
+      assert.equal(events[0].attributes["exception.type"], "Error");
+      assert.equal(spans[0].attributes[markKey], undefined);
+      marksExporter.reset();
+      await assert.rejects(async () => mark(failing), /boom/);
+      assert.equal(marksExporter.getFinishedSpans().length, 0);
+    });
+  }
+}
+
+test("pipeline: the exception event has the run name and the type of OpenTelemetry (code before name)", () => {
+  marksExporter.reset();
+  const failure = Object.assign(new Error(""), { code: "E_SYNC" });
+  markTracer.startActiveSpan("request", (request) => {
+    assert.throws(
+      () =>
+        pipeline("run-1", { name: "crm-sync" }, () => {
+          throw failure;
+        }),
+      /./,
+    );
+    request.end();
+  });
+  const [span] = marksExporter.getFinishedSpans();
+  const [event] = span.events.filter((e) => e.name === "exception");
+  assert.equal(event.attributes["ctxflow.pipeline.id"], "run-1");
+  assert.equal(event.attributes["ctxflow.pipeline.name"], "crm-sync");
+  assert.equal(event.attributes["exception.type"], "E_SYNC");
+  assert.equal("exception.message" in event.attributes, false);
+});
+
+for (const [outerPropagates, innerPropagates] of [
+  [false, false],
+  [true, true],
+  [false, true],
+  [true, false],
+]) {
+  test(`conversation: same id reopens, another id inherits nothing (outer ${String(outerPropagates)}, inner ${String(innerPropagates)})`, () => {
+    marksExporter.reset();
+    const entries = () =>
+      Object.fromEntries(
+        (propagation.getActiveBaggage()?.getAllEntries() ?? []).map(([k, e]) => [k, e.value]),
+      );
+    let sameBaggage;
+    let otherBaggage;
+    conversation("c1", { endUserId: "u1", title: "T", propagate: outerPropagates }, () => {
+      conversation("c1", { propagate: innerPropagates }, () => {
+        sameBaggage = entries();
+        agentTurn("same", () => {});
+      });
+      conversation("c2", { propagate: innerPropagates }, () => {
+        otherBaggage = entries();
+        agentTurn("other", () => {});
+      });
+    });
+    const [same, other] = marksExporter.getFinishedSpans();
+    assert.equal(attr(same, "ctxflow.end_user.id"), "u1");
+    assert.equal(attr(same, "ctxflow.conversation.title"), "T");
+    assert.equal(attr(other, "ctxflow.conversation.id"), "c2");
+    assert.equal(attr(other, "ctxflow.end_user.id"), undefined);
+    assert.equal(attr(other, "ctxflow.conversation.title"), undefined);
+    assert.deepEqual(otherBaggage, innerPropagates ? { "ctxflow.conversation.id": "c2" } : {});
+    assert.deepEqual(
+      sameBaggage,
+      innerPropagates ? { "ctxflow.conversation.id": "c1", "ctxflow.end_user.id": "u1" } : {},
+    );
+  });
+}
+
+test("conversation: the same id reopens from the incoming baggage", () => {
+  marksExporter.reset();
+  const incoming = propagation.setBaggage(
+    context.active(),
+    propagation.createBaggage({
+      "ctxflow.conversation.id": { value: "c1" },
+      "ctxflow.end_user.id": { value: "u1" },
+    }),
+  );
+  context.with(incoming, () => {
+    conversation("c1", () => agentTurn("same", () => {}));
+    conversation("c2", () => agentTurn("other", () => {}));
+  });
+  const [same, other] = marksExporter.getFinishedSpans();
+  assert.equal(attr(same, "ctxflow.end_user.id"), "u1");
+  assert.equal(attr(other, "ctxflow.end_user.id"), undefined);
+});
+
+test("conversation: a local mark replaces the baggage conversation as a whole", () => {
+  marksExporter.reset();
+  conversation("c2", () => {
+    const incoming = propagation.setBaggage(
+      context.active(),
+      propagation.createBaggage({
+        "ctxflow.conversation.id": { value: "c1" },
+        "ctxflow.end_user.id": { value: "u1" },
+      }),
+    );
+    context.with(incoming, () => agentTurn("t", () => {}));
+  });
+  const [span] = marksExporter.getFinishedSpans();
+  assert.equal(attr(span, "ctxflow.conversation.id"), "c2");
+  assert.equal(attr(span, "ctxflow.end_user.id"), undefined);
 });

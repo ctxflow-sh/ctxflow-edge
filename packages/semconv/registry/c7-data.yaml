@@ -47,7 +47,7 @@ attributes:
     key: ctxflow.data.operation
     type: string
     enum: DataOperation
-    brief: "What a tool or a call does to the client system, as the app declares it: read, write, update or delete."
+    brief: "What a tool or a call does to the client system, as the app declares it: read, write, update or delete. A receiver treats `write`, `update` or `delete` on a span that also carries ctxflow.data.source and the record ids as a record write. `data_write_span` writes `write`."
   - name: USAGE_RECORD_IDS
     key: ctxflow.usage.record_ids
     type: string[]

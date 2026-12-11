@@ -2,7 +2,7 @@
 
 ctxflow for PHP: a thin OpenTelemetry distribution. It reads the `CTXFLOW_*` variables, declares itself in the resource (`telemetry.distro.name=ctxflow/otel`), puts the conversation, the user and the pipeline on every span, and exports the spans to ctxflow by OTLP/HTTP (protobuf). It does not hash, score or hide data. The behaviour is the SDK specification, `docs/sdk-spec.md` of the ctxflow-edge repository.
 
-Needs PHP 8.2+ and `ext-mbstring`. It needs `open-telemetry/sdk` and `exporter-otlp` 1.3 or later (older versions miss APIs it uses or drop `user.id`); `make test-php-lowest` checks the floors. HTTP goes through Guzzle 7.15.2+ or 8.0.1+ (any PSR-18 client that `php-http/discovery` finds works). `ext-protobuf` is optional and makes the encoding faster.
+Needs PHP 8.2+ and `ext-mbstring`. It needs `open-telemetry/sdk` and `exporter-otlp` 1.3 or later (older versions miss APIs it uses or drop attributes); `make test-php-lowest` checks the floors. HTTP goes through Guzzle 7.15.2+ or 8.0.1+ (any PSR-18 client that `php-http/discovery` finds works). `ext-protobuf` is optional and makes the encoding faster.
 
 ## Install
 
@@ -31,10 +31,10 @@ conversation(function () use ($tracer) {
     $span = $tracer->spanBuilder('chat')->startSpan();
     // ... call the model ...
     $span->end();
-}, 'conv-1', userId: 'u1', turn: 0);
+}, 'conv-1', endUserId: 'u1');
 ```
 
-`conversation($block, $conversationId, $userId, $sessionId, $turn, $title)` runs the block with the identity in the baggage, so every span started inside carries it, and restores the context on exit. `Conversation::start(...)` returns the scope to `detach()` yourself. Values must be non-empty, trimmed, at most 256 characters; `$turn` is an int (or a string of digits) from 0 to 2^63 - 1. A bad value throws `InvalidArgumentException`.
+`conversation($block, $conversationId, $endUserId, $title, $propagate)` runs the block and marks every span started inside with the conversation (it opens no span), and restores the context on exit. By default the marks are in the process-local context only: this process's spans carry them and they reach the backend with the spans. With `propagate: true` the id and the end user also go in the baggage, so they travel to the services you call. The baggage travels in plain HTTP headers to every service the process calls, third parties too; the backend resolves the marks per trace from the spans, so downstream spans do not need them. A block with the id of the enclosing conversation (this process's mark, else the incoming baggage) reopens it: it keeps the outer title and end user unless it passes its own. A block with another id inherits nothing, so no user is attributed to another conversation. The conversation keys of the baggage around the block never leak inside. An exception in the block is recorded on the active span, if any (no span is opened), with `ctxflow.conversation.id` on the `exception` event, and rethrown. `Conversation::start(...)` returns the scope to `detach()` yourself. A turn (`agentTurn()`) opens a span: without an active span it starts a trace, so two turns are two traces with the same conversation id; inside an active span (for example an HTTP request) it is that span's child. Values must be non-empty, trimmed, at most 256 characters. A bad value throws `InvalidArgumentException`.
 
 Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out, which link it to the conversations that read its output.
 
@@ -42,19 +42,18 @@ Data processing: a pipeline groups the steps of one run of a job; a step is one 
 use Ctxflow\Otel\Hash;
 use function Ctxflow\Otel\artifact;
 use function Ctxflow\Otel\pipeline;
-use function Ctxflow\Otel\step;
 
 pipeline(function () {
     $doc = artifact('document', 'crm/42', 'v7');
-    step(function ($s) use ($doc) {
-        $s->output(artifact('chunk', Hash::chunkId('crm/42', 'v7', 'splitter-1', 0)), [$doc]);
-    }, 'split', [$doc]);
+    pipeline(function ($run) use ($doc) {
+        $run->output(artifact('chunk', Hash::chunkId('crm/42', 'v7', 'splitter-1', 0)), [$doc]);
+    }, 'sync-2026-12-03', step: 'split', inputs: [$doc]);
 }, 'sync-2026-12-03', 'crm-sync');
 ```
 
-`pipeline` makes no span; `step` makes a span `step <name>` and marks an error. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
+`pipeline($block, $pipelineId, $name, $parent, $step, $inputs, $attempt, $propagate)` marks every span started inside with `ctxflow.pipeline.id` (and the name and the parent) and opens no span (`Pipeline::span()` is `null`). With `$step` it opens the step span: `step <name>`, with the inputs when it starts and the outputs when it ends, and it marks an error; the same id as the block around it reopens that pipeline. Without an active span a step starts a trace, so the steps of a pipeline are separate traces that share the pipeline id. `$inputs` and `$attempt` need `$step`. Its keys are process-local by default; `propagate: true` also puts them in the baggage (same warning). Without `$step`, `end($error)` and the `pipeline()` helper record the error on the active span, if any; the run id (and the name, if set) is on the `exception` event, not on the span, and the run counts as failed. `dataWriteSpan` inside a `pipeline` block adds its id, name and parent. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
 
-Optional title: `conversation($block, 'conv-42', title: 'Alta de empleado')` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it throws `InvalidArgumentException`). The title is not baggage: it stays in the process and is not sent to other services. A nested block with the same id inherits it, one with another id starts without it, and an inner `$title` wins.
+Optional title: `conversation($block, 'conv-42', title: 'Alta de empleado')` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it throws `InvalidArgumentException`). The title is not baggage, with or without `propagate`: it stays in the process and is not sent to other services. A nested block with the same id inherits it (and the end user), one with another id starts without either, and an inner `$title` wins.
 
 One request is one process: the spans are batched and sent when the process ends (shutdown function), also in php-fpm. Export errors are logged by the SDK and never thrown.
 
@@ -157,7 +156,6 @@ Optional, and only active when the library is installed (`openai-php/client`, `t
 - Call `init()` outside any active scope (not inside `conversation()` or a span): the provider is registered in the current OpenTelemetry context and would be lost when that scope ends.
 - Composer plugins: an app that requires `ctxflow/otel` must allow `tbachert/spi` and `php-http/discovery` in `config.allow-plugins` (the OpenTelemetry SDK needs both).
 - Zero code replaces the initializer of the OpenTelemetry autoloader. The automatic root span (`OTEL_PHP_TRANSACTION_SPAN_ENABLED`) is started before ctxflow loads and is not part of the ctxflow pipeline.
-- PHP integers are 64-bit, so `ctxflow.turn` reaches 2^63 - 1 exactly (no JavaScript-style limit).
 
 ## Development
 

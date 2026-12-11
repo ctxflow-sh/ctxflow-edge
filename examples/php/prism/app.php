@@ -39,11 +39,11 @@ $app->register(CtxflowPrismServiceProvider::class); // what Laravel does by itse
 $baseUri = getenv('OPENAI_BASE_URI');
 $provider = ['api_key' => getenv('OPENAI_API_KEY') ?: 'sk-stub'] + ($baseUri === false || $baseUri === '' ? [] : ['url' => $baseUri]);
 
-foreach (['How long is the warranty on the Aurora kettle?', 'And can I return it?'] as $turn => $question) {
+foreach (['How long is the warranty on the Aurora kettle?', 'And can I return it?'] as $question) {
     // agentTurn() is one agent turn: the core makes the turn of the conversation from its span.
     conversation(fn() => agentTurn(function () use ($provider, $question): void {
         $reply = Prism::text()->using('openai', 'gpt-4o-mini', $provider)->withSystemPrompt('You answer in one sentence.')->withPrompt($question)->asText();
         echo $reply->text, "\n";
-    }, 'support-bot'), 'conv-prism-1', userId: 'u1', turn: $turn);
+    }, 'support-bot'), 'conv-prism-1', endUserId: 'u1');
 }
 // No shutdown call: the spans are flushed when the script ends.

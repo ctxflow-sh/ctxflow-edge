@@ -50,8 +50,9 @@ span; `parser(docs)` is). Use level 1 for the first two; call `parser(docs)` for
 source version) of its first run at level 0, because the cache key knows nothing about the
 version: use level 1 when the version changes while a cache lives. `ingest.embed` has no
 `ctxflow.chunks.ids`: `get_text_embedding_batch` receives the texts, not the nodes. A span the
-app starts inside a parser (a `step()` or a turn) does not nest under `ingest.chunk`: that span is
-made after the parser returns, one per source, with a back-dated start, and is never current.
+app starts inside a parser (a pipeline step or a turn) does not nest under `ingest.chunk`: that
+span is made after the parser returns, one per source, with a back-dated start, and is never
+current.
 
 Level 1 (explicit, one line). `ctxflow_transformations(transformations)` returns a new list with a
 `CtxflowChunkMetadata` stage after each `NodeParser`. The stage is a picklable
@@ -153,6 +154,7 @@ from ctxflow_otel.ingest.common import (
     chunk_text_hashes,
     current_source_version,
     declared_title,
+    ingest_operation,
     ingest_span,
     ingest_tracer,
     is_random_id,
@@ -616,7 +618,9 @@ class _RunState:
     def open_upsert(self, nodes: Sequence[BaseNode]) -> None:
         """Start `ingest.upsert` for the nodes the vector store receives (those with embeddings)."""
         span = ingest_tracer().start_span(
-            INGEST_UPSERT_SPAN, context=trace.set_span_in_context(self.span)
+            INGEST_UPSERT_SPAN,
+            context=trace.set_span_in_context(self.span),
+            attributes=ingest_operation(INGEST_UPSERT_SPAN),
         )
         written = [n for n in nodes if n.embedding is not None]
         set_chunks(
@@ -737,7 +741,10 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
         record: _OpenSpan | None = None
         if isinstance(instance, IngestionPipeline) and name.endswith((".run", ".arun")):
             mode = IdMode.DETERMINISTIC if self._deterministic else IdMode.DEFAULT
-            span = ingest_tracer().start_span(INGEST_RUN_SPAN, attributes={ID_MODE: mode.value})
+            span = ingest_tracer().start_span(
+                INGEST_RUN_SPAN,
+                attributes={**ingest_operation(INGEST_RUN_SPAN), ID_MODE: mode.value},
+            )
             state = _RunState(instance, span)
             state.run_token = _current_run.set(state)
             record = _OpenSpan("run", run=state)
@@ -752,7 +759,10 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
             span = ingest_tracer().start_span(
                 INGEST_EMBED_SPAN,
                 context=trace.set_span_in_context(run.span) if run is not None else None,
-                attributes={EMBED_MODEL: instance.model_name},
+                attributes={
+                    **ingest_operation(INGEST_EMBED_SPAN),
+                    EMBED_MODEL: instance.model_name,
+                },
             )
             record = _OpenSpan("embed", span=span)
         if record is not None:
@@ -891,7 +901,9 @@ def _open_write_spans(nodes: object) -> list[Span]:
         context = trace.set_span_in_context(run.span) if run is not None else None
         for key, group in groups.items():
             span = ingest_tracer().start_span(
-                INGEST_UPSERT_SPAN, context=context, attributes=_write_attributes(key)
+                INGEST_UPSERT_SPAN,
+                context=context,
+                attributes={**ingest_operation(INGEST_UPSERT_SPAN), **_write_attributes(key)},
             )
             set_chunks(
                 span, [n.node_id for n in group], chunk_text_hashes(_stored_text(n) for n in group)

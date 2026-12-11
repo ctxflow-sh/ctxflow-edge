@@ -8,57 +8,84 @@ use Ctxflow\Semconv\Semconv;
 use InvalidArgumentException;
 use OpenTelemetry\API\Baggage\Baggage;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\Context\ScopeInterface;
 
-/** Puts the identity keys in the baggage for a block of code (sdk-spec 4.3). */
+/** The conversation mark: `conversation()` marks the spans of its block; it opens no span (sdk-spec 4.3). */
 final class Conversation
 {
     /**
-     * Open a scope with the identity in the baggage; the caller MUST `detach()` it (use `finally`).
-     * `$turn` is an int in [0, 2**63-1] or a string of ASCII digits in that range. `$title` is the optional
-     * readable title of the conversation: it goes in a process-local context key, never in the baggage. A
-     * block with the same conversation id inherits the title of the outer one, one with another id starts
-     * without it, and an inner `$title` always wins. The ids must already be trimmed; the title is free text, so
-     * it is trimmed here and only an empty one (after trimming) or one longer than 256 characters is rejected.
+     * Make the conversation marks current; the caller MUST `detach()` the returned scope (use `finally`). No span is
+     * opened. The marks are `ctxflow.conversation.id` and, when passed, `ctxflow.end_user.id` and
+     * `ctxflow.conversation.title`; the identity processor copies them to every span started inside, so a turn
+     * (`agentTurn()`) or a step opened in the block carries them. Without an active span, the first of those spans
+     * starts a trace.
+     * By default the marks are in a process-local context key only (the spans of this process carry them, the baggage
+     * does not) and the block removes the conversation keys of an outer block from the baggage. With `$propagate` the
+     * identity also goes in the baggage, so the propagator sends it to other services in plain headers: every
+     * downstream service sees it, third parties too.
+     * `$title` is the optional readable title of the conversation: it goes in a process-local context key in both
+     * modes, never in the baggage, because it is free text that may name a person. A block with the id of the
+     * enclosing conversation (the process-local mark, else the baggage) reopens it: it keeps the outer title and end
+     * user unless it passes its own. Another id inherits nothing, so no user is attributed to another conversation.
+     * The ids must already be trimmed; the title is free text, so it is trimmed here and only an empty one (after
+     * trimming) or one longer than 256 characters is rejected.
      *
      * @throws InvalidArgumentException on a bad value; the message starts with the argument name
      */
     public static function start(
         string $conversationId,
-        ?string $userId = null,
-        ?string $sessionId = null,
-        mixed $turn = null,
+        ?string $endUserId = null,
         ?string $title = null,
+        bool $propagate = false,
     ): ScopeInterface {
-        $values = [Semconv::GEN_AI_CONVERSATION_ID => self::text('conversationId', $conversationId)];
-        if ($userId !== null) {
-            $values[Semconv::USER_ID] = self::text('userId', $userId);
-        }
-        if ($sessionId !== null) {
-            $values[Semconv::SESSION_ID] = self::text('sessionId', $sessionId);
-        }
-        if ($turn !== null) {
-            $text = is_int($turn) && $turn >= 0 ? (string) $turn : $turn;
-            if (!is_string($text) || !IdentityProcessor::isTurnString($text)) {
-                throw new InvalidArgumentException('turn must be an int in [0, 2**63-1]');
-            }
-            $values[Semconv::TURN] = $text;
+        $values = [Semconv::CONVERSATION_ID => self::text('conversationId', $conversationId)];
+        if ($endUserId !== null) {
+            $values[Semconv::END_USER_ID] = self::text('endUserId', $endUserId);
         }
         $checkedTitle = $title === null ? null : self::title($title);
-        $previousId = Baggage::getCurrent()->getValue(Semconv::GEN_AI_CONVERSATION_ID);
+        $context = Context::getCurrent();
+        [$outerId, $outerUser] = self::enclosing($context);
+        $same = $outerId === $values[Semconv::CONVERSATION_ID];
+        if (!isset($values[Semconv::END_USER_ID]) && $same && $outerUser !== null) {
+            $values[Semconv::END_USER_ID] = $outerUser;
+        }
+        $outerTitle = $context->get(IdentityProcessor::titleKey());
+        $kept = $checkedTitle ?? ($same && is_string($outerTitle) ? $outerTitle : null);
+        // The conversation keys of the baggage around never leak inside; with `$propagate` the marks go in.
         $builder = Baggage::getCurrent()->toBuilder();
-        foreach ($values as $key => $value) {
-            $builder->set($key, $value);
+        $builder->remove(Semconv::CONVERSATION_ID);
+        $builder->remove(Semconv::END_USER_ID);
+        if ($propagate) {
+            foreach ($values as $key => $value) {
+                $builder->set($key, $value);
+            }
         }
-        $context = $builder->build()->storeInContext(Context::getCurrent());
-        if ($checkedTitle !== null) {
-            $context = $context->with(IdentityProcessor::titleKey(), $checkedTitle);
-        } elseif ($previousId !== $conversationId) {
-            // A different conversation does not inherit the title of the outer one.
-            $context = $context->with(IdentityProcessor::titleKey(), null);
-        }
+        $context = $builder->build()->storeInContext($context)
+            ->with(IdentityProcessor::conversationKey(), $values)
+            ->with(IdentityProcessor::titleKey(), $kept);
 
         return $context->activate();
+    }
+
+    /**
+     * The `[id, end user]` of the conversation around `$context`: the process-local mark, else the baggage.
+     *
+     * @return array{?string, ?string}
+     */
+    private static function enclosing(ContextInterface $context): array
+    {
+        $local = $context->get(IdentityProcessor::conversationKey());
+        if (is_array($local) && is_string($local[Semconv::CONVERSATION_ID] ?? null)) {
+            $user = $local[Semconv::END_USER_ID] ?? null;
+
+            return [$local[Semconv::CONVERSATION_ID], is_string($user) ? $user : null];
+        }
+        $baggage = Baggage::fromContext($context);
+        $id = $baggage->getValue(Semconv::CONVERSATION_ID);
+        $user = $baggage->getValue(Semconv::END_USER_ID);
+
+        return [is_string($id) ? $id : null, is_string($user) ? $user : null];
     }
 
     /**
@@ -82,7 +109,7 @@ final class Conversation
     /**
      * `$value` if it is non-empty, trimmed and at most 256 characters, else an exception that starts with `$name`.
      *
-     * @internal Used by `Pipeline` and `Step`; not part of the public API.
+     * @internal Used by `Pipeline`; not part of the public API.
      *
      * @return non-empty-string
      */

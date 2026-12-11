@@ -1,14 +1,15 @@
 {
   "$schema": "schema.json",
   "name": "pipeline",
-  "description": "pipeline() and step(): a named pipeline with an OCR step that fails and is retried (attempt 1 and 2, bytes as input, the output declared before the failure is kept), a split 1 to 3, a merge 3 to 1, an embed in pairs in the async form, and a child pipeline whose spans carry the id of the outer one as parent, with a step nested in a step that also holds an agent turn (`agent_turn`, with an LLM call inside). A step outside any pipeline has no pipeline keys.",
+  "description": "pipeline(): `pipeline(id)` opens no span; it marks the spans started in its block with the pipeline keys, and a step (`step`) opens the step span. With no active span a step starts its own trace, so the steps of a pipeline are separate traces that share `ctxflow.pipeline.id`. A one-off step with its own pipeline id, a named pipeline with an OCR step that fails and is retried (attempt 1 and 2, bytes as input, the output declared before the failure is kept), a split 1 to 3, a merge 3 to 1, an embed in pairs in the async form, and a child pipeline whose spans carry the id of the outer one as parent, with a step nested in a step that also holds an agent turn (`agent_turn`, with an LLM call inside). The same id as the enclosing pipeline reopens it (it keeps its name). By default (no `propagate`) a pipeline marks the spans of its block in the process-local context and puts nothing in the baggage: the spans inside it carry the pipeline keys, and a call that leaves the process would not. A default pipeline inside one with `propagate: true` does not inherit the outer pipeline: the spans inside it carry its own id, name and parent (a `data_write` inside included) and no key of the outer one. Nesting `propagate` true, default, true: the innermost pipeline marks again, its children carry its keys, and after the default block the outer pipeline is back.",
   "env": {
     "OTEL_SERVICE_NAME": "conformance-pipeline"
   },
   "steps": [
     {
-      "op": "pipeline_step",
-      "name": "outside"
+      "op": "pipeline",
+      "id": "adhoc-1",
+      "step": "outside"
     },
     {
       "op": "pipeline",
@@ -16,8 +17,9 @@
       "name": "crm-sync",
       "steps": [
         {
-          "op": "pipeline_step",
-          "name": "ocr",
+          "op": "pipeline",
+          "id": "crm-sync-1",
+          "step": "ocr",
           "attempt": 1,
           "inputs": [
             {
@@ -32,8 +34,9 @@
           "error": "ocr engine timed out"
         },
         {
-          "op": "pipeline_step",
-          "name": "ocr",
+          "op": "pipeline",
+          "id": "crm-sync-1",
+          "step": "ocr",
           "attempt": 2,
           "inputs": [
             {
@@ -53,8 +56,9 @@
           ]
         },
         {
-          "op": "pipeline_step",
-          "name": "split",
+          "op": "pipeline",
+          "id": "crm-sync-1",
+          "step": "split",
           "inputs": [
             {
               "artifact": {
@@ -92,8 +96,9 @@
           ]
         },
         {
-          "op": "pipeline_step",
-          "name": "merge",
+          "op": "pipeline",
+          "id": "crm-sync-1",
+          "step": "merge",
           "inputs": [
             {
               "artifact": {
@@ -127,8 +132,9 @@
           ]
         },
         {
-          "op": "pipeline_step",
-          "name": "embed",
+          "op": "pipeline",
+          "id": "crm-sync-1",
+          "step": "embed",
           "async": true,
           "inputs": [
             {
@@ -207,8 +213,9 @@
           "name": "enrich",
           "steps": [
             {
-              "op": "pipeline_step",
-              "name": "lookup",
+              "op": "pipeline",
+              "id": "crm-sync-1-enrich",
+              "step": "lookup",
               "inputs": ["acct-7", 7],
               "outputs": [
                 {
@@ -236,8 +243,9 @@
                   ]
                 },
                 {
-                  "op": "pipeline_step",
-                  "name": "fetch",
+                  "op": "pipeline",
+                  "id": "crm-sync-1-enrich",
+                  "step": "fetch",
                   "inputs": ["acct-7"],
                   "outputs": [
                     {
@@ -245,11 +253,95 @@
                     }
                   ]
                 }
-              ]
+              ],
+              "propagate": true
+            }
+          ],
+          "propagate": true
+        }
+      ],
+      "propagate": true
+    },
+    {
+      "op": "pipeline",
+      "id": "local-1",
+      "name": "local-job",
+      "steps": [
+        {
+          "op": "span",
+          "name": "inside-local"
+        },
+        {
+          "op": "pipeline",
+          "id": "local-1",
+          "step": "only-step",
+          "inputs": ["a"],
+          "outputs": [
+            {
+              "value": "b"
             }
           ]
         }
       ]
+    },
+    {
+      "op": "pipeline",
+      "id": "p-out",
+      "name": "outer",
+      "steps": [
+        {
+          "op": "pipeline",
+          "id": "p-in",
+          "name": "inner",
+          "steps": [
+            {
+              "op": "span",
+              "name": "inside-p-in"
+            },
+            {
+              "op": "data_write",
+              "source": "crm.contacts",
+              "ids": ["c-1"]
+            }
+          ]
+        }
+      ],
+      "propagate": true
+    },
+    {
+      "op": "pipeline",
+      "id": "t-out",
+      "name": "t-outer",
+      "steps": [
+        {
+          "op": "pipeline",
+          "id": "t-mid",
+          "name": "t-middle",
+          "steps": [
+            {
+              "op": "span",
+              "name": "inside-t-mid"
+            },
+            {
+              "op": "pipeline",
+              "id": "t-in",
+              "name": "t-inner",
+              "steps": [
+                {
+                  "op": "span",
+                  "name": "inside-t-in"
+                }
+              ],
+              "propagate": true
+            }
+          ]
+        },
+        {
+          "op": "span",
+          "name": "after-t-mid"
+        }
+      ],
+      "propagate": true
     }
   ]
 }

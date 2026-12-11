@@ -10,7 +10,7 @@ use InvalidArgumentException;
 /**
  * The inputs of a step and the outputs declared so far, with the rules of identity (sdk-spec 4.8).
  *
- * @internal Used by `Step`; not part of the public API.
+ * @internal Used by `Pipeline`; not part of the public API.
  */
 final class StepLedger
 {

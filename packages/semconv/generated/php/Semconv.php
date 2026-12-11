@@ -8,7 +8,7 @@ namespace Ctxflow\Semconv;
 
 final class Semconv
 {
-    public const SEMCONV_VERSION = '0.3.2a0';
+    public const SEMCONV_VERSION = '0.5.0a0';
 
     // --- C1: Source identity and version (ingest spans and chunk metadata) ---
 
@@ -73,19 +73,25 @@ final class Semconv
 
     // --- C3: Correlation keys (agent, MCP server and action spans) ---
 
-    /** Conversation id. */
+    /** Id of the conversation, chosen by the application. Text of at most 256 characters. `conversation()` marks every span started in its block with it and, with `propagate`, also puts it in the baggage so that it travels to other services. */
+    public const CONVERSATION_ID = 'ctxflow.conversation.id';
+
+    /** End user of the agent, as the application names them. Text of at most 256 characters. Process-local by default; with `propagate` it travels in the baggage like the conversation id: do not put personal data in it that other services must not see. */
+    public const END_USER_ID = 'ctxflow.end_user.id';
+
+    /** Conversation id, OpenInference name. A receiver reads it as a source of ctxflow.conversation.id. The SDKs do not write it. */
     public const SESSION_ID = 'session.id';
 
-    /** Conversation id, OTel GenAI name. */
+    /** Conversation id, OTel GenAI name. A receiver reads it as a source of ctxflow.conversation.id. The SDKs do not write it. */
     public const GEN_AI_CONVERSATION_ID = 'gen_ai.conversation.id';
 
-    /** End user of the agent, as sent by the app. */
+    /** End user of the agent, OpenInference name. A receiver reads it as a source of ctxflow.end_user.id. The SDKs do not write it. */
     public const USER_ID = 'user.id';
 
     /** Readable title of the conversation, set by the application. Optional text, at most 256 characters; not an id, and never sent in baggage. */
     public const CONVERSATION_TITLE = 'ctxflow.conversation.title';
 
-    /** Index of the turn in the conversation. */
+    /** Deprecated: the turn index is the rank of the turn by start time inside the conversation, and the SDKs do not write this key. */
     public const TURN = 'ctxflow.turn';
 
     /** Resource attribute. The SEMCONV_VERSION of the contract the SDK was built with. */
@@ -106,11 +112,17 @@ final class Semconv
     /** Outcome of the tool call (client side). */
     public const TOOL_STATUS = 'ctxflow.tool.status';
 
-    /** Which agent, from the MCP gateway token. */
+    /** Which agent: a stable id of the agent, chosen by the application or by the MCP gateway token. Without it the receiver uses the agent name. */
     public const AGENT_ID = 'ctxflow.agent.id';
 
     /** Agent id, OTel GenAI name. */
     public const GEN_AI_AGENT_ID = 'gen_ai.agent.id';
+
+    /** Marks a span as an agent invocation (the discriminator of the agent family). Whether the span is the turn of a conversation is decided by the receiver from the structure of the trace, not by this key. */
+    public const AGENT_OPERATION = 'ctxflow.agent.operation';
+
+    /** Name of the agent, as the application calls it. It does not make a span an agent invocation on its own. */
+    public const AGENT_NAME = 'ctxflow.agent.name';
 
     /** Agent runtime that produced the turn (e.g. codex). */
     public const AGENT_BACKEND = 'ctxflow.agent.backend';
@@ -148,6 +160,9 @@ final class Semconv
     /** gen_ai.operation.name of a tool execution. */
     public const OPERATION_EXECUTE_TOOL = 'execute_tool';
 
+    /** AgentOperation: One invocation of an agent. */
+    public const AGENT_OPERATION_INVOKE = 'invoke';
+
     /** ActionStatus: Succeeded. */
     public const ACTION_STATUS_OK = 'OK';
 
@@ -165,7 +180,13 @@ final class Semconv
     /** Same order as the ids. False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale. */
     public const RETRIEVAL_ITEM_VERIFIABLE = 'ctxflow.retrieval.item_verifiable';
 
-    /** True on a ctxflow tool-call span (`agent.tool_call`, `tool.<name>`, `mcp.tool <name>`, or a span with `ctxflow.action.*` attributes) whose result lists retrieved items, for example an MCP search tool: the call then counts as a retrieval call. It does not deliver chunks (those come from `retrieval.documents.*` and `reranker.output_documents.*`), and OpenInference TOOL and GenAI `execute_tool` spans ignore it. */
+    /** Retrieval score of each returned item, same order as the ids. No content. */
+    public const RETRIEVAL_ITEM_SCORES = 'ctxflow.retrieval.item_scores';
+
+    /** One JSON object per returned item, same order as the ids, with the metadata the application declares for it (C1 keys only, no content). An empty object where the item had none. */
+    public const RETRIEVAL_ITEM_METADATA = 'ctxflow.retrieval.item_metadata';
+
+    /** Deprecated: use ctxflow.tool.kind = retrieval. True on a ctxflow tool-call span (`agent.tool_call`, `tool.<name>`, `mcp.tool <name>`, or a span with `ctxflow.action.*` attributes) whose result lists retrieved items, for example an MCP search tool: the call then counts as a retrieval call. It does not deliver chunks (those come from `retrieval.documents.*` and `reranker.output_documents.*`), and OpenInference TOOL and GenAI `execute_tool` spans ignore it. */
     public const RETRIEVAL_TOOL = 'ctxflow.retrieval.tool';
 
     /** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`. */
@@ -333,7 +354,7 @@ final class Semconv
     /** Outcome of the read. */
     public const DATA_STATUS = 'ctxflow.data.status';
 
-    /** What a tool or a call does to the client system, as the app declares it: read, write, update or delete. */
+    /** What a tool or a call does to the client system, as the app declares it: read, write, update or delete. A receiver treats `write`, `update` or `delete` on a span that also carries ctxflow.data.source and the record ids as a record write. `data_write_span` writes `write`. */
     public const DATA_OPERATION = 'ctxflow.data.operation';
 
     /** Deprecated (context usage judgement removed): the core no longer produces or reads it. Record ids that the usage evaluator scored. */
@@ -404,7 +425,7 @@ final class Semconv
 
     // --- C8: Pipeline and step (artifacts in and out of a named step) ---
 
-    /** Id of one run of a pipeline, chosen by the application. */
+    /** Id of one run of a pipeline, chosen by the application. An error raised in a pipeline block outside a step is recorded on the active span, and the `exception` event carries this key too (and `ctxflow.pipeline.name`, if set). */
     public const PIPELINE_ID = 'ctxflow.pipeline.id';
 
     /** Readable name of the pipeline, e.g. `crm-sync`: a job name, low cardinality, never user text or PII. It travels in the baggage, unlike the title of a conversation. */
@@ -464,6 +485,140 @@ final class Semconv
     /** ArtifactBasis: A plain value too long or too large to be an id (long text, bytes); the id is its sha256. */
     public const ARTIFACT_BASIS_VALUE_HASH = 'value_hash';
 
+    // --- C9: Canonical families (LLM call, tool call, ingest operation) ---
+
+    /** Marks a span as a model call (the discriminator of the LLM family). */
+    public const LLM_OPERATION = 'ctxflow.llm.operation';
+
+    /** Model that answered the call (the response model when there is one, else the requested one). */
+    public const LLM_MODEL = 'ctxflow.llm.model';
+
+    /** Provider of the model, as a short lowercase name (for example openai). */
+    public const LLM_PROVIDER = 'ctxflow.llm.provider';
+
+    /** Input tokens of the call, as the provider reported them. A non-negative integer. */
+    public const LLM_TOKENS_INPUT = 'ctxflow.llm.tokens.input';
+
+    /** Output tokens of the call, as the provider reported them. A non-negative integer. */
+    public const LLM_TOKENS_OUTPUT = 'ctxflow.llm.tokens.output';
+
+    /** Part of the input tokens that was read from a cache, as reported. */
+    public const LLM_TOKENS_CACHE_READ = 'ctxflow.llm.tokens.cache_read';
+
+    /** Input tokens that were written to a cache, as reported. */
+    public const LLM_TOKENS_CACHE_WRITE = 'ctxflow.llm.tokens.cache_write';
+
+    /** Part of the output tokens spent on reasoning, as reported. */
+    public const LLM_TOKENS_REASONING = 'ctxflow.llm.tokens.reasoning';
+
+    /** Marks a span as a tool call (the discriminator of the tool family). */
+    public const TOOL_KIND = 'ctxflow.tool.kind';
+
+    /** Name of the tool called. A receiver does not take it from the span name. */
+    public const CTXFLOW_TOOL_NAME = 'ctxflow.tool.name';
+
+    /** Id the model gave to the tool call; it pairs the call with its result. */
+    public const TOOL_CALL_ID = 'ctxflow.tool.call_id';
+
+    /** Marks a span as an ingest operation (the discriminator of the ingest family). A receiver reads this key, never the span name. An ingest span is a step only if it also carries ctxflow.step.name. */
+    public const INGEST_OPERATION = 'ctxflow.ingest.operation';
+
+    /** Marks a span as an application call (the discriminator of the call family). A receiver reads this key to know the call is HTTP, a database operation or an MCP request. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+    public const CALL_PROTOCOL = 'ctxflow.call.protocol';
+
+    /** The operation of the call: the HTTP method, the database verb or the MCP method. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+    public const CALL_OPERATION = 'ctxflow.call.operation';
+
+    /** Host the call goes to. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+    public const CALL_HOST = 'ctxflow.call.host';
+
+    /** Port the call goes to. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+    public const CALL_PORT = 'ctxflow.call.port';
+
+    /** Scheme of the call (for example http or https). No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+    public const CALL_SCHEME = 'ctxflow.call.scheme';
+
+    /** What the call acts on: the path, the table or the MCP resource. Never a query string. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+    public const CALL_TARGET = 'ctxflow.call.target';
+
+    /** The target as a template (for example a route with placeholders), only when the producer declares one. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+    public const CALL_TARGET_TEMPLATE = 'ctxflow.call.target_template';
+
+    /** The database system of a database call. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+    public const CALL_SYSTEM = 'ctxflow.call.system';
+
+    /** Status code of the response, for a protocol that has one. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+    public const CALL_STATUS_CODE = 'ctxflow.call.status_code';
+
+    /** GraphQL operation type of the call (query, mutation or subscription), when the call is a GraphQL request. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+    public const CALL_GRAPHQL_TYPE = 'ctxflow.call.graphql_type';
+
+    /** Name of the server the call goes to; for an MCP call, the MCP server name. A receiver reads the same fact for a tool call and for an application call. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+    public const CALL_SERVER = 'ctxflow.call.server';
+
+    /** Id that pairs the two sides of one call; for an MCP call, `<mcp session id>:<json-rpc id>`. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+    public const CALL_PAIR_ID = 'ctxflow.call.pair_id';
+
+    /** A receiver reads it as the outcome of the application call: `error` when the call failed (for example when the OpenTelemetry `error.type` is set or the span status is ERROR), else `ok`. No SDK wrapper emits it: application calls come from the OpenTelemetry HTTP and database auto-instrumentation, and a producer may set it. */
+    public const CALL_STATUS = 'ctxflow.call.status';
+
+    /** LlmOperation: A chat completion. */
+    public const LLM_OPERATION_CHAT = 'chat';
+
+    /** LlmOperation: A text completion. */
+    public const LLM_OPERATION_TEXT_COMPLETION = 'text_completion';
+
+    /** LlmOperation: A content generation call. */
+    public const LLM_OPERATION_GENERATE_CONTENT = 'generate_content';
+
+    /** LlmOperation: A model call whose shape is not declared. */
+    public const LLM_OPERATION_LLM = 'llm';
+
+    /** ToolKind: A tool the model called. */
+    public const TOOL_KIND_TOOL = 'tool';
+
+    /** ToolKind: A call that returns retrieved items. */
+    public const TOOL_KIND_RETRIEVAL = 'retrieval';
+
+    /** ToolKind: A call that reorders retrieved items. */
+    public const TOOL_KIND_RERANK = 'rerank';
+
+    /** IngestOperation: One ingestion run over a corpus version. */
+    public const INGEST_OPERATION_RUN = 'run';
+
+    /** IngestOperation: Ingestion of one document. */
+    public const INGEST_OPERATION_DOCUMENT = 'document';
+
+    /** IngestOperation: Parse of one document. */
+    public const INGEST_OPERATION_PARSE = 'parse';
+
+    /** IngestOperation: Chunking of one document. */
+    public const INGEST_OPERATION_CHUNK = 'chunk';
+
+    /** IngestOperation: Embedding of the chunks of one document. */
+    public const INGEST_OPERATION_EMBED = 'embed';
+
+    /** IngestOperation: Write of the chunks of one document to the index. */
+    public const INGEST_OPERATION_UPSERT = 'upsert';
+
+    /** IngestOperation: Deletion from the index. With chunk ids only those chunks leave it; without chunk ids the whole document does. */
+    public const INGEST_OPERATION_DELETE = 'delete';
+
+    /** CallProtocol: An HTTP request. */
+    public const CALL_PROTOCOL_HTTP = 'http';
+
+    /** CallProtocol: A database operation. */
+    public const CALL_PROTOCOL_DB = 'db';
+
+    /** CallProtocol: A Model Context Protocol request. */
+    public const CALL_PROTOCOL_MCP = 'mcp';
+
+    /** CallStatus: The call succeeded. */
+    public const CALL_STATUS_OK = 'ok';
+
+    /** CallStatus: The call failed. */
+    public const CALL_STATUS_ERROR = 'error';
+
     // --- Span names emitted by ctxflow components or read by the reconciler ---
 
     /** One turn of the agent. */
@@ -490,10 +645,10 @@ final class Semconv
     /** n8n workflow span. */
     public const N8N_WORKFLOW_SPAN = 'workflow.execute';
 
-    /** One ingestion run over a corpus version. Like the other ingest.* spans it is a step with a known name, not a generic one: see STEP_SPAN_FMT for the generic N:M step. */
+    /** One ingestion run over a corpus version. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. */
     public const INGEST_RUN_SPAN = 'ingest.run';
 
-    /** Ingestion of one document. An ingest.* span is a step with a known name that handles one document; a step with many inputs and outputs is a step span (STEP_SPAN_FMT). No SDK emits it. */
+    /** Ingestion of one document. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. No SDK emits it. */
     public const INGEST_DOCUMENT_SPAN = 'ingest.document';
 
     /** Parse of one document. */
@@ -508,7 +663,7 @@ final class Semconv
     /** Write of the chunks of one document to the index. */
     public const INGEST_UPSERT_SPAN = 'ingest.upsert';
 
-    /** Removal of the chunks of a deleted document. Python emits it with ctxflow_otel.ingest.delete_span; no other SDK does. */
+    /** Deletion from the index. With chunk ids (ctxflow.chunks.ids) only those chunks leave it; without chunk ids the whole document named by the source id leaves it. Python emits it with ctxflow_otel.ingest.delete_span; no other SDK does. */
     public const INGEST_DELETE_SPAN = 'ingest.delete';
 
     /** One write of records by the app or an ETL (C7): the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids. */
@@ -520,606 +675,6 @@ final class Semconv
     /** Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. One publication of one original seen by the source observer (C6). Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (level N2). */
     public const SOURCE_VERSION_SPAN = 'source.version';
 
-    // --- Dialects: keys of other conventions that carry content ---
-
-    /** Content keys by dialect. `regex` has no delimiters; `kind` is `drop` or `filter`. */
-    public const DIALECTS = [
-        'openinference' => [
-            'version' => '0.1.46',
-            'spec' => 'https://github.com/Arize-ai/openinference/blob/python-openinference-semantic-conventions-v0.1.46/spec/attributes/semantic-conventions.md',
-            'content' => [
-                [
-                    'pattern' => 'input.value',
-                    'regex' => '^input\\.value(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'output.value',
-                    'regex' => '^output\\.value(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'input.documents.*.document.content',
-                    'regex' => '^input\\.documents\\.[^.]+\\.document\\.content(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'input.documents.*.document.url',
-                    'regex' => '^input\\.documents\\.[^.]+\\.document\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'output.documents.*.document.content',
-                    'regex' => '^output\\.documents\\.[^.]+\\.document\\.content(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'output.documents.*.document.url',
-                    'regex' => '^output\\.documents\\.[^.]+\\.document\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'input.images.*.image.url',
-                    'regex' => '^input\\.images\\.[^.]+\\.image\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'output.images.*.image.url',
-                    'regex' => '^output\\.images\\.[^.]+\\.image\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.input_messages.*.message.content',
-                    'regex' => '^llm\\.input_messages\\.[^.]+\\.message\\.content(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.input_messages.*.message.contents.*.message_content.text',
-                    'regex' => '^llm\\.input_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.text(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.input_messages.*.message.contents.*.message_content.data',
-                    'regex' => '^llm\\.input_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.data(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.input_messages.*.message.contents.*.message_content.encrypted_content',
-                    'regex' => '^llm\\.input_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.encrypted_content(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.input_messages.*.message.contents.*.message_content.image.image.url',
-                    'regex' => '^llm\\.input_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.image\\.image\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.input_messages.*.message.contents.*.message_content.audio.audio.url',
-                    'regex' => '^llm\\.input_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.audio\\.audio\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.input_messages.*.message.contents.*.message_content.audio.audio.transcript',
-                    'regex' => '^llm\\.input_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.audio\\.audio\\.transcript(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.input_messages.*.message.contents.*.message_content.video.video.url',
-                    'regex' => '^llm\\.input_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.video\\.video\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.input_messages.*.message.contents.*.message_content.document.document.content',
-                    'regex' => '^llm\\.input_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.document\\.document\\.content(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.input_messages.*.message.contents.*.message_content.document.document.url',
-                    'regex' => '^llm\\.input_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.document\\.document\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.input_messages.*.message.tool_calls.*.tool_call.function.arguments',
-                    'regex' => '^llm\\.input_messages\\.[^.]+\\.message\\.tool_calls\\.[^.]+\\.tool_call\\.function\\.arguments(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.input_messages.*.message.function_call_arguments_json',
-                    'regex' => '^llm\\.input_messages\\.[^.]+\\.message\\.function_call_arguments_json(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.output_messages.*.message.content',
-                    'regex' => '^llm\\.output_messages\\.[^.]+\\.message\\.content(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.output_messages.*.message.contents.*.message_content.text',
-                    'regex' => '^llm\\.output_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.text(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.output_messages.*.message.contents.*.message_content.data',
-                    'regex' => '^llm\\.output_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.data(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.output_messages.*.message.contents.*.message_content.encrypted_content',
-                    'regex' => '^llm\\.output_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.encrypted_content(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.output_messages.*.message.contents.*.message_content.image.image.url',
-                    'regex' => '^llm\\.output_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.image\\.image\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.output_messages.*.message.contents.*.message_content.audio.audio.url',
-                    'regex' => '^llm\\.output_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.audio\\.audio\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.output_messages.*.message.contents.*.message_content.audio.audio.transcript',
-                    'regex' => '^llm\\.output_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.audio\\.audio\\.transcript(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.output_messages.*.message.contents.*.message_content.video.video.url',
-                    'regex' => '^llm\\.output_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.video\\.video\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.output_messages.*.message.contents.*.message_content.document.document.content',
-                    'regex' => '^llm\\.output_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.document\\.document\\.content(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.output_messages.*.message.contents.*.message_content.document.document.url',
-                    'regex' => '^llm\\.output_messages\\.[^.]+\\.message\\.contents\\.[^.]+\\.message_content\\.document\\.document\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.output_messages.*.message.tool_calls.*.tool_call.function.arguments',
-                    'regex' => '^llm\\.output_messages\\.[^.]+\\.message\\.tool_calls\\.[^.]+\\.tool_call\\.function\\.arguments(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.output_messages.*.message.function_call_arguments_json',
-                    'regex' => '^llm\\.output_messages\\.[^.]+\\.message\\.function_call_arguments_json(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.function_call',
-                    'regex' => '^llm\\.function_call(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.prompts',
-                    'regex' => '^llm\\.prompts(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.choices',
-                    'regex' => '^llm\\.choices(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.prompt_template.template',
-                    'regex' => '^llm\\.prompt_template\\.template(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.prompt_template.variables',
-                    'regex' => '^llm\\.prompt_template\\.variables(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'retrieval.documents.*.document.content',
-                    'regex' => '^retrieval\\.documents\\.[^.]+\\.document\\.content(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'retrieval.documents.*.document.url',
-                    'regex' => '^retrieval\\.documents\\.[^.]+\\.document\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'reranker.query',
-                    'regex' => '^reranker\\.query(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'reranker.input_documents.*.document.content',
-                    'regex' => '^reranker\\.input_documents\\.[^.]+\\.document\\.content(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'reranker.input_documents.*.document.url',
-                    'regex' => '^reranker\\.input_documents\\.[^.]+\\.document\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'reranker.output_documents.*.document.content',
-                    'regex' => '^reranker\\.output_documents\\.[^.]+\\.document\\.content(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'reranker.output_documents.*.document.url',
-                    'regex' => '^reranker\\.output_documents\\.[^.]+\\.document\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'embedding.embeddings.*.embedding.text',
-                    'regex' => '^embedding\\.embeddings\\.[^.]+\\.embedding\\.text(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'embedding.embeddings.*.embedding.vector',
-                    'regex' => '^embedding\\.embeddings\\.[^.]+\\.embedding\\.vector(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'annotations.*.annotation.explanation',
-                    'regex' => '^annotations\\.[^.]+\\.annotation\\.explanation(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'evaluations.*.evaluation.explanation',
-                    'regex' => '^evaluations\\.[^.]+\\.evaluation\\.explanation(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'trace.annotations.*.annotation.explanation',
-                    'regex' => '^trace\\.annotations\\.[^.]+\\.annotation\\.explanation(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'trace.evaluations.*.evaluation.explanation',
-                    'regex' => '^trace\\.evaluations\\.[^.]+\\.evaluation\\.explanation(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'session.annotations.*.annotation.explanation',
-                    'regex' => '^session\\.annotations\\.[^.]+\\.annotation\\.explanation(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'session.evaluations.*.evaluation.explanation',
-                    'regex' => '^session\\.evaluations\\.[^.]+\\.evaluation\\.explanation(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'metadata',
-                    'regex' => '^metadata(?:\\..+)?$',
-                    'kind' => 'filter',
-                ],
-                [
-                    'pattern' => 'input.documents.*.document.metadata',
-                    'regex' => '^input\\.documents\\.[^.]+\\.document\\.metadata(?:\\..+)?$',
-                    'kind' => 'filter',
-                ],
-                [
-                    'pattern' => 'output.documents.*.document.metadata',
-                    'regex' => '^output\\.documents\\.[^.]+\\.document\\.metadata(?:\\..+)?$',
-                    'kind' => 'filter',
-                ],
-                [
-                    'pattern' => 'retrieval.documents.*.document.metadata',
-                    'regex' => '^retrieval\\.documents\\.[^.]+\\.document\\.metadata(?:\\..+)?$',
-                    'kind' => 'filter',
-                ],
-                [
-                    'pattern' => 'reranker.input_documents.*.document.metadata',
-                    'regex' => '^reranker\\.input_documents\\.[^.]+\\.document\\.metadata(?:\\..+)?$',
-                    'kind' => 'filter',
-                ],
-                [
-                    'pattern' => 'reranker.output_documents.*.document.metadata',
-                    'regex' => '^reranker\\.output_documents\\.[^.]+\\.document\\.metadata(?:\\..+)?$',
-                    'kind' => 'filter',
-                ],
-            ],
-        ],
-        'openllmetry' => [
-            'version' => '0.5.2',
-            'spec' => 'https://github.com/traceloop/openllmetry/tree/009f13fff4fe706c9f8d0654309758275387a782/packages/opentelemetry-semantic-conventions-ai',
-            'content' => [
-                [
-                    'pattern' => 'traceloop.entity.input',
-                    'regex' => '^traceloop\\.entity\\.input(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'traceloop.entity.output',
-                    'regex' => '^traceloop\\.entity\\.output(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'traceloop.prompt.template',
-                    'regex' => '^traceloop\\.prompt\\.template(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'traceloop.prompt.template_variables',
-                    'regex' => '^traceloop\\.prompt\\.template_variables(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.task.input',
-                    'regex' => '^gen_ai\\.task\\.input(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.task.output',
-                    'regex' => '^gen_ai\\.task\\.output(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.prompt',
-                    'regex' => '^gen_ai\\.prompt(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.completion',
-                    'regex' => '^gen_ai\\.completion(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.input.messages',
-                    'regex' => '^gen_ai\\.input\\.messages(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.output.messages',
-                    'regex' => '^gen_ai\\.output\\.messages(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.system_instructions',
-                    'regex' => '^gen_ai\\.system_instructions(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.content.completion.chunk',
-                    'regex' => '^gen_ai\\.content\\.completion\\.chunk(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'llm.content.completion.chunk',
-                    'regex' => '^llm\\.content\\.completion\\.chunk(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'mcp.request.argument',
-                    'regex' => '^mcp\\.request\\.argument(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'mcp.response.value',
-                    'regex' => '^mcp\\.response\\.value(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.marqo.search.query',
-                    'regex' => '^db\\.marqo\\.search\\.query(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'pinecone.query.queries',
-                    'regex' => '^pinecone\\.query\\.queries(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.query.result.document',
-                    'regex' => '^db\\.query\\.result\\.document(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.search.result.entity',
-                    'regex' => '^db\\.search\\.result\\.entity(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.query.embeddings.vector',
-                    'regex' => '^db\\.query\\.embeddings\\.vector(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.search.embeddings.vector',
-                    'regex' => '^db\\.search\\.embeddings\\.vector(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.query.result.vector',
-                    'regex' => '^db\\.query\\.result\\.vector(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'pinecone.query.filter',
-                    'regex' => '^pinecone\\.query\\.filter(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.chroma.delete.where',
-                    'regex' => '^db\\.chroma\\.delete\\.where(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.chroma.get.where',
-                    'regex' => '^db\\.chroma\\.get\\.where(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.chroma.query.where',
-                    'regex' => '^db\\.chroma\\.query\\.where(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.chroma.delete.where_document',
-                    'regex' => '^db\\.chroma\\.delete\\.where_document(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.chroma.get.where_document',
-                    'regex' => '^db\\.chroma\\.get\\.where_document(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.chroma.query.where_document',
-                    'regex' => '^db\\.chroma\\.query\\.where_document(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.milvus.delete.filter',
-                    'regex' => '^db\\.milvus\\.delete\\.filter(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.milvus.query.filter',
-                    'regex' => '^db\\.milvus\\.query\\.filter(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.milvus.search.filter',
-                    'regex' => '^db\\.milvus\\.search\\.filter(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.query.result.metadata',
-                    'regex' => '^db\\.query\\.result\\.metadata(?:\\..+)?$',
-                    'kind' => 'filter',
-                ],
-                [
-                    'pattern' => 'traceloop.association.properties',
-                    'regex' => '^traceloop\\.association\\.properties(?:\\..+)?$',
-                    'kind' => 'filter',
-                ],
-            ],
-        ],
-        'otel-core' => [
-            'version' => '1.45.0',
-            'spec' => 'https://github.com/open-telemetry/semantic-conventions/tree/v1.45.0/docs/registry/attributes',
-            'content' => [
-                [
-                    'pattern' => 'exception.message',
-                    'regex' => '^exception\\.message(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'exception.stacktrace',
-                    'regex' => '^exception\\.stacktrace(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.query.text',
-                    'regex' => '^db\\.query\\.text(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'db.statement',
-                    'regex' => '^db\\.statement(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'url.full',
-                    'regex' => '^url\\.full(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'url.query',
-                    'regex' => '^url\\.query(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'http.url',
-                    'regex' => '^http\\.url(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'http.target',
-                    'regex' => '^http\\.target(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'graphql.document',
-                    'regex' => '^graphql\\.document(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-            ],
-        ],
-        'otel-genai' => [
-            'version' => '0.1.0',
-            'spec' => 'https://github.com/open-telemetry/semantic-conventions-genai/blob/v0.1.0/docs/registry/attributes/gen-ai.md',
-            'content' => [
-                [
-                    'pattern' => 'gen_ai.input.messages',
-                    'regex' => '^gen_ai\\.input\\.messages(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.output.messages',
-                    'regex' => '^gen_ai\\.output\\.messages(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.system_instructions',
-                    'regex' => '^gen_ai\\.system_instructions(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.tool.call.arguments',
-                    'regex' => '^gen_ai\\.tool\\.call\\.arguments(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.tool.call.result',
-                    'regex' => '^gen_ai\\.tool\\.call\\.result(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.retrieval.documents',
-                    'regex' => '^gen_ai\\.retrieval\\.documents(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.retrieval.query.text',
-                    'regex' => '^gen_ai\\.retrieval\\.query\\.text(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.memory.query.text',
-                    'regex' => '^gen_ai\\.memory\\.query\\.text(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.memory.records',
-                    'regex' => '^gen_ai\\.memory\\.records(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.prompt.variables',
-                    'regex' => '^gen_ai\\.prompt\\.variables(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.evaluation.explanation',
-                    'regex' => '^gen_ai\\.evaluation\\.explanation(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.prompt',
-                    'regex' => '^gen_ai\\.prompt(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-                [
-                    'pattern' => 'gen_ai.completion',
-                    'regex' => '^gen_ai\\.completion(?:\\..+)?$',
-                    'kind' => 'drop',
-                ],
-            ],
-        ],
-    ];
-
     /** Keys of a `filter` entry's JSON value that survive: ours and external C1 keys. */
     public const FILTER_ALLOWED_KEYS = [
         'ctxflow.action.params_hash',
@@ -1128,11 +683,27 @@ final class Semconv
         'ctxflow.agent.backend',
         'ctxflow.agent.events_invalid',
         'ctxflow.agent.id',
+        'ctxflow.agent.name',
+        'ctxflow.agent.operation',
         'ctxflow.agent.propagated',
         'ctxflow.agent.tool_calls_seen',
+        'ctxflow.call.graphql_type',
+        'ctxflow.call.host',
+        'ctxflow.call.operation',
+        'ctxflow.call.pair_id',
+        'ctxflow.call.port',
+        'ctxflow.call.protocol',
+        'ctxflow.call.scheme',
+        'ctxflow.call.server',
+        'ctxflow.call.status',
+        'ctxflow.call.status_code',
+        'ctxflow.call.system',
+        'ctxflow.call.target',
+        'ctxflow.call.target_template',
         'ctxflow.chunker_version',
         'ctxflow.chunks.count',
         'ctxflow.chunks.text_hashes',
+        'ctxflow.conversation.id',
         'ctxflow.conversation.title',
         'ctxflow.data.kind',
         'ctxflow.data.operation',
@@ -1146,9 +717,19 @@ final class Semconv
         'ctxflow.data.status',
         'ctxflow.data.truncated',
         'ctxflow.embed_model',
+        'ctxflow.end_user.id',
         'ctxflow.id_mode',
+        'ctxflow.ingest.operation',
         'ctxflow.ingest.skip_reason',
         'ctxflow.ingest.skipped',
+        'ctxflow.llm.model',
+        'ctxflow.llm.operation',
+        'ctxflow.llm.provider',
+        'ctxflow.llm.tokens.cache_read',
+        'ctxflow.llm.tokens.cache_write',
+        'ctxflow.llm.tokens.input',
+        'ctxflow.llm.tokens.output',
+        'ctxflow.llm.tokens.reasoning',
         'ctxflow.observe.config_version',
         'ctxflow.observe.etag',
         'ctxflow.observe.event_id',
@@ -1170,6 +751,8 @@ final class Semconv
         'ctxflow.pipeline.parent_id',
         'ctxflow.reingest',
         'ctxflow.retrieval.item_hashes',
+        'ctxflow.retrieval.item_metadata',
+        'ctxflow.retrieval.item_scores',
         'ctxflow.retrieval.item_verifiable',
         'ctxflow.retrieval.tool',
         'ctxflow.semconv.version',
@@ -1190,6 +773,9 @@ final class Semconv
         'ctxflow.step.output_ids',
         'ctxflow.step.output_kinds',
         'ctxflow.step.truncated',
+        'ctxflow.tool.call_id',
+        'ctxflow.tool.kind',
+        'ctxflow.tool.name',
         'ctxflow.tool.status',
         'ctxflow.turn',
         'ctxflow.usage.complete',
@@ -1214,10 +800,8 @@ final class Semconv
 
     /** Keys marked `baggage`: copied from the baggage to every span, in registry order. */
     public const BAGGAGE_KEYS = [
-        'session.id',
-        'gen_ai.conversation.id',
-        'user.id',
-        'ctxflow.turn',
+        'ctxflow.conversation.id',
+        'ctxflow.end_user.id',
         'ctxflow.pipeline.id',
         'ctxflow.pipeline.name',
         'ctxflow.pipeline.parent_id',
@@ -1227,30 +811,5 @@ final class Semconv
     public static function isGatedKey(string $key): bool
     {
         return in_array($key, self::GATED_KEYS, true);
-    }
-
-    /** `drop` if a drop pattern of any dialect matches, else `filter`, else `null`. */
-    public static function contentKind(string $key): ?string
-    {
-        $kind = null;
-        foreach (self::DIALECTS as $dialect) {
-            foreach ($dialect['content'] as $entry) {
-                if (preg_match('~' . $entry['regex'] . '~D', $key) !== 1) {
-                    continue;
-                }
-                if ($entry['kind'] === 'drop') {
-                    return 'drop';
-                }
-                $kind = 'filter';
-            }
-        }
-
-        return $kind;
-    }
-
-    /** True if the key carries content in any dialect (`drop` or `filter`). */
-    public static function isContentKey(string $key): bool
-    {
-        return self::contentKind($key) !== null;
     }
 }

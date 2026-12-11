@@ -24,18 +24,14 @@ from turn import run_turn
 
 HTTP_URL = "http://127.0.0.1:8765/mcp"
 USER_ID = "user-7"
-SESSION_ID = "sess-1"
-TURN = 3
 
 
 @contextmanager
 def baggage_identity(conversation_id: str) -> Iterator[None]:
     """The app's own propagation of identity: plain OTel baggage, no ctxflow."""
     values = {
-        "gen_ai.conversation.id": conversation_id,
-        "user.id": USER_ID,
-        "session.id": SESSION_ID,
-        "ctxflow.turn": str(TURN),
+        "ctxflow.conversation.id": conversation_id,
+        "ctxflow.end_user.id": USER_ID,
     }
     ctx = context.get_current()
     for key, value in values.items():
@@ -91,7 +87,7 @@ def main() -> None:
 
         ctxflow_otel.init()  # ctxflow
         identity = ctxflow_otel.conversation(
-            args.conversation, user_id=USER_ID, session_id=SESSION_ID, turn=TURN
+            args.conversation, end_user_id=USER_ID, propagate=True
         )  # ctxflow
     asyncio.run(run(args.transport, args.url, args.init, identity))
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ctxflow_semconv import SOURCE_ID, SOURCE_VERSION, is_content_key
+from ctxflow_semconv import SOURCE_ID, SOURCE_VERSION
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -97,7 +97,7 @@ class SpanCapture:
     def leaks(self, chunk_texts: Iterable[str]) -> list[str]:
         """Content check over span, event and link attributes.
 
-        Reports content keys, and any value that shares a 32-character window (whitespace
+        Reports any value that shares a 32-character window (whitespace
         normalized, windows overlap) with the text of any chunk.
         """
         windows: set[str] = set()
@@ -114,8 +114,6 @@ class SpanCapture:
             holders += [(f"{span.name} link", link.attributes or {}) for link in span.links]
             for where, attributes in holders:
                 for key, value in attributes.items():
-                    if is_content_key(key):
-                        found.append(f"{where}: content key {key}")
                     strings = [value] if isinstance(value, str) else []
                     if isinstance(value, tuple):
                         strings = [v for v in value if isinstance(v, str)]

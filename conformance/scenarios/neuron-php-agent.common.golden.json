@@ -6,7 +6,7 @@
           {
             "key": "ctxflow.semconv.version",
             "value": {
-              "stringValue": "0.3.2a0"
+              "stringValue": "0.5.0a0"
             }
           },
           {
@@ -37,21 +37,21 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
+                  "key": "ctxflow.conversation.id",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "conv-neuron-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
                   }
                 },
                 {
                   "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "warranty-bot"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-neuron-1"
                   }
                 },
                 {
@@ -71,12 +71,6 @@
                   "value": {
                     "stringValue": "gpt-conformance-agent"
                   }
-                },
-                {
-                  "key": "user.id",
-                  "value": {
-                    "stringValue": "user-42"
-                  }
                 }
               ]
             },
@@ -88,15 +82,15 @@
               "kind": 3,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
+                  "key": "ctxflow.conversation.id",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "conv-neuron-1"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
-                    "stringValue": "conv-neuron-1"
+                    "stringValue": "user-42"
                   }
                 },
                 {
@@ -170,12 +164,6 @@
                   "value": {
                     "intValue": "14"
                   }
-                },
-                {
-                  "key": "user.id",
-                  "value": {
-                    "stringValue": "user-42"
-                  }
                 }
               ]
             },
@@ -187,15 +175,15 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
+                  "key": "ctxflow.conversation.id",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "conv-neuron-1"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
-                    "stringValue": "conv-neuron-1"
+                    "stringValue": "user-42"
                   }
                 },
                 {
@@ -239,12 +227,6 @@
                   "value": {
                     "stringValue": "function"
                   }
-                },
-                {
-                  "key": "user.id",
-                  "value": {
-                    "stringValue": "user-42"
-                  }
                 }
               ]
             },
@@ -256,15 +238,15 @@
               "kind": 3,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
+                  "key": "ctxflow.conversation.id",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "conv-neuron-1"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
-                    "stringValue": "conv-neuron-1"
+                    "stringValue": "user-42"
                   }
                 },
                 {
@@ -338,32 +320,71 @@
                   "value": {
                     "intValue": "12"
                   }
-                },
-                {
-                  "key": "user.id",
-                  "value": {
-                    "stringValue": "user-42"
-                  }
                 }
               ]
             },
             {
               "traceId": "00000000000000000000000000000002",
               "spanId": "0000000000000005",
-              "parentSpanId": "0000000000000008",
+              "parentSpanId": "0000000000000009",
+              "name": "invoke_agent returns-bot",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-neuron-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "returns-bot"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "openai"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "gpt-conformance-plain"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000002",
+              "spanId": "0000000000000006",
+              "parentSpanId": "0000000000000005",
               "name": "chat gpt-conformance-plain",
               "kind": 3,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
+                  "key": "ctxflow.conversation.id",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "conv-neuron-1"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
-                    "stringValue": "conv-neuron-1"
+                    "stringValue": "user-42"
                   }
                 },
                 {
@@ -437,26 +458,26 @@
                   "value": {
                     "intValue": "9"
                   }
-                },
-                {
-                  "key": "user.id",
-                  "value": {
-                    "stringValue": "user-42"
-                  }
                 }
               ]
             },
             {
               "traceId": "00000000000000000000000000000003",
-              "spanId": "0000000000000006",
+              "spanId": "0000000000000007",
               "parentSpanId": "",
               "name": "invoke_agent refund-bot",
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
+                  "key": "ctxflow.conversation.id",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "conv-neuron-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
                   }
                 },
                 {
@@ -469,12 +490,6 @@
                   "key": "gen_ai.agent.name",
                   "value": {
                     "stringValue": "refund-bot"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-neuron-1"
                   }
                 },
                 {
@@ -494,12 +509,6 @@
                   "value": {
                     "stringValue": "gpt-conformance-agent-error"
                   }
-                },
-                {
-                  "key": "user.id",
-                  "value": {
-                    "stringValue": "user-42"
-                  }
                 }
               ],
               "status": {
@@ -509,27 +518,27 @@
             },
             {
               "traceId": "00000000000000000000000000000003",
-              "spanId": "0000000000000007",
-              "parentSpanId": "0000000000000006",
+              "spanId": "0000000000000008",
+              "parentSpanId": "0000000000000007",
               "name": "chat gpt-conformance-agent-error",
               "kind": 3,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
+                  "key": "ctxflow.conversation.id",
                   "value": {
-                    "intValue": "0"
+                    "stringValue": "conv-neuron-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
                   }
                 },
                 {
                   "key": "error.type",
                   "value": {
                     "stringValue": "rate_limit_exceeded"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
-                  "value": {
-                    "stringValue": "conv-neuron-1"
                   }
                 },
                 {
@@ -561,12 +570,6 @@
                   "value": {
                     "stringValue": "[{\"type\":\"text\",\"content\":\"You answer questions about the Aurora kettle.\"}]"
                   }
-                },
-                {
-                  "key": "user.id",
-                  "value": {
-                    "stringValue": "user-42"
-                  }
                 }
               ],
               "status": {
@@ -583,37 +586,31 @@
           "spans": [
             {
               "traceId": "00000000000000000000000000000002",
-              "spanId": "0000000000000008",
+              "spanId": "0000000000000009",
               "parentSpanId": "",
               "name": "invoke_agent support-bot",
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
-                {
-                  "key": "gen_ai.agent.name",
+                  "key": "ctxflow.agent.name",
                   "value": {
                     "stringValue": "support-bot"
                   }
                 },
                 {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.agent.operation",
+                  "value": {
+                    "stringValue": "invoke"
+                  }
+                },
+                {
+                  "key": "ctxflow.conversation.id",
                   "value": {
                     "stringValue": "conv-neuron-1"
                   }
                 },
                 {
-                  "key": "gen_ai.operation.name",
-                  "value": {
-                    "stringValue": "invoke_agent"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "user-42"
                   }
