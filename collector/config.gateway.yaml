@@ -1,6 +1,6 @@
 # ctxflow collector, gateway mode: receives OTLP and forwards traces to ctxflow-core.
 #
-# Default config (ADR-016): text passes through. Prompts, answers, chunk text, tool results and
+# Default config: text passes through. Prompts, answers, chunk text, tool results and
 # exceptions reach ctxflow-core as the app sent them; chunk ids leave as stored. No key is needed.
 #
 # Env: CTXFLOW_CORE_ENDPOINT (e.g. https://core.example.com), CTXFLOW_API_KEY (project key).

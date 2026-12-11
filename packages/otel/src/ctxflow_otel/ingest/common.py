@@ -2,7 +2,7 @@
 
 Library-agnostic. The extras (`llamaindex`, ...) call these helpers from the extension points of
 their library. Spans carry ids, hashes and lengths only: chunk text is never an attribute. Ids
-leave as stored and hashes are plain sha256 (ADR-016).
+leave as stored and hashes are plain sha256.
 """
 
 import hashlib
@@ -83,7 +83,7 @@ __all__ = [
 
 SOURCE_VERSION_ENV: Final = "CTXFLOW_SOURCE_VERSION"
 SOURCE_ROOT_ENV: Final = "CTXFLOW_SOURCE_ROOT"
-NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_DNS, NAMESPACE_NAME)  # ADR-012: seed "ctxflow"
+NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_DNS, NAMESPACE_NAME)  # seed "ctxflow"
 
 _log = logging.getLogger(__name__)
 _warn_lock = threading.Lock()
@@ -361,7 +361,7 @@ def set_chunks(span: Span, ids: Sequence[str], hashes: Sequence[str] | None = No
 def source_read_attributes(
     source_id: str, source_hash: str, version: str | None = None
 ) -> dict[str, AttributeValue]:
-    """C1 of a document the pipeline just read: its version is the one in force now (ADR-013).
+    """C1 of a document the pipeline just read: its version is the one in force now.
 
     The version is `version`, else `source_version()` / `CTXFLOW_SOURCE_VERSION`, else
     `unversioned_label` of the one page `source_hash`. Emitted on every read, changed or not.

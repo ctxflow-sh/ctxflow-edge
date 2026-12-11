@@ -1,7 +1,7 @@
 # The ctxflow collector on its own. No checkout needed: it uses the image.
 #   CTXFLOW_CORE_ENDPOINT=https://core.example.com CTXFLOW_API_KEY=... \
 #     docker compose -f examples/compose/docker-compose.yml up -d
-# The collector passes the text to the core (ADR-016), no key.
+# The collector passes the text to the core, no key.
 # Image tag: CTXFLOW_TAG (default `0.5.0-alpha.0`). The image is ghcr.io/ctxflow-sh/ctxflow-collector.
 # Building from a repository checkout instead: uncomment the `build:` block and run
 #   docker compose -f examples/compose/docker-compose.yml up --build

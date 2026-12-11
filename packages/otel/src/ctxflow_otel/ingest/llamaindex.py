@@ -28,8 +28,7 @@ nodes already hold (`ctxflow.source_id`, `source_version`, `source_hash`, `chunk
 `id_mode`, `embed_model`, `source_title`; metadata of the chunk, else of its document).
 `source_id` falls back to `file_path` relative to `CTXFLOW_SOURCE_ROOT`, else the `ref_doc_id`;
 `source_version` to `source_version()` /
-`CTXFLOW_SOURCE_VERSION`. Without those, the span carries no version or hash
-and the core completes them from the `ingest.chunk` span of the same chunk id. Nodes with no
+`CTXFLOW_SOURCE_VERSION`. Without those, the span carries no version or hash. Nodes with no
 identity at all give a span with ids and hashes only. Rule against double reporting: inside
 `IngestionPipeline.run/arun` the run's own `ingest.upsert` is the report, so a write that finds it
 open adds none (a run whose last stage was not observed, for example `num_workers > 1`, has none
@@ -39,7 +38,7 @@ open and the write span is parented to the run); a write nested in another repor
 `ingest.upsert`: the later `VectorStoreIndex(nodes)` or `store.add` is the only report. The span
 ends when the write does (an awaitable result is awaited first). A missing `source_version` or
 `source_hash` is not invented: the span says only what the nodes say (the ambient
-`source_version()` counts) and the core completes the rest from the chunk span. `ingest.delete` is
+`source_version()` counts). `ingest.delete` is
 not emitted.
 
 Not covered at level 0: `IngestionPipeline.arun` (`NodeParser.acall` is not a dispatcher span, so
@@ -1151,7 +1150,7 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
                     *meta,
                 ]
             set_parse_chars(span, sum(len(d.text) for d in loaded))
-            # The read of the original: its version in force now, changed or not (ADR-013). The
+            # The read of the original: its version in force now, changed or not. The
             # unversioned label is the one `stamp_chunks` gives the pages of this file.
             label = unversioned_label([file_hash] * len(loaded))
             span.set_attributes(

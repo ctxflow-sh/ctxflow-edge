@@ -40,7 +40,7 @@ $param = new Parameter('product', 'string', 'The name of the product.');
 $chat->addTool(LlphantInstrumentation::tool(new FunctionInfo('lookup_warranty', new Warranty(), 'Gives the warranty terms of a product.', [$param], [$param])));
 
 foreach (['How long is the warranty on the Aurora kettle?', 'And on the Aurora toaster?'] as $question) {
-    // agentTurn() is one agent turn: LLPhant has no agent of its own, and the core makes the turn from this span.
+    // agentTurn() is one agent turn: LLPhant has no agent of its own, so this span holds the turn.
     conversation(fn() => agentTurn(function () use ($chat, $question): void {
         echo $chat->generateText($question), "\n";
     }, 'support-bot'), 'conv-llphant-1', endUserId: 'u1');

@@ -72,7 +72,7 @@ function uuidString(bytes: Uint8Array): string {
 }
 
 const UUID_NAMESPACE_DNS = Buffer.from("6ba7b8109dad11d180b400c04fd430c8", "hex");
-// ADR-012: the namespace of the chunk ids is uuid5(NAMESPACE_DNS, "ctxflow").
+// The namespace of the chunk ids is uuid5(NAMESPACE_DNS, "ctxflow").
 const CHUNK_NAMESPACE = uuid5Bytes(UUID_NAMESPACE_DNS, NAMESPACE_NAME);
 
 /**

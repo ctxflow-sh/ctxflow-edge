@@ -1,8 +1,8 @@
-"""Read-side item identity (ADR-013): the id and the text hash of each item a retrieval returned.
+"""Read-side item identity: the id and the text hash of each item a retrieval returned.
 
 Measured on the retrieval span itself, which holds what the vector store returned: reranker,
 compressor and snippet steps run after it and have their own spans (`reranker.output_documents`,
-which this module never reads). The text leaves too (ADR-016); the id and the hash are what the
+which this module never reads). The text leaves too; the id and the hash are what the
 core joins on.
 """
 

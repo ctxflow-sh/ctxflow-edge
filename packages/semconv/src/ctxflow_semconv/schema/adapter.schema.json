@@ -2,7 +2,7 @@
   "$id": "urn:ctxflow:semconv:0.5.0a0:adapter",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ctxflow observer adapter",
-  "description": "Deprecated (ADR-013): the observers that read adapters were retired with the edge worker; kept so that adapters of pre-release builds can be read. How an observer reads one observed system. Declarative only; never credentials or code. Digest of an adapter (the `+<digest>` of `config_version`): first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), UTF-8.",
+  "description": "Deprecated: no SDK uses this schema; kept so that older adapters can be read. How an observer reads one observed system. Declarative only; never credentials or code. Digest of an adapter (the `+<digest>` of `config_version`): first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), UTF-8.",
   "type": "object",
   "required": [
     "kind"
@@ -120,7 +120,7 @@
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
         },
         "connection": {
-          "description": "Name of a connection. The worker reads its DSN from the environment; the adapter never carries it.",
+          "description": "Name of a connection. The observer reads its DSN from the environment; the adapter never carries it.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{0,62}$"
         },
@@ -215,19 +215,19 @@
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
         },
         "connection": {
-          "description": "Name of a connection. The worker reads the root of the source (a directory, or a bucket name) from the environment (`CTXFLOW_WORKER_OBSERVE_SOURCE_<CONNECTION>`); the adapter never carries it. S3 credentials and endpoint come from the standard AWS environment of the worker.",
+          "description": "Name of a connection. The observer reads the root of the source (a directory, or a bucket name) from the environment ; the adapter never carries it. S3 credentials and endpoint come from the standard AWS environment of the observer.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{0,62}$"
         },
         "backend": {
-          "description": "`dir` is a directory the worker can read; `s3` is an S3 (or S3-compatible) bucket.",
+          "description": "`dir` is a directory the observer can read; `s3` is an S3 (or S3-compatible) bucket.",
           "enum": [
             "dir",
             "s3"
           ]
         },
         "level": {
-          "description": "N1 reads native metadata only (S3 ETag, lastModified, size; for a directory mtime and size). N2 adds the sha256 of the original, computed by the worker next to the source; only the hash leaves.",
+          "description": "N1 reads native metadata only (S3 ETag, lastModified, size; for a directory mtime and size). N2 adds the sha256 of the original, computed by the observer next to the source; only the hash leaves.",
           "enum": [
             "N1",
             "N2"

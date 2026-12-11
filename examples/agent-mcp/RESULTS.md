@@ -33,7 +33,7 @@ A scenario passes only if, on what reaches the stub: exactly the 5 spans of the 
 trace (the spans of the mcp 2.x SDK are set apart: each `tools/call` appears once per side, in that
 trace, with the client's identity); every span carries the identity VALUES the client set (`ctxflow.conversation.id`
 of that scenario and `ctxflow.end_user.id`); every content attribute the turn sets arrives with
-its value as the app set it (ADR-016: the content leaves as it is); and the marker appears in the
+its value as the app set it (the content leaves as it is); and the marker appears in the
 raw decompressed OTLP request bytes.
 
 | scenario | spans | identity values | 1 trace | content as set | marker in raw bytes | result |
@@ -60,7 +60,7 @@ Notes:
   child a minimal environment, so the client forwards the telemetry settings with
   `ctxflow_otel.mcp.child_env("agent-mcp-server")`. HTTP needs none.
 - mcp 1.x: the instrumentation (`openinference-instrumentation-mcp`) creates no spans, so every span
-  at core is a turn span. mcp 2.x: the SDK propagates and creates its own client and server spans;
+  of the trace is a turn span. mcp 2.x: the SDK propagates and creates its own client and server spans;
   `instrument_mcp()` only adds the baggage on the server (the check sets those spans apart).
 
 ## Overhead per turn (SMART 4)

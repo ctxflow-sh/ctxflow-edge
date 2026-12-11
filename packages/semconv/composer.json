@@ -1,6 +1,6 @@
 {
     "name": "ctxflow/semconv",
-    "description": "ctxflow semantic conventions (C1-C7): attribute name constants, generated from the registry.",
+    "description": "ctxflow semantic conventions (C1-C9): attribute name constants, generated from the registry.",
     "type": "library",
     "license": "Apache-2.0",
     "homepage": "https://ctxflow.sh",

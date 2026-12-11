@@ -73,9 +73,9 @@ Besides the `telemetry.sdk.*` attributes of the OpenTelemetry SDK, the SDK sets 
 
 | Attribute | Value |
 |---|---|
-| `telemetry.distro.name` | The name of the SDK package, for example `ctxflow-otel`. Each SDK keeps the name of its own package (decision: user, 2026-11-28); the goldens do not depend on it (section 7.4) |
+| `telemetry.distro.name` | The name of the SDK package, for example `ctxflow-otel`. Each SDK keeps the name of its own package; the goldens do not depend on it (section 7.4) |
 | `telemetry.distro.version` | The version of the SDK package |
-| `ctxflow.semconv.version` | The `SEMCONV_VERSION` of the generated semconv the SDK was built with: the version of the contract it writes. Every SDK MUST set it (decision: user, 2026-11-28). The goldens keep it: a new `SEMCONV_VERSION` needs `make gen` |
+| `ctxflow.semconv.version` | The `SEMCONV_VERSION` of the generated semconv the SDK was built with: the version of the contract it writes. Every SDK MUST set it. The goldens keep it: a new `SEMCONV_VERSION` needs `make gen` |
 
 The SDK sets these when it installs the provider itself (`init()` on a process with no SDK provider, and auto-instrumentation). They are given as explicit resource attributes, so they win over the same keys in `OTEL_RESOURCE_ATTRIBUTES`: `OTEL_RESOURCE_ATTRIBUTES="telemetry.distro.name=mine"` still gives `ctxflow-otel`. The user has no ctxflow setting to change them. When the app owns the provider (`attach(provider)`, or `init()` finding an SDK provider already installed), the SDK does not touch the resource: no `telemetry.distro.*` or `ctxflow.semconv.version` is added and the provider keeps the resource it has. The service name is the user's (`OTEL_SERVICE_NAME`); the SDK does not invent one.
 
@@ -157,7 +157,7 @@ Ids and versions are strings or integers in the int64 range; send a larger numbe
 
 An aggregate (`COUNT(*)`) has no primary key: pass an empty `ids`, do not invent an id.
 
-Privacy: ids leave as the app declares them, as chunk ids and source ids do (ADR-016): the SDK does not hash or hide them. If a key is personal data (an email, a national id), pass a surrogate id (a row id, a UUID) instead.
+Privacy: ids leave as the app declares them, as chunk ids and source ids do: the SDK does not hash or hide them. If a key is personal data (an email, a national id), pass a surrogate id (a row id, a UUID) instead.
 
 ### 4.6 Record writes (`data_write`)
 
@@ -215,7 +215,7 @@ A text of more than 256 code points is never joined by id, only by hash: `conten
 
 Inside a step an artifact is its `(kind, id)`, and a plain value has the empty kind. A repeated input keeps its first position; a repeated input with another hash is an error that names `inputs`. A repeated output merges its derivation into the first one (the union, in order of first appearance); with another hash it is an error that names `value`. `derived_from` is a non-empty list of inputs of the step (the same `(kind, id)`), or absent for every input; a value that is not an input, or an empty list, is an error that names `derived_from`. An output may be an input too (an embedding in pairs).
 
-Wire. The attributes are in `registry/c8-pipeline.yaml`. The lists are parallel arrays: position `i` of `ctxflow.step.input_ids`, `input_kinds`, `input_hashes` and `input_basis` is the same input, and the same for the `output_*` lists.
+Wire. The attributes are in `packages/semconv/registry/c8-pipeline.yaml`. The lists are parallel arrays: position `i` of `ctxflow.step.input_ids`, `input_kinds`, `input_hashes` and `input_basis` is the same input, and the same for the `output_*` lists.
 
 - `*_ids` and `*_basis` are written whenever the list is not empty. `*_kinds` and `*_hashes` are left out when every entry is empty. An empty list is not written.
 - The derivation uses two `int[]` attributes: `ctxflow.step.output_derived_counts[i] = k` means that output `i` takes the next `k` indexes of `ctxflow.step.output_derived_from`, which holds indexes into the input lists (from 0) in the order of the outputs. A count of 0 is every input. When every count is 0, neither attribute is written.
@@ -239,7 +239,7 @@ What `init()` installs when it creates the provider, in this order: the identity
 
 - `init()` called again returns the first provider. A different config in the second call is ignored, with a warning.
 - If the global provider is already an SDK provider, the SDK adds its processors to it instead of replacing it, and warns (Python). If it is another kind of provider, `init()` fails.
-- A language whose provider takes no processors after it is built (JavaScript, PHP) cannot attach. The rule (decision: user, 2026-11-28): `init()` fails with an error that says so and names the fix (call `init()` first, or put the identity processor first in your own provider), and the zero-code entry logs one warning and lets the app run without ctxflow. The rule for every SDK (the reference, `ctxflow-instrument`, logs the error and runs the app): the zero-code entry never stops the app. Any failure is one warning and ctxflow installs nothing; `init()` throws. In PHP the provider is the one in the OpenTelemetry global context: `init()` throws `RuntimeException` when a global tracer provider that is not a no-op exists (also one the app installed), and the app calls it outside any active scope, because the provider is registered in the current context. The zero-code entry sees only a provider that exists when the autoloader runs; in the usual order (autoloader first, the app provider after) it cannot warn, and a later `init()` throws.
+- A language whose provider takes no processors after it is built (JavaScript, PHP) cannot attach. The rule: `init()` fails with an error that says so and names the fix (call `init()` first, or put the identity processor first in your own provider), and the zero-code entry logs one warning and lets the app run without ctxflow. The rule for every SDK (the reference, `ctxflow-instrument`, logs the error and runs the app): the zero-code entry never stops the app. Any failure is one warning and ctxflow installs nothing; `init()` throws. In PHP the provider is the one in the OpenTelemetry global context: `init()` throws `RuntimeException` when a global tracer provider that is not a no-op exists (also one the app installed), and the app calls it outside any active scope, because the provider is registered in the current context. The zero-code entry sees only a provider that exists when the autoloader runs; in the usual order (autoloader first, the app provider after) it cannot warn, and a later `init()` throws.
 - `attach(provider)` leaves the other exporters of the provider as they are; they see the raw spans. It adds its processors after the ones the provider already has, so the identity attributes are set after those processors ran: they do not see the identity. The same holds for `init()` over an existing SDK provider.
 - Spans are batched. Export errors are logged by the exporter, never thrown to the app (a `401` from a wrong key shows in the log only).
 
@@ -344,7 +344,7 @@ A driver is a program in `conformance/drivers/<language>/` described by `driver.
 ```
 
 - `command`: the program and its arguments. The harness appends the absolute path of the scenario as the last argument and runs the command with the driver directory as the working directory. The token `{python}` is the interpreter of the harness.
-- `distro`: the `telemetry.distro.name` the SDK emits (Python: `ctxflow-otel`). The harness fails the run when the resource has another value or none, and writes the placeholder `<distro>` in its place, so goldens are the same for every SDK (decision: user, 2026-11-28).
+- `distro`: the `telemetry.distro.name` the SDK emits (Python: `ctxflow-otel`). The harness fails the run when the resource has another value or none, and writes the placeholder `<distro>` in its place, so goldens are the same for every SDK.
 - `scope`: the name of the instrumentation scope that the SDK uses for the spans it makes itself (the `conversation`, `pipeline` and `step` spans). It is language specific (Python `ctxflow_otel`, JavaScript `@ctxflow/otel`, PHP `ctxflow/otel`); the harness writes it as `ctxflow/otel` (section 7.4). Optional: without it nothing is renamed.
 - `profile`: the normalization profile (section 7.4) the output of this driver is compared in: `full` for the reference (Python), `common` for an SDK that does not do what section 1 marks as Python only.
 

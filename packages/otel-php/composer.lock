@@ -169,7 +169,7 @@
                     "homepage": "https://ctxflow.sh"
                 }
             ],
-            "description": "ctxflow semantic conventions (C1-C7): attribute name constants, generated from the registry.",
+            "description": "ctxflow semantic conventions (C1-C9): attribute name constants, generated from the registry.",
             "homepage": "https://ctxflow.sh",
             "keywords": [
                 "ai-agents",

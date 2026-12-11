@@ -1,7 +1,7 @@
 """SDK conformance, tier 2: scenario format, OTLP stub, Python driver and goldens.
 
 The Python driver is run for real (a subprocess that calls `init()` and exports over HTTP to the
-stub), like the other SDK drivers will be.
+stub), like the other SDK drivers.
 """
 
 import gzip

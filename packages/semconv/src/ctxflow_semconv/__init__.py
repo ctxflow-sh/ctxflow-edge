@@ -1,4 +1,4 @@
-"""ctxflow semantic conventions: C1-C7 constants, JSON Schema and key lists."""
+"""ctxflow semantic conventions: C1-C9 constants, JSON Schema and key lists."""
 
 from importlib.resources import files
 from importlib.resources.abc import Traversable

@@ -90,7 +90,7 @@ Then check the setup on the host: `ctxflow-otel check`. The full guide (API key,
 
 ## Start here
 
-Customer? Go to **[docs.ctxflow.sh](https://docs.ctxflow.sh)** and its [quickstart](https://docs.ctxflow.sh/getting-started/quickstart/). It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector (binary or Docker, compose example included), networking, `ctxflow-otel check`, and troubleshooting. The deployment is the SDK in the agent and in the ingestion, plus an optional collector (third-party instrumentation). Content, ids and hashes leave as they are: ctxflow has no custody (ADR-016); if your data must not leave your network, use self-hosted ctxflow. Coming from a pre-release build with the edge worker: see [the FAQ](https://docs.ctxflow.sh/help/faq/#i-run-the-edge-worker-or-the-observers-what-now). The sections below are reference (collector, conventions, SDK); the last one, **Development**, is for contributors.
+Customer? Go to **[docs.ctxflow.sh](https://docs.ctxflow.sh)** and its [quickstart](https://docs.ctxflow.sh/getting-started/quickstart/). It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector (binary or Docker, compose example included), networking, `ctxflow-otel check`, and troubleshooting. The deployment is the SDK in the agent and in the ingestion, plus an optional collector (third-party instrumentation). Content, ids and hashes leave as they are: ctxflow has no custody; if your data must not leave your network, use self-hosted ctxflow. The sections below are reference (collector, conventions, SDK); the last one, **Development**, is for contributors.
 
 ## Collector (reference)
 
@@ -98,7 +98,7 @@ The ctxflow OpenTelemetry Collector distribution (built from upstream components
 
 One config, `collector/config.gateway.yaml` (the Dockerfile `CMD`). Health check on `:13133`.
 
-- OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `batch` → OTLP/HTTP to ctxflow-core. Text passes through, chunk ids leave as stored, no key is needed (ADR-016). The upstream `transform`, `attributes` and `filter` processors are built into the distribution for your own rules; the config does not use them.
+- OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `batch` → OTLP/HTTP to ctxflow-core. Text passes through, chunk ids leave as stored, no key is needed. The upstream `transform`, `attributes` and `filter` processors are built into the distribution for your own rules; the config does not use them.
 
 The collector has no usage processor since 0.2.2: ctxflow no longer judges whether the answer used a chunk (the core states that a chunk was delivered to the model). A config that still lists `usage` under `processors` and in the pipeline is rejected by the collector ("unknown type: usage"): remove both.
 
@@ -109,7 +109,7 @@ The collector has no usage processor since 0.2.2: ctxflow no longer judges wheth
 
 Operational notes:
 - All variables the config reads must be non-empty. `make collector-run` checks this; the distroless image has no shell, so there you must check it yourself before `docker run`.
-- Run the gateway in a private network only: the OTLP receivers have no auth or TLS yet.
+- Run the gateway in a private network only: the OTLP receivers have no auth or TLS.
 - The `:13133` health check only says the process is up, not that the core accepts the key: run `ctxflow-otel check` with the same `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` ([ctxflow-otel check](#ctxflow-otel-check)).
 - Give the container a memory limit (`docker run --memory ...`): `memory_limiter` uses `limit_percentage`, which needs a limit to be meaningful.
 - Collector version changes in three places together: every `gomod` line of `collector/builder-config.yaml`, `OCB_VERSION` in the `Makefile` and the `OCB_VERSION` ARG in `collector/Dockerfile`. The distribution version (`dist.version`, image tag) is separate and follows the release.
@@ -133,7 +133,7 @@ What every ctxflow SDK does (config, resource, identity from baggage, export) is
 
 ## ctxflow-otel (Python)
 
-Adds identity (from baggage) and the read-side item identity to the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them (ADR-016: no custody). Install the instrumentations you need (OpenInference, Traceloop...) yourself; ctxflow depends on none.
+Adds identity (from baggage) and the read-side item identity to the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them (no custody). Install the instrumentations you need (OpenInference, Traceloop...) yourself; ctxflow depends on none.
 
 ### Quickstart
 
@@ -186,7 +186,7 @@ Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `
 | `ctxflow.conversation.id`, `ctxflow.end_user.id` | string |
 | `ctxflow.pipeline.id`, `ctxflow.pipeline.name`, `ctxflow.pipeline.parent_id` | string |
 
-`CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ADR-016: no custody; use self-hosting). `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` have no effect since 0.2.2 (the usage judgement was removed), with one warning at startup.
+`CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (there is no custody; use self-hosting). `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` have no effect since 0.2.2 (the usage judgement was removed), with one warning at startup.
 
 String values longer than 256 characters are skipped with one warning. Trust boundary: identity comes from incoming baggage, so it is as trustworthy as the caller that sent it. Do not use it for authorization.
 
@@ -239,7 +239,7 @@ The notes about transports below are for mcp 1.x. With mcp 1.24-1.30 use `stream
 
 ## Export in `ctxflow-otel`
 
-`init()`, `ctxflow-instrument` and `attach()` wrap the exporter with `ctxflow_otel.export.ItemIdentityExporter` (ADR-016). Content leaves as it is, and so do the ids. A retrieval span gets `ctxflow.retrieval.item_ids` (ids as stored), `item_hashes` (sha256 of the normalized text) and `item_verifiable`. Ingestion spans carry `ctxflow.chunks.ids` as stored and `ctxflow.chunks.text_hashes` (the same sha256). If the item identity cannot be added to a span, the span is exported as it is (an error is logged once).
+`init()`, `ctxflow-instrument` and `attach()` wrap the exporter with `ctxflow_otel.export.ItemIdentityExporter`. Content leaves as it is, and so do the ids. A retrieval span gets `ctxflow.retrieval.item_ids` (ids as stored), `item_hashes` (sha256 of the normalized text) and `item_verifiable`. Ingestion spans carry `ctxflow.chunks.ids` as stored and `ctxflow.chunks.text_hashes` (the same sha256). If the item identity cannot be added to a span, the span is exported as it is (an error is logged once).
 
 ctxflow does not change what other exporters of the same provider receive. If your data must not leave your network, run ctxflow self-hosted.
 
@@ -247,7 +247,7 @@ ctxflow does not change what other exporters of the same provider receive. If yo
 
 ## `ctxflow-otel check`
 
-A command of the SDK (`ctxflow-otel check`, or `python -m ctxflow_otel check`) that checks one host with the variables its app or collector uses. One line per check (`ok:`, `warn:` or `FAIL:`); exit code `0` if no check failed, `1` otherwise. It replaces `ctxflow-edge-worker check` of the pre-release builds.
+A command of the SDK (`ctxflow-otel check`, or `python -m ctxflow_otel check`) that checks one host with the variables its app or collector uses. One line per check (`ok:`, `warn:` or `FAIL:`); exit code `0` if no check failed, `1` otherwise.
 
 | Check | Reads | Fails when |
 |---|---|---|
@@ -265,14 +265,14 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 
 | Path | Package | What it is |
 |---|---|---|
-| `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C7), JSON Schema and key lists |
+| `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C9), JSON Schema and key lists |
 | `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
 | `packages/otel-js/` | `@ctxflow/otel` | OpenTelemetry distribution for Node.js (`make test-js`, `make conformance-compare`; `examples/js`) |
 | `packages/semconv-js/` | `@ctxflow/semconv` | npm package built from the generated TS constants (`package.json`, `tsconfig`; no sources of its own) |
 | `packages/semconv/composer.json` | `ctxflow/semconv` | Composer package of the generated PHP constants (`generated/php/`; no sources of its own; `README.php.md` is its README on Packagist). The PHP SDK takes it through a path repository |
 | `packages/otel-php/` | `ctxflow/otel` | OpenTelemetry distribution for PHP (own Composer project; see its README). `make check-php` and `make test-php` cover it |
 
-The edge worker (`packages/worker/`, `ctxflow-edge-worker`) was removed before 0.2.0 (ADR-013); its code stays in the git history. `tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
+`tools/` holds dev-only scripts, not shipped in any package.
 
 ### Build the collector
 `collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Customers do not need this: run the image or the binary as in [Deploy the collector](https://docs.ctxflow.sh/collector/deploy/). Building from source requires Go.

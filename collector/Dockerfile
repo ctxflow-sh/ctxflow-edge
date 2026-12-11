@@ -39,7 +39,7 @@ COPY --from=build /src/build/ctxflow-collector /ctxflow-collector
 COPY LICENSE /LICENSE
 COPY collector/NOTICE /NOTICE
 COPY --from=build /licenses /licenses
-# Text passes through (ADR-016), no key.
+# Text passes through, no key.
 COPY collector/config.gateway.yaml /etc/ctxflow/config.yaml
 EXPOSE 4317 4318 13133
 ENTRYPOINT ["/ctxflow-collector"]

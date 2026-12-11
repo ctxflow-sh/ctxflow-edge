@@ -1,4 +1,4 @@
-title: Span names emitted by ctxflow components or read by the reconciler
+title: Span names emitted by ctxflow components
 spans:
   - name: AGENT_TURN_SPAN
     value: agent.turn
@@ -14,7 +14,7 @@ spans:
     brief: MCP server span of a tool call.
   - name: INGRESS_SPAN
     value: ingress.request
-    brief: Ingress proxy span; identity from the mapping file.
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. Ingress proxy span."
   - name: N8N_EXECUTION_SPAN
     value: ctxflow.n8n.execution
     brief: n8n connector span with the identity of an execution.
@@ -50,7 +50,7 @@ spans:
     brief: "One write of records by the app or an ETL (C7): the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids."
   - name: INDEX_CHANGE_SPAN
     value: index.change
-    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the C1 keys of the chunk. A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true."
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the C1 keys of the chunk. A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true."
   - name: SOURCE_VERSION_SPAN
     value: source.version
-    brief: "Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. One publication of one original seen by the source observer (C6). Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (level N2)."
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. One publication of one original seen by the source observer (C6). Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (level N2)."
