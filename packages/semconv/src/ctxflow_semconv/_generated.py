@@ -469,7 +469,7 @@ USAGE_SPAN_NAME: Final[str] = "ctxflow.usage"
 
 
 class OmissionKind(StrEnum):
-    """Observable context omissions computed from traces."""
+    """Deprecated, kept for older data. Context omissions."""
 
     # Turn without any retrieval span.
     NO_RETRIEVAL = "no_retrieval"
@@ -512,7 +512,7 @@ OBSERVE_SIZE: Final[str] = "ctxflow.observe.size"
 
 
 class SourceState(StrEnum):
-    """Is what the agent was shown still what the source had published at t?"""
+    """Deprecated, kept for older data. State of the source of a chunk."""
 
     # Published hash equals the chunk source hash.
     CURRENT = "current"
@@ -613,7 +613,7 @@ class DataOperation(StrEnum):
 
 
 class DataOmissionKind(StrEnum):
-    """C5 omissions of SQL and API tool results."""
+    """Deprecated, kept for older data. Data omissions."""
 
     # The read succeeded and returned nothing.
     EMPTY_RESULT = "empty_result"
@@ -680,7 +680,7 @@ STEP_SPAN_FMT: Final[str] = "step {name}"
 
 
 class ArtifactBasis(StrEnum):
-    """Where the id of an artifact in a step comes from, not how much its link is trusted."""
+    """Where the id of an artifact in a step comes from."""
 
     # The application declared it with `artifact(kind, id, hash)`.
     DECLARED = "declared"
@@ -857,7 +857,8 @@ N8N_WORKFLOW_SPAN: Final[str] = "workflow.execute"
 # attribute ctxflow.ingest.operation, not from the span name.
 INGEST_RUN_SPAN: Final[str] = "ingest.run"
 # Ingestion of one document. A receiver reads the kind of an ingest span from the attribute
-# ctxflow.ingest.operation, not from the span name. No SDK emits it.
+# ctxflow.ingest.operation, not from the span name. Deprecated: no SDK emits it; kept so that
+# older data can be read.
 INGEST_DOCUMENT_SPAN: Final[str] = "ingest.document"
 # Parse of one document.
 INGEST_PARSE_SPAN: Final[str] = "ingest.parse"

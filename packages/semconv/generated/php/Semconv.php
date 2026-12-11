@@ -648,7 +648,7 @@ final class Semconv
     /** One ingestion run over a corpus version. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. */
     public const INGEST_RUN_SPAN = 'ingest.run';
 
-    /** Ingestion of one document. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. No SDK emits it. */
+    /** Ingestion of one document. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. Deprecated: no SDK emits it; kept so that older data can be read. */
     public const INGEST_DOCUMENT_SPAN = 'ingest.document';
 
     /** Parse of one document. */

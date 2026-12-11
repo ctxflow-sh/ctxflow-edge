@@ -29,7 +29,7 @@ spans:
     brief: "One ingestion run over a corpus version. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name."
   - name: INGEST_DOCUMENT_SPAN
     value: ingest.document
-    brief: "Ingestion of one document. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. No SDK emits it."
+    brief: "Ingestion of one document. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. Deprecated: no SDK emits it; kept so that older data can be read."
   - name: INGEST_PARSE_SPAN
     value: ingest.parse
     brief: Parse of one document.

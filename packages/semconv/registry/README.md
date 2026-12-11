@@ -18,8 +18,7 @@ Every file has the same optional sections:
   it use the `ctxflow.` prefix.
 - `name` is the constant name in Python and TS. Keep the existing names.
 - `gated`: `true` marks a `ctxflow.*` key that is not content but that the consumer decides whether to keep (a
-  readable title may name a person). It is a mark on the registry key, not a `drop` or `filter` pattern, so it
-  never clashes with the rule below. The generator emits `GATED_KEYS` and `is_gated_key(key)` (Python),
+  readable title may name a person). It is a mark on the registry key. The generator emits `GATED_KEYS` and `is_gated_key(key)` (Python),
   `isGatedKey(key)` (TS and PHP), `gatedKeys` in `schema/content-keys.json` and `x-ctxflow-gated` in the JSON
   Schema. It only declares the mark; applying it is up to the consumer.
 - `baggage`: `true` marks a `string` or `int` key that travels in the W3C baggage and that every SDK copies from the baggage to each span at start (`ctxflow.conversation.id`, `ctxflow.end_user.id` and the `ctxflow.pipeline.*` keys). The generator emits `BAGGAGE_KEYS` (a flat list in registry order) in Python, TS and PHP, so a new baggage key needs no code in the SDKs. The conversation title is `gated`, so it is never baggage. It is not allowed on templates, on other types or on a `gated` key.

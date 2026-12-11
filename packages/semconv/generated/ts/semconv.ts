@@ -278,7 +278,7 @@ export const USAGE_METHOD_LEXICAL = "lexical-overlap-v1";
 /** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Span emitted by the usage evaluator after each turn. */
 export const USAGE_SPAN_NAME = "ctxflow.usage";
 
-/** Observable context omissions computed from traces. */
+/** Deprecated, kept for older data. Context omissions. */
 export const OmissionKind = {
   /** Turn without any retrieval span. */
   NO_RETRIEVAL: "no_retrieval",
@@ -318,7 +318,7 @@ export const OBSERVE_LAST_MODIFIED = "ctxflow.observe.last_modified";
 /** Deprecated: no SDK writes it; kept so that older data can be read. Size of the original in bytes. Level N1. */
 export const OBSERVE_SIZE = "ctxflow.observe.size";
 
-/** Is what the agent was shown still what the source had published at t? */
+/** Deprecated, kept for older data. State of the source of a chunk. */
 export const SourceState = {
   /** Published hash equals the chunk source hash. */
   CURRENT: "current",
@@ -419,7 +419,7 @@ export const DataOperation = {
 } as const;
 export type DataOperation = (typeof DataOperation)[keyof typeof DataOperation];
 
-/** C5 omissions of SQL and API tool results. */
+/** Deprecated, kept for older data. Data omissions. */
 export const DataOmissionKind = {
   /** The read succeeded and returned nothing. */
   EMPTY_RESULT: "empty_result",
@@ -489,7 +489,7 @@ export const STEP_TRUNCATED = "ctxflow.step.truncated";
 /** A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are written when it starts; outputs and their derivation when it ends. */
 export const STEP_SPAN_FMT = "step {name}";
 
-/** Where the id of an artifact in a step comes from, not how much its link is trusted. */
+/** Where the id of an artifact in a step comes from. */
 export const ArtifactBasis = {
   /** The application declared it with `artifact(kind, id, hash)`. */
   DECLARED: "declared",
@@ -669,7 +669,7 @@ export const N8N_WORKFLOW_SPAN = "workflow.execute";
 /** One ingestion run over a corpus version. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. */
 export const INGEST_RUN_SPAN = "ingest.run";
 
-/** Ingestion of one document. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. No SDK emits it. */
+/** Ingestion of one document. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. Deprecated: no SDK emits it; kept so that older data can be read. */
 export const INGEST_DOCUMENT_SPAN = "ingest.document";
 
 /** Parse of one document. */

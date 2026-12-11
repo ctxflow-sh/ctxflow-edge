@@ -19,7 +19,7 @@ attributes:
     brief: "Deprecated: no SDK writes it; kept so that older data can be read. Size of the original in bytes. Level N1."
 enums:
   - name: SourceState
-    brief: Is what the agent was shown still what the source had published at t?
+    brief: "Deprecated, kept for older data. State of the source of a chunk."
     members:
       - name: CURRENT
         value: current
