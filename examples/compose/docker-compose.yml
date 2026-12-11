@@ -2,7 +2,7 @@
 #   CTXFLOW_CORE_ENDPOINT=https://core.example.com CTXFLOW_API_KEY=... \
 #     docker compose -f examples/compose/docker-compose.yml up -d
 # The collector passes the text to the core (ADR-016), no key.
-# Image tag: CTXFLOW_TAG (default `0.3.2-alpha.0`). The image is ghcr.io/ctxflow-sh/ctxflow-collector.
+# Image tag: CTXFLOW_TAG (default `0.5.0-alpha.0`). The image is ghcr.io/ctxflow-sh/ctxflow-collector.
 # Building from a repository checkout instead: uncomment the `build:` block and run
 #   docker compose -f examples/compose/docker-compose.yml up --build
 # Apps send to http://localhost:4318. The 13133 health check only says the process is up: to check
@@ -10,7 +10,7 @@
 # CTXFLOW_CORE_ENDPOINT and CTXFLOW_API_KEY (https://docs.ctxflow.sh/collector/deploy/#check-it).
 services:
   collector:
-    image: ghcr.io/ctxflow-sh/ctxflow-collector:${CTXFLOW_TAG:-0.3.2-alpha.0}
+    image: ghcr.io/ctxflow-sh/ctxflow-collector:${CTXFLOW_TAG:-0.5.0-alpha.0}
     # build:                              # repo checkouts only (context: the repository root)
     #   context: ../..
     #   dockerfile: collector/Dockerfile
