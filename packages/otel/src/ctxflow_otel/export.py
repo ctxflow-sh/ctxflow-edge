@@ -2,7 +2,7 @@
 
 A span cannot be changed in `on_end` (and, in SDK 1.45, not in `_on_ending` either), so the
 exporter rebuilds a finished retrieval span with the public API (`ReadableSpan`) right before it
-reaches the inner exporter. Everything else leaves as it is (no custody).
+reaches the inner exporter. Everything else leaves as it is.
 """
 
 import logging

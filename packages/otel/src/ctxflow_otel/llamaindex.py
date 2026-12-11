@@ -14,7 +14,7 @@ variables, or set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index` and make y
 
 Text: prompts, answers, tool results and retrieved documents (with their metadata,
 so the C1 keys survive) leave as the app wrote them. Only embeddings are hidden: the embedding span
-repeats the query text and carries the full vector, and no ctxflow signal reads either. The
+repeats the query text and carries the full vector, and no ctxflow read uses either. The
 instrumentor's retriever spans are kept: they give the read-side item identity. They make a manual
 `retrieval` span around a LlamaIndex retriever unnecessary. If you keep one inside an agent tool,
 the two spans are siblings and both carry the same items (outside an agent, the retriever span

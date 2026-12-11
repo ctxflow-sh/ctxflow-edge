@@ -73,7 +73,7 @@ with pipeline("sync-2026-12-03", name="crm-sync"):
 
 Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it raises `ValueError`). The title is not baggage, with or without `propagate`: it stays in the process and is not sent to other services. A nested block with the same conversation id inherits it (and the end user); one with another id starts without either; an inner `title` always wins.
 
-`CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ctxflow keeps no custody of the text). Hashes in the ingestion sections below are plain sha256.
+`CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup. Hashes in the ingestion sections below are plain sha256.
 
 ## Record reads
 

@@ -114,7 +114,7 @@ def source_hash(data: bytes | str) -> str:
 
 
 def content_hash(text: str) -> str | None:
-    """Hash of a text for the data and action hashes: sha256 of the normalized text."""
+    """Hash of a text for the data hashes: sha256 of the normalized text."""
     return text_hash(text)
 
 
