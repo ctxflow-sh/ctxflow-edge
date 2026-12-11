@@ -597,7 +597,7 @@ def render_adapter_schema(sections: list[Section], version: str) -> str:
 
 
 def render_content_json(sections: list[Section], version: str) -> str:
-    """The content-key data as JSON, the key lists as JSON, for tools that are neither Python, TS nor PHP."""
+    """The key lists as JSON, for tools that are neither Python, TS nor PHP."""
     keys, key_patterns = filter_allowed(sections)
     doc = {
         "$comment": HEADER,
