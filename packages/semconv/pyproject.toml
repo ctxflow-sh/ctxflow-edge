@@ -1,7 +1,7 @@
 [project]
 name = "ctxflow-semconv"
 version = "0.3.2a0"
-description = "ctxflow semantic conventions: C1-C7 constants, JSON Schema and dialect maps."
+description = "ctxflow semantic conventions: C1-C7 constants, JSON Schema and key lists."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]

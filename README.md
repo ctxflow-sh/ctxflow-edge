@@ -122,10 +122,10 @@ The registry in `packages/semconv/registry/` (YAML, format in its `README.md`) i
 |---|---|
 | `packages/semconv/src/ctxflow_semconv/_generated.py` | Python: `from ctxflow_semconv import SOURCE_ID, IdMode` |
 | `packages/semconv/src/ctxflow_semconv/schema/ctxflow-attributes.schema.json` | Validation of a span's `attributes` (`ctxflow_semconv.attributes_schema()`); unknown `ctxflow.*` keys are errors |
-| `packages/semconv/generated/ts/semconv.ts` | The core, copied at a fixed tag; also has the dialect maps. `packages/semconv-js/` builds it as the npm package `@ctxflow/semconv` (`make pack-js` makes the tarball; `release.yml` publishes it from `v0.2.2`) |
-| `packages/semconv/generated/php/Semconv.php` | PHP: one `final class Ctxflow\Semconv\Semconv` with the constants (an enum member is `<ENUM>_<MEMBER>`, for example `ID_MODE_DETERMINISTIC`), `DIALECTS`, `contentKind()` and `isContentKey()` |
+| `packages/semconv/generated/ts/semconv.ts` | The core, copied at a fixed tag. `packages/semconv-js/` builds it as the npm package `@ctxflow/semconv` (`make pack-js` makes the tarball; `release.yml` publishes it from `v0.2.2`) |
+| `packages/semconv/generated/php/Semconv.php` | PHP: one `final class Ctxflow\Semconv\Semconv` with the constants (an enum member is `<ENUM>_<MEMBER>`, for example `ID_MODE_DETERMINISTIC`) |
 
-The dialect maps (`registry/dialects/`) list the keys of OpenInference, OTel GenAI and OpenLLMetry that carry content, each with a pinned convention version. They are generated as `DIALECTS` (Python, TS, PHP and `content-keys.json`). `ctxflow_semconv.content_kind(key)` and `isContentKey`/`contentKind` in TS give the same answer from the same compiled patterns.
+The registry defines the `ctxflow.*` attributes, their enums, the `gated` and `baggage` marks and the key lists that follow from them.
 
 Change the YAML, run `make gen` and commit the registry and the outputs together. Never edit the outputs by hand. `make gen-check` fails if any output (Python, schema, TS or PHP) is stale, or if `packages/semconv-js/package.json` has another version than `ctxflow-semconv`.
 
@@ -262,7 +262,7 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 
 | Path | Package | What it is |
 |---|---|---|
-| `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C7), JSON Schema and dialect maps |
+| `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C7), JSON Schema and key lists |
 | `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
 | `packages/otel-js/` | `@ctxflow/otel` | OpenTelemetry distribution for Node.js (`make test-js`, `make conformance-compare`; `examples/js`) |
 | `packages/semconv-js/` | `@ctxflow/semconv` | npm package built from the generated TS constants (`package.json`, `tsconfig`; no sources of its own) |

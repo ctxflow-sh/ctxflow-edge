@@ -256,7 +256,7 @@ The SDK adds `/v1/traces` to the endpoint as every OTLP exporter does. The trans
 
 ### 5.2 Data
 
-The SDK exports what the app and the instrumentation produced. It does not drop, hash, mask or sign content. If data must not leave the network, the user runs ctxflow self-hosted; there is no SDK switch for it. The attribute keys that carry content in other conventions (OpenInference, OTel GenAI, OpenLLMetry) are listed in the `DIALECTS` map of the generated semconv, for the components that need them (the core and the collector).
+The SDK exports what the app and the instrumentation produced. It does not drop, hash, mask or sign content. If data must not leave the network, the user runs ctxflow self-hosted; there is no SDK switch for it.
 
 ## 6. Conformance
 
