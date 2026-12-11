@@ -44,7 +44,7 @@ spans:
     brief: Write of the chunks of one document to the index.
   - name: INGEST_DELETE_SPAN
     value: ingest.delete
-    brief: Removal of the chunks of a deleted document. Python emits it with ctxflow_otel.ingest.delete_span; no other SDK does.
+    brief: Deletion from the index. With chunk ids (ctxflow.chunks.ids) only those chunks leave it; without chunk ids the whole document named by the source id leaves it. Python emits it with ctxflow_otel.ingest.delete_span; no other SDK does.
   - name: DATA_WRITE_SPAN
     value: data.write
     brief: "One write of records by the app or an ETL (C7): the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids."

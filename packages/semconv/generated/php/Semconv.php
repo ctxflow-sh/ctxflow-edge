@@ -601,7 +601,7 @@ final class Semconv
     /** IngestOperation: Write of the chunks of one document to the index. */
     public const INGEST_OPERATION_UPSERT = 'upsert';
 
-    /** IngestOperation: Removal of the chunks of a deleted document. */
+    /** IngestOperation: Deletion from the index. With chunk ids only those chunks leave it; without chunk ids the whole document does. */
     public const INGEST_OPERATION_DELETE = 'delete';
 
     /** CallProtocol: An HTTP request. */
@@ -663,7 +663,7 @@ final class Semconv
     /** Write of the chunks of one document to the index. */
     public const INGEST_UPSERT_SPAN = 'ingest.upsert';
 
-    /** Removal of the chunks of a deleted document. Python emits it with ctxflow_otel.ingest.delete_span; no other SDK does. */
+    /** Deletion from the index. With chunk ids (ctxflow.chunks.ids) only those chunks leave it; without chunk ids the whole document named by the source id leaves it. Python emits it with ctxflow_otel.ingest.delete_span; no other SDK does. */
     public const INGEST_DELETE_SPAN = 'ingest.delete';
 
     /** One write of records by the app or an ETL (C7): the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids. */

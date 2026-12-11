@@ -51,7 +51,7 @@ enums:
         brief: Write of the chunks of one document to the index.
       - name: DELETE
         value: delete
-        brief: Removal of the chunks of a deleted document.
+        brief: Deletion from the index. With chunk ids only those chunks leave it; without chunk ids the whole document does.
   - name: CallProtocol
     brief: What kind of application call a span is. No SDK wrapper writes it.
     members:

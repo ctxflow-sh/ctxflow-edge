@@ -818,7 +818,8 @@ class IngestOperation(StrEnum):
     EMBED = "embed"
     # Write of the chunks of one document to the index.
     UPSERT = "upsert"
-    # Removal of the chunks of a deleted document.
+    # Deletion from the index. With chunk ids only those chunks leave it; without chunk ids the
+    # whole document does.
     DELETE = "delete"
 
 
@@ -874,7 +875,8 @@ INGEST_CHUNK_SPAN: Final[str] = "ingest.chunk"
 INGEST_EMBED_SPAN: Final[str] = "ingest.embed"
 # Write of the chunks of one document to the index.
 INGEST_UPSERT_SPAN: Final[str] = "ingest.upsert"
-# Removal of the chunks of a deleted document. Python emits it with
+# Deletion from the index. With chunk ids (ctxflow.chunks.ids) only those chunks leave it;
+# without chunk ids the whole document named by the source id leaves it. Python emits it with
 # ctxflow_otel.ingest.delete_span; no other SDK does.
 INGEST_DELETE_SPAN: Final[str] = "ingest.delete"
 # One write of records by the app or an ETL (C7): the records written and their new versions,
