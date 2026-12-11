@@ -22,7 +22,7 @@ def attributes_schema() -> Traversable:
 
 
 def adapter_schema() -> Traversable:
-    """Path to the JSON Schema of a declarative index adapter."""
+    """Deprecated: path to the JSON Schema of a retired index adapter, kept for older adapters."""
     return files(__package__).joinpath("schema", "adapter.schema.json")
 
 

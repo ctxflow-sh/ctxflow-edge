@@ -14,7 +14,7 @@
 # the directory or bucket in its own environment, so the adapter never chooses what the observer reads
 # outside that root and never carries credentials (S3 uses the standard AWS credential chain).
 $schema: https://json-schema.org/draft/2020-12/schema
-title: ctxflow observer adapter
+title: ctxflow observer adapter (deprecated)
 description: >-
   Deprecated: no SDK uses this schema; kept so that older adapters can be read. How an observer
   reads one observed system.
