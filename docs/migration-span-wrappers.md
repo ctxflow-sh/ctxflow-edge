@@ -1,6 +1,6 @@
 # Migration: span wrappers and the `ctxflow.*` keys
 
-This note covers a breaking change in the Python (`ctxflow-otel`), Node.js (`@ctxflow/otel`) and PHP (`ctxflow/otel`) SDKs. It belongs to the next release of each SDK; the release notes link here. The earlier SDK versions are unpublished, so there is no compatibility layer: the SDKs write only the `ctxflow.*` keys, and an app or a collector rule that read the old keys must read the new ones. The rules are in [the SDK specification](sdk-spec.md), sections 4.3 and 4.8.
+This note covers a breaking change in the Python (`ctxflow-otel`), Node.js (`@ctxflow/otel`) and PHP (`ctxflow/otel`) SDKs. It belongs to the next release of each SDK; the release notes link here. The change is breaking against the published 0.3.1 versions, and there is no compatibility layer: the SDKs write only the `ctxflow.*` keys, and an app or a collector rule that read the old keys must read the new ones. The rules are in [the SDK specification](sdk-spec.md), sections 4.3 and 4.8.
 
 ## What changed
 
