@@ -80,13 +80,13 @@ def configure_sdk(config: Config) -> None:
 
 
 def warn_ignored_custody() -> None:
-    """Warn once per process if `CTXFLOW_CUSTODY` or `CTXFLOW_HMAC_KEY` is still set (ADR-016)."""
+    """Warn once per process if `CTXFLOW_CUSTODY` or `CTXFLOW_HMAC_KEY` is still set."""
     names = ignored_custody_variables()
     if not names or _custody_warned.is_set():
         return
     _custody_warned.set()
     _log.warning(
-        "%s ignored (ADR-016: no custody; use self-hosting)",
+        "%s ignored (no custody; use self-hosting)",
         " and ".join(names),
     )
 

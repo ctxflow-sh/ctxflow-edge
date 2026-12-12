@@ -9,7 +9,7 @@ Each scenario is one turn, with its own stub (and collector), output files and c
 
 A scenario passes only if, on what reaches the stub: all 5 spans of the turn are there in one
 trace, every span has the identity VALUES the client set, and every content attribute set by the
-turn arrives with its value as the app set it (ADR-016: content leaves as it is), and the marker
+turn arrives with its value as the app set it (content leaves as it is), and the marker
 string of the prompt is in the raw request bytes.
 
 Needs the collector binary (`make collector`). Run from the repo root:

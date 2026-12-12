@@ -157,7 +157,7 @@ Ids and versions are strings or integers in the int64 range; send a larger numbe
 
 An aggregate (`COUNT(*)`) has no primary key: pass an empty `ids`, do not invent an id.
 
-Privacy: ids leave as the app declares them, as chunk ids and source ids do (ADR-016): the SDK does not hash or hide them. If a key is personal data (an email, a national id), pass a surrogate id (a row id, a UUID) instead.
+Privacy: ids leave as the app declares them, as chunk ids and source ids do: the SDK does not hash or hide them. If a key is personal data (an email, a national id), pass a surrogate id (a row id, a UUID) instead.
 
 ### 4.6 Record writes (`data_write`)
 

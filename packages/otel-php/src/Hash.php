@@ -90,7 +90,7 @@ final class Hash
      */
     public static function chunkId(string $sourceId, string $sourceVersion, string $chunkerVersion, string|int $ordinal): string
     {
-        $namespace = self::uuid5('6ba7b810-9dad-11d1-80b4-00c04fd430c8', Semconv::NAMESPACE_NAME); // uuid5(NAMESPACE_DNS, 'ctxflow'), ADR-012
+        $namespace = self::uuid5('6ba7b810-9dad-11d1-80b4-00c04fd430c8', Semconv::NAMESPACE_NAME); // uuid5(NAMESPACE_DNS, 'ctxflow')
 
         return self::uuid5($namespace, "$sourceId|$sourceVersion|$chunkerVersion|$ordinal");
     }

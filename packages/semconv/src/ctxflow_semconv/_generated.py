@@ -212,9 +212,9 @@ CHUNKS_COUNT: Final[str] = "ctxflow.chunks.count"
 # Ids of the chunks an ingestion span produced or wrote, as the vector store holds them (the
 # same ones the read side emits).
 CHUNKS_IDS: Final[str] = "ctxflow.chunks.ids"
-# Write-side chunk identity (ADR-013): sha256 (64 hex) of the normalized text of each chunk as
-# stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one
-# space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text.
+# Write-side chunk identity: sha256 (64 hex) of the normalized text of each chunk as stored (the
+# same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim),
+# same order as ctxflow.chunks.ids. An empty string where the chunk has no text.
 CHUNKS_TEXT_HASHES: Final[str] = "ctxflow.chunks.text_hashes"
 # Skip reason when the source hash is already indexed.
 SKIP_REASON_UNCHANGED_HASH: Final[str] = "unchanged_hash"
@@ -335,8 +335,8 @@ class ActionStatus(StrEnum):
 
 # --- C4: Index observer events ---
 
-# Read-side item identity (ADR-013): the id of each item the vector store returned, in order,
-# measured at the retrieval call before any reranker, compressor or snippet; the same id as
+# Read-side item identity: the id of each item the vector store returned, in order, measured at
+# the retrieval call before any reranker, compressor or snippet; the same id as
 # ctxflow.chunks.ids, as the vector store holds it. An empty string where the item had no id.
 RETRIEVAL_ITEM_IDS: Final[str] = "ctxflow.retrieval.item_ids"
 # sha256 (64 hex) of the normalized text of each returned item (Unicode NFC, whitespace runs as
@@ -358,59 +358,59 @@ RETRIEVAL_ITEM_METADATA: Final[str] = "ctxflow.retrieval.item_metadata"
 # `retrieval.documents.*` and `reranker.output_documents.*`), and OpenInference TOOL and GenAI
 # `execute_tool` spans ignore it.
 RETRIEVAL_TOOL: Final[str] = "ctxflow.retrieval.tool"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. Name of the observed index (the adapter name).
-# Present on every `index.change` span; `kind` of the event id is `index`.
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. Name of the observed index (the adapter name). Present on
+# every `index.change` span; `kind` of the event id is `index`.
 OBSERVE_INDEX: Final[str] = "ctxflow.observe.index"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. Id of the chunk as the index stores it.
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. Id of the chunk as the index stores it.
 OBSERVE_CHUNK_ID: Final[str] = "ctxflow.observe.chunk_id"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. Change seen (C4).
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. Change seen (C4).
 OBSERVE_OP: Final[str] = "ctxflow.observe.op"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. Version of the chunk (index) or of the original
-# (source) as the observed system reports it. For a delete, the last version seen.
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. Version of the chunk (index) or of the original (source) as
+# the observed system reports it. For a delete, the last version seen.
 OBSERVE_VERSION: Final[str] = "ctxflow.observe.version"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. sha256 of the chunk text, computed inside the
-# customer's database (level N2 only).
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. sha256 of the chunk text, computed inside the customer's
+# database (level N2 only).
 OBSERVE_TEXT_HASH: Final[str] = "ctxflow.observe.text_hash"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. Observation level that produced the span.
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. Observation level that produced the span.
 OBSERVE_LEVEL: Final[str] = "ctxflow.observe.level"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. UTC time of the poll that saw the change (RFC 3339,
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. UTC time of the poll that saw the change (RFC 3339,
 # microseconds). The change happened at or before it.
 OBSERVE_OBSERVED_AT: Final[str] = "ctxflow.observe.observed_at"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. Configured seconds between polls. A change that
-# lasts less than this can be missed (C4 granularity).
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. Configured seconds between polls. A change that lasts less
+# than this can be missed (C4 granularity).
 OBSERVE_POLL_INTERVAL_S: Final[str] = "ctxflow.observe.poll_interval_s"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. Adapter that produced the span:
-# `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter
-# document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value.
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. Adapter that produced the span: `<name>@<version>+<digest>`.
+# The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with
+# RFC 8785 (JCS), so the control plane can compute the same value.
 OBSERVE_CONFIG_VERSION: Final[str] = "ctxflow.observe.config_version"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. The event belongs to a baseline. The observer had no
-# usable state (first run, lost state file, changed adapter layout or connection), so it emitted
-# an `insert` for every chunk that existed and a `delete` for every chunk of the old state that
-# is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must
-# not read it as a publication time.
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. The event belongs to a baseline. The observer had no usable
+# state (first run, lost state file, changed adapter layout or connection), so it emitted an
+# `insert` for every chunk that existed and a `delete` for every chunk of the old state that is
+# gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not
+# read it as a publication time.
 OBSERVE_RESYNC: Final[str] = "ctxflow.observe.resync"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. Start (RFC 3339 UTC) of the previous successful poll
-# of the same observed system. The change happened between `since` and `observed_at`, so this is
-# the real granularity after downtime. Absent when there was no previous poll.
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. Start (RFC 3339 UTC) of the previous successful poll of the
+# same observed system. The change happened between `since` and `observed_at`, so this is the
+# real granularity after downtime. Absent when there was no previous poll.
 OBSERVE_SINCE: Final[str] = "ctxflow.observe.since"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. Idempotency key, sha256 hex of (kind, index,
-# chunk_id, op, anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the
-# poll time when there is no previous poll. A poll re-emitted after a crash repeats the same ids
-# (the outbox stores them); a later genuine delete or insert of the same chunk and version, or a
-# baseline after a lost state, has another anchor, so another id. Fingerprints are internal
-# hashes, never sent.
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. Idempotency key, sha256 hex of (kind, index, chunk_id, op,
+# anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the poll time when
+# there is no previous poll. A poll re-emitted after a crash repeats the same ids (the outbox
+# stores them); a later genuine delete or insert of the same chunk and version, or a baseline
+# after a lost state, has another anchor, so another id. Fingerprints are internal hashes, never
+# sent.
 OBSERVE_EVENT_ID: Final[str] = "ctxflow.observe.event_id"
 
 
@@ -426,7 +426,7 @@ class IndexOp(StrEnum):
 
 
 class ObserveLevel(StrEnum):
-    """Deprecated (ADR-013): observers retired. What an observer read. Never content."""
+    """Deprecated: observers retired. What an observer read. Never content."""
 
     # Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source).
     N1 = "N1"
@@ -490,7 +490,7 @@ class OmissionKind(StrEnum):
 
 
 class Confidence(StrEnum):
-    """Confidence of a link of the retired observer (ADR-013); not that of a step edge."""
+    """Confidence of a link of the retired observer; not that of a step edge."""
 
     # Ids match the C1 metadata of a chunk valid at t (DB log, traceparent).
     VERIFIED = "verified"
@@ -502,20 +502,20 @@ class Confidence(StrEnum):
 
 # --- C6: Source publication and staleness ---
 
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. Name of the observed source. Present on every
-# `source.version` span. The document id is `ctxflow.source_id` (C1).
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. Name of the observed source. Present on every `source.version`
+# span. The document id is `ctxflow.source_id` (C1).
 OBSERVE_SOURCE: Final[str] = "ctxflow.observe.source"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. Native checksum of the original as the store reports
-# it (S3 ETag). Level N1.
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. Native checksum of the original as the store reports it (S3
+# ETag). Level N1.
 OBSERVE_ETAG: Final[str] = "ctxflow.observe.etag"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. Last-modified time of the original as the store
-# reports it (RFC 3339 UTC). Level N1.
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. Last-modified time of the original as the store reports it
+# (RFC 3339 UTC). Level N1.
 OBSERVE_LAST_MODIFIED: Final[str] = "ctxflow.observe.last_modified"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. Size of the original in bytes. Level N1.
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. Size of the original in bytes. Level N1.
 OBSERVE_SIZE: Final[str] = "ctxflow.observe.size"
 
 
@@ -883,17 +883,17 @@ INGEST_DELETE_SPAN: Final[str] = "ingest.delete"
 # never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the
 # versions have the same order as the ids.
 DATA_WRITE_SPAN: Final[str] = "data.write"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. One change of one chunk seen by the index observer
-# (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since
-# ,poll_interval_s,config_version,event_id,resync}, the C1 keys of the chunk. A baseline (first
-# start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true.
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. One change of one chunk seen by the index observer (C4).
+# Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_
+# interval_s,config_version,event_id,resync}, the C1 keys of the chunk. A baseline (first start
+# or lost state) is a set of insert/delete events with ctxflow.observe.resync=true.
 INDEX_CHANGE_SPAN: Final[str] = "index.change"
-# Deprecated (ADR-013): no producer since the edge worker (observers) was retired; kept so that
-# data from pre-release builds can be read. One publication of one original seen by the source
-# observer (C6). Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_int
-# erval_s,config_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id,
-# ctxflow.source_hash (level N2).
+# Deprecated: no producer since the edge worker (observers) was retired; kept so that data from
+# pre-release builds can be read. One publication of one original seen by the source observer
+# (C6). Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_interval_s,c
+# onfig_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash
+# (level N2).
 SOURCE_VERSION_SPAN: Final[str] = "source.version"
 
 # Keys of a `filter` entry's JSON value that survive: ours and external C1 keys.

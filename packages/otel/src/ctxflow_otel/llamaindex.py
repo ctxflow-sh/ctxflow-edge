@@ -12,7 +12,7 @@ Only `ctxflow-instrument` activates it (the zero-code path); `init()` does not, 
 that it is already instrumented): configure what is hidden with the `OPENINFERENCE_HIDE_*`
 variables, or set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index` and make your own call.
 
-Text follows ADR-016: prompts, answers, tool results and retrieved documents (with their metadata,
+Text is not hidden: prompts, answers, tool results and retrieved documents (with their metadata,
 so the C1 keys survive) leave as the app wrote them. Only embeddings are hidden: the embedding span
 repeats the query text and carries the full vector, and no ctxflow signal reads either. The
 instrumentor's retriever spans are kept: they give the read-side item identity. They make a manual

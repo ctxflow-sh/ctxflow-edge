@@ -1151,7 +1151,7 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
                     *meta,
                 ]
             set_parse_chars(span, sum(len(d.text) for d in loaded))
-            # The read of the original: its version in force now, changed or not (ADR-013). The
+            # The read of the original: its version in force now, changed or not. The
             # unversioned label is the one `stamp_chunks` gives the pages of this file.
             label = unversioned_label([file_hash] * len(loaded))
             span.set_attributes(

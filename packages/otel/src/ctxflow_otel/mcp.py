@@ -153,7 +153,7 @@ class _ToolIOMiddleware:
     """MCP 2.x server middleware: record the arguments and result of `tools/call` on the span.
 
     It must run inside the MCP span middleware, so that the current span is the `execute_tool`
-    span. The text leaves as the tool got and returned it (ADR-016), except that binary payloads
+    span. The text leaves as the tool got and returned it, except that binary payloads
     (image, audio, blob) become a placeholder and each attribute is cut at `_MAX_TEXT_BYTES`. The
     core stores the text or not according to the project's text setting.
     """

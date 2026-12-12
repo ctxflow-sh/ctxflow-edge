@@ -138,7 +138,7 @@ Packagist reads one package per repository, from the `composer.json` at its root
   docker build -f collector/Dockerfile -t ctxflow-collector:pre .   # remove it afterwards
   ```
 
-- [ ] **Core and semconv.** Since ADR-015 the core ignores `ctxflow.*` keys it does not know (it counts them on Data received), so the SDK can be released before the core syncs the 0.2.0 semconv. This is **not blocking**; the sync is a post-release step (section 6).
+- [ ] **Core and semconv.** The core ignores `ctxflow.*` keys it does not know (it counts them on Data received), so the SDK can be released before the core syncs the 0.2.0 semconv. This is **not blocking**; the sync is a post-release step (section 6).
 - [ ] **docs.ctxflow.sh resolves.** The PyPI pages link to `https://ctxflow.sh`, `https://docs.ctxflow.sh` and `https://docs.ctxflow.sh/reference/changelogs/`, and PyPI metadata cannot change after the upload: `curl -sI https://docs.ctxflow.sh/reference/changelogs/` answers 200.
 - [ ] Section 0 is done (two pending publishers, environments `pypi`, `pypi-otel`, `npm` and `packagist`; for npm: repository public, packages created, trusted publishers added less than 48 hours ago with `npm publish` allowed; for Packagist: three mirrors with their deploy keys and secrets).
 
@@ -234,7 +234,7 @@ docker inspect ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0 --format '{{json .Conf
 - [ ] Section 0.3, step 5 (tokens disallowed, placeholder removed).
 - [ ] Run the [quickstart](https://docs.ctxflow.sh/getting-started/quickstart/) and [Deploy the collector](https://docs.ctxflow.sh/collector/deploy/) as a new user would, with the published package and image.
 - [ ] **Docs site**: on the page *Release status* (`getting-started/release-status.md` of the site), replace `[COLLECTOR IMAGE]` with `ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0` and check the versions in the table; deploy the site; `https://docs.ctxflow.sh/getting-started/release-status/` and `https://docs.ctxflow.sh/reference/changelogs/` answer 200.
-- [ ] Downstream consumers of the semconv (the core and the docs): the maintainer syncs them to this version (not blocking, ADR-015).
+- [ ] Downstream consumers of the semconv (the core and the docs): the maintainer syncs them to this version (not blocking).
 
 ## 7. Rollback
 
