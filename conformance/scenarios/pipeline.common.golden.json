@@ -6,7 +6,7 @@
           {
             "key": "ctxflow.semconv.version",
             "value": {
-              "stringValue": "0.5.0"
+              "stringValue": "0.6.0a0"
             }
           },
           {
