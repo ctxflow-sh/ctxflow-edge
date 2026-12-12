@@ -62,16 +62,22 @@ export function markActiveSpan(
   return true;
 }
 
+/** One `diag.warn` per `key` and process. */
+export function warnOnce(key: string, message: string): void {
+  if (unmarkedWarned.has(key)) return;
+  unmarkedWarned.add(key);
+  diag.warn(message);
+}
+
 /** One `diag.warn` per `helper` and process: its block marked no span. */
 export function warnUnmarked(helper: string): void {
-  if (unmarkedWarned.has(helper)) return;
-  unmarkedWarned.add(helper);
-  diag.warn(
+  warnOnce(
+    helper,
     `ctxflow: ${helper} marked no span: no span was active when it started and none started inside it. Call it where a span is active, or open a span inside the block.`,
   );
 }
 
-/** Internal, for tests: forget which helpers already warned (the warning is once per process). */
+/** Internal, for tests: forget which helpers already warned (each warning is once per process). */
 export function _resetUnmarkedWarnings(): void {
   unmarkedWarned.clear();
 }

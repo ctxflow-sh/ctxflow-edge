@@ -19,9 +19,12 @@ use OpenTelemetry\Context\Context;
  * called, third parties too.
  * Returns what `$block` returns and restores the context on exit. An exception is recorded on the active span, if any
  * (ERROR status), and propagates unchanged.
+ * With `$turn` (an agent name) the block also opens that agent's turn, the span `invoke_agent <turn>`, as `agentTurn()`
+ * does inside this conversation, and receives it (`AgentTurn`); an exception is recorded on the turn span too. The turn
+ * span is the mark, so the block never warns.
  *
  * @template T
- * @param callable(): T $block
+ * @param callable(AgentTurn): T|callable(): T $block
  * @return T
  */
 function conversation(
@@ -30,12 +33,14 @@ function conversation(
     ?string $endUserId = null,
     ?string $title = null,
     bool $propagate = false,
+    ?string $turn = null,
 ): mixed {
+    $checkedTurn = $turn === null ? null : Conversation::text('turn', $turn);
     $outer = Span::getCurrent();
     $scope = Conversation::start($conversationId, $endUserId, $title, $propagate);
     $use = Context::getCurrent()->get(IdentityProcessor::useKey(false));
     try {
-        return $block();
+        return $checkedTurn === null ? $block() : agentTurn($block, $checkedTurn);
     } catch (\Throwable $e) {
         // The span that was active at entry gets the error; the scope is detached after (finally).
         ActiveSpan::recordError($e, $outer, [Semconv::CONVERSATION_ID => $conversationId]);
@@ -176,6 +181,31 @@ function pipeline(
     bool $propagate = false,
 ): mixed {
     $run = Pipeline::start($pipelineId, $name, $parent, $step, $inputs, $attempt, $propagate);
+    try {
+        return $block($run);
+    } catch (\Throwable $e) {
+        $run->end($e);
+        throw $e;
+    } finally {
+        $run->end();
+    }
+}
+
+/**
+ * Run `$block(Pipeline $run)` as a step of the pipeline around it: the same span as `pipeline($block, <that id>, step:
+ * $name, inputs: $inputs, attempt: $attempt)` (`step <name>`, the step attributes, `$run->output()`). The pipeline is
+ * the enclosing `pipeline()` block of this process, else the one in the baggage. Outside any pipeline the span is made
+ * anyway, with no `ctxflow.pipeline.*` keys, and one warning is logged: the step belongs to no run. An exception marks
+ * the span as an error and is rethrown.
+ *
+ * @template T
+ * @param callable(Pipeline): T $block
+ * @param iterable<mixed> $inputs
+ * @return T
+ */
+function step(callable $block, string $name, iterable $inputs = [], ?int $attempt = null): mixed
+{
+    $run = Pipeline::step($name, $inputs, $attempt);
     try {
         return $block($run);
     } catch (\Throwable $e) {

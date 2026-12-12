@@ -8,10 +8,12 @@ export {
   pipeline,
   pipelineContext,
   plainValueId,
+  step,
   stepAttributes,
   type Artifact,
   type PipelineOptions,
   type PipelineRun,
+  type StepOptions,
   type StepOutput,
   type StepValue,
 } from "./pipeline.js";

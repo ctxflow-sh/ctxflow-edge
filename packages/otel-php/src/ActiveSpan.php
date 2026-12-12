@@ -103,7 +103,7 @@ final class ActiveSpan
     }
 
     /**
-     * Forget which helpers already warned (the warning is once per process).
+     * Forget which helpers already warned (each warning is once per process).
      *
      * @internal For tests.
      */
@@ -112,14 +112,20 @@ final class ActiveSpan
         self::$unmarkedWarned = [];
     }
 
+    /** One SDK log warning per `$key` and process. */
+    public static function warnOnce(string $key, string $message): void
+    {
+        if (isset(self::$unmarkedWarned[$key])) {
+            return;
+        }
+        self::$unmarkedWarned[$key] = true;
+        self::logWarning($message);
+    }
+
     /** One SDK log warning per `$helper` and process: its block marked no span. */
     public static function warnUnmarked(string $helper): void
     {
-        if (isset(self::$unmarkedWarned[$helper])) {
-            return;
-        }
-        self::$unmarkedWarned[$helper] = true;
-        self::logWarning(sprintf(
+        self::warnOnce($helper, sprintf(
             'ctxflow: %s marked no span: no span was active when it started and none started inside it. Call it where a span is active, or open a span inside the block.',
             $helper,
         ));

@@ -1,6 +1,7 @@
 """`conversation()`: marks the spans of a block with the conversation; it opens no span."""
 
 from contextvars import ContextVar, Token
+from types import TracebackType
 from typing import Self
 
 from ctxflow_semconv import CONVERSATION_ID, END_USER_ID
@@ -8,6 +9,7 @@ from opentelemetry import baggage, context
 from opentelemetry.context import Context
 
 from ctxflow_otel._scope import AsyncScope, mark_active_span, mark_active_span_error, warn_unmarked
+from ctxflow_otel.agent_turn import agent_turn
 from ctxflow_otel.identity import (
     _CONVERSATION_CONTEXT_KEY,
     _CONVERSATION_USE_KEY,
@@ -22,7 +24,7 @@ __all__ = ["conversation"]
 
 # Token stack per execution context: concurrent tasks each get their own copy, so one
 # `conversation` instance can be entered from several tasks without mixing their tokens.
-_entries: ContextVar[tuple[tuple[Token[Context], MarkUse], ...]] = ContextVar(
+_entries: ContextVar[tuple[tuple[Token[Context], MarkUse, agent_turn | None], ...]] = ContextVar(
     "ctxflow_conversation_entries"
 )
 
@@ -61,6 +63,11 @@ class conversation(AsyncScope):  # noqa: N801
     A turn opened there starts a trace when no span is active. An exception propagates unchanged;
     if a span is active, it is recorded on it. Works with `with` and `async with`.
 
+    With `turn="<agent>"` the block also opens the turn: the span `invoke_agent <agent>`, as
+    `agent_turn(<agent>)` does inside this conversation (it carries the marks, and an exception is
+    recorded on it). `set_input` and `set_output` then set its content. The turn span is the
+    mark, so the block never warns.
+
     The same id as the enclosing conversation (local mark or baggage) reopens it: the outer title
     and end user are kept unless passed. Another id inherits nothing.
 
@@ -75,8 +82,12 @@ class conversation(AsyncScope):  # noqa: N801
         end_user_id: str | None = None,
         title: str | None = None,
         *,
+        turn: str | None = None,
         propagate: bool = False,
     ) -> None:
+        if turn is not None and not isinstance(turn, str):
+            raise TypeError("turn must be text")
+        self._turn = _check("turn", turn) if turn is not None else None
         self._values: dict[str, str] = {CONVERSATION_ID: _check("conversation_id", conversation_id)}
         if end_user_id is not None:
             self._values[END_USER_ID] = _check("end_user_id", end_user_id)
@@ -126,13 +137,45 @@ class conversation(AsyncScope):  # noqa: N801
             CONVERSATION_ID, self._values[CONVERSATION_ID], local_conversation_marks(ctx), outer_id
         ):
             use.used = True
-        _entries.set((*_entries.get(()), (context.attach(ctx), use)))
+        token = context.attach(ctx)
+        turn = None
+        if self._turn is not None:
+            turn = agent_turn(self._turn)
+            try:
+                turn.__enter__()
+            except BaseException:
+                context.detach(token)
+                raise
+        _entries.set((*_entries.get(()), (token, use, turn)))
         return self
 
-    def __exit__(self, kind: object, exc: BaseException | None, trace_back: object) -> None:
+    def set_input(self, text: str) -> None:
+        """Set `input.value` of the turn (`turn=` only); see `agent_turn.set_input`."""
+        self._block_turn().set_input(text)
+
+    def set_output(self, text: str) -> None:
+        """Set `output.value` of the turn (`turn=` only); see `agent_turn.set_output`."""
+        self._block_turn().set_output(text)
+
+    @staticmethod
+    def _block_turn() -> agent_turn:
+        entries = _entries.get()
+        turn = entries[-1][2] if entries else None
+        if turn is None:
+            raise RuntimeError("the conversation has no turn: pass turn= and call it in the block")
+        return turn
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        exc: BaseException | None,
+        trace_back: TracebackType | None,
+    ) -> None:
         """Restore the previous context; record an exception on the active span, if any."""
-        *rest, (token, use) = _entries.get()
+        *rest, (token, use, turn) = _entries.get()
         _entries.set(tuple(rest))
+        if turn is not None:
+            turn.__exit__(kind, exc, trace_back)
         context.detach(token)
         if not use.used:
             warn_unmarked("conversation")

@@ -149,6 +149,16 @@ $check('marks: conversation warning text', true, str_contains($warnings[0] ?? ''
 $warnings = $logger->drain();
 $check('marks: one pipeline warning', 1, count($warnings));
 $check('marks: pipeline warning text', true, str_contains($warnings[0] ?? '', 'pipeline marked no span'));
+// A step with no pipeline around warns once per process; inside a pipeline it does not.
+\Ctxflow\Otel\ActiveSpan::resetUnmarkedWarnings();
+$logger->drain();
+\Ctxflow\Otel\pipeline(static fn(): null => \Ctxflow\Otel\step(static fn(): null => null, 'inside'), 'run-1');
+$check('step: no warning inside a pipeline', [], $logger->drain());
+\Ctxflow\Otel\step(static fn(): null => null, 'outside');
+\Ctxflow\Otel\step(static fn(): null => null, 'outside');
+$warnings = $logger->drain();
+$check('step: one warning outside a pipeline, twice', 1, count($warnings));
+$check('step: the text of the warning', true, str_contains($warnings[0] ?? '', 'belongs to no run'));
 $scope->detach();
 
 $identity = vectors('identity');

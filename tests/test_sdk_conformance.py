@@ -26,6 +26,7 @@ from ctxflow_otel import (
     declare_data_read,
     pipeline,
     plain_value_id,
+    step,
     step_attributes,
 )
 from ctxflow_otel.distro import _ENV_DEFAULTS
@@ -619,3 +620,23 @@ def test_conversation_and_pipeline_warn_once_when_the_block_marks_no_span(
             pass
         assert len(warnings()) == 2
         assert "pipeline marked no span" in warnings()[1]
+
+
+def test_step_warns_once_outside_a_pipeline_and_not_inside_one(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A step with no pipeline around warns once per process; inside a pipeline it does not."""
+    monkeypatch.setattr(importlib.import_module("ctxflow_otel._scope"), "_warned", set())
+
+    def warnings() -> list[str]:
+        return [r.getMessage() for r in caplog.records if r.name == "ctxflow_otel._scope"]
+
+    with caplog.at_level(logging.WARNING, logger="ctxflow_otel._scope"):
+        with pipeline("run-1"), step("inside"):
+            pass
+        assert warnings() == [], "inside a pipeline"
+        for _ in range(2):
+            with step("outside"):
+                pass
+        assert len(warnings()) == 1, "outside a pipeline, twice"
+        assert "belongs to no run" in warnings()[0], "the text of the warning"

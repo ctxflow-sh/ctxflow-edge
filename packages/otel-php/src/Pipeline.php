@@ -14,6 +14,7 @@ use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\Context\ScopeInterface;
 use Throwable;
 
@@ -109,6 +110,9 @@ final class Pipeline
             $propagate && $value !== null ? $builder->set($key, $value) : $builder->remove($key);
         }
         $context = $builder->build()->storeInContext($context);
+        // The block's own use of the mark, also for a step: a reopen with the same id shares it.
+        $use = IdentityProcessor::blockUse(true, IdentityProcessor::currentPipelineMark($context)[Semconv::PIPELINE_ID] ?? null, $id, $context);
+        $context = $context->with(IdentityProcessor::useKey(true), $use);
         if ($checkedStep === null) {
             // No span of its own: `end($error)` records on the span that is active now, before it detaches.
             $errorEvent = [Semconv::PIPELINE_ID => $id];
@@ -117,8 +121,6 @@ final class Pipeline
             }
             // The span active now gets the same marks the processor writes on spans started inside (first mark
             // wins); a block that marks no span at all logs one warning when it ends.
-            $use = IdentityProcessor::blockUse(true, IdentityProcessor::currentPipelineMark($context)[Semconv::PIPELINE_ID] ?? null, $id, $context);
-            $context = $context->with(IdentityProcessor::useKey(true), $use);
             if (ActiveSpan::mark(Semconv::PIPELINE_ID, $id, IdentityProcessor::currentPipelineMark($context), $outerId)) {
                 $use->used = true;
             }
@@ -132,15 +134,49 @@ final class Pipeline
         if ($markParent !== null) {
             $attributes[Semconv::PIPELINE_PARENT_ID] = $markParent;
         }
-        $attributes += self::build($checkedStep, $checkedAttempt, $ledger, self::MAX_ITEMS);
+
+        return self::open($checkedStep, $checkedAttempt, $ledger, $attributes, $context);
+    }
+
+    /**
+     * Make the step span `step <name>` of the pipeline around current (the same one as `start(<its id>, step: ...)`).
+     * Outside any pipeline the span is made anyway, with no `ctxflow.pipeline.*` keys, and one warning is logged:
+     * the step belongs to no run because there is no pipeline id. The caller MUST `end()` it (use `finally`).
+     *
+     * @param iterable<mixed> $inputs strings, integers, `Bytes` or `Artifact`
+     * @throws InvalidArgumentException on a bad argument; the message starts with its name
+     */
+    public static function step(string $name, iterable $inputs = [], ?int $attempt = null): self
+    {
+        $checkedName = Conversation::text('name', $name);
+        [$outerId] = self::enclosing();
+        if ($outerId !== null) {
+            return self::start($outerId, step: $checkedName, inputs: $inputs, attempt: $attempt);
+        }
+        $ledger = new StepLedger($inputs);
+        $checkedAttempt = self::attempt($attempt);
+        ActiveSpan::warnOnce('step', 'ctxflow: step opened outside a pipeline: it belongs to no run because there is no pipeline id. Call it inside pipeline(<id>, ...).');
+
+        return self::open($checkedName, $checkedAttempt, $ledger, [], Context::getCurrent());
+    }
+
+    /**
+     * Start the step span in `$context` with `$attributes` plus the step ones and make it current.
+     *
+     * @param non-empty-string $step
+     * @param array<non-empty-string, bool|int|string> $attributes
+     */
+    private static function open(string $step, ?int $attempt, StepLedger $ledger, array $attributes, ContextInterface $context): self
+    {
+        $attributes += self::build($step, $attempt, $ledger, self::MAX_ITEMS);
         $span = Globals::tracerProvider()->getTracer(Ctxflow::DISTRO_NAME)
-            ->spanBuilder(str_replace('{name}', $checkedStep, Semconv::STEP_SPAN_FMT))
+            ->spanBuilder(str_replace('{name}', $step, Semconv::STEP_SPAN_FMT))
             ->setParent($context)
             ->setSpanKind(SpanKind::KIND_INTERNAL)
             ->setAttributes($attributes)
             ->startSpan();
 
-        return new self($checkedStep, $checkedAttempt, $ledger, $span, $span->storeInContext($context)->activate());
+        return new self($step, $attempt, $ledger, $span, $span->storeInContext($context)->activate());
     }
 
     /**

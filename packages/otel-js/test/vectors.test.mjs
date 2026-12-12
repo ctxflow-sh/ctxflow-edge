@@ -43,6 +43,7 @@ import {
   normalizeText,
   pipeline,
   pipelineContext,
+  step,
   plainValueId,
   sourceHash,
   stepAttributes,
@@ -99,6 +100,25 @@ test("conversation and pipeline warn once when the block marks no span", () => {
     pipeline("p-2", () => undefined);
     assert.equal(messages.length, 2);
     assert.match(messages[1], /pipeline marked no span/);
+  } finally {
+    diag.disable();
+  }
+});
+
+test("step warns once outside a pipeline and not inside one", () => {
+  _resetUnmarkedWarnings();
+  const messages = [];
+  diag.setLogger(
+    { warn: (m) => messages.push(m), error() {}, info() {}, debug() {}, verbose() {} },
+    DiagLogLevel.WARN,
+  );
+  try {
+    pipeline("run-1", () => step("inside", () => undefined));
+    assert.deepEqual(messages, [], "inside a pipeline");
+    step("outside", () => undefined);
+    step("outside", () => undefined);
+    assert.equal(messages.length, 1, "outside a pipeline, twice");
+    assert.match(messages[0], /belongs to no run/, "the text of the warning");
   } finally {
     diag.disable();
   }

@@ -41,7 +41,7 @@ import {
   blockUse,
   type PipelineMark,
 } from "./identity.js";
-import { markActiveSpan, warnUnmarked } from "./active-span.js";
+import { markActiveSpan, warnOnce, warnUnmarked } from "./active-span.js";
 import { runInSpan, runMarked } from "./span-block.js";
 import { VERSION } from "./version.js";
 
@@ -548,6 +548,18 @@ export function pipeline<T>(
   const attributes: Attributes = { [PIPELINE_ID]: mark.id };
   if (mark.name !== undefined) attributes[PIPELINE_NAME] = mark.name;
   if (mark.parent !== undefined) attributes[PIPELINE_PARENT_ID] = mark.parent;
+  return runStep(stepName, attempt, ledger, attributes, ctx, fn);
+}
+
+/** Open the step span `step <name>` in `ctx` with `attributes` plus the step ones, and run `fn` in it. */
+function runStep<T>(
+  stepName: string,
+  attempt: number | undefined,
+  ledger: Ledger,
+  attributes: Attributes,
+  ctx: Context,
+  fn: (run: PipelineRun) => T,
+): T {
   Object.assign(attributes, attributesOf(stepName, attempt, ledger, MAX_STEP_ITEMS));
   const span = trace.getTracer("@ctxflow/otel", VERSION).startSpan(
     STEP_SPAN_FMT.replace("{name}", () => stepName),
@@ -575,4 +587,46 @@ export function pipeline<T>(
     );
   };
   return context.with(trace.setSpan(ctx, span), () => runInSpan(span, () => fn(running), end));
+}
+
+/** The options of `step()`. */
+export interface StepOptions {
+  /** Inputs of the step. */
+  inputs?: readonly StepValue[];
+  /** Attempt of the step, an integer from 1. Written only if you pass it. */
+  attempt?: number;
+}
+
+/**
+ * Run `fn` as a step of the pipeline around it: the same span as
+ * `pipeline(<that id>, { step: name, ...options }, fn)` (`step <name>`, the step attributes, the
+ * `run.output(...)` declarations). The pipeline is the enclosing `pipeline` block of this process,
+ * else the one in the baggage. Outside any pipeline the span is still made, with no
+ * `ctxflow.pipeline.*` keys, and one `diag.warn` per process says that the step belongs to no run.
+ */
+export function step<T>(name: string, fn: (run: PipelineRun) => T): T;
+export function step<T>(name: string, options: StepOptions, fn: (run: PipelineRun) => T): T;
+export function step<T>(
+  name: string,
+  a: StepOptions | ((run: PipelineRun) => T),
+  b?: (run: PipelineRun) => T,
+): T {
+  const [options, fn] = typeof a === "function" ? [{}, a] : [a, b];
+  if (fn === undefined) throw new TypeError("step() needs a function to run");
+  const stepName = checked("name", name);
+  const base = context.active();
+  const outer = enclosing(base).id;
+  if (outer !== undefined) return pipeline(outer, { ...options, step: stepName }, fn);
+  warnOnce(
+    "step",
+    "ctxflow: step opened outside a pipeline: it belongs to no run because there is no pipeline id. Call it inside pipeline(<id>, ...).",
+  );
+  return runStep(
+    stepName,
+    checkAttempt(options.attempt),
+    new Ledger(options.inputs ?? []),
+    {},
+    base,
+    fn,
+  );
 }

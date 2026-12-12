@@ -1,0 +1,188 @@
+{
+  "$schema": "schema.json",
+  "name": "turn-step",
+  "description": "`conversation(id, turn=<agent>)` opens the same span as `agent_turn(<agent>)` inside `conversation(id)`: `invoke_agent <agent>` with the conversation marks, input and output set on the turn the block receives, an LLM call inside; a failing turn has the exception event, ERROR status and `error.type` on its span. `step(name)` inside `pipeline(id)` opens the same span as `pipeline(id, step=name)`: `step <name>` with the pipeline keys, inputs, attempt and outputs. `step(name)` outside any pipeline opens the span anyway, without `ctxflow.pipeline.*` keys (the SDK logs a warning).",
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-turn-step"
+  },
+  "steps": [
+    {
+      "op": "conversation",
+      "id": "conv-1",
+      "end_user_id": "user-1",
+      "turn": "member-agent",
+      "input": "What is the vacation policy?",
+      "output": "Employees have 23 vacation days.",
+      "steps": [
+        {
+          "op": "llm",
+          "name": "generate",
+          "model": "conformance-model",
+          "prompt": "What is the vacation policy?",
+          "output": "Employees have 23 vacation days."
+        }
+      ]
+    },
+    {
+      "op": "conversation",
+      "id": "conv-1",
+      "end_user_id": "user-1",
+      "steps": [
+        {
+          "op": "agent_turn",
+          "agent": "member-agent",
+          "input": "What is the vacation policy?",
+          "output": "Employees have 23 vacation days.",
+          "steps": [
+            {
+              "op": "llm",
+              "name": "generate",
+              "model": "conformance-model",
+              "prompt": "What is the vacation policy?",
+              "output": "Employees have 23 vacation days."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "op": "conversation",
+      "id": "conv-2",
+      "turn": "failing-agent",
+      "input": "Will this fail?",
+      "error": "the agent failed",
+      "steps": []
+    },
+    {
+      "op": "pipeline",
+      "id": "run-1",
+      "name": "nightly-sync",
+      "steps": [
+        {
+          "op": "step",
+          "name": "split",
+          "attempt": 2,
+          "inputs": [
+            {
+              "artifact": {
+                "kind": "document",
+                "id": "doc-1",
+                "hash": "v1"
+              }
+            }
+          ],
+          "outputs": [
+            {
+              "value": {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c1"
+                }
+              }
+            },
+            {
+              "value": {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c2"
+                }
+              }
+            }
+          ],
+          "steps": []
+        },
+        {
+          "op": "step",
+          "name": "embed",
+          "inputs": [
+            {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c1"
+              }
+            }
+          ],
+          "outputs": [
+            {
+              "value": "vec-1"
+            }
+          ],
+          "error": "the embedder failed",
+          "steps": []
+        }
+      ]
+    },
+    {
+      "op": "pipeline",
+      "id": "run-1",
+      "name": "nightly-sync",
+      "steps": [
+        {
+          "op": "pipeline",
+          "id": "run-1",
+          "step": "split",
+          "attempt": 2,
+          "inputs": [
+            {
+              "artifact": {
+                "kind": "document",
+                "id": "doc-1",
+                "hash": "v1"
+              }
+            }
+          ],
+          "outputs": [
+            {
+              "value": {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c1"
+                }
+              }
+            },
+            {
+              "value": {
+                "artifact": {
+                  "kind": "chunk",
+                  "id": "c2"
+                }
+              }
+            }
+          ],
+          "steps": []
+        },
+        {
+          "op": "pipeline",
+          "id": "run-1",
+          "step": "embed",
+          "inputs": [
+            {
+              "artifact": {
+                "kind": "chunk",
+                "id": "c1"
+              }
+            }
+          ],
+          "outputs": [
+            {
+              "value": "vec-1"
+            }
+          ],
+          "error": "the embedder failed",
+          "steps": []
+        }
+      ]
+    },
+    {
+      "op": "step",
+      "name": "loose",
+      "inputs": ["a-text-input"],
+      "outputs": [
+        {
+          "value": "a-text-output"
+        }
+      ],
+      "steps": []
+    }
+  ]
+}

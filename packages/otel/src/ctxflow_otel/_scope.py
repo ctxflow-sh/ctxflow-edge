@@ -120,14 +120,19 @@ def mark_active_span(
     return True
 
 
+def warn_once(key: str, message: str) -> None:
+    """Log `message` as a warning, once per `key` and process."""
+    with _lock:
+        if key in _warned:
+            return
+        _warned.add(key)
+    _log.warning("%s", message)
+
+
 def warn_unmarked(helper: str) -> None:
     """Log one warning per `helper` and process: its block marked no span."""
-    with _lock:
-        if helper in _warned:
-            return
-        _warned.add(helper)
-    _log.warning(
-        "ctxflow: %s marked no span: no span was active when it started and none started inside "
-        "it. Call it where a span is active, or open a span inside the block.",
+    warn_once(
         helper,
+        f"ctxflow: {helper} marked no span: no span was active when it started and none started "
+        "inside it. Call it where a span is active, or open a span inside the block.",
     )

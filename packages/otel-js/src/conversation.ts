@@ -1,6 +1,7 @@
 /** `conversation()`: marks the spans of a block with the conversation; it opens no span (docs/sdk-spec.md, section 4.3). */
 import { context, propagation, type Context } from "@opentelemetry/api";
 import { runMarked } from "./span-block.js";
+import { agentTurn, type AgentTurn } from "./agent-turn.js";
 import { markActiveSpan, warnUnmarked } from "./active-span.js";
 import { CONVERSATION_ID, END_USER_ID } from "@ctxflow/semconv";
 import { pyTrim } from "./config.js";
@@ -25,6 +26,12 @@ export interface ConversationOptions {
    */
   title?: string;
   /**
+   * Open the turn of this conversation: the span `invoke_agent <turn>` (as `agentTurn(turn, ...)`
+   * does inside the block), and pass it to the block as `turn`. The turn span is the mark, so the
+   * block never warns. Same validation as the id: a non-empty string, trimmed, at most 256 characters.
+   */
+  turn?: string;
+  /**
    * Put the id and the end user in the baggage (default `false`). By default the marks are in the
    * process-local context only: the `IdentityProcessor` puts them on the spans of this process, and
    * they go to the backend with the spans. With `true` the baggage propagator also sends them to
@@ -32,6 +39,16 @@ export interface ConversationOptions {
    */
   propagate?: boolean;
 }
+
+/** What a block without `turn` gets as its argument: no turn to write on. */
+const NO_TURN: AgentTurn = {
+  setInput() {
+    throw new TypeError("setInput: the conversation has no turn (pass options.turn)");
+  },
+  setOutput() {
+    throw new TypeError("setOutput: the conversation has no turn (pass options.turn)");
+  },
+};
 
 export function checked(name: string, value: string): string {
   if (
@@ -135,7 +152,9 @@ export function conversationContext(
  * (`agentTurn`) or a step started inside carries the marks, and with no active span it starts a
  * trace, so two turns are two traces with the same conversation id. An error (a throw or a
  * rejection) is rethrown unchanged, and recorded on the span that was active at the call, if any
- * (exception event with `ctxflow.conversation.id`, ERROR status). A promise returned by `fn` comes back as a derived promise (the
+ * (exception event with `ctxflow.conversation.id`, ERROR status). With `options.turn` it also
+ * opens that agent's turn (`invoke_agent <turn>`) inside the marks and passes it to `fn`; an error
+ * is recorded on the turn span as in `agentTurn`. A promise returned by `fn` comes back as a derived promise (the
  * result of its `then`), not the same object; it settles like `fn`'s, and the marks reach the
  * spans started after an `await`.
  *
@@ -148,11 +167,26 @@ export function conversationContext(
  * in the baggage.
  */
 export function conversation<T>(id: string, fn: () => T): T;
-export function conversation<T>(id: string, options: ConversationOptions, fn: () => T): T;
-export function conversation<T>(id: string, a: ConversationOptions | (() => T), b?: () => T): T {
-  const [options, fn] = typeof a === "function" ? [{}, a] : [a, b];
+export function conversation<T>(
+  id: string,
+  options: ConversationOptions & { turn?: undefined },
+  fn: () => T,
+): T;
+export function conversation<T>(
+  id: string,
+  options: ConversationOptions & { turn: string },
+  fn: (turn: AgentTurn) => T,
+): T;
+export function conversation<T>(
+  id: string,
+  a: ConversationOptions | (() => T),
+  b?: (turn: AgentTurn) => T,
+): T {
+  const options = typeof a === "function" ? {} : a;
+  const fn = typeof a === "function" ? a : b;
   if (fn === undefined) throw new TypeError("conversation() needs a function to run");
   const { entries, title } = conversationMark(id, options);
+  const turn = options.turn === undefined ? undefined : checked("turn", options.turn);
   const base = context.active();
   const localMark: unknown = base.getValue(CONVERSATION_CONTEXT_KEY);
   const localId =
@@ -174,7 +208,8 @@ export function conversation<T>(id: string, a: ConversationOptions | (() => T), 
   ) {
     use.used = true;
   }
-  return runMarked(ctx, fn, { [CONVERSATION_ID]: entries[CONVERSATION_ID] }, () => {
+  const run = (): T => (turn === undefined ? fn(NO_TURN) : agentTurn(turn, fn));
+  return runMarked(ctx, run, { [CONVERSATION_ID]: entries[CONVERSATION_ID] }, () => {
     if (!use.used) warnUnmarked("conversation");
   });
 }
