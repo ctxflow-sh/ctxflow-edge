@@ -8,16 +8,14 @@ export {
   pipeline,
   pipelineContext,
   plainValueId,
-  step,
   stepAttributes,
   type Artifact,
   type PipelineOptions,
-  type Step,
-  type StepOptions,
+  type PipelineRun,
   type StepOutput,
   type StepValue,
 } from "./pipeline.js";
-export { IdentityProcessor, MAX_ATTRIBUTE_TURN, parseTurn } from "./identity.js";
+export { IdentityProcessor } from "./identity.js";
 export { DISTRO_NAME, ProviderConflictError, init, shutdown } from "./init.js";
 export { VERSION } from "./version.js";
 export { dataRead, declareDataRead, type DataReadOptions } from "./data-read.js";

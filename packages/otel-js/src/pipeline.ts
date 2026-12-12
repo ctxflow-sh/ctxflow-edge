@@ -1,4 +1,4 @@
-/** `pipeline()`, `step()` and `artifact()`: named steps with artifacts in and out (docs/sdk-spec.md, section 4.8). */
+/** `pipeline()` and `artifact()`: the pipeline mark, and the step span with artifacts in and out (docs/sdk-spec.md, section 4.8). */
 import {
   context,
   diag,
@@ -31,8 +31,14 @@ import {
 } from "@ctxflow/semconv";
 import { checked } from "./conversation.js";
 import { contentHash, sourceHash } from "./hash.js";
-import { MAX_VALUE_LENGTH, codePointLength } from "./identity.js";
-import { runInSpan } from "./span-block.js";
+import {
+  MAX_VALUE_LENGTH,
+  PIPELINE_CONTEXT_KEY,
+  codePointLength,
+  currentPipeline,
+  type PipelineMark,
+} from "./identity.js";
+import { runInSpan, runMarked } from "./span-block.js";
 import { VERSION } from "./version.js";
 
 /** Items per list of a step. A larger `maxItems` (up to `LIST_ITEMS_LIMIT`, the receiver's limit) is the caller's risk: a batch over 5 MiB is refused as a whole. */
@@ -68,20 +74,32 @@ export interface StepOutput {
   readonly derivedFrom?: readonly StepValue[];
 }
 
-export interface StepOptions {
-  inputs?: readonly StepValue[];
-  /** Attempt of the step, an integer from 1. Written only if you pass it; the SDK does not count retries. */
-  attempt?: number;
-}
-
 export interface PipelineOptions {
+  /** Name of the pipeline: a job name (low cardinality), never user text. */
   name?: string;
+  /** Id of the parent pipeline. Default: the enclosing `pipeline` block of this process. */
   parent?: string;
+  /** Makes the block a step: it opens the span `step <step>`, which carries the step attributes. Without it the block opens no span. */
+  step?: string;
+  /** Inputs of the step. Needs `step`. */
+  inputs?: readonly StepValue[];
+  /** Attempt of the step, an integer from 1. Needs `step`. Written only if you pass it; the SDK does not count retries. */
+  attempt?: number;
+  /**
+   * Put the pipeline keys in the baggage (default `false`). By default the mark is in the
+   * process-local context only: the `IdentityProcessor` puts it on the spans of this process, and it
+   * goes to the backend with the spans. With `true` the baggage propagator also sends it to other
+   * services in plain headers: every downstream service sees it, third parties too.
+   */
+  propagate?: boolean;
 }
 
-/** A running step: `span` is its span; `output` declares an output and what it derives from. */
-export interface Step {
-  readonly span: Span;
+/**
+ * A running pipeline block: `span` is the step span (`undefined` in a block without `step`, which
+ * opens none); `output` declares an output of the step and what it derives from.
+ */
+export interface PipelineRun {
+  readonly span: Span | undefined;
   output(value: StepValue, options?: { derivedFrom?: readonly StepValue[] }): void;
 }
 
@@ -383,30 +401,144 @@ export function stepAttributes(
   );
 }
 
+function checkedPipeline(id: string, options: PipelineOptions): PipelineMark {
+  const pipelineId = checked("pipeline_id", id);
+  const name = options.name === undefined ? undefined : checked("name", options.name);
+  const parent = options.parent === undefined ? undefined : checked("parent", options.parent);
+  if (parent === pipelineId) throw new TypeError("parent must differ from pipeline_id");
+  return { id: pipelineId, name, parent };
+}
+
+/** The `(id, name, parent)` of the pipeline around `base`: the enclosing block of this process, else the baggage (a pipeline an upstream service sent). */
+function enclosing(base: Context): {
+  id?: string | undefined;
+  name?: string | undefined;
+  parent?: string | undefined;
+} {
+  const local = currentPipeline(base);
+  if (local !== undefined) return local;
+  const baggage = propagation.getBaggage(base);
+  return {
+    id: baggage?.getEntry(PIPELINE_ID)?.value,
+    name: baggage?.getEntry(PIPELINE_NAME)?.value,
+    parent: baggage?.getEntry(PIPELINE_PARENT_ID)?.value,
+  };
+}
+
+/** The mark of the block given the pipeline around it: the parent is `parent` if given, else the pipeline around when it is another one. */
+function resolvedPipeline(mark: PipelineMark, base: Context): PipelineMark {
+  const outer = enclosing(base);
+  const same = outer.id === mark.id;
+  return {
+    id: mark.id,
+    name: mark.name ?? (same ? outer.name : undefined),
+    parent: mark.parent ?? (same ? outer.parent : outer.id),
+  };
+}
+
+function markedContext(mark: PipelineMark, base: Context, propagate: boolean): Context {
+  let ctx = base.setValue(PIPELINE_CONTEXT_KEY, mark);
+  let baggage = propagation.getBaggage(ctx) ?? propagation.createBaggage();
+  // Without `propagate` the block does not inherit the outer pipeline either: it drops its keys.
+  baggage = propagate
+    ? baggage.setEntry(PIPELINE_ID, { value: mark.id })
+    : baggage.removeEntry(PIPELINE_ID);
+  for (const [key, value] of [
+    [PIPELINE_NAME, mark.name],
+    [PIPELINE_PARENT_ID, mark.parent],
+  ] as const) {
+    baggage =
+      !propagate || value === undefined
+        ? baggage.removeEntry(key)
+        : baggage.setEntry(key, { value });
+  }
+  ctx = propagation.setBaggage(ctx, baggage);
+  return ctx;
+}
+
 /**
- * Run `fn` as the step `name`: a span `step <name>` that is current inside. Its `inputs` go on the
- * span when it starts; the outputs (`s.output(...)`) and what they derive from go on it when it
- * ends, also with an error. An error marks the span (the message is the description) and is
- * rethrown. If `fn` returns a promise, the step ends when it settles. A bad argument is an error
- * here, where the call is written; `s.output()` after the step ended is an error too.
+ * The context with the pipeline in its baggage and in the local context key. Throws `TypeError`
+ * naming the invalid argument. The parent is `options.parent` if given, else the pipeline id around
+ * `base` when it is another one, else none. The same id reopens that pipeline: it keeps its parent
+ * and name unless they are passed. The name is kept only with the same id.
  */
-export function step<T>(name: string, fn: (s: Step) => T): T;
-export function step<T>(name: string, options: StepOptions, fn: (s: Step) => T): T;
-export function step<T>(name: string, a: StepOptions | ((s: Step) => T), b?: (s: Step) => T): T {
+export function pipelineContext(
+  id: string,
+  options: PipelineOptions = {},
+  base: Context = context.active(),
+): Context {
+  return markedContext(
+    resolvedPipeline(checkedPipeline(id, options), base),
+    base,
+    options.propagate === true,
+  );
+}
+
+/**
+ * Run `fn` with the spans started inside marked with the pipeline: `ctxflow.pipeline.id` and, when
+ * there are, the name and the parent. Without `options.step` it opens no span. With `options.step`
+ * it opens the step span `step <step>` (kind INTERNAL, current inside), which also carries the step
+ * attributes; without an active span it starts a trace. `options.inputs` go on the step span when
+ * it starts; `run.output(...)` declares the outputs and what they derive from, which go on it when
+ * it ends, also with an error. An error marks the step span (the message is the description) and
+ * is rethrown; in a block without a step it is rethrown unchanged. If `fn` returns a promise, the
+ * step span ends when it settles. A bad argument is an error here, where the call is written
+ * (`inputs` and `attempt` need a step); `run.output()` after the step ended is an error too.
+ *
+ * The parent is `options.parent`, else the id of the enclosing `pipeline` block of this process
+ * when it is another one. The same id reopens that pipeline: it keeps its parent and name unless
+ * they are passed. The name is a job name (low cardinality), never user text: it may travel in the
+ * baggage.
+ *
+ * By default the keys are in the process-local context only (this process's spans carry them, the
+ * baggage does not) and the block drops the outer pipeline keys from the baggage. With
+ * `propagate: true` they are also in the baggage, which the propagator sends in plain headers to
+ * every service called (third parties too). Either way `dataWriteSpan` inside the block writes the
+ * id, name and parent of the local mark. An error in a block without `step` is recorded on the
+ * active span, if any (no span is opened), with `ctxflow.pipeline.id` (and the name, if set) on the
+ * exception event, and rethrown.
+ */
+export function pipeline<T>(id: string, fn: (run: PipelineRun) => T): T;
+export function pipeline<T>(id: string, options: PipelineOptions, fn: (run: PipelineRun) => T): T;
+export function pipeline<T>(
+  id: string,
+  a: PipelineOptions | ((run: PipelineRun) => T),
+  b?: (run: PipelineRun) => T,
+): T {
   const [options, fn] = typeof a === "function" ? [{}, a] : [a, b];
-  if (fn === undefined) throw new TypeError("step() needs a function to run");
-  const stepName = checked("name", name);
+  if (fn === undefined) throw new TypeError("pipeline() needs a function to run");
+  const stepName = options.step === undefined ? undefined : checked("step", options.step);
+  if (stepName === undefined && (options.attempt !== undefined || options.inputs?.length)) {
+    throw new TypeError("inputs and attempt need a step");
+  }
   const attempt = checkAttempt(options.attempt);
   const ledger = new Ledger(options.inputs ?? []);
+  const base = context.active();
+  const mark = resolvedPipeline(checkedPipeline(id, options), base);
+  const ctx = markedContext(mark, base, options.propagate === true);
+  if (stepName === undefined) {
+    const running: PipelineRun = {
+      span: undefined,
+      output() {
+        throw new TypeError("output: the pipeline has no step");
+      },
+    };
+    // The error goes to the active span, with the run on the exception event.
+    const eventAttributes: Attributes = { [PIPELINE_ID]: mark.id };
+    if (mark.name !== undefined) eventAttributes[PIPELINE_NAME] = mark.name;
+    return runMarked(ctx, () => fn(running), eventAttributes);
+  }
+  const attributes: Attributes = { [PIPELINE_ID]: mark.id };
+  if (mark.name !== undefined) attributes[PIPELINE_NAME] = mark.name;
+  if (mark.parent !== undefined) attributes[PIPELINE_PARENT_ID] = mark.parent;
+  Object.assign(attributes, attributesOf(stepName, attempt, ledger, MAX_STEP_ITEMS));
   const span = trace.getTracer("@ctxflow/otel", VERSION).startSpan(
     STEP_SPAN_FMT.replace("{name}", () => stepName),
-    {
-      kind: SpanKind.INTERNAL,
-      attributes: attributesOf(stepName, attempt, ledger, MAX_STEP_ITEMS),
-    },
+    { kind: SpanKind.INTERNAL, attributes },
+    ctx,
   );
   let ended = false;
-  const running: Step = {
+  const running: PipelineRun = {
     span,
     output(value, outputOptions = {}) {
       if (ended) throw new TypeError("output: the step has ended");
@@ -425,49 +557,5 @@ export function step<T>(name: string, a: StepOptions | ((s: Step) => T), b?: (s:
       Object.fromEntries(Object.entries(attrs).filter(([key]) => OUTPUT_ATTRIBUTES.has(key))),
     );
   };
-  return context.with(trace.setSpan(context.active(), span), () =>
-    runInSpan(span, () => fn(running), end),
-  );
-}
-
-/**
- * The context with the pipeline in its baggage. Throws `TypeError` naming the invalid argument.
- * The parent is `options.parent` if given, else the pipeline id of the context when it is
- * another one, else none. The same id reopens that pipeline: it keeps its parent and name unless
- * they are passed. The name is kept only with the same id.
- */
-export function pipelineContext(
-  id: string,
-  options: PipelineOptions = {},
-  base: Context = context.active(),
-): Context {
-  const pipelineId = checked("pipeline_id", id);
-  const name = options.name === undefined ? undefined : checked("name", options.name);
-  const parent = options.parent === undefined ? undefined : checked("parent", options.parent);
-  if (parent === pipelineId) throw new TypeError("parent must differ from pipeline_id");
-  let baggage = propagation.getBaggage(base) ?? propagation.createBaggage();
-  const previous = baggage.getEntry(PIPELINE_ID)?.value;
-  const same = previous === pipelineId;
-  baggage = baggage.setEntry(PIPELINE_ID, { value: pipelineId });
-  if (name !== undefined) baggage = baggage.setEntry(PIPELINE_NAME, { value: name });
-  else if (!same) baggage = baggage.removeEntry(PIPELINE_NAME);
-  if (parent !== undefined) baggage = baggage.setEntry(PIPELINE_PARENT_ID, { value: parent });
-  else if (!same && previous !== undefined) {
-    baggage = baggage.setEntry(PIPELINE_PARENT_ID, { value: previous });
-  } else if (!same) baggage = baggage.removeEntry(PIPELINE_PARENT_ID);
-  return propagation.setBaggage(base, baggage);
-}
-
-/**
- * Run `fn` with the pipeline id (and name and parent) in the baggage: `IdentityProcessor` copies
- * them to the spans started inside (also after an `await`) and the baggage propagator carries
- * them to other services. Nests: see `pipelineContext` for the parent and the name. The name is a
- * job name (low cardinality), never user text: it travels in the baggage.
- */
-export function pipeline<T>(id: string, fn: () => T): T;
-export function pipeline<T>(id: string, options: PipelineOptions, fn: () => T): T;
-export function pipeline<T>(id: string, a: PipelineOptions | (() => T), b?: () => T): T {
-  const [options, fn] = typeof a === "function" ? [{}, a] : [a, b];
-  if (fn === undefined) throw new TypeError("pipeline() needs a function to run");
-  return context.with(pipelineContext(id, options), fn);
+  return context.with(trace.setSpan(ctx, span), () => runInSpan(span, () => fn(running), end));
 }

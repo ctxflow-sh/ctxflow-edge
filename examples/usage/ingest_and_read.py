@@ -42,7 +42,7 @@ def ingest(index: Path) -> int:
 def read(index: Path) -> None:
     """Run a retrieval over the first three stored chunks, as a vector store would return them."""
     chunks = json.loads((index / "chunks.json").read_text())[:3]
-    identity = ctxflow_otel.conversation("conv-ingest-read", user_id="user-7", turn=0)
+    identity = ctxflow_otel.conversation("conv-ingest-read", end_user_id="user-7")
     with identity, tracer.start_as_current_span(sc.AGENT_TURN_SPAN) as turn:
         turn.set_attribute("openinference.span.kind", "AGENT")
         with tracer.start_as_current_span(sc.RETRIEVAL_SPAN) as span:

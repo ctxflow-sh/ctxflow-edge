@@ -1,6 +1,6 @@
 # @ctxflow/otel
 
-ctxflow for Node.js and TypeScript: a thin OpenTelemetry distribution. It reads `CTXFLOW_*`, puts the conversation, the user and the pipeline on every span, declares itself in the resource and exports the spans to ctxflow over OTLP/HTTP protobuf. It does no hashing or masking: text and ids leave as the app wrote them, and the core computes the rest. The behaviour is the one of the [SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md), the same as the Python SDK `ctxflow-otel`.
+ctxflow for Node.js and TypeScript: a thin OpenTelemetry distribution. It reads `CTXFLOW_*`, puts the conversation, the user and the pipeline on every span, declares itself in the resource and exports the spans to ctxflow over OTLP/HTTP protobuf. It does no hashing or masking: text and ids leave as the app wrote them, and the core computes the rest. The behaviour is the one of the [SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.5.0/docs/sdk-spec.md), the same as the Python SDK `ctxflow-otel`.
 
 Requires Node.js 22.15 or later (the OpenTelemetry JS 2.x packages need it) and `@opentelemetry/api` 1.10 (a peer dependency). Apache-2.0.
 
@@ -24,39 +24,38 @@ import { conversation, init } from "@ctxflow/otel";
 
 const sdk = init(); // idempotent; reads CTXFLOW_* and OTEL_*
 
-await conversation("conv-1", { userId: "u1", turn: 0 }, async () => {
+await conversation("conv-1", { endUserId: "u1" }, async () => {
   // every span started in here, also after an await, carries the identity
 });
 
 await sdk.shutdown(); // flush the batch before the process exits
 ```
 
-`conversation(id, options?, fn)` returns what `fn` returns. Values must be non-empty, without surrounding white space, at most 256 characters; `turn` is an integer in [0, 2^63 - 1] (a `number` up to 2^53 - 1, or a `bigint` or digit string beyond). A bad value throws a `TypeError` that names the argument. `init()` throws on `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`, and warns when `OTEL_PROPAGATORS` has no `baggage`. Export errors (core down, wrong key) are logged, never thrown into your code; `shutdown()` rejects when the last export fails.
+`conversation(id, options?, fn)` runs `fn` and marks every span started inside with the conversation (it opens no span), and returns what `fn` returns. By default the marks are in the process-local context only: this process's spans carry them and they reach the backend with the spans. `{ propagate: true }` also puts the id and the end user in the baggage, so they travel to the services you call. The baggage travels in plain HTTP headers to every service the process calls, third parties too; the backend resolves the marks per trace from the spans, so downstream spans do not need them. A block with the id of the enclosing conversation (this process's mark, else the incoming baggage) reopens it: it keeps the outer title and end user unless it passes its own. A block with another id inherits nothing, so no user is attributed to another conversation. The conversation keys of the baggage around the block never leak inside. An error in `fn` is recorded on the active span, if any (no span is opened), with `ctxflow.conversation.id` on the `exception` event, and rethrown. A turn (`agentTurn`) opens a span: without an active span it starts a trace, so two turns are two traces with the same conversation id; inside an active span (for example an HTTP request) it is that span's child. Values must be non-empty, without surrounding white space, at most 256 characters. A bad value throws a `TypeError` that names the argument. `init()` throws on `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`, and warns when `OTEL_PROPAGATORS` has no `baggage`. Export errors (core down, wrong key) are logged, never thrown into your code; `shutdown()` rejects when the last export fails.
 
-Optional title: `conversation("conv-42", { title: "Alta de empleado" }, fn)` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it throws `TypeError`). The title is not baggage: it stays in the process and is not sent to other services. A nested call with the same id inherits it, one with another id starts without it, and an inner `title` wins.
+Optional title: `conversation("conv-42", { title: "Alta de empleado" }, fn)` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it throws `TypeError`). The title is not baggage: it stays in the process and is not sent to other services. A nested call with the same id inherits it (and the end user), one with another id starts without either, and an inner `title` wins.
 
 Agent turn: `agentTurn("support-bot", (turn) => { turn.setInput(question); ...; turn.setOutput(answer); })` runs the function as one turn, an `invoke_agent support-bot` span. `setInput` and `setOutput` set `input.value` and `output.value` as plain text (a non-string throws `TypeError`); a function without parameter works too.
 
 Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out, which link it to the conversations that read its output.
 
 ```ts
-import { artifact, chunkId, pipeline, step } from "@ctxflow/otel";
+import { artifact, chunkId, pipeline } from "@ctxflow/otel";
 
 await pipeline("sync-2026-12-03", { name: "crm-sync" }, async () => {
-  const doc = artifact("document", "crm/42", "v7");
-  await step("split", { inputs: [doc] }, async (s) => {
-    s.output(artifact("chunk", chunkId("crm/42", "v7", "splitter-1", 0)), { derivedFrom: [doc] });
+  const doc = artifact("document", "crm/42", { hash: "v7" });
+  await pipeline("sync-2026-12-03", { step: "split", inputs: [doc] }, async (run) => {
+    run.output(artifact("chunk", chunkId("crm/42", "v7", "splitter-1", 0)), { derivedFrom: [doc] });
   });
 });
 ```
 
-`pipeline` makes no span; `step` makes a span `step <name>`, ends it when `fn` settles and marks an error. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
+`pipeline(id, fn)` marks every span started inside with `ctxflow.pipeline.id` (and the name and the parent) and opens no span (`run.span` is `undefined`). With `step` it opens the step span: `step <name>`, with the inputs when it starts and the outputs when it ends, and `fn` gets `run.span` and `run.output(...)`; the span ends when `fn` settles and marks an error; the same id as the block around it reopens that pipeline. Without an active span a step starts a trace, so the steps of a pipeline are separate traces that share the pipeline id. `inputs` and `attempt` need `step`. Its keys are process-local by default; `{ propagate: true }` also puts them in the baggage (same warning), and the block does not inherit an outer pipeline. Without `step`, an error is recorded on the active span, if any; the run id (and the name, if set) is on the `exception` event, not on the span, and the run counts as failed. `dataWriteSpan` inside a `pipeline` block adds its id, name and parent. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.5.0/docs/sdk-spec.md).
 
 `init()` also throws `ProviderConflictError` when another tracer provider is already registered: an OpenTelemetry JS provider takes no processors after it is built, so call `init()` first, or add `new IdentityProcessor()` as the first span processor of your own provider. The zero-code entry (`--import`) never stops the app: on any error of `init()` (that conflict) it logs one warning and lets the app run without ctxflow, and it does nothing at all with `OTEL_SDK_DISABLED=true`. `init()` in code throws.
 
 Flush: `--import` flushes when the event loop drains and on `SIGTERM` or `SIGINT` (when the app has no handler of its own; the signal then takes its default effect). `process.exit()` and an uncaught crash lose the last batch: `await shutdown()` (exported) or `sdk.shutdown()` before calling it. Export errors are shown as warnings of the OpenTelemetry diagnostics logger (set `OTEL_LOG_LEVEL` or your own logger to change that). `OTEL_BSP_*` and `OTEL_TRACES_EXPORTER` (`none`, `console`) are honoured.
 
-A `ctxflow.turn` above 2^53 - 1 is not copied to a span (an OpenTelemetry JS attribute cannot hold an int64): it is dropped with one warning, like an invalid turn.
 
 ## Record reads
 

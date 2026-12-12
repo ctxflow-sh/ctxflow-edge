@@ -1,41 +1,74 @@
 /** Identity keys: baggage to span attributes (docs/sdk-spec.md, section 4). */
-import { createContextKey, propagation, type Attributes, type Context } from "@opentelemetry/api";
+import {
+  context,
+  createContextKey,
+  propagation,
+  type Attributes,
+  type Context,
+} from "@opentelemetry/api";
 import type { Span, SpanProcessor } from "@opentelemetry/sdk-trace";
-import { BAGGAGE_KEYS, CONVERSATION_TITLE, TURN } from "@ctxflow/semconv";
+import {
+  BAGGAGE_KEYS,
+  CONVERSATION_ID,
+  CONVERSATION_TITLE,
+  END_USER_ID,
+  PIPELINE_ID,
+  PIPELINE_NAME,
+  PIPELINE_PARENT_ID,
+} from "@ctxflow/semconv";
 import { pyTrim } from "./config.js";
 
-/** The baggage keys of the registry copied as text: the identity keys and the pipeline keys (`ctxflow.turn` is an integer). */
-export const STRING_KEYS: readonly string[] = BAGGAGE_KEYS.filter((key) => key !== TURN);
+/** The baggage keys of the registry: the identity keys and the pipeline keys, all copied as text. */
+export const STRING_KEYS: readonly string[] = BAGGAGE_KEYS;
 export const MAX_VALUE_LENGTH = 256;
-/** Largest turn the SDK can put in a span attribute: an OpenTelemetry JS number is exact up to 2^53 - 1. */
-export const MAX_ATTRIBUTE_TURN = BigInt(Number.MAX_SAFE_INTEGER);
 /**
  * Process-local context key of the conversation title. It is NOT baggage: baggage travels to other
  * services, and a title may name a person.
  */
 export const TITLE_CONTEXT_KEY = createContextKey(CONVERSATION_TITLE);
-const INT64_MAX = 2n ** 63n - 1n;
-const DIGITS = /^[0-9]+$/;
+/**
+ * Process-local context key of the conversation marks of a `conversation()`
+ * block (always set): a record of `ctxflow.conversation.id` / `ctxflow.end_user.id`. The `IdentityProcessor`
+ * copies it to every span started inside; it is never in the baggage, so it does not cross a
+ * service boundary.
+ */
+export const CONVERSATION_CONTEXT_KEY = createContextKey("ctxflow.conversation");
+/**
+ * Process-local context key of the enclosing `pipeline()` block: its id, name and parent. It is set
+ * whether or not the pipeline goes to the baggage, so the parent of a nested pipeline and the id on
+ * `dataWriteSpan` do not depend on the baggage.
+ */
+export const PIPELINE_CONTEXT_KEY = createContextKey("ctxflow.pipeline");
+
+/** The pipeline of a `pipeline()` block of this process, as the context key keeps it. */
+export interface PipelineMark {
+  readonly id: string;
+  readonly name?: string | undefined;
+  readonly parent?: string | undefined;
+}
+
+function isPipelineMark(value: unknown): value is PipelineMark {
+  return (
+    typeof value === "object" && value !== null && "id" in value && typeof value.id === "string"
+  );
+}
+
+const PIPELINE_KEYS: ReadonlySet<string> = new Set([
+  PIPELINE_ID,
+  PIPELINE_NAME,
+  PIPELINE_PARENT_ID,
+]);
+
+/** The `PipelineMark` of the enclosing `pipeline()` block in `base`, or `undefined` outside one. */
+export function currentPipeline(base: Context = context.active()): PipelineMark | undefined {
+  const value: unknown = base.getValue(PIPELINE_CONTEXT_KEY);
+  return isPipelineMark(value) ? value : undefined;
+}
 
 /** Length in Unicode code points, as the spec counts it (`.length` counts UTF-16 units). */
 export function codePointLength(text: string): number {
   if (text.length <= MAX_VALUE_LENGTH) return text.length; // never more code points than units
   return Array.from(text).length;
-}
-
-/** `value` as an int64 turn (>= 0), or `undefined`. Accepts ASCII digit strings and integers (not booleans). */
-export function parseTurn(value: unknown): bigint | undefined {
-  let turn: bigint;
-  if (typeof value === "string" && value.length <= MAX_VALUE_LENGTH && DIGITS.test(value)) {
-    turn = BigInt(value);
-  } else if (typeof value === "bigint") {
-    turn = value;
-  } else if (typeof value === "number" && Number.isSafeInteger(value)) {
-    turn = BigInt(value);
-  } else {
-    return undefined;
-  }
-  return turn >= 0n && turn <= INT64_MAX ? turn : undefined;
 }
 
 /** `value` trimmed, if it is a string of 1 to 256 code points once trimmed, else `undefined`. */
@@ -46,7 +79,10 @@ export function cleanTitle(value: unknown): string | undefined {
   return text !== "" && codePointLength(text) <= MAX_VALUE_LENGTH ? text : undefined;
 }
 
-/** On span start, copies the identity keys from the baggage to the span. Never throws. */
+/**
+ * On span start, copies the identity keys from the baggage to the span, then the process-local marks
+ * of the enclosing `conversation()` and `pipeline()` blocks (each replaces the keys of its kind as a whole). Never throws.
+ */
 export class IdentityProcessor implements SpanProcessor {
   private readonly warned = new Set<string>();
 
@@ -61,6 +97,30 @@ export class IdentityProcessor implements SpanProcessor {
     );
   }
 
+  /** The attributes with the process-local marks over the baggage values; a local pipeline mark replaces the whole pipeline mark. */
+  private withLocalMarks(attributes: Attributes, parentContext: Context): Attributes {
+    const local: unknown = parentContext.getValue(CONVERSATION_CONTEXT_KEY);
+    let marks: Attributes = { ...attributes };
+    if (typeof local === "object" && local !== null && CONVERSATION_ID in local) {
+      // The local mark replaces both keys: a missing end user is not taken from the baggage.
+      marks = Object.fromEntries(
+        Object.entries(marks).filter(([key]) => key !== CONVERSATION_ID && key !== END_USER_ID),
+      );
+      for (const [key, value] of Object.entries(local)) {
+        if (typeof value === "string") marks[key] = value;
+      }
+    }
+    const pipeline = currentPipeline(parentContext);
+    if (pipeline === undefined) return marks;
+    const kept = Object.entries(marks).filter(([key]) => !PIPELINE_KEYS.has(key));
+    return {
+      ...Object.fromEntries(kept),
+      [PIPELINE_ID]: pipeline.id,
+      ...(pipeline.name === undefined ? {} : { [PIPELINE_NAME]: pipeline.name }),
+      ...(pipeline.parent === undefined ? {} : { [PIPELINE_PARENT_ID]: pipeline.parent }),
+    };
+  }
+
   onStart(span: Span, parentContext: Context): void {
     const baggage = propagation.getBaggage(parentContext);
     const attributes: Attributes = {};
@@ -71,17 +131,6 @@ export class IdentityProcessor implements SpanProcessor {
         this.reject(key, value, `longer than ${String(MAX_VALUE_LENGTH)} characters`);
       } else {
         attributes[key] = value;
-      }
-    }
-    const raw = baggage?.getEntry(TURN)?.value;
-    if (raw !== undefined) {
-      const turn = parseTurn(raw);
-      if (turn === undefined) {
-        this.reject(TURN, raw, "not an integer in [0, 2**63-1]");
-      } else if (turn > MAX_ATTRIBUTE_TURN) {
-        this.reject(TURN, raw, "above 2**53-1, which an OpenTelemetry JS attribute cannot hold");
-      } else {
-        attributes[TURN] = Number(turn);
       }
     }
     const rawTitle: unknown = parentContext.getValue(TITLE_CONTEXT_KEY);
@@ -99,7 +148,12 @@ export class IdentityProcessor implements SpanProcessor {
         );
       }
     }
-    span.setAttributes(attributes);
+    // A key the span has at start (the mark of a wrapper) is never overwritten by the baggage.
+    const missing: Attributes = {};
+    for (const [key, value] of Object.entries(this.withLocalMarks(attributes, parentContext))) {
+      if (!(key in span.attributes) && value !== undefined) missing[key] = value;
+    }
+    span.setAttributes(missing);
   }
 
   onEnd(): void {}

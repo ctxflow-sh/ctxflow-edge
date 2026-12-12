@@ -115,7 +115,7 @@ Packagist reads one package per repository, from the `composer.json` at its root
 
 ## 2. Pre-flight (on the release pull request, then on `main`)
 
-- [ ] The pull request `staging` > `main` is open with **CI green** (jobs `gates` 3.12 and 3.13, `conformance`, `collector`, `quality`, `collector-image`).
+- [ ] The pull request `staging` > `main` is open with **CI green** (jobs `gates` 3.11, 3.12 and 3.13, `conformance`, `collector`, `quality`, `collector-image`).
 - [ ] **Versions agree.** `VERSION` holds `0.2.0` and `make gen-check` passes: `tools/version_gen.py` checks every copy of the version (manifests, ranges, collector, examples, goldens), and `verify` checks them again against the tag. To change the version, edit `VERSION` only, then run `make gen lock` and commit.
 - [ ] **CHANGELOG dates.** Every CHANGELOG of the release carries `## [0.2.0] - YYYY-MM-DD` (from 0.2.1 on, also the JS packages, `packages/semconv-js` and `packages/otel-js`, and the PHP package). Put the release date in the last commit before the tag (on the release pull request branch, or as a commit on `main`):
 
@@ -138,7 +138,7 @@ Packagist reads one package per repository, from the `composer.json` at its root
   docker build -f collector/Dockerfile -t ctxflow-collector:pre .   # remove it afterwards
   ```
 
-- [ ] **Core and semconv.** Since ADR-015 the core ignores `ctxflow.*` keys it does not know (it counts them on Data received), so the SDK can be released before the core syncs the 0.2.0 semconv. This is **not blocking**; the sync is a post-release step (section 6).
+- [ ] **Core and semconv.** The core ignores `ctxflow.*` keys it does not know (it counts them on Data received), so the SDK can be released before the core syncs the 0.2.0 semconv. This is **not blocking**; the sync is a post-release step (section 6).
 - [ ] **docs.ctxflow.sh resolves.** The PyPI pages link to `https://ctxflow.sh`, `https://docs.ctxflow.sh` and `https://docs.ctxflow.sh/reference/changelogs/`, and PyPI metadata cannot change after the upload: `curl -sI https://docs.ctxflow.sh/reference/changelogs/` answers 200.
 - [ ] Section 0 is done (two pending publishers, environments `pypi`, `pypi-otel`, `npm` and `packagist`; for npm: repository public, packages created, trusted publishers added less than 48 hours ago with `npm publish` allowed; for Packagist: three mirrors with their deploy keys and secrets).
 
@@ -203,9 +203,11 @@ unset UV_PUBLISH_TOKEN
 
 ## 6. Post-release checks
 
+The Python 3.11 venv below applies from the first release that supports Python 3.11; for earlier releases use `--python 3.12`.
+
 ```sh
 V=/tmp/ctxflow-v020
-rm -rf $V && uv venv --python 3.12 $V
+rm -rf $V && uv venv --python 3.11 $V
 uv pip install --python $V/bin/python ctxflow-otel==0.2.0   # from PyPI only, no extra index
 uv pip list --python $V/bin/python | grep ctxflow           # ctxflow-otel 0.2.0, ctxflow-semconv 0.2.0
 $V/bin/ctxflow-otel check --help
@@ -232,7 +234,7 @@ docker inspect ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0 --format '{{json .Conf
 - [ ] Section 0.3, step 5 (tokens disallowed, placeholder removed).
 - [ ] Run the [quickstart](https://docs.ctxflow.sh/getting-started/quickstart/) and [Deploy the collector](https://docs.ctxflow.sh/collector/deploy/) as a new user would, with the published package and image.
 - [ ] **Docs site**: on the page *Release status* (`getting-started/release-status.md` of the site), replace `[COLLECTOR IMAGE]` with `ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0` and check the versions in the table; deploy the site; `https://docs.ctxflow.sh/getting-started/release-status/` and `https://docs.ctxflow.sh/reference/changelogs/` answer 200.
-- [ ] Downstream consumers of the semconv (the core and the docs): the maintainer syncs them to this version (not blocking, ADR-015).
+- [ ] Downstream consumers of the semconv (the core and the docs): the maintainer syncs them to this version (not blocking).
 
 ## 7. Rollback
 

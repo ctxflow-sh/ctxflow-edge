@@ -31,9 +31,9 @@ lines (`ctxflow-instrument python client.py`, the server too) and `--init`.
 
 A scenario passes only if, on what reaches the stub: exactly the 5 spans of the turn arrive in one
 trace (the spans of the mcp 2.x SDK are set apart: each `tools/call` appears once per side, in that
-trace, with the client's identity); every span carries the identity VALUES the client set (`session.id`, `gen_ai.conversation.id`
-of that scenario, `user.id`, `ctxflow.turn`); every content attribute the turn sets arrives with
-its value as the app set it (ADR-016: the content leaves as it is); and the marker appears in the
+trace, with the client's identity); every span carries the identity VALUES the client set (`ctxflow.conversation.id`
+of that scenario and `ctxflow.end_user.id`); every content attribute the turn sets arrives with
+its value as the app set it (the content leaves as it is); and the marker appears in the
 raw decompressed OTLP request bytes.
 
 | scenario | spans | identity values | 1 trace | content as set | marker in raw bytes | result |

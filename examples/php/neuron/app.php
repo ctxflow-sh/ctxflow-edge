@@ -68,7 +68,7 @@ Ctxflow::init();
 // The only ctxflow line for the library: the agent makes its own invoke_agent span (no agentTurn() needed).
 $agent = NeuronInstrumentation::instrument(SupportAgent::make()->setThreadId('conv-neuron-1'), 'support-bot');
 
-foreach (['How long is the warranty on the Aurora kettle?', 'And is it the same for the Aurora toaster?'] as $turn => $question) {
-    conversation(fn() => print(($agent->chat(new UserMessage($question))->getMessage()?->getContent() ?? '') . "\n"), 'conv-neuron-1', userId: 'u1', turn: $turn);
+foreach (['How long is the warranty on the Aurora kettle?', 'And is it the same for the Aurora toaster?'] as $question) {
+    conversation(fn() => print(($agent->chat(new UserMessage($question))->getMessage()?->getContent() ?? '') . "\n"), 'conv-neuron-1', endUserId: 'u1');
 }
 // No shutdown call: the spans are flushed when the script ends.

@@ -1,6 +1,6 @@
 # ctxflow/semconv
 
-ctxflow semantic conventions (C1-C7) for PHP: one `final class Ctxflow\Semconv\Semconv` with the attribute name constants, the content-key maps of OpenInference, OTel GenAI and OpenLLMetry, and `contentKind()` / `isContentKey()`. Generated from a single registry; no runtime dependencies.
+ctxflow semantic conventions (C1-C7) for PHP: one `final class Ctxflow\Semconv\Semconv` with the attribute name constants, the `gated` and `baggage` key lists and `isGatedKey()`. Generated from a single registry; no runtime dependencies.
 
 ```php
 use Ctxflow\Semconv\Semconv;

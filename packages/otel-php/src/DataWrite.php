@@ -33,6 +33,7 @@ final class DataWrite
         }
         $attributes = [
             Semconv::DATA_SOURCE => $source,
+            Semconv::DATA_OPERATION => Semconv::DATA_OPERATION_WRITE,
             Semconv::DATA_RECORD_IDS => DataRead::ids($ids),
         ];
         if ($versions !== null) {
@@ -44,7 +45,7 @@ final class DataWrite
 
     /**
      * Run `$block` inside a `data.write` span with `attributes(...)`. Call it after the write, with the
-     * new versions. An exception in the block marks the span as an error and is rethrown.
+     * new versions. Inside a pipeline block the span also carries the id, name and parent of that pipeline (from the local mark, together). An exception in the block marks the span as an error and is rethrown.
      *
      * @template T
      * @param callable(): T $block
@@ -55,10 +56,12 @@ final class DataWrite
      */
     public static function span(callable $block, mixed $source, mixed $ids, mixed $versions = null): mixed
     {
+        $attributes = self::attributes($source, $ids, $versions);
+        $attributes = IdentityProcessor::currentPipelineMark() + $attributes;
         $span = Globals::tracerProvider()->getTracer(Ctxflow::DISTRO_NAME)
             ->spanBuilder(Semconv::DATA_WRITE_SPAN)
             ->setSpanKind(SpanKind::KIND_INTERNAL)
-            ->setAttributes(self::attributes($source, $ids, $versions))
+            ->setAttributes($attributes)
             ->startSpan();
         $scope = $span->activate();
         try {

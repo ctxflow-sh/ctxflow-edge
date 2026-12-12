@@ -10,13 +10,21 @@ Ids go out as the app declares them. If a key is personal data, pass a surrogate
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 
-from ctxflow_semconv import DATA_RECORD_IDS, DATA_RECORD_VERSIONS, DATA_SOURCE, DATA_WRITE_SPAN
+from ctxflow_semconv import (
+    DATA_OPERATION,
+    DATA_RECORD_IDS,
+    DATA_RECORD_VERSIONS,
+    DATA_SOURCE,
+    DATA_WRITE_SPAN,
+    DataOperation,
+)
 from opentelemetry import trace
 from opentelemetry.trace import Span
 from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel._version import dist_version
 from ctxflow_otel.data_read import _ids
+from ctxflow_otel.identity import current_pipeline_mark
 
 __all__ = ["data_write", "data_write_span"]
 
@@ -28,12 +36,18 @@ def data_write(
 ) -> dict[str, AttributeValue]:
     """The C7 attributes of a write of the records `ids` of `source`, with their new `versions`.
 
+    `ctxflow.data.operation` is `write`: it is what tells a write from a read.
+
     Same rules as `data_read`: ids and versions keep their positions (an entry that is not text or
     an integer becomes `""`), versions are never padded, and `{}` if `source` is empty.
     """
     if not isinstance(source, str) or not source:
         return {}
-    attrs: dict[str, AttributeValue] = {DATA_SOURCE: source, DATA_RECORD_IDS: _ids(ids)}
+    attrs: dict[str, AttributeValue] = {
+        DATA_SOURCE: source,
+        DATA_OPERATION: DataOperation.WRITE.value,
+        DATA_RECORD_IDS: _ids(ids),
+    }
     if versions is not None:
         attrs[DATA_RECORD_VERSIONS] = _ids(versions)
     return attrs
@@ -45,13 +59,12 @@ def data_write_span(
     ids: Sequence[str | int],
     versions: Sequence[str | int] | None = None,
 ) -> Iterator[Span]:
-    """Run the block inside a `data.write` span with `data_write(...)` as attributes.
+    """Run the block in a `data.write` span; inside a `pipeline()` it carries that pipeline's keys.
 
-    Call it after the write, with the new versions. An exception inside the block marks the span
-    as an error and propagates.
+    Call it after the write, with the new versions. An exception marks the span as an error.
     """
+    attributes = data_write(source, ids, versions)
+    attributes.update(current_pipeline_mark())
     tracer = trace.get_tracer("ctxflow_otel", dist_version("ctxflow-otel"))
-    with tracer.start_as_current_span(
-        DATA_WRITE_SPAN, attributes=data_write(source, ids, versions)
-    ) as span:
+    with tracer.start_as_current_span(DATA_WRITE_SPAN, attributes=attributes) as span:
         yield span

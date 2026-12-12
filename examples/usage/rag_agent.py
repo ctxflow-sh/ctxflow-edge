@@ -5,7 +5,7 @@
 the chunks only as the tool result.
 
 Telemetry goes where `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` say. The text
-leaves and chunk ids leave as stored (ADR-016).
+leaves and chunk ids leave as stored.
 """
 
 import argparse
@@ -90,7 +90,7 @@ def main() -> None:
     args = parser.parse_args()
     provider = ctxflow_otel.init()
     with ctxflow_otel.conversation(
-        args.conversation, user_id="user-7", session_id="sess-1", turn=1
+        args.conversation, end_user_id="user-7", propagate=args.mode == "mcp"
     ):
         print(asyncio.run(run_turn(None) if args.mode == "local" else run_mcp()))
     provider.shutdown()

@@ -27,7 +27,7 @@ RUN cd build \
 FROM gcr.io/distroless/static-debian12:nonroot
 # OCI labels. VERSION and REVISION come from the release workflow (docker/metadata-action overrides them too).
 ARG OCB_VERSION
-ARG VERSION=0.3.1
+ARG VERSION=0.5.0
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="ctxflow-collector" \
       org.opencontainers.image.version="${VERSION}" \
@@ -39,7 +39,7 @@ COPY --from=build /src/build/ctxflow-collector /ctxflow-collector
 COPY LICENSE /LICENSE
 COPY collector/NOTICE /NOTICE
 COPY --from=build /licenses /licenses
-# Text passes through (ADR-016), no key.
+# Text passes through, no key.
 COPY collector/config.gateway.yaml /etc/ctxflow/config.yaml
 EXPOSE 4317 4318 13133
 ENTRYPOINT ["/ctxflow-collector"]

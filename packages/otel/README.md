@@ -4,7 +4,7 @@ ctxflow OpenTelemetry distribution for Python: conversation and pipeline identit
 
 ## Quickstart
 
-Requires Python 3.12 or later.
+Requires Python 3.11 or later.
 
 ```sh
 pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP (mcp 1.x and 2.x)
@@ -51,27 +51,27 @@ ctxflow_otel.init()  # idempotent; returns the TracerProvider
 ctxflow_otel.attach(provider)
 ```
 
-Identity: `with ctxflow_otel.conversation("conv-42", user_id="u1", turn=3): ...` puts it on every span started inside.
+Identity: `with ctxflow_otel.conversation("conv-42", end_user_id="u1"): ...` marks every span started inside with the conversation and opens no span of its own. By default the marks are in the process-local context only: this process's spans carry them and they reach the backend with the spans. `propagate=True` also puts the id and the end user in the baggage, so they travel to the services you call (for example an MCP server). The baggage travels in plain HTTP headers to every service the process calls, third parties too; the backend resolves the marks per trace from the spans, so downstream spans do not need them. A block with the id of the enclosing conversation (this process's mark, else the incoming baggage) reopens it: it keeps the outer title and end user unless it passes its own. A block with another id inherits nothing, so no user is attributed to another conversation. The conversation keys of the baggage around the block never leak inside. An exception in the block is recorded on the active span, if any (no span is opened), with `ctxflow.conversation.id` on the `exception` event. A turn (`agent_turn`) opens a span: without an active span it starts a trace, so two turns are two traces with the same conversation id; inside an active span (for example an HTTP request) it is that span's child.
 
 Agent turn: `with ctxflow_otel.agent_turn("support-bot") as turn: ...` runs a block as one turn, an `invoke_agent support-bot` span (use it when no instrumented framework makes one). `turn.set_input(question)` and `turn.set_output(answer)` set `input.value` and `output.value` as plain text; they raise `RuntimeError` outside the block and `ValueError` for a non-string.
 
 Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out. Artifacts are the link between a pipeline and the conversations that later read its output.
 
 ```python
-from ctxflow_otel import artifact, chunk_id, pipeline, step
+from ctxflow_otel import artifact, chunk_id, pipeline
 
 with pipeline("sync-2026-12-03", name="crm-sync"):
     doc = artifact("document", "crm/42", hash="v7")
-    with step("split", inputs=[doc]) as s:
+    with pipeline("sync-2026-12-03", step="split", inputs=[doc]) as s:
         for i, text in enumerate(split(doc)):
             s.output(
                 artifact("chunk", chunk_id("crm/42", "v7", "splitter-1", i)), derived_from=[doc]
             )
 ```
 
-The step is a span `step <name>`; an error marks it and propagates, and the outputs declared before it are kept. `pipeline` makes no span. `chunk_id` gives the deterministic chunk id, and `delete_span` marks the deletion of a document in an ingestion. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
+`pipeline(id)` marks every span started inside with `ctxflow.pipeline.id` (and the name and the parent) and opens no span. With `step=` it opens the step span: `step <name>`, with the inputs when it starts and the outputs when it ends; the same id as the block around it reopens that pipeline. Without an active span a step starts a trace, so the steps of a pipeline are separate traces that share the pipeline id. An error marks the step span and propagates, and the outputs declared before it are kept. `inputs=` and `attempt=` need `step=`. Like `conversation`, its keys are process-local by default; `propagate=True` also puts them in the baggage (same warning), and the block does not inherit an outer pipeline. Without `step=`, an exception is recorded on the active span, if any; the run id (and the name, if set) is on the `exception` event, not on the span, and the run counts as failed. `ingest_span` and `data_write_span` inside a `pipeline` block add its id, name and parent. `chunk_id` gives the deterministic chunk id, and `delete_span` marks a deletion in an ingestion: with chunk ids only those chunks leave the index, without chunk ids the whole document does. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.5.0/docs/sdk-spec.md).
 
-Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it raises `ValueError`). The title is not baggage: it stays in the process and is not sent to other services. A nested block with the same conversation id inherits it; one with another id starts without a title; an inner `title` always wins.
+Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it raises `ValueError`). The title is not baggage, with or without `propagate`: it stays in the process and is not sent to other services. A nested block with the same conversation id inherits it (and the end user); one with another id starts without either; an inner `title` always wins.
 
 `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (ctxflow keeps no custody of the text). Hashes in the ingestion sections below are plain sha256.
 

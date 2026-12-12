@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "identity",
-  "description": "All four identity keys on every span of a scope, including the largest turn every language holds exactly (2^53 - 1), a non-ASCII user id and a session id apart from the conversation id; children inherit it.",
+  "description": "Both identity keys (`ctxflow.conversation.id` and `ctxflow.end_user.id`) on every span of a scope, with a non-ASCII end user id; children inherit it.",
   "env": {
     "OTEL_SERVICE_NAME": "conformance-identity"
   },
@@ -9,14 +9,17 @@
     {
       "op": "conversation",
       "id": "conv-identity",
-      "user_id": "usuario-ñandú-🚀",
-      "session_id": "session-7",
-      "turn": 9007199254740991,
+      "end_user_id": "usuario-ñandú-🚀",
       "steps": [
         {
           "op": "span",
           "name": "parent",
-          "steps": [{ "op": "span", "name": "child" }]
+          "steps": [
+            {
+              "op": "span",
+              "name": "child"
+            }
+          ]
         }
       ]
     }

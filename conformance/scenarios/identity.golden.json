@@ -6,7 +6,7 @@
           {
             "key": "ctxflow.semconv.version",
             "value": {
-              "stringValue": "0.3.1"
+              "stringValue": "0.5.0"
             }
           },
           {
@@ -37,25 +37,13 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
-                  "value": {
-                    "intValue": "9007199254740991"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.conversation.id",
                   "value": {
                     "stringValue": "conv-identity"
                   }
                 },
                 {
-                  "key": "session.id",
-                  "value": {
-                    "stringValue": "session-7"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "usuario-ñandú-🚀"
                   }
@@ -70,25 +58,13 @@
               "kind": 1,
               "attributes": [
                 {
-                  "key": "ctxflow.turn",
-                  "value": {
-                    "intValue": "9007199254740991"
-                  }
-                },
-                {
-                  "key": "gen_ai.conversation.id",
+                  "key": "ctxflow.conversation.id",
                   "value": {
                     "stringValue": "conv-identity"
                   }
                 },
                 {
-                  "key": "session.id",
-                  "value": {
-                    "stringValue": "session-7"
-                  }
-                },
-                {
-                  "key": "user.id",
+                  "key": "ctxflow.end_user.id",
                   "value": {
                     "stringValue": "usuario-ñandú-🚀"
                   }

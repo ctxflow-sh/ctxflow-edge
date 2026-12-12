@@ -1,50 +1,55 @@
 """Copy identity keys from the current baggage to every span at start."""
 
 import logging
-import re
 import threading
 
 from ctxflow_semconv import (
     BAGGAGE_KEYS,
+    CONVERSATION_ID,
     CONVERSATION_TITLE,
-    GEN_AI_CONVERSATION_ID,
-    SESSION_ID,
-    TURN,
-    USER_ID,
+    END_USER_ID,
+    PIPELINE_ID,
+    PIPELINE_NAME,
+    PIPELINE_PARENT_ID,
 )
 from opentelemetry import baggage, context
 from opentelemetry.context import Context
 from opentelemetry.sdk.trace import Span, SpanProcessor
 from opentelemetry.util.types import AttributeValue
 
-__all__ = ["IDENTITY_STRING_KEYS", "IdentityProcessor"]
+__all__ = ["IDENTITY_STRING_KEYS", "IdentityProcessor", "current_pipeline_mark"]
 
 _log = logging.getLogger(__name__)
 
 # Baggage key == span attribute key (same constants on the wire).
-IDENTITY_STRING_KEYS: tuple[str, ...] = (SESSION_ID, GEN_AI_CONVERSATION_ID, USER_ID)
-# Every baggage key of the registry that is copied as text: the identity keys and the pipeline keys.
-_STRING_KEYS: tuple[str, ...] = tuple(key for key in BAGGAGE_KEYS if key != TURN)
+IDENTITY_STRING_KEYS: tuple[str, ...] = (CONVERSATION_ID, END_USER_ID)
 
 MAX_VALUE_LENGTH = 256
 # Process-local context key of the conversation title. It is NOT baggage: baggage travels to other
 # services, and a title may name a person.
 _TITLE_CONTEXT_KEY: str = context.create_key(CONVERSATION_TITLE)
-_INT64_MAX = 2**63 - 1
-_DIGITS = re.compile(r"[0-9]+")
+# Process-local context key of the enclosing `pipeline()` block: `(id, name, parent_id)`. It is set
+# whether or not the pipeline goes to the baggage, so the parent of a nested pipeline and the id on
+# `ingest_span` / `data_write_span` do not depend on the baggage.
+_PIPELINE_CONTEXT_KEY: str = context.create_key("ctxflow.pipeline")
 
 
-def _as_turn(value: object) -> int | None:
-    """Return `value` as a non-negative int64 if it is a real int or a digit string, else None."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        n = value
-    elif isinstance(value, str) and len(value) <= MAX_VALUE_LENGTH and _DIGITS.fullmatch(value):
-        n = int(value)
-    else:
-        return None
-    return n if 0 <= n <= _INT64_MAX else None
+# Process-local context key of the conversation marks of a `conversation()` block (always set): a
+# dict of `ctxflow.conversation.id` / `ctxflow.end_user.id`. `IdentityProcessor` copies it to every
+# span started inside; it is never in the baggage, so it does not cross a service boundary.
+_CONVERSATION_CONTEXT_KEY: str = context.create_key("ctxflow.conversation")
+
+_MARK_KEYS = (PIPELINE_ID, PIPELINE_NAME, PIPELINE_PARENT_ID)
+
+
+def current_pipeline_mark(parent_context: Context | None = None) -> dict[str, AttributeValue]:
+    """Id, name and parent of the enclosing `pipeline()` block (local mark, not baggage)."""
+    value = context.get_value(_PIPELINE_CONTEXT_KEY, parent_context)
+    if not (
+        isinstance(value, tuple) and len(value) == len(_MARK_KEYS) and isinstance(value[0], str)
+    ):
+        return {}
+    return {k: v for k, v in zip(_MARK_KEYS, value, strict=True) if isinstance(v, str)}
 
 
 def _clean_title(value: object) -> str | None:
@@ -56,12 +61,13 @@ def _clean_title(value: object) -> str | None:
 
 
 class IdentityProcessor(SpanProcessor):
-    """On span start, set every key of `BAGGAGE_KEYS` (`session.id`, `gen_ai.conversation.id`,
-    `user.id`, `ctxflow.turn` and the `ctxflow.pipeline.*` keys) from baggage. `ctxflow.turn` is
-    an `int` in [0, 2**63-1]; string values longer than
-    256 characters and invalid turns are skipped, with a warning logged once per key.
-    `ctxflow.conversation.title` is copied from the process-local context key that
-    `conversation(title=...)` sets (never from baggage); an invalid value is skipped the same way.
+    """On span start, set every key of `BAGGAGE_KEYS` (`ctxflow.conversation.id`,
+    `ctxflow.end_user.id` and the `ctxflow.pipeline.*` keys) from baggage. String values longer
+    than 256 characters are skipped, with a warning logged once per key. The process-local marks
+    of a `conversation()` or `pipeline()` block are copied too, and replace the baggage keys of
+    their kind as a whole. `ctxflow.conversation.title` is copied from the process-local context
+    key that `conversation(title=...)` sets (never from baggage); an invalid value is skipped the
+    same way.
 
     Trust boundary: the values come from incoming baggage, so they are only as trustworthy
     as the caller that sent them.
@@ -78,9 +84,25 @@ class IdentityProcessor(SpanProcessor):
             self._warned.add(key)
         _log.warning("Ignoring %s=%.64r: %s", key, value, reason)
 
+    def _overlay_local_marks(
+        self, attributes: dict[str, AttributeValue], parent_context: Context | None
+    ) -> None:
+        """Put the process-local marks over the baggage values (a local mark replaces the whole
+        mark of its kind: a key it lacks is not taken from the baggage)."""
+        local = context.get_value(_CONVERSATION_CONTEXT_KEY, parent_context)
+        if isinstance(local, dict) and isinstance(local.get(CONVERSATION_ID), str):
+            attributes.pop(CONVERSATION_ID, None)
+            attributes.pop(END_USER_ID, None)
+            attributes.update({k: v for k, v in local.items() if isinstance(v, str)})
+        pipeline_mark = current_pipeline_mark(parent_context)
+        if pipeline_mark:
+            for key in _MARK_KEYS:
+                attributes.pop(key, None)
+            attributes.update(pipeline_mark)
+
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
         attributes: dict[str, AttributeValue] = {}
-        for key in _STRING_KEYS:
+        for key in BAGGAGE_KEYS:
             value = baggage.get_baggage(key, parent_context)
             if value is None:
                 continue
@@ -89,13 +111,7 @@ class IdentityProcessor(SpanProcessor):
                 self._warn_once(key, text, f"longer than {MAX_VALUE_LENGTH} characters")
             else:
                 attributes[key] = text
-        raw_turn = baggage.get_baggage(TURN, parent_context)
-        if raw_turn is not None:
-            turn = _as_turn(raw_turn)
-            if turn is not None:
-                attributes[TURN] = turn
-            else:
-                self._warn_once(TURN, raw_turn, "not an integer in [0, 2**63-1]")
+        self._overlay_local_marks(attributes, parent_context)
         raw_title = context.get_value(_TITLE_CONTEXT_KEY, parent_context)
         if raw_title is not None:
             title = _clean_title(raw_title)
@@ -104,4 +120,6 @@ class IdentityProcessor(SpanProcessor):
             else:
                 size = len(raw_title) if isinstance(raw_title, str) else type(raw_title).__name__
                 self._warn_once(CONVERSATION_TITLE, f"<{size} characters>", "not valid text")
-        span.set_attributes(attributes)
+        # A key the span has at start (the mark of a wrapper) is never overwritten by the baggage.
+        present = getattr(span, "attributes", None) or {}
+        span.set_attributes({k: v for k, v in attributes.items() if k not in present})

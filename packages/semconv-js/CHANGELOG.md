@@ -2,9 +2,21 @@
 
 All notable changes to `@ctxflow/semconv`. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 
-The constants and the dialect maps come from the same registry as the Python package `ctxflow-semconv`: their changes are in `packages/semconv/CHANGELOG.md`. This file lists the changes of the npm package itself.
+The constants and the key lists come from the same registry as the Python package `ctxflow-semconv`: their changes are in `packages/semconv/CHANGELOG.md`. This file lists the changes of the npm package itself.
 
 ## [Unreleased]
+
+## [0.5.0] - 2026-12-12
+
+Same constants as `ctxflow-semconv` 0.5.0: see `packages/semconv/CHANGELOG.md` for the new `ctxflow.*` keys and enums (for example `CONVERSATION_ID`, `END_USER_ID`, `AGENT_OPERATION`, `LLM_*`, `TOOL_*`, `INGEST_OPERATION`, `CALL_*`, `AgentOperation`, `LlmOperation`, `ToolKind`, `IngestOperation`, `CallProtocol`, `CallStatus`).
+
+### Removed
+
+- `DIALECTS`, `contentKind()` and `isContentKey()`: the dialect maps are gone from the registry. `isGatedKey()` stays. See the [migration note](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.5.0/docs/migration-span-wrappers.md).
+
+### Changed
+
+- The package description and the README no longer mention the content-key maps.
 
 ## [0.3.1] - 2026-12-05
 

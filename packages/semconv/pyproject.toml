@@ -1,7 +1,7 @@
 [project]
 name = "ctxflow-semconv"
-version = "0.3.1"
-description = "ctxflow semantic conventions: C1-C7 constants, JSON Schema and dialect maps."
+version = "0.5.0"
+description = "ctxflow semantic conventions: C1-C7 constants, JSON Schema and key lists."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -14,12 +14,13 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: System :: Monitoring",
     "Typing :: Typed",
 ]
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = []
 
 [project.urls]

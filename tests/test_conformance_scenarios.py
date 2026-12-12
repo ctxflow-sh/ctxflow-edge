@@ -179,11 +179,15 @@ def test_common_profile_drops_what_only_python_makes() -> None:
     assert not [k for s in spans for k in _attrs(s) if k.startswith("ctxflow.retrieval.item_")]
 
 
-def test_identity_golden_uses_a_turn_every_language_holds() -> None:
-    """Tier 2 turns stay at or below 2^53 - 1 (int64 is covered by the tier 1 vectors)."""
+def test_identity_golden_has_only_the_ctxflow_identity_keys() -> None:
+    """Each span of the identity golden has the two `ctxflow.*` keys and no other identity key."""
     golden = json.loads(golden_path(SCENARIOS / "identity.json").read_text(encoding="utf-8"))
     for span in _spans(golden):
-        assert _attrs(span)["ctxflow.turn"] == {"intValue": str(2**53 - 1)}
+        attrs = _attrs(span)
+        assert {"ctxflow.conversation.id", "ctxflow.end_user.id"} <= attrs.keys()
+        assert (
+            not {"gen_ai.conversation.id", "user.id", "session.id", "ctxflow.turn"} & attrs.keys()
+        )
 
 
 def test_goldens_do_not_name_the_sdk() -> None:
@@ -262,12 +266,13 @@ def test_structural_order_puts_a_parent_before_its_child() -> None:
 
 
 def test_common_golden_is_what_a_common_driver_is_compared_to() -> None:
-    """The `common` golden of rag-turn has no empty scope."""
+    """The `common` golden of pipeline has no empty scope (the driver's and the SDK's)."""
     golden = json.loads(
-        golden_path(SCENARIOS / "rag-turn.json", "common").read_text(encoding="utf-8")
+        golden_path(SCENARIOS / "pipeline.json", "common").read_text(encoding="utf-8")
     )
     assert [ss["scope"]["name"] for ss in golden["resourceSpans"][0]["scopeSpans"]] == [
-        "ctxflow-conformance"
+        "ctxflow-conformance",
+        "ctxflow/otel",
     ]
 
 

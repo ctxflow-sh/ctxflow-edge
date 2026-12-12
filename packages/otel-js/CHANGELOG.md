@@ -4,6 +4,33 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+Requires `@ctxflow/semconv` 0.5.0. Breaking changes: `step()` is removed, `conversation()` options change, and the SDK no longer writes the old attribute names. See the [migration note](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.5.0/docs/migration-span-wrappers.md).
+
+### Added
+
+- `pipeline(id, { step, inputs, attempt, ... }, fn)`: with `step` it opens the span `step <name>` and gives `fn` a `PipelineRun` with `output(value, { derivedFrom })`. It replaces `step()`. Inside a `pipeline()` block with the same id it reopens that pipeline and keeps its name and parent.
+- `propagate` option of `conversation()` and `pipeline()` (default `false`): with `true` the keys also go in the baggage, which travels in plain HTTP headers to every service the process calls.
+- `conversation(id, { endUserId })`: the end user of the conversation (`ctxflow.end_user.id`).
+- `dataWriteSpan` writes `ctxflow.data.operation` = `write`. Inside a `pipeline()` block it also carries the pipeline id, name and parent.
+- An error thrown in a `conversation()` block or in a `pipeline()` block without a step is recorded on the active span (exception event, ERROR status) and rethrown. The `exception` event carries `ctxflow.conversation.id`, or `ctxflow.pipeline.id` (and the name, if set).
+
+### Changed
+
+- `conversation()` and `pipeline()` open no span: they mark the spans started in the block with the conversation and pipeline keys. `agentTurn` or a step starts a trace when no span is active, and is a child of the active span otherwise.
+- The baggage is off by default (it was always on). The marks stay in the process-local context and reach the backend with the spans; pass `propagate: true` for a service you call to see them. A block with `propagate: false` removes the baggage keys of its own kind for the duration of the block.
+- A `conversation()` with the id of the enclosing conversation reopens it and keeps its title and end user; another id inherits nothing. The local mark replaces the baggage keys of the conversation as a whole.
+- The identity processor never overwrites a key the span already has at start.
+- The SDK writes only `ctxflow.*` keys. `agentTurn` writes `ctxflow.agent.operation` = `invoke` and `ctxflow.agent.name`, in place of `gen_ai.operation.name` = `invoke_agent` and `gen_ai.agent.name`. The span name stays `invoke_agent <agent>`.
+
+### Removed
+
+- `step()`, `Step` and `StepOptions`. Upgrade: replace `step(name, { inputs }, fn)` by `pipeline(id, { step: name, inputs }, fn)`; the id is required.
+- `conversation()` options `turn` and `sessionId`; `userId` is now `endUserId`. The turn index has no key any more (it is the rank of the turn by start time in the conversation).
+- The exports `MAX_ATTRIBUTE_TURN` and `parseTurn`, and the copy of the baggage keys `session.id`, `gen_ai.conversation.id`, `user.id` and `ctxflow.turn` to spans. Upgrade: read `ctxflow.conversation.id` and `ctxflow.end_user.id`, and drop any reader of `ctxflow.turn`, `gen_ai.operation.name` = `invoke_agent` and `gen_ai.agent.name` written by `agentTurn`.
+- Upgrade for the marks: code that relied on `conversation()` or `pipeline()` opening a span, or on the baggage reaching other services, must open its own span and pass `propagate: true`.
+
 ## [0.3.1] - 2026-12-05
 
 ### Added

@@ -1,15 +1,14 @@
 {
   "metrics": {
-    "excess_docs.more_doc_than_code": 8,
+    "excess_docs.more_doc_than_code": 7,
     "excess_docs.over_15_lines": 1,
     "jscpd.clones": 0,
     "jscpd.duplicated_pct": 0,
     "pip_audit.vulns": 0,
     "ruff.C901": 7,
-    "ruff.D101": 6,
-    "ruff.D102": 5,
+    "ruff.D101": 5,
+    "ruff.D102": 4,
     "ruff.D103": 6,
-    "ruff.D105": 4,
     "ruff.D107": 4,
     "ruff.PERF401": 4,
     "ruff.PLC0415": 33,

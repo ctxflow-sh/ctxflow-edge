@@ -2,7 +2,7 @@
 name = "ctxflow-edge"
 version = "0.0.0"
 description = "ctxflow edge: everything that runs in the customer's environment"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = ["ctxflow-semconv", "ctxflow-otel"]
 
 [tool.uv]
@@ -42,7 +42,7 @@ docling = [
 
 [tool.mypy]
 strict = true
-python_version = "3.12"
+python_version = "3.11"
 files = ["packages", "tools", "examples", "tests", "conformance"]
 mypy_path = "conformance"
 # Composer installs (symlinks to the PHP packages, which hold Python code) are not ours to check.
@@ -71,7 +71,7 @@ disallow_subclassing_any = false
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]

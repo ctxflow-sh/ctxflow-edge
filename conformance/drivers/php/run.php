@@ -15,9 +15,9 @@ use Ctxflow\Otel\Artifact;
 use Ctxflow\Otel\AgentTurn;
 use Ctxflow\Otel\Bytes;
 use Ctxflow\Otel\Ctxflow;
+use Ctxflow\Otel\Pipeline;
 use Ctxflow\Otel\Instrumentation\LLPhant\LlphantInstrumentation;
 use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
-use Ctxflow\Otel\Step;
 use LLPhant\Chat\FunctionInfo\FunctionInfo;
 use LLPhant\Chat\FunctionInfo\Parameter;
 use LLPhant\Chat\OpenAIChat;
@@ -27,8 +27,8 @@ use OpenTelemetry\API\Trace\TracerInterface;
 
 use function Ctxflow\Otel\agentTurn;
 use function Ctxflow\Otel\conversation;
+use function Ctxflow\Otel\dataWriteSpan;
 use function Ctxflow\Otel\pipeline;
-use function Ctxflow\Otel\step;
 
 require __DIR__ . '/../../../packages/otel-php/vendor/autoload.php';
 
@@ -269,23 +269,23 @@ function stepValue(mixed $raw): mixed
     return $raw;
 }
 
-/** The error a `pipeline_step` throws inside the step, for the driver to swallow. */
+/** The error a `pipeline` step throws inside the block, for the driver to swallow. */
 final class ScenarioError extends RuntimeException {}
 
 /**
- * Play a `pipeline_step` with the real `step()` of the SDK: the children, then the outputs, then the error. PHP has no
- * async form of a step, so `async` is played as a normal step.
+ * Play a `pipeline` of the scenario with the real `pipeline()` of the SDK: the children, then the outputs, then the
+ * error. PHP has no async form, so `async` is played as a normal block.
  *
  * @param array<mixed> $spec
  */
-function pipelineStep(TracerInterface $tracer, array $spec, ?string $openAiUri): void
+function runPipeline(TracerInterface $tracer, array $spec, ?string $openAiUri): void
 {
     usleep(CLOCK_STEP_US);
     $inputs = array_map(stepValue(...), arr($spec['inputs'] ?? []));
     $attempt = $spec['attempt'] ?? null;
     try {
-        step(
-            static function (Step $running) use ($tracer, $spec, $openAiUri): void {
+        pipeline(
+            static function (Pipeline $running) use ($tracer, $spec, $openAiUri): void {
                 runSteps($tracer, arr($spec['steps'] ?? []), $openAiUri);
                 foreach (arr($spec['outputs'] ?? []) as $output) {
                     $output = arr($output);
@@ -295,12 +295,16 @@ function pipelineStep(TracerInterface $tracer, array $spec, ?string $openAiUri):
                     throw new ScenarioError(text($spec['error']));
                 }
             },
-            text($spec['name']),
+            text($spec['id']),
+            optionalText($spec, 'name'),
+            optionalText($spec, 'parent'),
+            optionalText($spec, 'step'),
             $inputs,
             is_int($attempt) ? $attempt : null,
+            ($spec['propagate'] ?? false) === true,
         );
     } catch (ScenarioError) {
-        // the step ended with the error; the scenario goes on
+        // the span ended with the error; the scenario goes on
     }
 }
 
@@ -317,29 +321,29 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
 {
     $op = text($step['op']);
     if ($op === 'conversation') {
+        usleep(CLOCK_STEP_US);
         conversation(
             static fn() => runSteps($tracer, arr($step['steps']), $openAiUri),
             text($step['id']),
-            optionalText($step, 'user_id'),
-            optionalText($step, 'session_id'),
-            $step['turn'] ?? null,
+            optionalText($step, 'end_user_id'),
             optionalText($step, 'title'),
+            ($step['propagate'] ?? false) === true,
         );
 
         return;
     }
     if ($op === 'pipeline') {
-        pipeline(
-            static fn() => runSteps($tracer, arr($step['steps']), $openAiUri),
-            text($step['id']),
-            optionalText($step, 'name'),
-            optionalText($step, 'parent'),
-        );
+        runPipeline($tracer, $step, $openAiUri);
 
         return;
     }
-    if ($op === 'pipeline_step') {
-        pipelineStep($tracer, $step, $openAiUri);
+    if ($op === 'data_write') {
+        usleep(CLOCK_STEP_US);
+        dataWriteSpan(
+            static fn() => runSteps($tracer, arr($step['steps'] ?? []), $openAiUri),
+            text($step['source']),
+            arr($step['ids']),
+        );
 
         return;
     }

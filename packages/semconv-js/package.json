@@ -1,7 +1,7 @@
 {
   "name": "@ctxflow/semconv",
-  "version": "0.3.1",
-  "description": "ctxflow semantic conventions (C1-C7): attribute constants and the content-key maps of OpenInference, OTel GenAI and OpenLLMetry.",
+  "version": "0.5.0",
+  "description": "ctxflow semantic conventions (C1-C7): attribute constants and the gated and baggage key lists.",
   "author": "ctxflow (https://ctxflow.sh)",
   "keywords": [
     "opentelemetry",

@@ -1,20 +1,20 @@
-"""`conversation()`: put the identity keys in the baggage for the duration of a block."""
+"""`conversation()`: marks the spans of a block with the conversation; it opens no span."""
 
 from contextvars import ContextVar, Token
-from types import TracebackType
 from typing import Self
 
-from ctxflow_semconv import GEN_AI_CONVERSATION_ID, SESSION_ID, TURN, USER_ID
+from ctxflow_semconv import CONVERSATION_ID, END_USER_ID
 from opentelemetry import baggage, context
 from opentelemetry.context import Context
 
-from ctxflow_otel.identity import _TITLE_CONTEXT_KEY, MAX_VALUE_LENGTH, _as_turn
+from ctxflow_otel._scope import AsyncScope, mark_active_span_error
+from ctxflow_otel.identity import _CONVERSATION_CONTEXT_KEY, _TITLE_CONTEXT_KEY, MAX_VALUE_LENGTH
 
 __all__ = ["conversation"]
 
 # Token stack per execution context: concurrent tasks each get their own copy, so one
 # `conversation` instance can be entered from several tasks without mixing their tokens.
-_tokens: ContextVar[tuple[Token[Context], ...]] = ContextVar("ctxflow_conversation_tokens")
+_entries: ContextVar[tuple[Token[Context], ...]] = ContextVar("ctxflow_conversation_entries")
 
 
 def _check(name: str, value: str) -> str:
@@ -23,6 +23,11 @@ def _check(name: str, value: str) -> str:
     if len(value) > MAX_VALUE_LENGTH:
         raise ValueError(f"{name} is longer than {MAX_VALUE_LENGTH} characters")
     return value
+
+
+def _text(value: object) -> str | None:
+    """`value` if it is text, else None."""
+    return value if isinstance(value, str) else None
 
 
 def _check_title(value: str) -> str:
@@ -35,74 +40,73 @@ def _check_title(value: str) -> str:
     return title
 
 
-class conversation:  # noqa: N801
-    """Context manager: set `gen_ai.conversation.id` (and the optional identity keys) in the
-    baggage. `IdentityProcessor` copies them to every span started inside, and the baggage
-    propagator carries them to other services (HTTP headers, MCP `params._meta`).
+class conversation(AsyncScope):  # noqa: N801
+    """Context manager: marks the spans started in the block with the conversation. No span.
 
-    Works with `with` and `async with`, nests (the inner block overrides the keys it sets and
-    keeps the rest) and restores the previous context on exit. The same instance may be entered
-    from concurrent tasks. Keys passed as `None` are left as they are. Values are validated like
-    `IdentityProcessor` does (non-empty, trimmed, at most 256 characters, `turn` an int64 >= 0),
-    so a bad value fails here instead of being dropped silently later.
+    The marks are `ctxflow.conversation.id` and, when passed, `ctxflow.end_user.id` and
+    `ctxflow.conversation.title`; `IdentityProcessor` copies them to every span that starts inside.
+    A turn opened there starts a trace when no span is active. An exception propagates unchanged;
+    if a span is active, it is recorded on it. Works with `with` and `async with`.
 
-    `title` (optional, trimmed here: only an empty or over-long one is rejected) goes on every
-    span inside as `ctxflow.conversation.title`, from a process-local context key, never the
-    baggage. A nested block with the same id inherits it, another id starts without one, an inner
-    `title` wins.
+    The same id as the enclosing conversation (local mark or baggage) reopens it: the outer title
+    and end user are kept unless passed. Another id inherits nothing.
+
+    By default (`propagate=False`) the marks are process-local and the outer conversation keys
+    leave the baggage inside. `propagate=True` also puts the id and end user in the baggage: plain
+    headers to every service called, third parties too. `title` is always process-local.
     """
 
     def __init__(
         self,
         conversation_id: str,
-        user_id: str | None = None,
-        session_id: str | None = None,
-        turn: int | None = None,
+        end_user_id: str | None = None,
         title: str | None = None,
+        *,
+        propagate: bool = False,
     ) -> None:
-        self._values: dict[str, str] = {
-            GEN_AI_CONVERSATION_ID: _check("conversation_id", conversation_id)
-        }
-        if user_id is not None:
-            self._values[USER_ID] = _check("user_id", user_id)
-        if session_id is not None:
-            self._values[SESSION_ID] = _check("session_id", session_id)
-        if turn is not None:
-            if _as_turn(turn) is None:
-                raise ValueError("turn must be an int in [0, 2**63-1]")
-            self._values[TURN] = str(turn)
+        self._values: dict[str, str] = {CONVERSATION_ID: _check("conversation_id", conversation_id)}
+        if end_user_id is not None:
+            self._values[END_USER_ID] = _check("end_user_id", end_user_id)
         self._title = _check_title(title) if title is not None else None
+        self._propagate = propagate
+
+    @staticmethod
+    def _outer(ctx: Context) -> tuple[str | None, str | None, str | None]:
+        """The `(id, end user, title)` around `ctx`: the local mark, else the baggage."""
+        title = context.get_value(_TITLE_CONTEXT_KEY, ctx)
+        local = context.get_value(_CONVERSATION_CONTEXT_KEY, ctx)
+        if isinstance(local, dict) and isinstance(local.get(CONVERSATION_ID), str):
+            user = local.get(END_USER_ID)
+            return local[CONVERSATION_ID], user if isinstance(user, str) else None, _text(title)
+        outer_id = baggage.get_baggage(CONVERSATION_ID, ctx)
+        return _text(outer_id), _text(baggage.get_baggage(END_USER_ID, ctx)), _text(title)
+
+    def _context(self) -> Context:
+        """The context for the block: the baggage and the local marks, with what a reopen keeps."""
+        ctx = context.get_current()
+        outer_id, outer_user, outer_title = self._outer(ctx)
+        same = outer_id == self._values[CONVERSATION_ID]
+        values = dict(self._values)
+        if END_USER_ID not in values and same and outer_user is not None:
+            values[END_USER_ID] = outer_user
+        title = self._title if self._title is not None else outer_title if same else None
+        for key in (CONVERSATION_ID, END_USER_ID):
+            ctx = baggage.remove_baggage(key, ctx)  # the outer keys never leak inside
+        if self._propagate:
+            for key, value in values.items():
+                ctx = baggage.set_baggage(key, value, ctx)
+        ctx = context.set_value(_CONVERSATION_CONTEXT_KEY, values, ctx)
+        return context.set_value(_TITLE_CONTEXT_KEY, title, ctx)
 
     def __enter__(self) -> Self:
-        ctx = context.get_current()
-        previous_id = baggage.get_baggage(GEN_AI_CONVERSATION_ID, ctx)
-        for key, value in self._values.items():
-            ctx = baggage.set_baggage(key, value, ctx)
-        if self._title is not None:
-            ctx = context.set_value(_TITLE_CONTEXT_KEY, self._title, ctx)
-        elif previous_id != self._values[GEN_AI_CONVERSATION_ID]:
-            # A different conversation does not inherit the title of the outer one.
-            ctx = context.set_value(_TITLE_CONTEXT_KEY, None, ctx)
-        _tokens.set((*_tokens.get(()), context.attach(ctx)))
+        """Make the marks current."""
+        _entries.set((*_entries.get(()), context.attach(self._context())))
         return self
 
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        *rest, token = _tokens.get()
-        _tokens.set(tuple(rest))
+    def __exit__(self, kind: object, exc: BaseException | None, trace_back: object) -> None:
+        """Restore the previous context; record an exception on the active span, if any."""
+        *rest, token = _entries.get()
+        _entries.set(tuple(rest))
         context.detach(token)
-
-    async def __aenter__(self) -> Self:
-        return self.__enter__()
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        self.__exit__(exc_type, exc, tb)
+        if exc is not None:
+            mark_active_span_error(exc, {CONVERSATION_ID: self._values[CONVERSATION_ID]})

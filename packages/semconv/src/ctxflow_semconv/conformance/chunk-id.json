@@ -2,7 +2,7 @@
   "algorithm": "uuid5(NAMESPACE, 'source_id|source_version|chunker_version|ordinal'), NAMESPACE = uuid5(NAMESPACE_DNS, 'ctxflow')",
   "notes": [
     "The ordinal of a document without a stable id is content-derived: `h:<first 16 hex of the sha256 of the text>` (same rule as `source-hash.json`). Other ordinals in the cases are inputs, not rules.",
-    "The ids leave the process as the vector store holds them (ADR-016): no pseudonym.",
+    "The ids leave the process as the vector store holds them: no pseudonym.",
     "An integer `ordinal` is its decimal digits, as is the same number as a string. `js_rejected_ordinals` are JavaScript numbers that are not safe integers: `chunkId` throws a `TypeError` for them (pass a string or a bigint instead)."
   ],
   "js_rejected_ordinals": [

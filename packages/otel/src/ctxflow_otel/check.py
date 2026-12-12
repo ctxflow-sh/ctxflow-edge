@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from importlib.metadata import version
-from typing import Final
+from typing import Final, TypeVar
 from urllib.parse import unquote
 
 from ctxflow_otel.config import Config
@@ -261,10 +261,13 @@ def _request(
             return exc.code, exc.read(_BODY_LIMIT), exc.headers.get("Location", "")
 
 
-def _within_deadline[T](call: Callable[[], T]) -> T | Exception | None:
+_T = TypeVar("_T")
+
+
+def _within_deadline(call: Callable[[], _T]) -> _T | Exception | None:
     """`call()` in a daemon thread: its result, the exception it raised, or None if it did not
     finish within `_DEADLINE_S` in total (DNS and a slow server included)."""
-    outcome: list[T | Exception] = []
+    outcome: list[_T | Exception] = []
 
     def run() -> None:
         try:
