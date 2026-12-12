@@ -26,12 +26,6 @@ export interface ConversationOptions {
    */
   title?: string;
   /**
-   * Open the turn of this conversation: the span `invoke_agent <turn>` (as `agentTurn(turn, ...)`
-   * does inside the block), and pass it to the block as `turn`. The turn span is the mark, so the
-   * block never warns. Same validation as the id: a non-empty string, trimmed, at most 256 characters.
-   */
-  turn?: string;
-  /**
    * Put the id and the end user in the baggage (default `false`). By default the marks are in the
    * process-local context only: the `IdentityProcessor` puts them on the spans of this process, and
    * they go to the backend with the spans. With `true` the baggage propagator also sends them to
@@ -40,15 +34,27 @@ export interface ConversationOptions {
   propagate?: boolean;
 }
 
-/** What a block without `turn` gets as its argument: no turn to write on. */
-const NO_TURN: AgentTurn = {
-  setInput() {
-    throw new TypeError("setInput: the conversation has no turn (pass options.turn)");
-  },
-  setOutput() {
-    throw new TypeError("setOutput: the conversation has no turn (pass options.turn)");
-  },
+/** The options of a conversation that opens a turn. */
+export type ConversationTurnOptions = ConversationOptions & {
+  /**
+   * The agent of the turn: the block also opens the span `invoke_agent <turn>` (as `agentTurn(turn, ...)`
+   * does inside the block) and receives it. The turn span is the mark, so the block never warns. Same
+   * validation as the id: a non-empty string, trimmed, at most 256 characters.
+   */
+  turn: string;
 };
+
+/** Whether `fn`, given no `turn`, is the block with no parameter (the overloads allow no other). */
+function takesNoTurn<T>(
+  fn: (() => T) | ((turn: AgentTurn) => T),
+  turn: string | undefined,
+): fn is () => T {
+  return turn === undefined && typeof fn === "function";
+}
+
+function hasTurn(options: ConversationOptions): options is ConversationTurnOptions {
+  return "turn" in options && options.turn !== undefined;
+}
 
 export function checked(name: string, value: string): string {
   if (
@@ -166,27 +172,23 @@ export function conversationContext(
  * title and end user unless it passes its own. Another id inherits nothing. The title never goes
  * in the baggage.
  */
-export function conversation<T>(id: string, fn: () => T): T;
 export function conversation<T>(
   id: string,
-  options: ConversationOptions & { turn?: undefined },
-  fn: () => T,
-): T;
-export function conversation<T>(
-  id: string,
-  options: ConversationOptions & { turn: string },
+  options: ConversationTurnOptions,
   fn: (turn: AgentTurn) => T,
 ): T;
+export function conversation<T>(id: string, fn: () => T): T;
+export function conversation<T>(id: string, options: ConversationOptions, fn: () => T): T;
 export function conversation<T>(
   id: string,
-  a: ConversationOptions | (() => T),
+  a: ConversationOptions | ConversationTurnOptions | (() => T),
   b?: (turn: AgentTurn) => T,
 ): T {
   const options = typeof a === "function" ? {} : a;
   const fn = typeof a === "function" ? a : b;
   if (fn === undefined) throw new TypeError("conversation() needs a function to run");
   const { entries, title } = conversationMark(id, options);
-  const turn = options.turn === undefined ? undefined : checked("turn", options.turn);
+  const turn = hasTurn(options) ? checked("turn", options.turn) : undefined;
   const base = context.active();
   const localMark: unknown = base.getValue(CONVERSATION_CONTEXT_KEY);
   const localId =
@@ -208,7 +210,12 @@ export function conversation<T>(
   ) {
     use.used = true;
   }
-  const run = (): T => (turn === undefined ? fn(NO_TURN) : agentTurn(turn, fn));
+  const run = (): T => {
+    if (turn !== undefined) return agentTurn(turn, fn);
+    // Without `turn` the overloads say `fn` takes no argument; the guard tells the type checker.
+    if (takesNoTurn(fn, turn)) return fn();
+    throw new TypeError("conversation(): a block that takes a turn needs options.turn");
+  };
   return runMarked(ctx, run, { [CONVERSATION_ID]: entries[CONVERSATION_ID] }, () => {
     if (!use.used) warnUnmarked("conversation");
   });

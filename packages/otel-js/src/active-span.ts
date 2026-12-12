@@ -9,7 +9,7 @@ import {
 } from "@opentelemetry/api";
 
 const warned = new Set<string>();
-const unmarkedWarned = new Set<string>();
+const onceWarned = new Set<string>();
 const owners = new Map<string, WeakMap<Span, string>>();
 
 /**
@@ -64,20 +64,20 @@ export function markActiveSpan(
 
 /** One `diag.warn` per `key` and process. */
 export function warnOnce(key: string, message: string): void {
-  if (unmarkedWarned.has(key)) return;
-  unmarkedWarned.add(key);
+  if (onceWarned.has(key)) return;
+  onceWarned.add(key);
   diag.warn(message);
 }
 
 /** One `diag.warn` per `helper` and process: its block marked no span. */
 export function warnUnmarked(helper: string): void {
   warnOnce(
-    helper,
+    `unmarked:${helper}`,
     `ctxflow: ${helper} marked no span: no span was active when it started and none started inside it. Call it where a span is active, or open a span inside the block.`,
   );
 }
 
 /** Internal, for tests: forget which helpers already warned (each warning is once per process). */
 export function _resetUnmarkedWarnings(): void {
-  unmarkedWarned.clear();
+  onceWarned.clear();
 }

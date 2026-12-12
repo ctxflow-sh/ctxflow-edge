@@ -24,9 +24,9 @@ __all__ = ["conversation"]
 
 # Token stack per execution context: concurrent tasks each get their own copy, so one
 # `conversation` instance can be entered from several tasks without mixing their tokens.
-_entries: ContextVar[tuple[tuple[Token[Context], MarkUse, agent_turn | None], ...]] = ContextVar(
-    "ctxflow_conversation_entries"
-)
+# Each entry: the token, the use of the mark, the turn (if any) and the instance that owns it.
+_Entry = tuple[Token[Context], MarkUse, agent_turn | None, object]
+_entries: ContextVar[tuple[_Entry, ...]] = ContextVar("ctxflow_conversation_entries")
 
 
 def _check(name: str, value: str) -> str:
@@ -146,7 +146,7 @@ class conversation(AsyncScope):  # noqa: N801
             except BaseException:
                 context.detach(token)
                 raise
-        _entries.set((*_entries.get(()), (token, use, turn)))
+        _entries.set((*_entries.get(()), (token, use, turn, self)))
         return self
 
     def set_input(self, text: str) -> None:
@@ -157,13 +157,12 @@ class conversation(AsyncScope):  # noqa: N801
         """Set `output.value` of the turn (`turn=` only); see `agent_turn.set_output`."""
         self._block_turn().set_output(text)
 
-    @staticmethod
-    def _block_turn() -> agent_turn:
-        entries = _entries.get()
-        turn = entries[-1][2] if entries else None
-        if turn is None:
-            raise RuntimeError("the conversation has no turn: pass turn= and call it in the block")
-        return turn
+    def _block_turn(self) -> agent_turn:
+        """The turn of the innermost open block of this instance."""
+        for _, _, turn, owner in reversed(_entries.get()):
+            if owner is self and turn is not None:
+                return turn
+        raise RuntimeError("the conversation has no turn: pass turn= and call it in the block")
 
     def __exit__(
         self,
@@ -172,7 +171,7 @@ class conversation(AsyncScope):  # noqa: N801
         trace_back: TracebackType | None,
     ) -> None:
         """Restore the previous context; record an exception on the active span, if any."""
-        *rest, (token, use, turn) = _entries.get()
+        *rest, (token, use, turn, _) = _entries.get()
         _entries.set(tuple(rest))
         if turn is not None:
             turn.__exit__(kind, exc, trace_back)

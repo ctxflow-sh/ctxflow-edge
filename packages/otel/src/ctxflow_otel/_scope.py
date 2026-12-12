@@ -132,7 +132,7 @@ def warn_once(key: str, message: str) -> None:
 def warn_unmarked(helper: str) -> None:
     """Log one warning per `helper` and process: its block marked no span."""
     warn_once(
-        helper,
+        f"unmarked:{helper}",
         f"ctxflow: {helper} marked no span: no span was active when it started and none started "
         "inside it. Call it where a span is active, or open a span inside the block.",
     )

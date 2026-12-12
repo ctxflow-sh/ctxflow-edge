@@ -150,14 +150,27 @@ final class Pipeline
     {
         $checkedName = Conversation::text('name', $name);
         [$outerId] = self::enclosing();
-        if ($outerId !== null) {
-            return self::start($outerId, step: $checkedName, inputs: $inputs, attempt: $attempt);
+        // An id of the baggage is not trusted (an upstream service wrote it): one that fails the check is no pipeline.
+        try {
+            $validId = $outerId === null ? null : Conversation::text('pipelineId', $outerId);
+        } catch (InvalidArgumentException) {
+            $validId = null;
+        }
+        if ($validId !== null) {
+            return self::start($validId, step: $checkedName, inputs: $inputs, attempt: $attempt);
         }
         $ledger = new StepLedger($inputs);
         $checkedAttempt = self::attempt($attempt);
-        ActiveSpan::warnOnce('step', 'ctxflow: step opened outside a pipeline: it belongs to no run because there is no pipeline id. Call it inside pipeline(<id>, ...).');
+        ActiveSpan::warnOnce('step:no-pipeline', 'ctxflow: step opened outside a pipeline: it belongs to no run because there is no pipeline id. Call it inside pipeline(<id>, ...).');
 
-        return self::open($checkedName, $checkedAttempt, $ledger, [], Context::getCurrent());
+        // The step carries no pipeline key: the pipeline keys of the baggage leave the context of the span.
+        $context = Context::getCurrent();
+        $builder = Baggage::fromContext($context)->toBuilder();
+        $builder->remove(Semconv::PIPELINE_ID);
+        $builder->remove(Semconv::PIPELINE_NAME);
+        $builder->remove(Semconv::PIPELINE_PARENT_ID);
+
+        return self::open($checkedName, $checkedAttempt, $ledger, [], $builder->build()->storeInContext($context));
     }
 
     /**

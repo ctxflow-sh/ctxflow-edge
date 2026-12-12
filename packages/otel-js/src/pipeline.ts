@@ -589,6 +589,25 @@ function runStep<T>(
   return context.with(trace.setSpan(ctx, span), () => runInSpan(span, () => fn(running), end));
 }
 
+/** `id` if it passes the validation of a pipeline id, else `undefined` (an id from the baggage is not trusted). */
+function validId(id: string | undefined): string | undefined {
+  try {
+    return id === undefined ? undefined : checked("pipeline_id", id);
+  } catch {
+    return undefined;
+  }
+}
+
+/** `ctx` without the pipeline keys of the baggage, so a step that belongs to no run carries none. */
+function withoutPipelineBaggage(ctx: Context): Context {
+  const baggage = propagation.getBaggage(ctx);
+  if (baggage === undefined) return ctx;
+  return propagation.setBaggage(
+    ctx,
+    baggage.removeEntry(PIPELINE_ID).removeEntry(PIPELINE_NAME).removeEntry(PIPELINE_PARENT_ID),
+  );
+}
+
 /** The options of `step()`. */
 export interface StepOptions {
   /** Inputs of the step. */
@@ -615,10 +634,10 @@ export function step<T>(
   if (fn === undefined) throw new TypeError("step() needs a function to run");
   const stepName = checked("name", name);
   const base = context.active();
-  const outer = enclosing(base).id;
+  const outer = validId(enclosing(base).id);
   if (outer !== undefined) return pipeline(outer, { ...options, step: stepName }, fn);
   warnOnce(
-    "step",
+    "step:no-pipeline",
     "ctxflow: step opened outside a pipeline: it belongs to no run because there is no pipeline id. Call it inside pipeline(<id>, ...).",
   );
   return runStep(
@@ -626,7 +645,7 @@ export function step<T>(
     checkAttempt(options.attempt),
     new Ledger(options.inputs ?? []),
     {},
-    base,
+    withoutPipelineBaggage(base),
     fn,
   );
 }

@@ -23,7 +23,7 @@ final class ActiveSpan
     private static array $warned = [];
 
     /** @var array<string, true> */
-    private static array $unmarkedWarned = [];
+    private static array $onceWarned = [];
 
     /** @var array<string, \WeakMap<SpanInterface, string>> */
     private static array $owners = [];
@@ -109,23 +109,23 @@ final class ActiveSpan
      */
     public static function resetUnmarkedWarnings(): void
     {
-        self::$unmarkedWarned = [];
+        self::$onceWarned = [];
     }
 
     /** One SDK log warning per `$key` and process. */
     public static function warnOnce(string $key, string $message): void
     {
-        if (isset(self::$unmarkedWarned[$key])) {
+        if (isset(self::$onceWarned[$key])) {
             return;
         }
-        self::$unmarkedWarned[$key] = true;
+        self::$onceWarned[$key] = true;
         self::logWarning($message);
     }
 
     /** One SDK log warning per `$helper` and process: its block marked no span. */
     public static function warnUnmarked(string $helper): void
     {
-        self::warnOnce($helper, sprintf(
+        self::warnOnce('unmarked:' . $helper, sprintf(
             'ctxflow: %s marked no span: no span was active when it started and none started inside it. Call it where a span is active, or open a span inside the block.',
             $helper,
         ));

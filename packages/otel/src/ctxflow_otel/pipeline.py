@@ -546,6 +546,22 @@ class pipeline(AsyncScope):
             end_current_span(span, token)
 
 
+def _valid_id(value: str | None) -> str | None:
+    """`value` if it passes the check of a pipeline id, else None (an id of the baggage is not
+    trusted: an upstream service wrote it)."""
+    try:
+        return None if value is None else _check("pipeline_id", value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _without_pipeline_baggage(ctx: Context) -> Context:
+    """`ctx` without the pipeline keys of the baggage: a step of no run carries none."""
+    for key in (PIPELINE_ID, PIPELINE_NAME, PIPELINE_PARENT_ID):
+        ctx = baggage.remove_baggage(key, ctx)
+    return ctx
+
+
 class step(pipeline):  # noqa: N801
     """Context manager (`with` or `async with`): the step span `step <name>` of the pipeline around.
 
@@ -560,11 +576,14 @@ class step(pipeline):  # noqa: N801
     ) -> None:
         """Check the arguments here, where the call is written."""
         self._label = _check("name", name)
+        # The pipeline id is not known yet: `__enter__` takes it from the pipeline around. The
+        # placeholder only passes the check of the base class.
         super().__init__("-", step=self._label, inputs=inputs, attempt=attempt)
 
     def __enter__(self) -> Self:
         """Take the pipeline around, then start the span as `pipeline(..., step=...)` does."""
-        outer_id = _enclosing(context.get_current())[0]
+        current = context.get_current()
+        outer_id = _valid_id(_enclosing(current)[0])
         if outer_id is not None:
             self._id = outer_id
             return super().__enter__()
@@ -572,11 +591,13 @@ class step(pipeline):  # noqa: N801
             raise RuntimeError("a step is used once")
         self._entered = True
         warn_once(
-            "step",
+            "step:no-pipeline",
             "ctxflow: step opened outside a pipeline: it belongs to no run because there is no "
             "pipeline id. Call it inside pipeline(<id>).",
         )
         attributes = _attributes(self._label, self._attempt, self._ledger, MAX_STEP_ITEMS)
-        self._span, token = start_current_span(STEP_SPAN_FMT.format(name=self._label), attributes)
+        self._span, token = start_current_span(
+            STEP_SPAN_FMT.format(name=self._label), attributes, _without_pipeline_baggage(current)
+        )
         _entries.set((*_entries.get(()), (self._span, token, None)))
         return self
