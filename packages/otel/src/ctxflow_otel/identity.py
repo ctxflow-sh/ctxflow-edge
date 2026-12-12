@@ -43,9 +43,7 @@ _MARK_KEYS = (PIPELINE_ID, PIPELINE_NAME, PIPELINE_PARENT_ID)
 
 
 class MarkUse:
-    """Whether a `conversation()` / `pipeline()` block marked a span: set by the identity processor
-    when it applies the block's local mark to a span that starts inside, and by the block itself
-    when it marks the span that was active at entry."""
+    """Whether a `conversation()` / `pipeline()` block marked any span."""
 
     def __init__(self) -> None:
         self.used = False

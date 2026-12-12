@@ -393,19 +393,17 @@ def _enclosing(ctx: Context) -> tuple[str | None, str | None, str | None]:
 class pipeline(AsyncScope):
     """Context manager (`with` or `async with`): marks the spans of the block with the pipeline.
 
-    The mark is `ctxflow.pipeline.id` and, when there are, the name and the parent;
-    `IdentityProcessor` copies it to every span that starts inside. Without `step` the block opens
-    no span: it writes the mark on the span that is active at entry, unless that span already
-    belongs to another pipeline (first mark wins), and logs one warning if it marked no span at
-    all. An exception is recorded on the active span, if any. `attempt` and `inputs` are errors.
-    With `step` it opens the span `step <step>` (kind INTERNAL, current inside), which takes
-    `inputs` and `output(value, derived_from)`; `attempt` is `ctxflow.step.attempt`. A step is used
-    once, starts a trace when no span is active, and marks an exception as an error.
+    The mark is `ctxflow.pipeline.id` and, when set, the name and the parent; `IdentityProcessor`
+    copies it to every span that starts inside. Without `step` no span is opened: the mark is
+    written on the span active at entry, unless it already belongs to another pipeline (first mark
+    wins), and one warning is logged if no span was marked. `attempt` and `inputs` are errors.
+    With `step` it opens the span `step <step>` (INTERNAL, current inside), which takes `inputs`
+    and `output(value, derived_from)`; `attempt` is `ctxflow.step.attempt`. A step is used once
+    and starts a trace when no span is active.
 
-    The parent is `parent`, else the enclosing block's id when it is another one (else the pipeline
-    of incoming baggage); the same id reopens that pipeline. By default the keys are process-local
-    and the outer pipeline keys leave the baggage inside. `propagate=True` also puts them in the
-    baggage: plain headers to every service called, third parties too.
+    The parent is `parent`, else the enclosing block's id when it differs (else the pipeline in
+    incoming baggage); the same id reopens that pipeline. `propagate=True` also puts the keys in
+    the baggage (plain headers to every service called); the default is process-local.
     """
 
     def __init__(  # noqa: PLR0913 - the public call of the helper
@@ -562,7 +560,7 @@ def _without_pipeline_baggage(ctx: Context) -> Context:
     return ctx
 
 
-class step(pipeline):  # noqa: N801
+class step(pipeline):
     """Context manager (`with` or `async with`): the step span `step <name>` of the pipeline around.
 
     The same span as `pipeline(<that id>, step=name, inputs=..., attempt=...)`, and the same

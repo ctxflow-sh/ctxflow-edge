@@ -53,27 +53,20 @@ def _check_title(value: str) -> str:
 
 
 class conversation(AsyncScope):  # noqa: N801
-    """Context manager: marks the active span and the spans started in the block with the
-    conversation. No span is opened.
+    """Context manager: marks the active span and the block's spans with the conversation.
 
-    The marks are `ctxflow.conversation.id` and, when passed, `ctxflow.end_user.id` and
-    `ctxflow.conversation.title`; `IdentityProcessor` copies them to every span that starts inside,
-    and they are written on the span that is active at entry, unless that span already belongs to
-    another conversation (first mark wins). A block that marks no span at all logs one warning.
-    A turn opened there starts a trace when no span is active. An exception propagates unchanged;
-    if a span is active, it is recorded on it. Works with `with` and `async with`.
+    No span is opened. The marks are `ctxflow.conversation.id` and, when passed,
+    `ctxflow.end_user.id` and `ctxflow.conversation.title`; `IdentityProcessor` copies them to
+    every span that starts inside. They are also written on the span active at entry, unless it
+    already belongs to another conversation (first mark wins). A block that marks no span logs one
+    warning. An exception propagates unchanged (recorded on the active span, if any).
 
-    With `turn="<agent>"` the block also opens the turn: the span `invoke_agent <agent>`, as
-    `agent_turn(<agent>)` does inside this conversation (it carries the marks, and an exception is
-    recorded on it). `set_input` and `set_output` then set its content. The turn span is the
-    mark, so the block never warns.
-
-    The same id as the enclosing conversation (local mark or baggage) reopens it: the outer title
-    and end user are kept unless passed. Another id inherits nothing.
-
-    By default (`propagate=False`) the marks are process-local and the outer conversation keys
-    leave the baggage inside. `propagate=True` also puts the id and end user in the baggage: plain
-    headers to every service called, third parties too. `title` is always process-local.
+    With `turn="<agent>"` the block also opens the turn span `invoke_agent <agent>` (as
+    `agent_turn`); `set_input` and `set_output` set its content, and the block never warns.
+    The same id as the enclosing conversation reopens it, keeping its title and end user unless
+    passed; another id inherits nothing. `propagate=True` also puts the id and end user in the
+    baggage (plain headers to every service called); the default is process-local. `title` is
+    always process-local.
     """
 
     def __init__(
