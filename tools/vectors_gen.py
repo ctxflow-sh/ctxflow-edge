@@ -114,7 +114,7 @@ def text_vectors() -> Json:
             "U+202F, U+205F, U+3000) becomes one space, then trim. Case and other characters "
             "(zero-width space, ASCII separators U+001C-U+001F) are kept.",
             "A text with nothing left after normalization has no hash (`null`).",
-            "No key: the hash is a plain sha256 (ADR-016).",
+            "No key: the hash is a plain sha256.",
         ],
         "cases": [
             {"text": t, "normalized": normalize_text(t), "hash": text_hash(t)} for t in TEXT_CASES
@@ -150,7 +150,7 @@ def source_vectors() -> Json:
         "notes": [
             "`ctxflow.source_hash`: the bytes of the original document, with no normalization "
             "(text is not NFC-normalized and whitespace is kept: a changed byte is a new "
-            "document). A string input is its UTF-8 bytes. No key: a plain sha256 (ADR-016).",
+            "document). A string input is its UTF-8 bytes. No key: a plain sha256.",
             "`data_hex` is the document as lowercase hex. `text` is the same document as a "
             "string, present when the bytes are valid UTF-8: the hash of the string is the hash "
             "of its UTF-8 bytes, so a helper that takes a string gives `hash` too.",
@@ -256,7 +256,7 @@ def chunk_id_vectors() -> Json:
             "The ordinal of a document without a stable id is content-derived: `h:<first 16 hex of "
             "the sha256 of the text>` (same rule as `source-hash.json`). Other ordinals in the "
             "cases are inputs, not rules.",
-            "The ids leave the process as the vector store holds them (ADR-016): no pseudonym.",
+            "The ids leave the process as the vector store holds them: no pseudonym.",
             "An integer `ordinal` is its decimal digits, as is the same number as a string. "
             "`js_rejected_ordinals` are JavaScript numbers that are not safe integers: "
             "`chunkId` throws a `TypeError` for them (pass a string or a bigint instead).",

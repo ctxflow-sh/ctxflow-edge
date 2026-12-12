@@ -4,9 +4,35 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+Requires `ctxflow-semconv>=0.5.0,<0.6`. Breaking changes: `step()` is removed, `conversation()` loses arguments, and the SDK no longer writes the old attribute names. See the [migration note](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.5.0/docs/migration-span-wrappers.md).
+
+### Added
+
+- `pipeline(id, step=name, inputs=..., attempt=...)`: opens the span `step <name>`, carries the pipeline keys and the `ctxflow.step.*` attributes, and gives `.output(value, derived_from)` to the block. It replaces `step()`. Inside a `pipeline()` block with the same id it reopens that pipeline and keeps its name and parent.
+- `propagate` option of `conversation()` and `pipeline()` (default `False`): with `True` the keys also go in the baggage, which travels in plain HTTP headers to every service the process calls.
+- `conversation(end_user_id=...)`: the end user of the conversation (`ctxflow.end_user.id`).
+- `ingest_span` and the ingest hooks write `ctxflow.ingest.operation` (`run`, `parse`, `chunk`, `embed`, `upsert`, `delete`); `ingest_operation(name)` returns the attribute for an `ingest.*` span name.
+- `data_write_span` writes `ctxflow.data.operation` = `write`. Inside a `pipeline()` block, `data_write_span` and `ingest_span` also carry the pipeline id, name and parent.
+- An error raised in a `conversation()` block or in a `pipeline()` block without a step is recorded on the active span (exception event, ERROR status) and still propagates. The `exception` event carries `ctxflow.conversation.id`, or `ctxflow.pipeline.id` (and the name, if set), so the error stays tied to its run.
+
 ### Changed
 
 - Requires Python 3.11 or later (was 3.12).
+- `conversation()` and `pipeline()` open no span: they mark the spans started in the block with `ctxflow.conversation.id`, `ctxflow.end_user.id`, `ctxflow.conversation.title` and the `ctxflow.pipeline.*` keys. A turn (`agent_turn`) or a step starts a trace when no span is active, and is a child of the active span otherwise.
+- The baggage is off by default (it was always on). The marks stay in the process-local context and reach the backend with the spans; pass `propagate=True` for a service you call to see them. A block with `propagate=False` removes the baggage keys of its own kind for the duration of the block.
+- A `conversation()` with the id of the enclosing conversation reopens it and keeps its title and end user; another id inherits nothing. The local mark replaces the baggage keys of the conversation as a whole.
+- The identity processor never overwrites a key the span already has at start.
+- The SDK writes only `ctxflow.*` keys. `agent_turn` writes `ctxflow.agent.operation` = `invoke` and `ctxflow.agent.name`, in place of `gen_ai.operation.name` = `invoke_agent` and `gen_ai.agent.name`. The span name stays `invoke_agent <agent>`.
+- `ingest.delete_span`: with chunk ids only those chunks are deleted; without chunk ids the whole document is.
+
+### Removed
+
+- `step()` and `Step`. Upgrade: replace `step(name, inputs=..., attempt=...)` by `pipeline(id, step=name, inputs=..., attempt=...)`; the id is required.
+- `conversation()` arguments `turn` and `session_id`; `user_id` is now `end_user_id`. The turn index has no key any more (it is the rank of the turn by start time in the conversation) and the session id was a second name of the conversation id.
+- The baggage keys `session.id`, `gen_ai.conversation.id`, `user.id` and `ctxflow.turn` are no longer copied to spans by the identity processor. Upgrade: read `ctxflow.conversation.id` and `ctxflow.end_user.id` (and drop any reader of `ctxflow.turn`, `gen_ai.operation.name` = `invoke_agent` and `gen_ai.agent.name` written by `agent_turn`).
+- Upgrade for the marks: code that relied on `conversation()` or `pipeline()` opening a span, or on the baggage reaching other services, must open its own span and pass `propagate=True`.
 
 ## [0.3.1] - 2026-12-05
 
@@ -106,12 +132,12 @@ First release. Requires Python 3.12+ and `ctxflow-semconv>=0.2,<0.3`.
 ### Added
 
 - **Three integration levels** with one code path (`CtxflowConfigurator`): `ctxflow-instrument python app.py` (OpenTelemetry distro and configurator, no code), `init()` (one line) and `attach(provider)` (processors only, for a provider you own). Identity from baggage on every span (`IdentityProcessor`) and the `conversation()` helper. The `[mcp]` extra (`mcp>=1.24,<3`, `openinference-instrumentation-mcp>=2,<3`) propagates trace context and baggage in MCP `params._meta` with the MCP Python SDK 1.x and 2.x, exactly once. mcp 2.x propagates natively and creates its own client and server spans: `instrument_mcp()` detects it (`ctxflow_otel.mcp.native_propagation()`), does not apply the openinference instrumentation, and adds a server middleware that attaches the incoming baggage to the handler, so spans in tool handlers carry the conversation identity. With mcp 1.x nothing changes. `ctxflow-instrument` does the same through its configurator, and the distro skips the openinference entry point `mcp` when the SDK is 2.x. With mcp 1.x, `instrument_mcp()` logs a warning and returns False if `openinference-instrumentation-mcp` reports a dependency conflict.
-- **No custody (ADR-016).** Prompts, answers, chunk text, tool results and exceptions leave as the app wrote them; chunk ids leave as the vector store holds them and content hashes are plain sha256 (no key, no `k:<key id>:` values). If your data must not leave your network, run ctxflow self-hosted. `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` are ignored, with one warning per process. The exporter is `ctxflow_otel.export.ItemIdentityExporter`: it adds the read-side item identity to retrieval spans and passes everything else as it is.
-- **Usage analytics in the SDK (ADR-013, signal S7):** `UsageProcessor` scores each turn when its local root span ends (`lexical-overlap-v1`, threshold 0.2, `CTXFLOW_USAGE_THRESHOLD`) from the answer and the retrieved items' text, and emits a `ctxflow.usage` span with ids and scores only. Items come from retriever spans (OpenInference, OTel GenAI) and from the result of a marked retrieval tool call (`ctxflow.retrieval.tool` or `CTXFLOW_USAGE_RETRIEVAL_TOOLS`, a JSON list of `{id, text}`). It runs off the app thread, is fork-safe, and is installed unless `CTXFLOW_USAGE=off`. Public pure modules `ctxflow_otel.usage.score`, `.extract` and `.evaluate`, pinned by the conformance vectors of `ctxflow-semconv`.
+- **No custody.** Prompts, answers, chunk text, tool results and exceptions leave as the app wrote them; chunk ids leave as the vector store holds them and content hashes are plain sha256 (no key, no `k:<key id>:` values). If your data must not leave your network, run ctxflow self-hosted. `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` are ignored, with one warning per process. The exporter is `ctxflow_otel.export.ItemIdentityExporter`: it adds the read-side item identity to retrieval spans and passes everything else as it is.
+- **Usage analytics in the SDK:** `UsageProcessor` scores each turn when its local root span ends (`lexical-overlap-v1`, threshold 0.2, `CTXFLOW_USAGE_THRESHOLD`) from the answer and the retrieved items' text, and emits a `ctxflow.usage` span with ids and scores only. Items come from retriever spans (OpenInference, OTel GenAI) and from the result of a marked retrieval tool call (`ctxflow.retrieval.tool` or `CTXFLOW_USAGE_RETRIEVAL_TOOLS`, a JSON list of `{id, text}`). It runs off the app thread, is fork-safe, and is installed unless `CTXFLOW_USAGE=off`. Public pure modules `ctxflow_otel.usage.score`, `.extract` and `.evaluate`, pinned by the conformance vectors of `ctxflow-semconv`.
 - **Read-side item identity:** a retrieval span gets `ctxflow.retrieval.item_ids`, `item_hashes` and `item_verifiable`, measured before any reranker or compressor. The text hash (`ctxflow_otel.text`) normalizes with Unicode NFC, one space per whitespace run and trim.
 - **Ingestion extras** `[llamaindex]`, `[docling]` and `[unstructured]`: `ingest.*` spans, C1 chunk metadata (`source_id`, `source_version`, `source_hash` of the original bytes, `chunker_version`, `id_mode`), `ctxflow.chunks.ids` and `ctxflow.chunks.text_hashes` (the same hash as the read side), and deterministic chunk ids with `CTXFLOW_DETERMINISTIC_IDS=on` (a random document id is made content-addressed by the sha256 of its text). Helpers `ctxflow_otel.source_hash(data)` and `ctxflow_otel.content_hash(text)` (plain sha256).
 - **`ctxflow-otel check`** (also `python -m ctxflow_otel check`): checks one host's setup, one line per check, exit code 1 if any failed: the `CTXFLOW_*` config; the OTLP traces endpoint (with its headers and TLS files) is the core and accepts the key, or another endpoint (your collector) accepts an empty OTLP request; with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`, the core accepts the collector's key. Redirects are never followed, each probe has a 10 s deadline and sends a `ctxflow-otel/<version>` user agent.
 
 ### Notes
 
-- Pre-release builds had a separate edge worker (`ctxflow-edge-worker`: usage service, observers, signed adapters, `check`). It is retired (ADR-013) and not part of any release: usage is scored by this SDK and by the collector, and `check` is the command above.
+- Pre-release builds had a separate edge worker (`ctxflow-edge-worker`: usage service, observers, signed adapters, `check`). It is retired and not part of any release: usage is scored by this SDK and by the collector, and `check` is the command above.

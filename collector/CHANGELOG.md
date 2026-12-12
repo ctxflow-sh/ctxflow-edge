@@ -4,6 +4,10 @@ All notable changes to the ctxflow collector distribution (`ghcr.io/ctxflow-sh/c
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+Version aligned with the 0.5.0 release; no changes.
+
 ## [0.3.1] - 2026-12-05
 
 Version aligned with the 0.3.1 release; no changes.
@@ -47,12 +51,12 @@ First release. Based on OpenTelemetry Collector (OCB) 0.165.0; built from upstre
 
 ### Added
 
-- **One config (ADR-016).** `config.gateway.yaml` (the image `CMD`, `/etc/ctxflow/config.yaml`): `memory_limiter` → `usage` → `batch` → OTLP/HTTP to the core. Text and chunk ids reach the core as sent; no key is needed. There is no custody config: if your data must not leave your network, run ctxflow self-hosted. The upstream `transform`, `attributes` and `filter` processors are built into the distribution for your own rules.
+- **One config.** `config.gateway.yaml` (the image `CMD`, `/etc/ctxflow/config.yaml`): `memory_limiter` → `usage` → `batch` → OTLP/HTTP to the core. Text and chunk ids reach the core as sent; no key is needed. There is no custody config: if your data must not leave your network, run ctxflow self-hosted. The upstream `transform`, `attributes` and `filter` processors are built into the distribution for your own rules.
 - **`usage` processor:** scores per trace how much of the retrieved context the answer used (`lexical-overlap-v1`, same algorithm, threshold and shared conformance vectors as the SDK) and emits the `ctxflow.usage` span, for third-party instrumentation (OpenInference, OTel GenAI, OpenLLMetry). Skips traces that already have a usage span; bounded memory (`max_traces`, `max_bytes`, `max_trace_bytes`, `ttl`); chunk ids leave as stored. `make collector-test` runs the vectors.
 - Image `ghcr.io/ctxflow-sh/ctxflow-collector`: `linux/amd64` and `linux/arm64`, distroless, non-root, OCI labels `version`, `revision`, `source` and `dev.ctxflow.ocb.version`. The Go build cross-compiles on the builder platform.
 - `make collector-run` and `make collector-validate` (default config).
 
 ### Notes
 
-- Pre-release builds had an optional content route to an edge worker (`config.worker.yaml`, `/etc/ctxflow/worker.yaml`). The worker is retired (ADR-013) and the route is not in any release: a collector started with `--config=/etc/ctxflow/worker.yaml` does not start. To check that the core accepts the collector's key, run `ctxflow-otel check` with the same `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`.
+- Pre-release builds had an optional content route to an edge worker (`config.worker.yaml`, `/etc/ctxflow/worker.yaml`). The worker is retired and the route is not in any release: a collector started with `--config=/etc/ctxflow/worker.yaml` does not start. To check that the core accepts the collector's key, run `ctxflow-otel check` with the same `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`.
 - The `usage` processor no longer accepts `ids`: remove `ids: plain|hmac` from copied configs, otherwise the collector fails with "has invalid keys: ids".

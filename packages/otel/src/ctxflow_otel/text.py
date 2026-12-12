@@ -1,8 +1,8 @@
-"""Chunk text identity: the one normalization and hash both sides of the index use (ADR-013).
+"""Chunk text identity: the one normalization and hash both sides of the index use.
 
 The write side (ingestion) hashes the text it stores and the read side (retrieval) hashes the text
 the vector store returned. Both must give the same value for the same chunk, so both use the same
-rule: sha256 of the normalized text, without a key (ADR-016). Pinned by the vectors in
+rule: sha256 of the normalized text, without a key. Pinned by the vectors in
 `ctxflow-semconv` (`text-hash.json`, `source-hash.json`).
 """
 

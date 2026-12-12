@@ -125,6 +125,28 @@ COPIES = (
         rf'"versions": \{{"ctxflow/semconv": "{_V}"\}}',
         '"versions": {{"ctxflow/semconv": "{version}"}}',
     ),
+    # The SDK specification link of a package README points at the tag of the release, so a
+    # reader of a published README sees the spec of that version (`main` on a development line).
+    Copy(
+        "packages/otel/README.md",
+        rf"ctxflow-edge/blob/{_V}/docs/sdk-spec\.md\)\.",
+        "ctxflow-edge/blob/{ref}/docs/sdk-spec.md).",
+    ),
+    Copy(
+        "packages/otel-js/README.md",
+        rf"ctxflow-edge/blob/{_V}/docs/sdk-spec\.md\)\.",
+        "ctxflow-edge/blob/{ref}/docs/sdk-spec.md).",
+    ),
+    Copy(
+        "packages/otel-php/README.md",
+        rf"ctxflow-edge/blob/{_V}/docs/sdk-spec\.md\)\.",
+        "ctxflow-edge/blob/{ref}/docs/sdk-spec.md).",
+    ),
+    Copy(
+        "packages/otel-js/README.md",
+        rf"ctxflow-edge/blob/{_V}/docs/sdk-spec\.md\),",
+        "ctxflow-edge/blob/{ref}/docs/sdk-spec.md),",
+    ),
     Copy("README.md", rf"ctxflow-collector:{_V} \.", "ctxflow-collector:{version} ."),
     Copy(
         "README.md", rf"`ctxflow-semconv>={_V},<{_V}`", "`ctxflow-semconv>={pep440},<{next_minor}`"
@@ -147,7 +169,9 @@ def read_version(dev: int | None = None) -> dict[str, str]:
     runtime), {minor} (MAJOR.MINOR), {next_minor} (MAJOR.MINOR+1), {floor} (the lowest sibling a
     package accepts: MAJOR.MINOR for a release, the version itself for a development line, because
     Composer does not match a pre-release with `^MAJOR.MINOR`) and {stability} (the Composer
-    minimum-stability a development tree needs: `stable`, or `alpha`). A release version refuses
+    minimum-stability a development tree needs: `stable`, or `alpha`) and {ref} (the git ref of the
+    docs a README links to: the tag `v0.3.1` for a release, `main` for a development line). A
+    release version refuses
     `dev`."""
     raw = VERSION_FILE.read_text(encoding="utf-8").strip()
     m = SEMVER.fullmatch(raw)
@@ -169,6 +193,7 @@ def read_version(dev: int | None = None) -> dict[str, str]:
         "next_minor": f"{major}.{minor + 1}",
         "floor": version if m[4] else f"{major}.{minor}",
         "stability": DEV_LABEL if m[4] else "stable",
+        "ref": "main" if m[4] else f"v{version}",
     }
 
 

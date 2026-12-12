@@ -61,7 +61,7 @@ enums:
         value: unattributed
         brief: Retrieval or action span without session or user.
   - name: Confidence
-    brief: "Confidence of a link of the retired observer (ADR-013); not that of a step edge."
+    brief: "Confidence of a link of the retired observer; not that of a step edge."
     members:
       - name: VERIFIED
         value: verified

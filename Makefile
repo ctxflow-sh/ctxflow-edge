@@ -135,7 +135,7 @@ test-php-latest:
 # (every gomod; dist.version is the ctxflow distribution version, not the OCB one) and the OCB_VERSION ARG in collector/Dockerfile.
 OCB_VERSION := 0.165.0
 COLLECTOR_BIN := collector/build/ctxflow-collector
-# Default config: text passes through (ADR-016), no key needed.
+# Default config: text passes through, no key needed.
 COLLECTOR_CONFIG := --config collector/config.gateway.yaml
 
 collector:

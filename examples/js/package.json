@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@arizeai/openinference-instrumentation-openai": "4.7.1",
-    "@ctxflow/otel": "0.5.0-alpha.0",
+    "@ctxflow/otel": "0.6.0-alpha.0",
     "@opentelemetry/api": "1.10.0",
     "openai": "7.65.0"
   }

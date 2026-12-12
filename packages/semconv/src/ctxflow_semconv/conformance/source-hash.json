@@ -1,7 +1,7 @@
 {
   "algorithm": "sha256 over the document bytes as they are, as lowercase hex",
   "notes": [
-    "`ctxflow.source_hash`: the bytes of the original document, with no normalization (text is not NFC-normalized and whitespace is kept: a changed byte is a new document). A string input is its UTF-8 bytes. No key: a plain sha256 (ADR-016).",
+    "`ctxflow.source_hash`: the bytes of the original document, with no normalization (text is not NFC-normalized and whitespace is kept: a changed byte is a new document). A string input is its UTF-8 bytes. No key: a plain sha256.",
     "`data_hex` is the document as lowercase hex. `text` is the same document as a string, present when the bytes are valid UTF-8: the hash of the string is the hash of its UTF-8 bytes, so a helper that takes a string gives `hash` too."
   ],
   "cases": [

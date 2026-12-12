@@ -5,7 +5,7 @@
 the chunks only as the tool result.
 
 Telemetry goes where `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` say. The text
-leaves and chunk ids leave as stored (ADR-016).
+leaves and chunk ids leave as stored.
 """
 
 import argparse

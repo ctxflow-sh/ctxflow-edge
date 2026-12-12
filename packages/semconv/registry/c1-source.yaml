@@ -53,7 +53,7 @@ attributes:
   - name: CHUNKS_TEXT_HASHES
     key: ctxflow.chunks.text_hashes
     type: string[]
-    brief: "Write-side chunk identity (ADR-013): sha256 (64 hex) of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text."
+    brief: "Write-side chunk identity: sha256 (64 hex) of the normalized text of each chunk as stored (the same hash as ctxflow.retrieval.item_hashes: Unicode NFC, whitespace runs as one space, trim), same order as ctxflow.chunks.ids. An empty string where the chunk has no text."
 values:
   - name: SKIP_REASON_UNCHANGED_HASH
     value: unchanged_hash

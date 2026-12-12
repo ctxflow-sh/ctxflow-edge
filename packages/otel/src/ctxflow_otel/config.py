@@ -7,7 +7,7 @@ from typing import Final
 
 __all__ = ["Config", "ignored_custody_variables", "ignored_usage_variables"]
 
-# Variables of the custody feature (removed, ADR-016): ignored, with a warning.
+# Variables of the custody feature (removed): ignored, with a warning.
 _REMOVED: Final = ("CTXFLOW_CUSTODY", "CTXFLOW_HMAC_KEY")
 # Variables of the usage judgement (removed in 0.2.2): ignored, with a warning.
 _REMOVED_USAGE: Final = (
