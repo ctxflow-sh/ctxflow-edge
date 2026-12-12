@@ -117,7 +117,7 @@ final class Pipeline
             }
             // The span active now gets the same marks the processor writes on spans started inside (first mark
             // wins); a block that marks no span at all logs one warning when it ends.
-            $use = new MarkUse();
+            $use = IdentityProcessor::blockUse(true, IdentityProcessor::currentPipelineMark($context)[Semconv::PIPELINE_ID] ?? null, $id, $context);
             $context = $context->with(IdentityProcessor::useKey(true), $use);
             if (ActiveSpan::mark(Semconv::PIPELINE_ID, $id, IdentityProcessor::currentPipelineMark($context), $outerId)) {
                 $use->used = true;

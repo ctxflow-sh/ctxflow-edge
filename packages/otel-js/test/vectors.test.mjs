@@ -19,6 +19,7 @@ import {
   SimpleSpanProcessor,
   TracerProvider,
 } from "@opentelemetry/sdk-trace";
+import { _resetUnmarkedWarnings } from "../dist/active-span.js";
 import {
   Config,
   ConfigError,
@@ -63,9 +64,8 @@ function readVectors(name) {
 
 context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
 
-// Keep this the first test of the file: the warnings are once per process, with no reset, and any later
-// `conversation()` or `pipeline()` call on a block with no span would trigger them first.
 test("conversation and pipeline warn once when the block marks no span", () => {
+  _resetUnmarkedWarnings();
   const messages = [];
   diag.setLogger(
     { warn: (m) => messages.push(m), error() {}, info() {}, debug() {}, verbose() {} },
@@ -79,6 +79,18 @@ test("conversation and pipeline warn once when the block marks no span", () => {
       conversation("c-2", () => pipeline("p-1", () => undefined));
       span.end();
     });
+    // A reopen with the same id shares the mark of the outer block.
+    conversation("c-5", () => conversation("c-5", () => agentTurn("a", () => undefined)));
+    pipeline("p-5", () => pipeline("p-5", () => agentTurn("a", () => undefined)));
+    // A span is active but sampled out: it is still a span.
+    new TracerProvider({
+      sampler: { shouldSample: () => ({ decision: 0 }), toString: () => "off" },
+    })
+      .getTracer("t")
+      .startActiveSpan("request", (span) => {
+        conversation("c-6", () => pipeline("p-6", () => undefined));
+        span.end();
+      });
     assert.deepEqual(messages, []);
     conversation("c-3", () => undefined);
     conversation("c-4", () => undefined);

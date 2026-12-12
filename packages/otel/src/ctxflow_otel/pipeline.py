@@ -56,6 +56,7 @@ from ctxflow_otel.identity import (
     _PIPELINE_USE_KEY,
     MAX_VALUE_LENGTH,
     MarkUse,
+    block_use,
     current_pipeline_mark,
 )
 from ctxflow_otel.ingest.common import content_hash, source_hash
@@ -488,7 +489,13 @@ class pipeline(AsyncScope):
             self._error_event: dict[str, AttributeValue] = {PIPELINE_ID: pipeline_id}
             if name is not None:
                 self._error_event[PIPELINE_NAME] = name
-            use = MarkUse()
+            local_id = current_pipeline_mark(context.get_current()).get(PIPELINE_ID)
+            use = block_use(
+                _PIPELINE_USE_KEY,
+                local_id if isinstance(local_id, str) else None,
+                pipeline_id,
+                context.get_current(),
+            )
             ctx = context.set_value(_PIPELINE_USE_KEY, use, ctx)
             if mark_active_span(PIPELINE_ID, pipeline_id, current_pipeline_mark(ctx), outer_id):
                 use.used = True

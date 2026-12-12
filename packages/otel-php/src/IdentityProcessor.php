@@ -124,6 +124,19 @@ final class IdentityProcessor implements SpanProcessorInterface
             : self::$conversationUseKey ??= Context::createKey('ctxflow.conversation.use');
     }
 
+    /**
+     * The `MarkUse` for a block with id `$id` in `$context`: the one of the enclosing local block when that block has
+     * the same id (a reopen), so a span marked inside either counts for both.
+     *
+     * @internal Used by `Conversation` and `Pipeline`; not part of the public API.
+     */
+    public static function blockUse(bool $pipeline, ?string $outerId, string $id, ContextInterface $context): MarkUse
+    {
+        $outer = $context->get(self::useKey($pipeline));
+
+        return $outer instanceof MarkUse && $outerId === $id ? $outer : new MarkUse();
+    }
+
     private static function touch(ContextInterface $context, bool $pipeline): void
     {
         $use = $context->get(self::useKey($pipeline));

@@ -105,11 +105,13 @@ def mark_active_span(
 
     First mark wins: nothing is written when `enclosing` (the id of the block around the call) is
     another id, or when this function already marked the span for another `owner` of the same
-    `kind`. The same `owner` writes again. Returns whether a recording span was active, written
-    or not."""
+    `kind`. The same `owner` writes again. Returns whether a span was active (it may be one that
+    does not record, for example sampled out), written or not."""
     span = trace.get_current_span()
-    if not span.is_recording():
+    if not span.get_span_context().is_valid:
         return False
+    if not span.is_recording():
+        return True
     with _lock:
         owners = _owners.setdefault(kind, WeakKeyDictionary())
         if (enclosing is None or enclosing == owner) and owners.get(span, owner) == owner:

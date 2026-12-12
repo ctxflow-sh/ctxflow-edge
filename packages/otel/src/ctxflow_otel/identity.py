@@ -56,6 +56,13 @@ _CONVERSATION_USE_KEY: str = context.create_key("ctxflow.conversation.use")
 _PIPELINE_USE_KEY: str = context.create_key("ctxflow.pipeline.use")
 
 
+def block_use(key: str, outer_id: str | None, block_id: str, ctx: Context) -> MarkUse:
+    """The `MarkUse` for a block of `block_id` in `ctx`: the one of the enclosing local block when
+    that block has the same id (a reopen), so a span marked inside either counts for both."""
+    outer = context.get_value(key, ctx)
+    return outer if isinstance(outer, MarkUse) and outer_id == block_id else MarkUse()
+
+
 def _touch(key: str, ctx: Context | None) -> None:
     """Record that the block of `key` in `ctx` marked a span."""
     use = context.get_value(key, ctx)

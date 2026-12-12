@@ -1,5 +1,12 @@
 /** Write attributes on the active span, with one diagnostic per helper when there is none to write on. */
-import { diag, trace, type AnyValue, type Attributes, type Span } from "@opentelemetry/api";
+import {
+  diag,
+  isSpanContextValid,
+  trace,
+  type AnyValue,
+  type Attributes,
+  type Span,
+} from "@opentelemetry/api";
 
 const warned = new Set<string>();
 const unmarkedWarned = new Set<string>();
@@ -31,7 +38,8 @@ export function setOnActiveSpan(helper: string, attributes: Record<string, AnyVa
  * Write `attributes` on the active span if it records and no other set of `kind` owns it. First
  * mark wins: nothing is written when `enclosing` (the id of the block around the call) is another
  * id, or when this function already marked the span for another `owner` of the same `kind`. The
- * same `owner` writes again. Returns whether a recording span was active, written or not.
+ * same `owner` writes again. Returns whether a span was active (it may be one that does not
+ * record, for example sampled out), written or not.
  */
 export function markActiveSpan(
   kind: string,
@@ -40,7 +48,8 @@ export function markActiveSpan(
   enclosing: string | undefined,
 ): boolean {
   const span = trace.getActiveSpan();
-  if (span === undefined || !span.isRecording()) return false;
+  if (span === undefined || !isSpanContextValid(span.spanContext())) return false;
+  if (!span.isRecording()) return true;
   let marked = owners.get(kind);
   if (marked === undefined) {
     marked = new WeakMap<Span, string>();
@@ -60,4 +69,9 @@ export function warnUnmarked(helper: string): void {
   diag.warn(
     `ctxflow: ${helper} marked no span: no span was active when it started and none started inside it. Call it where a span is active, or open a span inside the block.`,
   );
+}
+
+/** Internal, for tests: forget which helpers already warned (the warning is once per process). */
+export function _resetUnmarkedWarnings(): void {
+  unmarkedWarned.clear();
 }

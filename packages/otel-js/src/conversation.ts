@@ -9,7 +9,7 @@ import {
   CONVERSATION_USE_KEY,
   MAX_VALUE_LENGTH,
   conversationAttributes,
-  type MarkUse,
+  blockUse,
   TITLE_CONTEXT_KEY,
   codePointLength,
 } from "./identity.js";
@@ -154,7 +154,17 @@ export function conversation<T>(id: string, a: ConversationOptions | (() => T), 
   if (fn === undefined) throw new TypeError("conversation() needs a function to run");
   const { entries, title } = conversationMark(id, options);
   const base = context.active();
-  const use: MarkUse = { used: false };
+  const localMark: unknown = base.getValue(CONVERSATION_CONTEXT_KEY);
+  const localId =
+    typeof localMark === "object" && localMark !== null && CONVERSATION_ID in localMark
+      ? localMark[CONVERSATION_ID]
+      : undefined;
+  const use = blockUse(
+    CONVERSATION_USE_KEY,
+    typeof localId === "string" ? localId : undefined,
+    id,
+    base,
+  );
   const ctx = markedContext(entries, title, base, options.propagate === true).setValue(
     CONVERSATION_USE_KEY,
     use,

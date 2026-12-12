@@ -53,9 +53,27 @@ export interface MarkUse {
 export const CONVERSATION_USE_KEY = createContextKey("ctxflow.conversation.use");
 export const PIPELINE_USE_KEY = createContextKey("ctxflow.pipeline.use");
 
+function isMarkUse(value: unknown): value is MarkUse {
+  return typeof value === "object" && value !== null && "used" in value;
+}
+
+/**
+ * The `MarkUse` for a block with id `blockId` in `base`: the one of the enclosing local block when
+ * that block has the same id (a reopen), so a span marked inside either counts for both.
+ */
+export function blockUse(
+  key: symbol,
+  outerId: string | undefined,
+  blockId: string,
+  base: Context,
+): MarkUse {
+  const outer: unknown = base.getValue(key);
+  return isMarkUse(outer) && outerId === blockId ? outer : { used: false };
+}
+
 function touch(key: symbol, ctx: Context): void {
   const use: unknown = ctx.getValue(key);
-  if (typeof use === "object" && use !== null && "used" in use) (use as MarkUse).used = true;
+  if (isMarkUse(use)) use.used = true;
 }
 
 /** The pipeline of a `pipeline()` block of this process, as the context key keeps it. */

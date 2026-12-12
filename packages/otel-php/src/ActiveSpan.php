@@ -75,15 +75,18 @@ final class ActiveSpan
      * Write `$attributes` on the current span if it records and no other set of `$kind` owns it. First mark wins:
      * nothing is written when `$enclosing` (the id of the block around the call) is another id, or when this method
      * already marked the span for another `$owner` of the same `$kind`. The same `$owner` writes again. Returns
-     * whether a recording span was active, written or not.
+     * whether a span was active (it may be one that does not record, for example sampled out), written or not.
      *
      * @param array<non-empty-string, string> $attributes
      */
     public static function mark(string $kind, string $owner, array $attributes, ?string $enclosing = null): bool
     {
         $span = Span::getCurrent();
-        if (!$span->isRecording()) {
+        if (!$span->getContext()->isValid()) {
             return false;
+        }
+        if (!$span->isRecording()) {
+            return true;
         }
         $owners = self::$owners[$kind] ?? null;
         if ($owners === null) {
@@ -97,6 +100,16 @@ final class ActiveSpan
         }
 
         return true;
+    }
+
+    /**
+     * Forget which helpers already warned (the warning is once per process).
+     *
+     * @internal For tests.
+     */
+    public static function resetUnmarkedWarnings(): void
+    {
+        self::$unmarkedWarned = [];
     }
 
     /** One SDK log warning per `$helper` and process: its block marked no span. */

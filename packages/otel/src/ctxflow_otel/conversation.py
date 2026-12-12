@@ -14,6 +14,7 @@ from ctxflow_otel.identity import (
     _TITLE_CONTEXT_KEY,
     MAX_VALUE_LENGTH,
     MarkUse,
+    block_use,
     local_conversation_marks,
 )
 
@@ -113,9 +114,14 @@ class conversation(AsyncScope):  # noqa: N801
 
     def __enter__(self) -> Self:
         """Mark the active span and make the marks current."""
-        use = MarkUse()
+        current = context.get_current()
+        outer_id = self._outer(current)[0]
+        local = context.get_value(_CONVERSATION_CONTEXT_KEY, current)
+        local_id = local.get(CONVERSATION_ID) if isinstance(local, dict) else None
+        use = block_use(
+            _CONVERSATION_USE_KEY, _text(local_id), self._values[CONVERSATION_ID], current
+        )
         ctx = self._context(use)
-        outer_id = self._outer(context.get_current())[0]
         if mark_active_span(
             CONVERSATION_ID, self._values[CONVERSATION_ID], local_conversation_marks(ctx), outer_id
         ):

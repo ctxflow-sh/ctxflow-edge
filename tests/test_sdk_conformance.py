@@ -35,6 +35,7 @@ from opentelemetry import baggage, context, trace
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.sdk.trace.sampling import ALWAYS_OFF
 
 Case = dict[str, Any]
 
@@ -595,6 +596,17 @@ def test_conversation_and_pipeline_warn_once_when_the_block_marks_no_span(
             provider.get_tracer("t").start_as_current_span("request"),  # a span is active
             conversation("c-2"),
             pipeline("p-1"),
+        ):
+            pass
+        with conversation("c-5"), conversation("c-5"), agent_turn("a"):  # a reopen shares the mark
+            pass
+        with pipeline("p-5"), pipeline("p-5"), agent_turn("a"):
+            pass
+        sampled_out = TracerProvider(sampler=ALWAYS_OFF)  # a span is active, but does not record
+        with (
+            sampled_out.get_tracer("t").start_as_current_span("request"),
+            conversation("c-6"),
+            pipeline("p-6"),
         ):
             pass
         assert warnings() == []

@@ -20,7 +20,8 @@ final class Conversation
      * `ctxflow.conversation.title`; the identity processor copies them to every span started inside, so a turn
      * (`agentTurn()`) or a step opened in the block carries them. The span active at the call gets the same marks,
      * unless it already belongs to another conversation (first mark wins: an enclosing block, or an earlier call with
-     * another id). Without an active span, the first of those spans
+     * another id). A block that marks no span logs a warning only through `conversation()` (the function), which knows
+     * when the block ends; this method returns a bare scope. Without an active span, the first of those spans
      * starts a trace.
      * By default the marks are in a process-local context key only (the spans of this process carry them, the baggage
      * does not) and the block removes the conversation keys of an outer block from the baggage. With `$propagate` the
@@ -63,7 +64,9 @@ final class Conversation
                 $builder->set($key, $value);
             }
         }
-        $use = new MarkUse();
+        $local = $context->get(IdentityProcessor::conversationKey());
+        $localId = is_array($local) && is_string($local[Semconv::CONVERSATION_ID] ?? null) ? $local[Semconv::CONVERSATION_ID] : null;
+        $use = IdentityProcessor::blockUse(false, $localId, $values[Semconv::CONVERSATION_ID], $context);
         $context = $builder->build()->storeInContext($context)
             ->with(IdentityProcessor::conversationKey(), $values)
             ->with(IdentityProcessor::titleKey(), $kept)

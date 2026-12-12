@@ -38,7 +38,7 @@ import {
   codePointLength,
   currentPipeline,
   pipelineAttributes,
-  type MarkUse,
+  blockUse,
   type PipelineMark,
 } from "./identity.js";
 import { markActiveSpan, warnUnmarked } from "./active-span.js";
@@ -521,7 +521,7 @@ export function pipeline<T>(
   const ledger = new Ledger(options.inputs ?? []);
   const base = context.active();
   const mark = resolvedPipeline(checkedPipeline(id, options), base);
-  const use: MarkUse = { used: false };
+  const use = blockUse(PIPELINE_USE_KEY, currentPipeline(base)?.id, mark.id, base);
   const ctx = markedContext(mark, base, options.propagate === true).setValue(PIPELINE_USE_KEY, use);
   if (stepName === undefined) {
     if (markActiveSpan(PIPELINE_ID, mark.id, pipelineAttributes(mark), enclosing(base).id)) {

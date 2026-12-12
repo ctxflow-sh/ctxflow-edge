@@ -118,11 +118,11 @@ $logger = new class extends AbstractLogger {
 LoggerHolder::set($logger);
 
 // A block that marks no span warns once per helper and process; a span active or started inside is a mark.
-// Keep this first: any earlier `conversation()` or `pipeline()` call on a block with no span would trigger the warning.
 ++$run;
 $exporter = new InMemoryExporter();
 $provider = new TracerProvider([new IdentityProcessor(), new SimpleSpanProcessor($exporter)]);
 $scope = Context::getCurrent()->with(ContextKeys::tracerProvider(), $provider)->activate();
+\Ctxflow\Otel\ActiveSpan::resetUnmarkedWarnings();
 $logger->drain();
 \Ctxflow\Otel\conversation(static fn(): null => \Ctxflow\Otel\agentTurn(static fn(): null => null, 'a'), 'c-1');
 $request = $provider->getTracer('vectors')->spanBuilder('request')->startSpan();
@@ -130,6 +130,15 @@ $requestScope = $request->activate();
 \Ctxflow\Otel\conversation(static fn(): null => \Ctxflow\Otel\pipeline(static fn(): null => null, 'p-1'), 'c-2');
 $requestScope->detach();
 $request->end();
+// A reopen with the same id shares the mark of the outer block.
+\Ctxflow\Otel\conversation(static fn(): null => \Ctxflow\Otel\conversation(static fn(): null => \Ctxflow\Otel\agentTurn(static fn(): null => null, 'a'), 'c-5'), 'c-5');
+\Ctxflow\Otel\pipeline(static fn(): null => \Ctxflow\Otel\pipeline(static fn(): null => \Ctxflow\Otel\agentTurn(static fn(): null => null, 'a'), 'p-5'), 'p-5');
+// A span is active but sampled out: it is still a span.
+$sampledOut = (new TracerProvider([], new \OpenTelemetry\SDK\Trace\Sampler\AlwaysOffSampler()))->getTracer('vectors')->spanBuilder('request')->startSpan();
+$sampledOutScope = $sampledOut->activate();
+\Ctxflow\Otel\conversation(static fn(): null => \Ctxflow\Otel\pipeline(static fn(): null => null, 'p-6'), 'c-6');
+$sampledOutScope->detach();
+$sampledOut->end();
 $check('marks: no warning when a span is marked', [], $logger->drain());
 \Ctxflow\Otel\conversation(static fn(): null => null, 'c-3');
 \Ctxflow\Otel\conversation(static fn(): null => null, 'c-4');
