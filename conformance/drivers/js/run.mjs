@@ -7,7 +7,15 @@ import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { trace } from "@opentelemetry/api";
-import { agentTurn, artifact, conversation, dataWriteSpan, init, pipeline } from "@ctxflow/otel";
+import {
+  agentTurn,
+  artifact,
+  conversation,
+  dataWriteSpan,
+  init,
+  pipeline,
+  step,
+} from "@ctxflow/otel";
 
 const OI_KIND = "openinference.span.kind";
 // Spans start at least 2 ms apart, so the order of their start times survives a 1 ms clock.
@@ -72,7 +80,15 @@ async function runPipeline(tracer, spec) {
   };
   await sleep(CLOCK_STEP_MS);
   try {
-    await pipeline(spec.id, options, (running) => playPipeline(tracer, running, spec));
+    if (spec.op === "step") {
+      await step(
+        spec.name,
+        { inputs: options.inputs, attempt: spec.attempt, propagate: spec.propagate },
+        (running) => playPipeline(tracer, running, spec),
+      );
+    } else {
+      await pipeline(spec.id, options, (running) => playPipeline(tracer, running, spec));
+    }
   } catch (error) {
     if (!(error instanceof ScenarioError)) throw error; // the step ended with the error; the scenario goes on
   }
@@ -90,10 +106,20 @@ async function runStep(tracer, step) {
       propagate: step.propagate,
     };
     await sleep(CLOCK_STEP_MS);
-    await conversation(step.id, options, () => runSteps(tracer, step.steps));
+    try {
+      // With `turn` the block gets the turn, as `agentTurn` hands it.
+      await conversation(step.id, { ...options, turn: step.turn }, async (turn) => {
+        if (step.input !== undefined) turn.setInput(step.input);
+        await runSteps(tracer, step.steps);
+        if (step.output !== undefined) turn.setOutput(step.output);
+        if (step.error !== undefined) throw new ScenarioError(step.error);
+      });
+    } catch (error) {
+      if (!(error instanceof ScenarioError)) throw error; // the block ended with the error; the scenario goes on
+    }
     return;
   }
-  if (step.op === "pipeline") {
+  if (step.op === "pipeline" || step.op === "step") {
     await runPipeline(tracer, step);
     return;
   }

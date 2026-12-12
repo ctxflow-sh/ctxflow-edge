@@ -26,6 +26,7 @@ from ctxflow_otel import (
     declare_data_read,
     pipeline,
     plain_value_id,
+    step,
     step_attributes,
 )
 from ctxflow_otel.distro import _ENV_DEFAULTS
@@ -35,6 +36,7 @@ from opentelemetry import baggage, context, trace
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.sdk.trace.sampling import ALWAYS_OFF
 
 Case = dict[str, Any]
 
@@ -480,7 +482,7 @@ def test_an_error_goes_to_the_active_span_and_opens_none(recorder: _Recorder, ki
     assert request.name == "request"
     assert request.status.status_code is trace.StatusCode.ERROR
     assert [e.name for e in request.events] == ["exception"]
-    # The run (or conversation) is on the event; the span itself carries no mark.
+    # The run (or conversation) is on the event, and the span carries the same mark.
     mark = (
         {"ctxflow.conversation.id": "conv-1"}
         if kind == "conversation"
@@ -489,7 +491,7 @@ def test_an_error_goes_to_the_active_span_and_opens_none(recorder: _Recorder, ki
     event_attributes = dict(request.events[0].attributes or {})
     assert {k: v for k, v in event_attributes.items() if k.startswith("ctxflow.")} == mark
     assert event_attributes["exception.message"] == "boom"
-    assert not any(k.startswith("ctxflow.") for k in (request.attributes or {}))
+    assert {k: v for k, v in (request.attributes or {}).items() if k.startswith("ctxflow.")} == mark
     with pytest.raises(RuntimeError, match="boom"), block():
         raise RuntimeError("boom")
     assert len(recorder.spans()) == 1  # nothing new: no span was opened
@@ -559,7 +561,7 @@ def test_a_local_mark_replaces_the_baggage_conversation_as_a_whole(recorder: _Re
 def test_a_pipeline_error_outside_a_step_carries_the_run_name_on_the_event(
     recorder: _Recorder,
 ) -> None:
-    """The exception event has the run id and the name; the span has neither."""
+    """The exception event has the run id and the name; the span has them too."""
     tracer = recorder.provider.get_tracer("app")
     with (
         pytest.raises(RuntimeError, match="boom"),
@@ -571,4 +573,78 @@ def test_a_pipeline_error_outside_a_step_carries_the_run_name_on_the_event(
     attributes = dict(job.events[0].attributes or {})
     assert attributes["ctxflow.pipeline.id"] == "run-1"
     assert attributes["ctxflow.pipeline.name"] == "crm-sync"
-    assert "ctxflow.pipeline.id" not in (job.attributes or {})
+    assert job.attributes is not None
+    assert job.attributes["ctxflow.pipeline.id"] == "run-1"
+    assert job.attributes["ctxflow.pipeline.name"] == "crm-sync"
+
+
+def test_conversation_and_pipeline_warn_once_when_the_block_marks_no_span(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A block that marks no span warns once per helper; an active or inner span is a mark."""
+    monkeypatch.setattr(importlib.import_module("ctxflow_otel._scope"), "_warned", set())
+    provider = TracerProvider()
+    provider.add_span_processor(IdentityProcessor())
+    monkeypatch.setattr(trace, "get_tracer", lambda name, *_: provider.get_tracer(name))
+
+    def warnings() -> list[str]:
+        return [r.getMessage() for r in caplog.records if r.name == "ctxflow_otel._scope"]
+
+    with caplog.at_level(logging.WARNING, logger="ctxflow_otel._scope"):
+        with conversation("c-1"), agent_turn("a"):  # a span starts inside: no warning
+            pass
+        with (
+            provider.get_tracer("t").start_as_current_span("request"),  # a span is active
+            conversation("c-2"),
+            pipeline("p-1"),
+        ):
+            pass
+        with conversation("c-5"), conversation("c-5"), agent_turn("a"):  # a reopen shares the mark
+            pass
+        with pipeline("p-5"), pipeline("p-5"), agent_turn("a"):
+            pass
+        sampled_out = TracerProvider(sampler=ALWAYS_OFF)  # a span is active, but does not record
+        with (
+            sampled_out.get_tracer("t").start_as_current_span("request"),
+            conversation("c-6"),
+            pipeline("p-6"),
+        ):
+            pass
+        assert warnings() == []
+        for _ in range(2):
+            with conversation("c-3"):
+                pass
+        assert len(warnings()) == 1
+        assert "conversation marked no span" in warnings()[0]
+        with pipeline("p-2"):
+            pass
+        assert len(warnings()) == 2
+        assert "pipeline marked no span" in warnings()[1]
+
+
+def test_step_warns_once_outside_a_pipeline_and_not_inside_one(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A step with no pipeline around warns once per process; inside a pipeline it does not."""
+    monkeypatch.setattr(importlib.import_module("ctxflow_otel._scope"), "_warned", set())
+
+    def warnings() -> list[str]:
+        return [r.getMessage() for r in caplog.records if r.name == "ctxflow_otel._scope"]
+
+    with caplog.at_level(logging.WARNING, logger="ctxflow_otel._scope"):
+        with pipeline("run-1"), step("inside"):
+            pass
+        assert warnings() == [], "inside a pipeline"
+        for _ in range(2):
+            with step("outside"):
+                pass
+        assert len(warnings()) == 1, "outside a pipeline, twice"
+        assert "belongs to no run" in warnings()[0], "the text of the warning"
+
+
+def test_a_conversation_handle_writes_on_the_turn_of_its_own_block(recorder: _Recorder) -> None:
+    """The handle of an outer `conversation(turn=)` writes on its own turn, in a nested one too."""
+    with conversation("c1", turn="a") as outer, conversation("c1", turn="b"):
+        outer.set_input("for-a")
+    inputs = {s.name: (s.attributes or {}).get("input.value") for s in recorder.spans()}
+    assert inputs == {"invoke_agent a": "for-a", "invoke_agent b": None}

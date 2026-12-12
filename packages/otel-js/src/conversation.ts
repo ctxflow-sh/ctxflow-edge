@@ -1,11 +1,16 @@
 /** `conversation()`: marks the spans of a block with the conversation; it opens no span (docs/sdk-spec.md, section 4.3). */
 import { context, propagation, type Context } from "@opentelemetry/api";
 import { runMarked } from "./span-block.js";
+import { agentTurn, type AgentTurn } from "./agent-turn.js";
+import { markActiveSpan, warnUnmarked } from "./active-span.js";
 import { CONVERSATION_ID, END_USER_ID } from "@ctxflow/semconv";
 import { pyTrim } from "./config.js";
 import {
   CONVERSATION_CONTEXT_KEY,
+  CONVERSATION_USE_KEY,
   MAX_VALUE_LENGTH,
+  conversationAttributes,
+  blockUse,
   TITLE_CONTEXT_KEY,
   codePointLength,
 } from "./identity.js";
@@ -27,6 +32,28 @@ export interface ConversationOptions {
    * other services in plain headers: every downstream service sees them, third parties too.
    */
   propagate?: boolean;
+}
+
+/** The options of a conversation that opens a turn. */
+export type ConversationTurnOptions = ConversationOptions & {
+  /**
+   * The agent of the turn: the block also opens the span `invoke_agent <turn>` (as `agentTurn(turn, ...)`
+   * does inside the block) and receives it. The turn span is the mark, so the block never warns. Same
+   * validation as the id: a non-empty string, trimmed, at most 256 characters.
+   */
+  turn: string;
+};
+
+/** Whether `fn`, given no `turn`, is the block with no parameter (the overloads allow no other). */
+function takesNoTurn<T>(
+  fn: (() => T) | ((turn: AgentTurn) => T),
+  turn: string | undefined,
+): fn is () => T {
+  return turn === undefined && typeof fn === "function";
+}
+
+function hasTurn(options: ConversationOptions): options is ConversationTurnOptions {
+  return "turn" in options && options.turn !== undefined;
 }
 
 export function checked(name: string, value: string): string {
@@ -124,11 +151,16 @@ export function conversationContext(
 
 /**
  * Run `fn` with the spans started inside marked with the conversation: `ctxflow.conversation.id` and,
- * when passed, `ctxflow.end_user.id` and `ctxflow.conversation.title`. It opens no span: a turn
+ * when passed, `ctxflow.end_user.id` and `ctxflow.conversation.title`. The span active at the call
+ * gets the same marks, unless it already belongs to another conversation (first mark wins: an
+ * enclosing block or an earlier call with another id). A block that marks no span at all logs one
+ * `diag.warn` per process. It opens no span: a turn
  * (`agentTurn`) or a step started inside carries the marks, and with no active span it starts a
  * trace, so two turns are two traces with the same conversation id. An error (a throw or a
  * rejection) is rethrown unchanged, and recorded on the span that was active at the call, if any
- * (exception event with `ctxflow.conversation.id`, ERROR status). A promise returned by `fn` comes back as a derived promise (the
+ * (exception event with `ctxflow.conversation.id`, ERROR status). With `options.turn` it also
+ * opens that agent's turn (`invoke_agent <turn>`) inside the marks and passes it to `fn`; an error
+ * is recorded on the turn span as in `agentTurn`. A promise returned by `fn` comes back as a derived promise (the
  * result of its `then`), not the same object; it settles like `fn`'s, and the marks reach the
  * spans started after an `await`.
  *
@@ -140,14 +172,51 @@ export function conversationContext(
  * title and end user unless it passes its own. Another id inherits nothing. The title never goes
  * in the baggage.
  */
+export function conversation<T>(
+  id: string,
+  options: ConversationTurnOptions,
+  fn: (turn: AgentTurn) => T,
+): T;
 export function conversation<T>(id: string, fn: () => T): T;
 export function conversation<T>(id: string, options: ConversationOptions, fn: () => T): T;
-export function conversation<T>(id: string, a: ConversationOptions | (() => T), b?: () => T): T {
-  const [options, fn] = typeof a === "function" ? [{}, a] : [a, b];
+export function conversation<T>(
+  id: string,
+  a: ConversationOptions | ConversationTurnOptions | (() => T),
+  b?: (turn: AgentTurn) => T,
+): T {
+  const options = typeof a === "function" ? {} : a;
+  const fn = typeof a === "function" ? a : b;
   if (fn === undefined) throw new TypeError("conversation() needs a function to run");
   const { entries, title } = conversationMark(id, options);
+  const turn = hasTurn(options) ? checked("turn", options.turn) : undefined;
   const base = context.active();
-  return runMarked(markedContext(entries, title, base, options.propagate === true), fn, {
-    [CONVERSATION_ID]: entries[CONVERSATION_ID],
+  const localMark: unknown = base.getValue(CONVERSATION_CONTEXT_KEY);
+  const localId =
+    typeof localMark === "object" && localMark !== null && CONVERSATION_ID in localMark
+      ? localMark[CONVERSATION_ID]
+      : undefined;
+  const use = blockUse(
+    CONVERSATION_USE_KEY,
+    typeof localId === "string" ? localId : undefined,
+    id,
+    base,
+  );
+  const ctx = markedContext(entries, title, base, options.propagate === true).setValue(
+    CONVERSATION_USE_KEY,
+    use,
+  );
+  if (
+    markActiveSpan(CONVERSATION_ID, id, conversationAttributes(ctx), outerConversation(base).id)
+  ) {
+    use.used = true;
+  }
+  const run = (): T => {
+    if (turn !== undefined) return agentTurn(turn, fn);
+    // Without `turn` the overloads say `fn` takes no argument; the guard tells the type checker.
+    if (takesNoTurn(fn, turn)) return fn();
+    throw new TypeError("conversation(): a block that takes a turn needs options.turn");
+  };
+  return runMarked(ctx, run, { [CONVERSATION_ID]: entries[CONVERSATION_ID] }, () => {
+    if (!use.used) warnUnmarked("conversation");
   });
 }

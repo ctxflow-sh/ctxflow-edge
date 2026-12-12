@@ -45,11 +45,21 @@ from opentelemetry.util.types import AttributeValue
 from ctxflow_otel._scope import (
     AsyncScope,
     end_current_span,
+    mark_active_span,
     mark_active_span_error,
     mark_error,
     start_current_span,
+    warn_once,
+    warn_unmarked,
 )
-from ctxflow_otel.identity import _PIPELINE_CONTEXT_KEY, MAX_VALUE_LENGTH
+from ctxflow_otel.identity import (
+    _PIPELINE_CONTEXT_KEY,
+    _PIPELINE_USE_KEY,
+    MAX_VALUE_LENGTH,
+    MarkUse,
+    block_use,
+    current_pipeline_mark,
+)
 from ctxflow_otel.ingest.common import content_hash, source_hash
 
 __all__ = [
@@ -59,6 +69,7 @@ __all__ = [
     "artifact",
     "pipeline",
     "plain_value_id",
+    "step",
     "step_attributes",
 ]
 
@@ -79,7 +90,7 @@ PlainValue = str | int | bytes | bytearray | memoryview
 
 # Entry stack per execution context, as in `conversation`: concurrent tasks do not mix spans. A
 # block without a step has no span.
-_entries: ContextVar[tuple[tuple[Span | None, Token[Context]], ...]] = ContextVar(
+_entries: ContextVar[tuple[tuple[Span | None, Token[Context], MarkUse | None], ...]] = ContextVar(
     "ctxflow_pipeline_entries"
 )
 
@@ -382,17 +393,17 @@ def _enclosing(ctx: Context) -> tuple[str | None, str | None, str | None]:
 class pipeline(AsyncScope):
     """Context manager (`with` or `async with`): marks the spans of the block with the pipeline.
 
-    The mark is `ctxflow.pipeline.id` and, when there are, the name and the parent;
-    `IdentityProcessor` copies it to every span that starts inside. Without `step` the block opens
-    no span (an exception is recorded on the active span, if any), and `attempt` and `inputs` are
-    errors. With `step` it opens the span `step <step>` (kind INTERNAL, current inside), which takes
-    `inputs` and `output(value, derived_from)`; `attempt` is `ctxflow.step.attempt`. A step is used
-    once, starts a trace when no span is active, and marks an exception as an error.
+    The mark is `ctxflow.pipeline.id` and, when set, the name and the parent; `IdentityProcessor`
+    copies it to every span that starts inside. Without `step` no span is opened: the mark is
+    written on the span active at entry, unless it already belongs to another pipeline (first mark
+    wins), and one warning is logged if no span was marked. `attempt` and `inputs` are errors.
+    With `step` it opens the span `step <step>` (INTERNAL, current inside), which takes `inputs`
+    and `output(value, derived_from)`; `attempt` is `ctxflow.step.attempt`. A step is used once
+    and starts a trace when no span is active.
 
-    The parent is `parent`, else the enclosing block's id when it is another one (else the pipeline
-    of incoming baggage); the same id reopens that pipeline. By default the keys are process-local
-    and the outer pipeline keys leave the baggage inside. `propagate=True` also puts them in the
-    baggage: plain headers to every service called, third parties too.
+    The parent is `parent`, else the enclosing block's id when it differs (else the pipeline in
+    incoming baggage); the same id reopens that pipeline. `propagate=True` also puts the keys in
+    the baggage (plain headers to every service called); the default is process-local.
     """
 
     def __init__(  # noqa: PLR0913 - the public call of the helper
@@ -460,6 +471,7 @@ class pipeline(AsyncScope):
                 raise RuntimeError("a step is used once")
             self._entered = True
         ctx = context.get_current()
+        outer_id = _enclosing(ctx)[0]
         pipeline_id, name, parent = self._mark(ctx)
         ctx = context.set_value(_PIPELINE_CONTEXT_KEY, (pipeline_id, name, parent), ctx)
         if self._propagate:
@@ -472,12 +484,22 @@ class pipeline(AsyncScope):
                 ctx = baggage.set_baggage(key, value, ctx)
             else:
                 ctx = baggage.remove_baggage(key, ctx)
+        local_id = current_pipeline_mark(context.get_current()).get(PIPELINE_ID)
+        use = block_use(
+            _PIPELINE_USE_KEY,
+            local_id if isinstance(local_id, str) else None,
+            pipeline_id,
+            context.get_current(),
+        )
+        ctx = context.set_value(_PIPELINE_USE_KEY, use, ctx)
         if self._step is None:
             # The error of a block with no span goes to the active span, with the run on the event.
             self._error_event: dict[str, AttributeValue] = {PIPELINE_ID: pipeline_id}
             if name is not None:
                 self._error_event[PIPELINE_NAME] = name
-            _entries.set((*_entries.get(()), (None, context.attach(ctx))))
+            if mark_active_span(PIPELINE_ID, pipeline_id, current_pipeline_mark(ctx), outer_id):
+                use.used = True
+            _entries.set((*_entries.get(()), (None, context.attach(ctx), use)))
             return self
         attributes: dict[str, AttributeValue] = {PIPELINE_ID: pipeline_id}
         attributes.update(
@@ -491,17 +513,19 @@ class pipeline(AsyncScope):
         self._span, token = start_current_span(
             STEP_SPAN_FMT.format(name=self._step), attributes, ctx
         )
-        _entries.set((*_entries.get(()), (self._span, token)))
+        _entries.set((*_entries.get(()), (self._span, token, None)))
         return self
 
     def __exit__(self, kind: object, exc: BaseException | None, trace_back: object) -> None:
         """Write the outputs, mark an error, end the span and restore the context."""
-        *rest, (span, token) = _entries.get()
+        *rest, (span, token, use) = _entries.get()
         _entries.set(tuple(rest))
         if span is None:
             context.detach(token)
             if exc is not None:
                 mark_active_span_error(exc, self._error_event)
+            if use is not None and not use.used:
+                warn_unmarked("pipeline")
             return
         try:
             if self._step is not None:
@@ -518,3 +542,67 @@ class pipeline(AsyncScope):
                 mark_error(span, exc)
         finally:
             end_current_span(span, token)
+
+
+def _valid_id(value: str | None) -> str | None:
+    """`value` if it passes the check of a pipeline id, else None (an id of the baggage is not
+    trusted: an upstream service wrote it)."""
+    try:
+        return None if value is None else _check("pipeline_id", value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _without_pipeline_baggage(ctx: Context) -> Context:
+    """`ctx` without the pipeline keys of the baggage: a step of no run carries none."""
+    for key in (PIPELINE_ID, PIPELINE_NAME, PIPELINE_PARENT_ID):
+        ctx = baggage.remove_baggage(key, ctx)
+    return ctx
+
+
+class step(pipeline):
+    """Context manager (`with` or `async with`): the step span `step <name>` of the pipeline around.
+
+    The same span as `pipeline(<that id>, step=name, inputs=..., attempt=...)`, and the same
+    `output(value, derived_from)`; the pipeline is the enclosing `pipeline()` block (or the
+    pipeline of incoming baggage). Outside any pipeline the span is made anyway, with no
+    `ctxflow.pipeline.*` keys, and one warning is logged: the step belongs to no run. The step does
+    not inherit `propagate` from the pipeline around: pass `propagate=True` to put the pipeline
+    keys in the baggage for the step.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        inputs: Sequence[PlainValue | Artifact] = (),
+        *,
+        attempt: int | None = None,
+        propagate: bool = False,
+    ) -> None:
+        """Check the arguments here, where the call is written."""
+        self._label = _check("name", name)
+        # The pipeline id is not known yet: `__enter__` takes it from the pipeline around. The
+        # placeholder only passes the check of the base class.
+        super().__init__("-", step=self._label, inputs=inputs, attempt=attempt, propagate=propagate)
+
+    def __enter__(self) -> Self:
+        """Take the pipeline around, then start the span as `pipeline(..., step=...)` does."""
+        current = context.get_current()
+        outer_id = _valid_id(_enclosing(current)[0])
+        if outer_id is not None:
+            self._id = outer_id
+            return super().__enter__()
+        if self._entered:
+            raise RuntimeError("a step is used once")
+        self._entered = True
+        warn_once(
+            "step:no-pipeline",
+            "ctxflow: step opened outside a pipeline: it belongs to no run because there is no "
+            "pipeline id. Call it inside pipeline(<id>).",
+        )
+        attributes = _attributes(self._label, self._attempt, self._ledger, MAX_STEP_ITEMS)
+        self._span, token = start_current_span(
+            STEP_SPAN_FMT.format(name=self._label), attributes, _without_pipeline_baggage(current)
+        )
+        _entries.set((*_entries.get(()), (self._span, token, None)))
+        return self

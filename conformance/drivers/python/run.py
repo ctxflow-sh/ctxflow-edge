@@ -20,6 +20,7 @@ from ctxflow_otel import (
     data_write_span,
     init,
     pipeline,
+    step,
 )
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
@@ -34,8 +35,8 @@ _CLOCK_STEP_S = 0.002
 
 
 async def _run_steps(tracer: Tracer, steps: list[Step]) -> None:
-    for step in steps:
-        await _run_step(tracer, step)
+    for spec in steps:
+        await _run_step(tracer, spec)
 
 
 def _retrieval_attributes(step: Step) -> dict[str, AttributeValue]:
@@ -114,11 +115,18 @@ async def _play_pipeline(tracer: Tracer, running: pipeline, spec: Step) -> None:
 
 
 async def _run_pipeline(tracer: Tracer, spec: Step) -> None:
-    """A `pipeline` step: the span is a step when the spec has `step`."""
+    """A `pipeline` step (a step span when the spec has `step`), or a `step` op."""
     inputs = [_value(v) for v in spec.get("inputs", [])]
     await asyncio.sleep(_CLOCK_STEP_S)
 
     def start() -> pipeline:
+        if spec["op"] == "step":
+            return step(
+                spec["name"],
+                inputs,
+                attempt=spec.get("attempt"),
+                propagate=spec.get("propagate", False),
+            )
         return pipeline(
             spec["id"],
             spec.get("name"),
@@ -141,29 +149,34 @@ async def _run_pipeline(tracer: Tracer, spec: Step) -> None:
         pass  # the span ended with the error; the scenario goes on
 
 
-async def _run_turn(tracer: Tracer, step: Step, turn: agent_turn) -> None:
-    """The body of an `agent_turn` step: input, child steps, output, and the error if any."""
-    if "input" in step:
-        turn.set_input(_text(step["input"]))
-    await _run_steps(tracer, step["steps"])
-    if "output" in step:
-        turn.set_output(_text(step["output"]))
-    _fail_with(step)
+async def _run_turn(tracer: Tracer, spec: Step, turn: agent_turn | conversation) -> None:
+    """The body of an `agent_turn` step or of a `conversation` with a turn: input, child steps,
+    output, and the error if any."""
+    if "input" in spec:
+        turn.set_input(_text(spec["input"]))
+    await _run_steps(tracer, spec["steps"])
+    if "output" in spec:
+        turn.set_output(_text(spec["output"]))
+    _fail_with(spec)
 
 
 async def _run_step(tracer: Tracer, step: Step) -> None:
     op = step["op"]
     if op == "conversation":
         await asyncio.sleep(_CLOCK_STEP_S)
-        with conversation(
-            step["id"],
-            step.get("end_user_id"),
-            step.get("title"),
-            propagate=step.get("propagate", False),
-        ):
-            await _run_steps(tracer, step["steps"])
+        try:
+            with conversation(
+                step["id"],
+                step.get("end_user_id"),
+                step.get("title"),
+                turn=step.get("turn"),
+                propagate=step.get("propagate", False),
+            ) as running:
+                await _run_turn(tracer, step, running)
+        except ScenarioError:
+            pass  # the block ended with the error; the scenario goes on
         return
-    if op == "pipeline":
+    if op in ("pipeline", "step"):
         await _run_pipeline(tracer, step)
         return
     if op == "agent_turn":

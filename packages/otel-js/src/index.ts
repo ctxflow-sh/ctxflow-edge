@@ -1,6 +1,11 @@
 export { agentTurn, type AgentTurn } from "./agent-turn.js";
 export { Config, ConfigError, OTEL_ENV_DEFAULTS, pyTrim, type Env } from "./config.js";
-export { conversation, conversationContext, type ConversationOptions } from "./conversation.js";
+export {
+  conversation,
+  conversationContext,
+  type ConversationOptions,
+  type ConversationTurnOptions,
+} from "./conversation.js";
 export {
   LIST_ITEMS_LIMIT,
   MAX_STEP_ITEMS,
@@ -8,10 +13,12 @@ export {
   pipeline,
   pipelineContext,
   plainValueId,
+  step,
   stepAttributes,
   type Artifact,
   type PipelineOptions,
   type PipelineRun,
+  type StepOptions,
   type StepOutput,
   type StepValue,
 } from "./pipeline.js";

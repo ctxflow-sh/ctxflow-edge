@@ -40,6 +40,42 @@ export const CONVERSATION_CONTEXT_KEY = createContextKey("ctxflow.conversation")
  */
 export const PIPELINE_CONTEXT_KEY = createContextKey("ctxflow.pipeline");
 
+/** Whether a `conversation()` / `pipeline()` block marked a span; see `touch`. */
+export interface MarkUse {
+  used: boolean;
+}
+
+/**
+ * Process-local context keys of the `MarkUse` of the innermost block of each kind. The processor
+ * sets `used` when it applies the block's local mark to a span that starts inside; the block sets
+ * it when it marks the span that was active at entry.
+ */
+export const CONVERSATION_USE_KEY = createContextKey("ctxflow.conversation.use");
+export const PIPELINE_USE_KEY = createContextKey("ctxflow.pipeline.use");
+
+function isMarkUse(value: unknown): value is MarkUse {
+  return typeof value === "object" && value !== null && "used" in value;
+}
+
+/**
+ * The `MarkUse` for a block with id `blockId` in `base`: the one of the enclosing local block when
+ * that block has the same id (a reopen), so a span marked inside either counts for both.
+ */
+export function blockUse(
+  key: symbol,
+  outerId: string | undefined,
+  blockId: string,
+  base: Context,
+): MarkUse {
+  const outer: unknown = base.getValue(key);
+  return isMarkUse(outer) && outerId === blockId ? outer : { used: false };
+}
+
+function touch(key: symbol, ctx: Context): void {
+  const use: unknown = ctx.getValue(key);
+  if (isMarkUse(use)) use.used = true;
+}
+
 /** The pipeline of a `pipeline()` block of this process, as the context key keeps it. */
 export interface PipelineMark {
   readonly id: string;
@@ -59,6 +95,15 @@ const PIPELINE_KEYS: ReadonlySet<string> = new Set([
   PIPELINE_PARENT_ID,
 ]);
 
+/** What a pipeline mark puts on a span: the id and, when there are, the name and the parent. */
+export function pipelineAttributes(mark: PipelineMark): Attributes {
+  return {
+    [PIPELINE_ID]: mark.id,
+    ...(mark.name === undefined ? {} : { [PIPELINE_NAME]: mark.name }),
+    ...(mark.parent === undefined ? {} : { [PIPELINE_PARENT_ID]: mark.parent }),
+  };
+}
+
 /** The `PipelineMark` of the enclosing `pipeline()` block in `base`, or `undefined` outside one. */
 export function currentPipeline(base: Context = context.active()): PipelineMark | undefined {
   const value: unknown = base.getValue(PIPELINE_CONTEXT_KEY);
@@ -76,6 +121,22 @@ export function cleanTitle(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const text = pyTrim(value);
   return text !== "" && codePointLength(text) <= MAX_VALUE_LENGTH ? text : undefined;
+}
+
+/**
+ * What the local conversation mark of `base` puts on a span: the id, the end user and the title
+ * (when valid); empty outside a `conversation()` block.
+ */
+export function conversationAttributes(base: Context): Attributes {
+  const local: unknown = base.getValue(CONVERSATION_CONTEXT_KEY);
+  if (typeof local !== "object" || local === null || !(CONVERSATION_ID in local)) return {};
+  const marks: Attributes = {};
+  for (const [key, value] of Object.entries(local)) {
+    if (typeof value === "string") marks[key] = value;
+  }
+  const title = cleanTitle(base.getValue(TITLE_CONTEXT_KEY));
+  if (title !== undefined) marks[CONVERSATION_TITLE] = title;
+  return marks;
 }
 
 /**
@@ -108,16 +169,13 @@ export class IdentityProcessor implements SpanProcessor {
       for (const [key, value] of Object.entries(local)) {
         if (typeof value === "string") marks[key] = value;
       }
+      touch(CONVERSATION_USE_KEY, parentContext);
     }
     const pipeline = currentPipeline(parentContext);
     if (pipeline === undefined) return marks;
+    touch(PIPELINE_USE_KEY, parentContext);
     const kept = Object.entries(marks).filter(([key]) => !PIPELINE_KEYS.has(key));
-    return {
-      ...Object.fromEntries(kept),
-      [PIPELINE_ID]: pipeline.id,
-      ...(pipeline.name === undefined ? {} : { [PIPELINE_NAME]: pipeline.name }),
-      ...(pipeline.parent === undefined ? {} : { [PIPELINE_PARENT_ID]: pipeline.parent }),
-    };
+    return { ...Object.fromEntries(kept), ...pipelineAttributes(pipeline) };
   }
 
   onStart(span: Span, parentContext: Context): void {

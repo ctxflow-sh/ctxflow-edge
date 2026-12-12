@@ -34,10 +34,14 @@ import { contentHash, sourceHash } from "./hash.js";
 import {
   MAX_VALUE_LENGTH,
   PIPELINE_CONTEXT_KEY,
+  PIPELINE_USE_KEY,
   codePointLength,
   currentPipeline,
+  pipelineAttributes,
+  blockUse,
   type PipelineMark,
 } from "./identity.js";
+import { markActiveSpan, warnOnce, warnUnmarked } from "./active-span.js";
 import { runInSpan, runMarked } from "./span-block.js";
 import { VERSION } from "./version.js";
 
@@ -476,7 +480,9 @@ export function pipelineContext(
 
 /**
  * Run `fn` with the spans started inside marked with the pipeline: `ctxflow.pipeline.id` and, when
- * there are, the name and the parent. Without `options.step` it opens no span. With `options.step`
+ * there are, the name and the parent. Without `options.step` it opens no span: the span active at
+ * the call gets the same marks, unless it already belongs to another pipeline (first mark wins),
+ * and a block that marks no span at all logs one `diag.warn` per process. With `options.step`
  * it opens the step span `step <step>` (kind INTERNAL, current inside), which also carries the step
  * attributes; without an active span it starts a trace. `options.inputs` go on the step span when
  * it starts; `run.output(...)` declares the outputs and what they derive from, which go on it when
@@ -515,8 +521,12 @@ export function pipeline<T>(
   const ledger = new Ledger(options.inputs ?? []);
   const base = context.active();
   const mark = resolvedPipeline(checkedPipeline(id, options), base);
-  const ctx = markedContext(mark, base, options.propagate === true);
+  const use = blockUse(PIPELINE_USE_KEY, currentPipeline(base)?.id, mark.id, base);
+  const ctx = markedContext(mark, base, options.propagate === true).setValue(PIPELINE_USE_KEY, use);
   if (stepName === undefined) {
+    if (markActiveSpan(PIPELINE_ID, mark.id, pipelineAttributes(mark), enclosing(base).id)) {
+      use.used = true;
+    }
     const running: PipelineRun = {
       span: undefined,
       output() {
@@ -526,11 +536,30 @@ export function pipeline<T>(
     // The error goes to the active span, with the run on the exception event.
     const eventAttributes: Attributes = { [PIPELINE_ID]: mark.id };
     if (mark.name !== undefined) eventAttributes[PIPELINE_NAME] = mark.name;
-    return runMarked(ctx, () => fn(running), eventAttributes);
+    return runMarked(
+      ctx,
+      () => fn(running),
+      eventAttributes,
+      () => {
+        if (!use.used) warnUnmarked("pipeline");
+      },
+    );
   }
   const attributes: Attributes = { [PIPELINE_ID]: mark.id };
   if (mark.name !== undefined) attributes[PIPELINE_NAME] = mark.name;
   if (mark.parent !== undefined) attributes[PIPELINE_PARENT_ID] = mark.parent;
+  return runStep(stepName, attempt, ledger, attributes, ctx, fn);
+}
+
+/** Open the step span `step <name>` in `ctx` with `attributes` plus the step ones, and run `fn` in it. */
+function runStep<T>(
+  stepName: string,
+  attempt: number | undefined,
+  ledger: Ledger,
+  attributes: Attributes,
+  ctx: Context,
+  fn: (run: PipelineRun) => T,
+): T {
   Object.assign(attributes, attributesOf(stepName, attempt, ledger, MAX_STEP_ITEMS));
   const span = trace.getTracer("@ctxflow/otel", VERSION).startSpan(
     STEP_SPAN_FMT.replace("{name}", () => stepName),
@@ -558,4 +587,67 @@ export function pipeline<T>(
     );
   };
   return context.with(trace.setSpan(ctx, span), () => runInSpan(span, () => fn(running), end));
+}
+
+/** `id` if it passes the validation of a pipeline id, else `undefined` (an id from the baggage is not trusted). */
+function validId(id: string | undefined): string | undefined {
+  try {
+    return id === undefined ? undefined : checked("pipeline_id", id);
+  } catch {
+    return undefined;
+  }
+}
+
+/** `ctx` without the pipeline keys of the baggage, so a step that belongs to no run carries none. */
+function withoutPipelineBaggage(ctx: Context): Context {
+  const baggage = propagation.getBaggage(ctx);
+  if (baggage === undefined) return ctx;
+  return propagation.setBaggage(
+    ctx,
+    baggage.removeEntry(PIPELINE_ID).removeEntry(PIPELINE_NAME).removeEntry(PIPELINE_PARENT_ID),
+  );
+}
+
+/** The options of `step()`. */
+export interface StepOptions {
+  /** Inputs of the step. */
+  inputs?: readonly StepValue[];
+  /** Attempt of the step, an integer from 1. Written only if you pass it. */
+  attempt?: number;
+  /** Put the pipeline keys in the baggage for the step (default `false`; not inherited from the pipeline around). See `PipelineOptions.propagate`. */
+  propagate?: boolean;
+}
+
+/**
+ * Run `fn` as a step of the pipeline around it: the same span as
+ * `pipeline(<that id>, { step: name, ...options }, fn)` (`step <name>`, the step attributes, the
+ * `run.output(...)` declarations). The pipeline is the enclosing `pipeline` block of this process,
+ * else the one in the baggage. Outside any pipeline the span is still made, with no
+ * `ctxflow.pipeline.*` keys, and one `diag.warn` per process says that the step belongs to no run.
+ */
+export function step<T>(name: string, fn: (run: PipelineRun) => T): T;
+export function step<T>(name: string, options: StepOptions, fn: (run: PipelineRun) => T): T;
+export function step<T>(
+  name: string,
+  a: StepOptions | ((run: PipelineRun) => T),
+  b?: (run: PipelineRun) => T,
+): T {
+  const [options, fn] = typeof a === "function" ? [{}, a] : [a, b];
+  if (fn === undefined) throw new TypeError("step() needs a function to run");
+  const stepName = checked("name", name);
+  const base = context.active();
+  const outer = validId(enclosing(base).id);
+  if (outer !== undefined) return pipeline(outer, { ...options, step: stepName }, fn);
+  warnOnce(
+    "step:no-pipeline",
+    "ctxflow: step opened outside a pipeline: it belongs to no run because there is no pipeline id. Call it inside pipeline(<id>, ...).",
+  );
+  return runStep(
+    stepName,
+    checkAttempt(options.attempt),
+    new Ledger(options.inputs ?? []),
+    {},
+    withoutPipelineBaggage(base),
+    fn,
+  );
 }

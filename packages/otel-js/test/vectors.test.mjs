@@ -19,6 +19,7 @@ import {
   SimpleSpanProcessor,
   TracerProvider,
 } from "@opentelemetry/sdk-trace";
+import { _resetOnceWarnings } from "../dist/active-span.js";
 import {
   Config,
   ConfigError,
@@ -42,6 +43,7 @@ import {
   normalizeText,
   pipeline,
   pipelineContext,
+  step,
   plainValueId,
   sourceHash,
   stepAttributes,
@@ -62,6 +64,65 @@ function readVectors(name) {
 }
 
 context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+
+test("conversation and pipeline warn once when the block marks no span", () => {
+  _resetOnceWarnings();
+  const messages = [];
+  diag.setLogger(
+    { warn: (m) => messages.push(m), error() {}, info() {}, debug() {}, verbose() {} },
+    DiagLogLevel.WARN,
+  );
+  try {
+    // A span starts inside the block: no warning.
+    conversation("c-1", () => agentTurn("a", () => undefined));
+    // A span is active at the call: no warning.
+    trace.getTracer("t").startActiveSpan("request", (span) => {
+      conversation("c-2", () => pipeline("p-1", () => undefined));
+      span.end();
+    });
+    // A reopen with the same id shares the mark of the outer block.
+    conversation("c-5", () => conversation("c-5", () => agentTurn("a", () => undefined)));
+    pipeline("p-5", () => pipeline("p-5", () => agentTurn("a", () => undefined)));
+    // A span is active but sampled out: it is still a span.
+    new TracerProvider({
+      sampler: { shouldSample: () => ({ decision: 0 }), toString: () => "off" },
+    })
+      .getTracer("t")
+      .startActiveSpan("request", (span) => {
+        conversation("c-6", () => pipeline("p-6", () => undefined));
+        span.end();
+      });
+    assert.deepEqual(messages, []);
+    conversation("c-3", () => undefined);
+    conversation("c-4", () => undefined);
+    assert.equal(messages.length, 1);
+    assert.match(messages[0], /conversation marked no span/);
+    pipeline("p-2", () => undefined);
+    assert.equal(messages.length, 2);
+    assert.match(messages[1], /pipeline marked no span/);
+  } finally {
+    diag.disable();
+  }
+});
+
+test("step warns once outside a pipeline and not inside one", () => {
+  _resetOnceWarnings();
+  const messages = [];
+  diag.setLogger(
+    { warn: (m) => messages.push(m), error() {}, info() {}, debug() {}, verbose() {} },
+    DiagLogLevel.WARN,
+  );
+  try {
+    pipeline("run-1", () => step("inside", () => undefined));
+    assert.deepEqual(messages, [], "inside a pipeline");
+    step("outside", () => undefined);
+    step("outside", () => undefined);
+    assert.equal(messages.length, 1, "outside a pipeline, twice");
+    assert.match(messages[0], /belongs to no run/, "the text of the warning");
+  } finally {
+    diag.disable();
+  }
+});
 
 test("config: otel_env_defaults", () => {
   assert.deepEqual(OTEL_ENV_DEFAULTS, readVectors("config").otel_env_defaults);
@@ -665,12 +726,12 @@ for (const kind of ["conversation", "pipeline"]) {
       assert.equal(spans[0].status.code, SpanStatusCode.ERROR);
       const events = spans[0].events.filter((e) => e.name === "exception");
       assert.equal(events.length, 1);
-      // The run (or conversation) is on the event, not on the span.
+      // The run (or conversation) is on the event, and the span carries the same mark.
       const markKey = kind === "conversation" ? "ctxflow.conversation.id" : "ctxflow.pipeline.id";
       assert.equal(events[0].attributes[markKey], kind === "conversation" ? "conv-1" : "run-1");
       assert.equal(events[0].attributes["exception.message"], "boom");
       assert.equal(events[0].attributes["exception.type"], "Error");
-      assert.equal(spans[0].attributes[markKey], undefined);
+      assert.equal(spans[0].attributes[markKey], kind === "conversation" ? "conv-1" : "run-1");
       marksExporter.reset();
       await assert.rejects(async () => mark(failing), /boom/);
       assert.equal(marksExporter.getFinishedSpans().length, 0);
