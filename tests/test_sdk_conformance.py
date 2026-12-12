@@ -640,3 +640,11 @@ def test_step_warns_once_outside_a_pipeline_and_not_inside_one(
                 pass
         assert len(warnings()) == 1, "outside a pipeline, twice"
         assert "belongs to no run" in warnings()[0], "the text of the warning"
+
+
+def test_a_conversation_handle_writes_on_the_turn_of_its_own_block(recorder: _Recorder) -> None:
+    """The handle of an outer `conversation(turn=)` writes on its own turn, in a nested one too."""
+    with conversation("c1", turn="a") as outer, conversation("c1", turn="b"):
+        outer.set_input("for-a")
+    inputs = {s.name: (s.attributes or {}).get("input.value") for s in recorder.spans()}
+    assert inputs == {"invoke_agent a": "for-a", "invoke_agent b": None}

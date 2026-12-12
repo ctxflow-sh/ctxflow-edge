@@ -121,7 +121,12 @@ async def _run_pipeline(tracer: Tracer, spec: Step) -> None:
 
     def start() -> pipeline:
         if spec["op"] == "step":
-            return step(spec["name"], inputs, attempt=spec.get("attempt"))
+            return step(
+                spec["name"],
+                inputs,
+                attempt=spec.get("attempt"),
+                propagate=spec.get("propagate", False),
+            )
         return pipeline(
             spec["id"],
             spec.get("name"),

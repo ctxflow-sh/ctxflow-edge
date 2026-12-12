@@ -296,7 +296,7 @@ function runPipeline(TracerInterface $tracer, array $spec, ?string $openAiUri): 
     };
     try {
         if ($spec['op'] === 'step') {
-            step($block, text($spec['name']), $inputs, is_int($attempt) ? $attempt : null);
+            step($block, text($spec['name']), $inputs, is_int($attempt) ? $attempt : null, ($spec['propagate'] ?? false) === true);
         } else {
             pipeline(
                 $block,

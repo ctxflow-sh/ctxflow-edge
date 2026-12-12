@@ -197,15 +197,17 @@ function pipeline(
  * the enclosing `pipeline()` block of this process, else the one in the baggage. Outside any pipeline the span is made
  * anyway, with no `ctxflow.pipeline.*` keys, and one warning is logged: the step belongs to no run. An exception marks
  * the span as an error and is rethrown.
+ * The step does not inherit `$propagate` from the pipeline around: pass `propagate: true` to put the pipeline keys in
+ * the baggage for the step.
  *
  * @template T
  * @param callable(Pipeline): T $block
  * @param iterable<mixed> $inputs
  * @return T
  */
-function step(callable $block, string $name, iterable $inputs = [], ?int $attempt = null): mixed
+function step(callable $block, string $name, iterable $inputs = [], ?int $attempt = null, bool $propagate = false): mixed
 {
-    $run = Pipeline::step($name, $inputs, $attempt);
+    $run = Pipeline::step($name, $inputs, $attempt, $propagate);
     try {
         return $block($run);
     } catch (\Throwable $e) {

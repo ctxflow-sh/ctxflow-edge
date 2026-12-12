@@ -568,17 +568,24 @@ class step(pipeline):  # noqa: N801
     The same span as `pipeline(<that id>, step=name, inputs=..., attempt=...)`, and the same
     `output(value, derived_from)`; the pipeline is the enclosing `pipeline()` block (or the
     pipeline of incoming baggage). Outside any pipeline the span is made anyway, with no
-    `ctxflow.pipeline.*` keys, and one warning is logged: the step belongs to no run.
+    `ctxflow.pipeline.*` keys, and one warning is logged: the step belongs to no run. The step does
+    not inherit `propagate` from the pipeline around: pass `propagate=True` to put the pipeline
+    keys in the baggage for the step.
     """
 
     def __init__(
-        self, name: str, inputs: Sequence[PlainValue | Artifact] = (), *, attempt: int | None = None
+        self,
+        name: str,
+        inputs: Sequence[PlainValue | Artifact] = (),
+        *,
+        attempt: int | None = None,
+        propagate: bool = False,
     ) -> None:
         """Check the arguments here, where the call is written."""
         self._label = _check("name", name)
         # The pipeline id is not known yet: `__enter__` takes it from the pipeline around. The
         # placeholder only passes the check of the base class.
-        super().__init__("-", step=self._label, inputs=inputs, attempt=attempt)
+        super().__init__("-", step=self._label, inputs=inputs, attempt=attempt, propagate=propagate)
 
     def __enter__(self) -> Self:
         """Take the pipeline around, then start the span as `pipeline(..., step=...)` does."""

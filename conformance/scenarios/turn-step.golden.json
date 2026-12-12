@@ -518,6 +518,57 @@
               "traceId": "00000000000000000000000000000006",
               "spanId": "0000000000000008",
               "parentSpanId": "",
+              "name": "step publish",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.pipeline.id",
+                  "value": {
+                    "stringValue": "run-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.pipeline.name",
+                  "value": {
+                    "stringValue": "nightly-sync"
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_basis",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "value"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "vec-1"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.step.name",
+                  "value": {
+                    "stringValue": "publish"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000007",
+              "spanId": "0000000000000009",
+              "parentSpanId": "",
               "name": "step split",
               "kind": 1,
               "attributes": [
@@ -641,8 +692,8 @@
               ]
             },
             {
-              "traceId": "00000000000000000000000000000007",
-              "spanId": "0000000000000009",
+              "traceId": "00000000000000000000000000000008",
+              "spanId": "000000000000000a",
               "parentSpanId": "",
               "name": "step embed",
               "kind": 1,
@@ -745,8 +796,8 @@
               }
             },
             {
-              "traceId": "00000000000000000000000000000008",
-              "spanId": "000000000000000a",
+              "traceId": "00000000000000000000000000000009",
+              "spanId": "000000000000000b",
               "parentSpanId": "",
               "name": "step loose",
               "kind": 1,

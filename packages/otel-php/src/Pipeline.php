@@ -146,7 +146,7 @@ final class Pipeline
      * @param iterable<mixed> $inputs strings, integers, `Bytes` or `Artifact`
      * @throws InvalidArgumentException on a bad argument; the message starts with its name
      */
-    public static function step(string $name, iterable $inputs = [], ?int $attempt = null): self
+    public static function step(string $name, iterable $inputs = [], ?int $attempt = null, bool $propagate = false): self
     {
         $checkedName = Conversation::text('name', $name);
         [$outerId] = self::enclosing();
@@ -157,7 +157,7 @@ final class Pipeline
             $validId = null;
         }
         if ($validId !== null) {
-            return self::start($validId, step: $checkedName, inputs: $inputs, attempt: $attempt);
+            return self::start($validId, step: $checkedName, inputs: $inputs, attempt: $attempt, propagate: $propagate);
         }
         $ledger = new StepLedger($inputs);
         $checkedAttempt = self::attempt($attempt);

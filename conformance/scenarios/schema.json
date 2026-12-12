@@ -227,7 +227,7 @@
       }
     },
     "step": {
-      "description": "`step(name, inputs, attempt)` around the child steps (sdk-spec 4.8): the span `step <name>` of the pipeline around it, the same one `pipeline(id, step=name)` makes for that id. Outside any pipeline the span has no `ctxflow.pipeline.*` keys and the SDK logs a warning. `inputs`, `outputs`, `attempt`, `async` and `error` are as in `pipeline`.",
+      "description": "`step(name, inputs, attempt)` around the child steps (sdk-spec 4.8): the span `step <name>` of the pipeline around it, the same one `pipeline(id, step=name)` makes for that id. Outside any pipeline the span has no `ctxflow.pipeline.*` keys and the SDK logs a warning. `inputs`, `outputs`, `attempt`, `propagate`, `async` and `error` are as in `pipeline`; the step does not inherit `propagate` from the pipeline around.",
       "type": "object",
       "required": ["op", "name"],
       "additionalProperties": false,
@@ -252,6 +252,7 @@
           }
         },
         "attempt": { "type": "integer", "minimum": 1 },
+        "propagate": { "type": "boolean", "default": false },
         "async": { "type": "boolean", "default": false },
         "error": { "type": "string", "minLength": 1 },
         "steps": { "$ref": "#/$defs/steps" }

@@ -81,8 +81,10 @@ async function runPipeline(tracer, spec) {
   await sleep(CLOCK_STEP_MS);
   try {
     if (spec.op === "step") {
-      await step(spec.name, { inputs: options.inputs, attempt: spec.attempt }, (running) =>
-        playPipeline(tracer, running, spec),
+      await step(
+        spec.name,
+        { inputs: options.inputs, attempt: spec.attempt, propagate: spec.propagate },
+        (running) => playPipeline(tracer, running, spec),
       );
     } else {
       await pipeline(spec.id, options, (running) => playPipeline(tracer, running, spec));

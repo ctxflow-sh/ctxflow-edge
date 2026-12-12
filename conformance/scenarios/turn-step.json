@@ -109,6 +109,13 @@
           ],
           "error": "the embedder failed",
           "steps": []
+        },
+        {
+          "op": "step",
+          "name": "publish",
+          "propagate": true,
+          "inputs": ["vec-1"],
+          "steps": []
         }
       ]
     },

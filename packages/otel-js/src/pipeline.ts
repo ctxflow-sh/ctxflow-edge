@@ -614,6 +614,8 @@ export interface StepOptions {
   inputs?: readonly StepValue[];
   /** Attempt of the step, an integer from 1. Written only if you pass it. */
   attempt?: number;
+  /** Put the pipeline keys in the baggage for the step (default `false`; not inherited from the pipeline around). See `PipelineOptions.propagate`. */
+  propagate?: boolean;
 }
 
 /**
