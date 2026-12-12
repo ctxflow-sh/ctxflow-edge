@@ -4,9 +4,39 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+Breaking for code that reads the removed names or the old baggage keys. See the [migration note](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.5.0/docs/migration-span-wrappers.md).
+
+### Added
+
+- `ctxflow.conversation.id` (`CONVERSATION_ID`) and `ctxflow.end_user.id` (`END_USER_ID`): the conversation and the end user, both `baggage` keys. They replace `session.id`, `gen_ai.conversation.id` and `user.id` as the names the SDKs write.
+- Agent family: `ctxflow.agent.operation` (`AGENT_OPERATION`, enum `AgentOperation`, value `invoke`) and `ctxflow.agent.name` (`AGENT_NAME`).
+- LLM family: `ctxflow.llm.operation` (enum `LlmOperation`), `ctxflow.llm.model`, `ctxflow.llm.provider` and the token counts `ctxflow.llm.tokens.input`, `.output`, `.cache_read`, `.cache_write` and `.reasoning`.
+- Tool family: `ctxflow.tool.kind` (enum `ToolKind`), `ctxflow.tool.name` (constant `CTXFLOW_TOOL_NAME`, because `TOOL_NAME` already names the OpenInference key `tool.name`) and `ctxflow.tool.call_id`.
+- `ctxflow.ingest.operation` (`INGEST_OPERATION`, enum `IngestOperation`): the kind of an `ingest.*` span, so a receiver does not read it from the span name.
+- Application call family `ctxflow.call.*` (`protocol`, `operation`, `host`, `port`, `scheme`, `target`, `target_template`, `system`, `status_code`, `graphql_type`, `server`, `pair_id`) and `ctxflow.call.status` (enum `CallStatus`).
+- `ctxflow.retrieval.item_scores` (the score of each returned item) and `ctxflow.retrieval.item_metadata` (one JSON object per returned item, C1 keys only).
+- Conformance vectors: `data-write.json` expects `ctxflow.data.operation` = `write`.
+
 ### Changed
 
 - Requires Python 3.11 or later (was 3.12).
+- The registry defines only `ctxflow.*` attributes as the names the SDKs write. `session.id`, `gen_ai.conversation.id` and `user.id` are no longer `baggage` keys (`BAGGAGE_KEYS` holds the `ctxflow.*` keys only); their briefs say that a receiver reads them as sources of the `ctxflow.*` keys and that the SDKs do not write them.
+- `ctxflow.agent.id` is a stable id chosen by the application (or the MCP gateway token); without it a receiver uses the agent name.
+- `ingest.delete` (`ctxflow.chunks.ids`): with chunk ids only those chunks leave the index; without chunk ids the whole document named by the source id does.
+- An error raised in a pipeline block outside a step is recorded on the active span, and its `exception` event carries `ctxflow.pipeline.id` (and `ctxflow.pipeline.name` when set).
+- The description of the package says "key lists" instead of "dialect maps".
+
+### Deprecated
+
+- `ctxflow.turn` (`TURN`): the turn index is the rank of the turn by start time inside the conversation. The SDKs do not write it, and it is no longer a `baggage` key.
+- `ctxflow.retrieval.tool` (`RETRIEVAL_TOOL`): use `ctxflow.tool.kind` = `retrieval`.
+
+### Removed
+
+- The dialect maps (OpenInference, OTel GenAI, OpenLLMetry) and everything built on them: `DIALECTS`, `ContentKey`, `ContentKind`, `Dialect`, `content_kind()` and `is_content_key()`. `is_gated_key()` stays. The `content-keys.json` schema keeps only the `gated` and `baggage` key lists.
+- Upgrade: stop calling `content_kind()` / `is_content_key()` (they have no replacement), and read `ctxflow.conversation.id` and `ctxflow.end_user.id` instead of `session.id`, `gen_ai.conversation.id` and `user.id`.
 
 ## [0.3.1] - 2026-12-05
 
@@ -102,7 +132,7 @@ First release. Generated files carry version 0.2.0 (`SEMCONV_VERSION` in TypeScr
 
 ### Added
 
-- C1: `ctxflow.chunks.text_hashes`, the write-side chunk identity (the same hash as `ctxflow.retrieval.item_hashes`). Ids leave as the vector store holds them and content hashes are plain sha256 (ADR-016: no custody, no keyed values).
+- C1: `ctxflow.chunks.text_hashes`, the write-side chunk identity (the same hash as `ctxflow.retrieval.item_hashes`). Ids leave as the vector store holds them and content hashes are plain sha256 (no custody, no keyed values).
 - `ctxflow.data.query_hash`, `ctxflow.data.result_hash` and `ctxflow.action.params_hash`: plain sha256 of the text of the span. `db.query.text` and `db.statement` are content keys of the `otel-core` dialect.
 - C4: read-side item identity of a retrieval span (`ctxflow.retrieval.item_ids`, `item_hashes`, `item_verifiable`, type `bool[]`) and `ctxflow.retrieval.tool` (a tool call whose result lists retrieved items).
 - C6: `ambiguous` member of the `SourceState` enum.
@@ -110,7 +140,7 @@ First release. Generated files carry version 0.2.0 (`SEMCONV_VERSION` in TypeScr
 
 ### Deprecated
 
-- The observer contract of pre-release builds (ADR-013, the edge worker is retired): the `ctxflow.observe.*` attributes, the `index.change` and `source.version` spans, the `ObserveLevel` enum and the adapter schema (`adapter_schema()`). They stay in the registry and the generated files so that data from pre-release builds can be read; nothing produces them.
+- The observer contract of pre-release builds (the edge worker is retired): the `ctxflow.observe.*` attributes, the `index.change` and `source.version` spans, the `ObserveLevel` enum and the adapter schema (`adapter_schema()`). They stay in the registry and the generated files so that data from pre-release builds can be read; nothing produces them.
 
 ## [0.1.0] - 2026-11-21
 

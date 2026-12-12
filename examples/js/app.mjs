@@ -48,33 +48,30 @@ new OpenAIInstrumentation().manuallyInstrument(OpenAI);
 const tracer = trace.getTracer("my-rag-agent");
 
 async function answer(question) {
-  return agentTurn(
-    "my-rag-agent",
-    async (turn) => {
-      tracer.startActiveSpan(
-        "retrieve",
-        { attributes: { "openinference.span.kind": "RETRIEVER", "input.value": question } },
-        (span) => {
-          KB.forEach((doc, i) => {
-            span.setAttribute(`retrieval.documents.${i}.document.id`, doc.id);
-            span.setAttribute(`retrieval.documents.${i}.document.content`, doc.text);
-            span.setAttribute(`retrieval.documents.${i}.document.score`, 0.9 - i / 10);
-          });
-          span.end();
-        },
-      );
-      const completion = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
-        messages: [
-          { role: "user", content: `${question}\n\n${KB.map((doc) => doc.text).join("\n")}` },
-        ],
-      });
-      const reply = completion.choices[0]?.message.content ?? "";
-      turn.setInput(question);
-      turn.setOutput(reply);
-      return reply;
-    },
-  );
+  return agentTurn("my-rag-agent", async (turn) => {
+    tracer.startActiveSpan(
+      "retrieve",
+      { attributes: { "openinference.span.kind": "RETRIEVER", "input.value": question } },
+      (span) => {
+        KB.forEach((doc, i) => {
+          span.setAttribute(`retrieval.documents.${i}.document.id`, doc.id);
+          span.setAttribute(`retrieval.documents.${i}.document.content`, doc.text);
+          span.setAttribute(`retrieval.documents.${i}.document.score`, 0.9 - i / 10);
+        });
+        span.end();
+      },
+    );
+    const completion = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: [
+        { role: "user", content: `${question}\n\n${KB.map((doc) => doc.text).join("\n")}` },
+      ],
+    });
+    const reply = completion.choices[0]?.message.content ?? "";
+    turn.setInput(question);
+    turn.setOutput(reply);
+    return reply;
+  });
 }
 
 const reply = await conversation("conv-js-1", { endUserId: "u1" }, () =>
