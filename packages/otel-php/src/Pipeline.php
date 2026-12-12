@@ -53,6 +53,7 @@ final class Pipeline
         private readonly ?SpanInterface $outer = null,
         /** @var array<non-empty-string, string> The run mark, for the exception event of an error with no span of its own. */
         private readonly array $errorEvent = [],
+        private readonly ?MarkUse $use = null,
     ) {}
 
     /**
@@ -65,7 +66,9 @@ final class Pipeline
      * By default the pipeline keys are in a process-local context key only (the spans of this process carry them, the
      * baggage does not) and the block removes the pipeline keys of an outer block from the baggage. With `$propagate`
      * they also go in the baggage, which the propagator sends in plain headers to every service called, third parties too.
-     * Without a `$step`, `end($error)` records the error on the active span, if any. `$inputs` and `$attempt` need a `$step`;
+     * Without a `$step`, the span active at the call gets the same marks, unless it already belongs to another
+     * pipeline (first mark wins), a block that marks no span at all logs one warning, and `end($error)` records the
+     * error on the active span, if any. `$inputs` and `$attempt` need a `$step`;
      * `$attempt` (an integer from 1) is `ctxflow.step.attempt`, written only if you pass it: the SDK does not count retries.
      *
      * @param iterable<mixed> $inputs strings, integers, `Bytes` or `Artifact`
@@ -112,8 +115,15 @@ final class Pipeline
             if ($markName !== null) {
                 $errorEvent[Semconv::PIPELINE_NAME] = $markName;
             }
+            // The span active now gets the same marks the processor writes on spans started inside (first mark
+            // wins); a block that marks no span at all logs one warning when it ends.
+            $use = new MarkUse();
+            $context = $context->with(IdentityProcessor::useKey(true), $use);
+            if (ActiveSpan::mark(Semconv::PIPELINE_ID, $id, IdentityProcessor::currentPipelineMark($context), $outerId)) {
+                $use->used = true;
+            }
 
-            return new self(null, null, $ledger, null, $context->activate(), Span::getCurrent(), $errorEvent);
+            return new self(null, null, $ledger, null, $context->activate(), Span::getCurrent(), $errorEvent, $use);
         }
         $attributes = [Semconv::PIPELINE_ID => $id];
         if ($markName !== null) {
@@ -210,6 +220,9 @@ final class Pipeline
         }
         $this->scope->detach();
         $this->span?->end();
+        if ($this->use !== null && !$this->use->used) {
+            ActiveSpan::warnUnmarked('pipeline');
+        }
     }
 
     /**

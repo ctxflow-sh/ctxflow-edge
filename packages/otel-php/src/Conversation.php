@@ -18,7 +18,9 @@ final class Conversation
      * Make the conversation marks current; the caller MUST `detach()` the returned scope (use `finally`). No span is
      * opened. The marks are `ctxflow.conversation.id` and, when passed, `ctxflow.end_user.id` and
      * `ctxflow.conversation.title`; the identity processor copies them to every span started inside, so a turn
-     * (`agentTurn()`) or a step opened in the block carries them. Without an active span, the first of those spans
+     * (`agentTurn()`) or a step opened in the block carries them. The span active at the call gets the same marks,
+     * unless it already belongs to another conversation (first mark wins: an enclosing block, or an earlier call with
+     * another id). Without an active span, the first of those spans
      * starts a trace.
      * By default the marks are in a process-local context key only (the spans of this process carry them, the baggage
      * does not) and the block removes the conversation keys of an outer block from the baggage. With `$propagate` the
@@ -61,9 +63,15 @@ final class Conversation
                 $builder->set($key, $value);
             }
         }
+        $use = new MarkUse();
         $context = $builder->build()->storeInContext($context)
             ->with(IdentityProcessor::conversationKey(), $values)
-            ->with(IdentityProcessor::titleKey(), $kept);
+            ->with(IdentityProcessor::titleKey(), $kept)
+            ->with(IdentityProcessor::useKey(false), $use);
+        // The span active now gets the same marks the processor writes on spans started inside (first mark wins).
+        if (ActiveSpan::mark(Semconv::CONVERSATION_ID, $values[Semconv::CONVERSATION_ID], IdentityProcessor::conversationMark($context), $outerId)) {
+            $use->used = true;
+        }
 
         return $context->activate();
     }

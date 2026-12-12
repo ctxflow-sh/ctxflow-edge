@@ -34,10 +34,14 @@ import { contentHash, sourceHash } from "./hash.js";
 import {
   MAX_VALUE_LENGTH,
   PIPELINE_CONTEXT_KEY,
+  PIPELINE_USE_KEY,
   codePointLength,
   currentPipeline,
+  pipelineAttributes,
+  type MarkUse,
   type PipelineMark,
 } from "./identity.js";
+import { markActiveSpan, warnUnmarked } from "./active-span.js";
 import { runInSpan, runMarked } from "./span-block.js";
 import { VERSION } from "./version.js";
 
@@ -476,7 +480,9 @@ export function pipelineContext(
 
 /**
  * Run `fn` with the spans started inside marked with the pipeline: `ctxflow.pipeline.id` and, when
- * there are, the name and the parent. Without `options.step` it opens no span. With `options.step`
+ * there are, the name and the parent. Without `options.step` it opens no span: the span active at
+ * the call gets the same marks, unless it already belongs to another pipeline (first mark wins),
+ * and a block that marks no span at all logs one `diag.warn` per process. With `options.step`
  * it opens the step span `step <step>` (kind INTERNAL, current inside), which also carries the step
  * attributes; without an active span it starts a trace. `options.inputs` go on the step span when
  * it starts; `run.output(...)` declares the outputs and what they derive from, which go on it when
@@ -515,8 +521,12 @@ export function pipeline<T>(
   const ledger = new Ledger(options.inputs ?? []);
   const base = context.active();
   const mark = resolvedPipeline(checkedPipeline(id, options), base);
-  const ctx = markedContext(mark, base, options.propagate === true);
+  const use: MarkUse = { used: false };
+  const ctx = markedContext(mark, base, options.propagate === true).setValue(PIPELINE_USE_KEY, use);
   if (stepName === undefined) {
+    if (markActiveSpan(PIPELINE_ID, mark.id, pipelineAttributes(mark), enclosing(base).id)) {
+      use.used = true;
+    }
     const running: PipelineRun = {
       span: undefined,
       output() {
@@ -526,7 +536,14 @@ export function pipeline<T>(
     // The error goes to the active span, with the run on the exception event.
     const eventAttributes: Attributes = { [PIPELINE_ID]: mark.id };
     if (mark.name !== undefined) eventAttributes[PIPELINE_NAME] = mark.name;
-    return runMarked(ctx, () => fn(running), eventAttributes);
+    return runMarked(
+      ctx,
+      () => fn(running),
+      eventAttributes,
+      () => {
+        if (!use.used) warnUnmarked("pipeline");
+      },
+    );
   }
   const attributes: Attributes = { [PIPELINE_ID]: mark.id };
   if (mark.name !== undefined) attributes[PIPELINE_NAME] = mark.name;

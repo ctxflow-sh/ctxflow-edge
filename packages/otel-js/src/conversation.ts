@@ -1,11 +1,15 @@
 /** `conversation()`: marks the spans of a block with the conversation; it opens no span (docs/sdk-spec.md, section 4.3). */
 import { context, propagation, type Context } from "@opentelemetry/api";
 import { runMarked } from "./span-block.js";
+import { markActiveSpan, warnUnmarked } from "./active-span.js";
 import { CONVERSATION_ID, END_USER_ID } from "@ctxflow/semconv";
 import { pyTrim } from "./config.js";
 import {
   CONVERSATION_CONTEXT_KEY,
+  CONVERSATION_USE_KEY,
   MAX_VALUE_LENGTH,
+  conversationAttributes,
+  type MarkUse,
   TITLE_CONTEXT_KEY,
   codePointLength,
 } from "./identity.js";
@@ -124,7 +128,10 @@ export function conversationContext(
 
 /**
  * Run `fn` with the spans started inside marked with the conversation: `ctxflow.conversation.id` and,
- * when passed, `ctxflow.end_user.id` and `ctxflow.conversation.title`. It opens no span: a turn
+ * when passed, `ctxflow.end_user.id` and `ctxflow.conversation.title`. The span active at the call
+ * gets the same marks, unless it already belongs to another conversation (first mark wins: an
+ * enclosing block or an earlier call with another id). A block that marks no span at all logs one
+ * `diag.warn` per process. It opens no span: a turn
  * (`agentTurn`) or a step started inside carries the marks, and with no active span it starts a
  * trace, so two turns are two traces with the same conversation id. An error (a throw or a
  * rejection) is rethrown unchanged, and recorded on the span that was active at the call, if any
@@ -147,7 +154,17 @@ export function conversation<T>(id: string, a: ConversationOptions | (() => T), 
   if (fn === undefined) throw new TypeError("conversation() needs a function to run");
   const { entries, title } = conversationMark(id, options);
   const base = context.active();
-  return runMarked(markedContext(entries, title, base, options.propagate === true), fn, {
-    [CONVERSATION_ID]: entries[CONVERSATION_ID],
+  const use: MarkUse = { used: false };
+  const ctx = markedContext(entries, title, base, options.propagate === true).setValue(
+    CONVERSATION_USE_KEY,
+    use,
+  );
+  if (
+    markActiveSpan(CONVERSATION_ID, id, conversationAttributes(ctx), outerConversation(base).id)
+  ) {
+    use.used = true;
+  }
+  return runMarked(ctx, fn, { [CONVERSATION_ID]: entries[CONVERSATION_ID] }, () => {
+    if (!use.used) warnUnmarked("conversation");
   });
 }

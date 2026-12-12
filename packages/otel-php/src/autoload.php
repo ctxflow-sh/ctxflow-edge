@@ -9,6 +9,7 @@ use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\Context\Context;
 
 /**
  * Run `$block` with the spans started inside marked with the conversation (see `Conversation::start()`). No span is
@@ -32,6 +33,7 @@ function conversation(
 ): mixed {
     $outer = Span::getCurrent();
     $scope = Conversation::start($conversationId, $endUserId, $title, $propagate);
+    $use = Context::getCurrent()->get(IdentityProcessor::useKey(false));
     try {
         return $block();
     } catch (\Throwable $e) {
@@ -40,6 +42,9 @@ function conversation(
         throw $e;
     } finally {
         $scope->detach();
+        if ($use instanceof MarkUse && !$use->used) {
+            ActiveSpan::warnUnmarked('conversation');
+        }
     }
 }
 

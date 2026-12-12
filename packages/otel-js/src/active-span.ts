@@ -1,7 +1,9 @@
 /** Write attributes on the active span, with one diagnostic per helper when there is none to write on. */
-import { diag, trace, type AnyValue } from "@opentelemetry/api";
+import { diag, trace, type AnyValue, type Attributes, type Span } from "@opentelemetry/api";
 
 const warned = new Set<string>();
+const unmarkedWarned = new Set<string>();
+const owners = new Map<string, WeakMap<Span, string>>();
 
 /**
  * Set `attributes` on the active span. With no active span, or one that is not recording (for
@@ -23,4 +25,39 @@ export function setOnActiveSpan(helper: string, attributes: Record<string, AnyVa
     return;
   }
   span.setAttributes(attributes);
+}
+
+/**
+ * Write `attributes` on the active span if it records and no other set of `kind` owns it. First
+ * mark wins: nothing is written when `enclosing` (the id of the block around the call) is another
+ * id, or when this function already marked the span for another `owner` of the same `kind`. The
+ * same `owner` writes again. Returns whether a recording span was active, written or not.
+ */
+export function markActiveSpan(
+  kind: string,
+  owner: string,
+  attributes: Attributes,
+  enclosing: string | undefined,
+): boolean {
+  const span = trace.getActiveSpan();
+  if (span === undefined || !span.isRecording()) return false;
+  let marked = owners.get(kind);
+  if (marked === undefined) {
+    marked = new WeakMap<Span, string>();
+    owners.set(kind, marked);
+  }
+  if ((enclosing === undefined || enclosing === owner) && (marked.get(span) ?? owner) === owner) {
+    marked.set(span, owner);
+    span.setAttributes(attributes);
+  }
+  return true;
+}
+
+/** One `diag.warn` per `helper` and process: its block marked no span. */
+export function warnUnmarked(helper: string): void {
+  if (unmarkedWarned.has(helper)) return;
+  unmarkedWarned.add(helper);
+  diag.warn(
+    `ctxflow: ${helper} marked no span: no span was active when it started and none started inside it. Call it where a span is active, or open a span inside the block.`,
+  );
 }

@@ -117,6 +117,31 @@ $logger = new class extends AbstractLogger {
 };
 LoggerHolder::set($logger);
 
+// A block that marks no span warns once per helper and process; a span active or started inside is a mark.
+// Keep this first: any earlier `conversation()` or `pipeline()` call on a block with no span would trigger the warning.
+++$run;
+$exporter = new InMemoryExporter();
+$provider = new TracerProvider([new IdentityProcessor(), new SimpleSpanProcessor($exporter)]);
+$scope = Context::getCurrent()->with(ContextKeys::tracerProvider(), $provider)->activate();
+$logger->drain();
+\Ctxflow\Otel\conversation(static fn(): null => \Ctxflow\Otel\agentTurn(static fn(): null => null, 'a'), 'c-1');
+$request = $provider->getTracer('vectors')->spanBuilder('request')->startSpan();
+$requestScope = $request->activate();
+\Ctxflow\Otel\conversation(static fn(): null => \Ctxflow\Otel\pipeline(static fn(): null => null, 'p-1'), 'c-2');
+$requestScope->detach();
+$request->end();
+$check('marks: no warning when a span is marked', [], $logger->drain());
+\Ctxflow\Otel\conversation(static fn(): null => null, 'c-3');
+\Ctxflow\Otel\conversation(static fn(): null => null, 'c-4');
+$warnings = $logger->drain();
+$check('marks: one conversation warning', 1, count($warnings));
+$check('marks: conversation warning text', true, str_contains($warnings[0] ?? '', 'conversation marked no span'));
+\Ctxflow\Otel\pipeline(static fn(): null => null, 'p-2');
+$warnings = $logger->drain();
+$check('marks: one pipeline warning', 1, count($warnings));
+$check('marks: pipeline warning text', true, str_contains($warnings[0] ?? '', 'pipeline marked no span'));
+$scope->detach();
+
 $identity = vectors('identity');
 foreach (obj($identity['cases']) as $case) {
     $case = obj($case);
@@ -673,7 +698,7 @@ foreach (['conversation', 'pipeline'] as $kind) {
         if ($kind === 'pipeline') {
             $check('pipeline: the name is on the exception event', 'crm-sync', $events[0]->getAttributes()->get('ctxflow.pipeline.name'));
         }
-        $check("$kind: the span has no mark", null, $spans[0]->getAttributes()->get($markKey));
+        $check("$kind: the span carries the same mark", $kind === 'conversation' ? 'conv-1' : 'run-1', $spans[0]->getAttributes()->get($markKey));
     }
 }
 

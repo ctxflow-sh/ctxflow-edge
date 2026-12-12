@@ -45,11 +45,19 @@ from opentelemetry.util.types import AttributeValue
 from ctxflow_otel._scope import (
     AsyncScope,
     end_current_span,
+    mark_active_span,
     mark_active_span_error,
     mark_error,
     start_current_span,
+    warn_unmarked,
 )
-from ctxflow_otel.identity import _PIPELINE_CONTEXT_KEY, MAX_VALUE_LENGTH
+from ctxflow_otel.identity import (
+    _PIPELINE_CONTEXT_KEY,
+    _PIPELINE_USE_KEY,
+    MAX_VALUE_LENGTH,
+    MarkUse,
+    current_pipeline_mark,
+)
 from ctxflow_otel.ingest.common import content_hash, source_hash
 
 __all__ = [
@@ -79,7 +87,7 @@ PlainValue = str | int | bytes | bytearray | memoryview
 
 # Entry stack per execution context, as in `conversation`: concurrent tasks do not mix spans. A
 # block without a step has no span.
-_entries: ContextVar[tuple[tuple[Span | None, Token[Context]], ...]] = ContextVar(
+_entries: ContextVar[tuple[tuple[Span | None, Token[Context], MarkUse | None], ...]] = ContextVar(
     "ctxflow_pipeline_entries"
 )
 
@@ -384,8 +392,10 @@ class pipeline(AsyncScope):
 
     The mark is `ctxflow.pipeline.id` and, when there are, the name and the parent;
     `IdentityProcessor` copies it to every span that starts inside. Without `step` the block opens
-    no span (an exception is recorded on the active span, if any), and `attempt` and `inputs` are
-    errors. With `step` it opens the span `step <step>` (kind INTERNAL, current inside), which takes
+    no span: it writes the mark on the span that is active at entry, unless that span already
+    belongs to another pipeline (first mark wins), and logs one warning if it marked no span at
+    all. An exception is recorded on the active span, if any. `attempt` and `inputs` are errors.
+    With `step` it opens the span `step <step>` (kind INTERNAL, current inside), which takes
     `inputs` and `output(value, derived_from)`; `attempt` is `ctxflow.step.attempt`. A step is used
     once, starts a trace when no span is active, and marks an exception as an error.
 
@@ -460,6 +470,7 @@ class pipeline(AsyncScope):
                 raise RuntimeError("a step is used once")
             self._entered = True
         ctx = context.get_current()
+        outer_id = _enclosing(ctx)[0]
         pipeline_id, name, parent = self._mark(ctx)
         ctx = context.set_value(_PIPELINE_CONTEXT_KEY, (pipeline_id, name, parent), ctx)
         if self._propagate:
@@ -477,7 +488,11 @@ class pipeline(AsyncScope):
             self._error_event: dict[str, AttributeValue] = {PIPELINE_ID: pipeline_id}
             if name is not None:
                 self._error_event[PIPELINE_NAME] = name
-            _entries.set((*_entries.get(()), (None, context.attach(ctx))))
+            use = MarkUse()
+            ctx = context.set_value(_PIPELINE_USE_KEY, use, ctx)
+            if mark_active_span(PIPELINE_ID, pipeline_id, current_pipeline_mark(ctx), outer_id):
+                use.used = True
+            _entries.set((*_entries.get(()), (None, context.attach(ctx), use)))
             return self
         attributes: dict[str, AttributeValue] = {PIPELINE_ID: pipeline_id}
         attributes.update(
@@ -491,17 +506,19 @@ class pipeline(AsyncScope):
         self._span, token = start_current_span(
             STEP_SPAN_FMT.format(name=self._step), attributes, ctx
         )
-        _entries.set((*_entries.get(()), (self._span, token)))
+        _entries.set((*_entries.get(()), (self._span, token, None)))
         return self
 
     def __exit__(self, kind: object, exc: BaseException | None, trace_back: object) -> None:
         """Write the outputs, mark an error, end the span and restore the context."""
-        *rest, (span, token) = _entries.get()
+        *rest, (span, token, use) = _entries.get()
         _entries.set(tuple(rest))
         if span is None:
             context.detach(token)
             if exc is not None:
                 mark_active_span_error(exc, self._error_event)
+            if use is not None and not use.used:
+                warn_unmarked("pipeline")
             return
         try:
             if self._step is not None:
