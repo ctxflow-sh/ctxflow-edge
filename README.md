@@ -24,7 +24,7 @@
   <a href="https://docs.ctxflow.sh"><b>Documentation</b></a> ·
   <a href="https://docs.ctxflow.sh/getting-started/quickstart/"><b>Quickstart</b></a> ·
   <a href="https://docs.ctxflow.sh/reference/changelogs/"><b>Changelog</b></a> ·
-  <a href="https://ctxflow.sh/#waitlist-email"><b>Join the private beta</b></a>
+  <a href="https://app.ctxflow.sh"><b>Try the open beta</b></a>
 </p>
 
 ---
