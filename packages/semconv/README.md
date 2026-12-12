@@ -1,6 +1,6 @@
 # ctxflow-semconv
 
-ctxflow semantic conventions (C1-C7): Python constants, JSON Schema of span attributes and the `gated` and `baggage` key lists. Generated from a single registry; no runtime dependencies.
+ctxflow semantic conventions (C1-C9): Python constants, JSON Schema of span attributes and the `gated` and `baggage` key lists. Generated from a single registry; no runtime dependencies.
 
 ```python
 from ctxflow_semconv import SOURCE_ID, attributes_schema

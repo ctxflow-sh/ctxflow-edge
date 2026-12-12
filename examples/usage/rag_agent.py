@@ -1,4 +1,4 @@
-"""RAG agent turn: retrieval spans with their item identity, with no worker.
+"""RAG agent turn: retrieval spans with their item identity.
 
 `python rag_agent.py local` retrieves in the agent process (a RETRIEVER span).
 `python rag_agent.py mcp` retrieves through an MCP server (`rag_server.py`, stdio): the agent sees
@@ -54,8 +54,7 @@ async def run_turn(search: Search | None) -> str:
             with tracer.start_as_current_span(f"{sc.OPERATION_EXECUTE_TOOL} search") as tool:
                 tool.set_attribute("openinference.span.kind", "TOOL")
                 tool.set_attribute(sc.TOOL_NAME, "search")
-                # Read by the core only on ctxflow tool spans; no effect on this execute_tool span.
-                tool.set_attribute(sc.RETRIEVAL_TOOL, True)
+                tool.set_attribute(sc.TOOL_KIND, sc.ToolKind.RETRIEVAL)
                 tool.set_attribute("input.value", QUESTION)
                 context = await search(QUESTION)
                 tool.set_attribute("output.value", context)  # what the agent received

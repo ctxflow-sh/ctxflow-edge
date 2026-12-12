@@ -111,15 +111,15 @@
       "type": "string"
     },
     "ctxflow.action.target": {
-      "description": "Destination of an action without content (collection name or recipient domain, never an address).",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Destination of an action without content (collection name or recipient domain, never an address).",
       "type": "string"
     },
     "ctxflow.action.params_hash": {
-      "description": "Hash of the action parameters as recorded on the span (`gen_ai.tool.call.arguments` or `input.value`), same rule as ctxflow.data.result_hash.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Hash of the action parameters as recorded on the span (`gen_ai.tool.call.arguments` or `input.value`), same rule as ctxflow.data.result_hash.",
       "type": "string"
     },
     "ctxflow.action.status": {
-      "description": "Outcome of the action (server side).",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Outcome of the action (server side).",
       "type": "string",
       "enum": [
         "OK",
@@ -127,7 +127,7 @@
       ]
     },
     "ctxflow.tool.status": {
-      "description": "Outcome of the tool call (client side).",
+      "description": "Deprecated: use ctxflow.call.status. Kept so that older data can be read. Outcome of the tool call (client side).",
       "type": "string",
       "enum": [
         "OK",
@@ -217,15 +217,15 @@
       "type": "boolean"
     },
     "ctxflow.observe.index": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`.",
       "type": "string"
     },
     "ctxflow.observe.chunk_id": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Id of the chunk as the index stores it.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Id of the chunk as the index stores it.",
       "type": "string"
     },
     "ctxflow.observe.op": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Change seen (C4).",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Change seen (C4).",
       "type": "string",
       "enum": [
         "insert",
@@ -234,15 +234,15 @@
       ]
     },
     "ctxflow.observe.version": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen.",
       "type": "string"
     },
     "ctxflow.observe.text_hash": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. sha256 of the chunk text, computed inside the customer's database (level N2 only).",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (level N2 only).",
       "type": "string"
     },
     "ctxflow.observe.level": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Observation level that produced the span.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Observation level that produced the span.",
       "type": "string",
       "enum": [
         "N1",
@@ -250,27 +250,27 @@
       ]
     },
     "ctxflow.observe.observed_at": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it.",
       "type": "string"
     },
     "ctxflow.observe.poll_interval_s": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity).",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity).",
       "type": "number"
     },
     "ctxflow.observe.config_version": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS).",
       "type": "string"
     },
     "ctxflow.observe.resync": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time.",
       "type": "boolean"
     },
     "ctxflow.observe.since": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll.",
       "type": "string"
     },
     "ctxflow.observe.event_id": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Idempotency key, sha256 hex of (kind, index, chunk_id, op, anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the poll time when there is no previous poll. A poll re-emitted after a crash repeats the same ids (the outbox stores them); a later genuine delete or insert of the same chunk and version, or a baseline after a lost state, has another anchor, so another id. Fingerprints are internal hashes, never sent.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Idempotency key, sha256 hex of (kind, index, chunk_id, op, anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the poll time when there is no previous poll. A poll re-emitted after a crash repeats the same ids (the outbox stores them); a later genuine delete or insert of the same chunk and version, or a baseline after a lost state, has another anchor, so another id. Fingerprints are internal hashes, never sent.",
       "type": "string"
     },
     "ctxflow.usage.chunk_ids": {
@@ -315,19 +315,19 @@
       "type": "integer"
     },
     "ctxflow.observe.source": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1).",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1).",
       "type": "string"
     },
     "ctxflow.observe.etag": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Native checksum of the original as the store reports it (S3 ETag). Level N1.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Native checksum of the original as the store reports it (S3 ETag). Level N1.",
       "type": "string"
     },
     "ctxflow.observe.last_modified": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1.",
       "type": "string"
     },
     "ctxflow.observe.size": {
-      "description": "Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Size of the original in bytes. Level N1.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Size of the original in bytes. Level N1.",
       "type": "integer"
     },
     "ctxflow.data.kind": {

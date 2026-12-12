@@ -43,7 +43,7 @@ spans:
     brief: "Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Span emitted by the usage evaluator after each turn."
 enums:
   - name: OmissionKind
-    brief: Observable context omissions computed from traces.
+    brief: "Deprecated, kept for older data. Context omissions."
     members:
       - name: NO_RETRIEVAL
         value: no_retrieval
@@ -61,7 +61,7 @@ enums:
         value: unattributed
         brief: Retrieval or action span without session or user.
   - name: Confidence
-    brief: "Confidence of a link of the retired observer; not that of a step edge."
+    brief: "Deprecated, kept for older data. Confidence of a link; not that of a step edge."
     members:
       - name: VERIFIED
         value: verified

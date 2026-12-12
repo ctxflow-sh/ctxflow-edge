@@ -441,8 +441,8 @@ def _identity(url: str | None, headers: Mapping[str, str], tls: Tls | None = Non
 
 
 def _whoami_fields(parsed: object) -> tuple[str, str, str | None, str | None] | None:
-    """`(project, environment, lastEventAt, kind)` of a `/v1/whoami` body (`shared/whoami.ts` of
-    the core), or None if it does not have that shape. `kind` is None when the core does not send
+    """`(project, environment, lastEventAt, kind)` of a `/v1/whoami` body (the core's whoami
+    answer), or None if it does not have that shape. `kind` is None when the core does not send
     `environment.kind` (older core), or sends something that is not one of its four values."""
     if not isinstance(parsed, dict):
         return None

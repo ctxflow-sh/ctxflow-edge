@@ -83,7 +83,7 @@ __all__ = [
 
 SOURCE_VERSION_ENV: Final = "CTXFLOW_SOURCE_VERSION"
 SOURCE_ROOT_ENV: Final = "CTXFLOW_SOURCE_ROOT"
-NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_DNS, NAMESPACE_NAME)  # Seed "ctxflow"
+NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_DNS, NAMESPACE_NAME)  # seed "ctxflow"
 
 _log = logging.getLogger(__name__)
 _warn_lock = threading.Lock()
@@ -114,7 +114,7 @@ def source_hash(data: bytes | str) -> str:
 
 
 def content_hash(text: str) -> str | None:
-    """Hash of a text for the data and action hashes: sha256 of the normalized text."""
+    """Hash of a text for the data hashes: sha256 of the normalized text."""
     return text_hash(text)
 
 

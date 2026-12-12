@@ -1,7 +1,7 @@
 """SDK conformance, tier 2: scenario format, OTLP stub, Python driver and goldens.
 
 The Python driver is run for real (a subprocess that calls `init()` and exports over HTTP to the
-stub), like the other SDK drivers will be.
+stub), like the other SDK drivers.
 """
 
 import gzip
@@ -67,12 +67,12 @@ def test_scenario_follows_schema(path: Path) -> None:
     "bad",
     [
         {"op": "span"},  # no name
-        {"op": "conversation", "id": "c", "steps": [], "turn": -1},
-        {"op": "conversation", "id": "c", "steps": [], "turn": 2**63},
+        {"op": "conversation", "id": "c", "steps": [], "end_user_id": 5},
+        {"op": "conversation", "id": "c", "steps": [], "title": 5},
         {"op": "llm", "output": "x", "extra": 1},
         {"op": "unknown"},
     ],
-    ids=["span-no-name", "turn-negative", "turn-too-big", "extra-field", "unknown-op"],
+    ids=["span-no-name", "end-user-id-not-string", "title-not-string", "extra-field", "unknown-op"],
 )
 def test_schema_rejects_bad_steps(bad: Json) -> None:
     """The schema refuses malformed steps."""

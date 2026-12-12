@@ -69,7 +69,7 @@ check: lint typecheck gen-check check-js check-php
 build-js:
 	npm run build --workspaces --if-present
 
-# Tier 1 of the JS SDK: the config and identity vectors.
+# Tier 1 of the JS SDK: all the conformance vector files.
 test-js: build-js
 	npm test --workspace @ctxflow/otel
 

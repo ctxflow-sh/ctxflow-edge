@@ -47,21 +47,21 @@ attributes:
   - name: ACTION_TARGET
     key: ctxflow.action.target
     type: string
-    brief: Destination of an action without content (collection name or recipient domain, never an address).
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. Destination of an action without content (collection name or recipient domain, never an address)."
   - name: ACTION_PARAMS_HASH
     key: ctxflow.action.params_hash
     type: string
-    brief: "Hash of the action parameters as recorded on the span (`gen_ai.tool.call.arguments` or `input.value`), same rule as ctxflow.data.result_hash."
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. Hash of the action parameters as recorded on the span (`gen_ai.tool.call.arguments` or `input.value`), same rule as ctxflow.data.result_hash."
   - name: ACTION_STATUS
     key: ctxflow.action.status
     type: string
     enum: ActionStatus
-    brief: Outcome of the action (server side).
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. Outcome of the action (server side)."
   - name: TOOL_STATUS
     key: ctxflow.tool.status
     type: string
     enum: ActionStatus
-    brief: Outcome of the tool call (client side).
+    brief: "Deprecated: use ctxflow.call.status. Kept so that older data can be read. Outcome of the tool call (client side)."
   - name: AGENT_ID
     key: ctxflow.agent.id
     type: string

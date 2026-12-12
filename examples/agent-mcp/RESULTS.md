@@ -60,7 +60,7 @@ Notes:
   child a minimal environment, so the client forwards the telemetry settings with
   `ctxflow_otel.mcp.child_env("agent-mcp-server")`. HTTP needs none.
 - mcp 1.x: the instrumentation (`openinference-instrumentation-mcp`) creates no spans, so every span
-  at core is a turn span. mcp 2.x: the SDK propagates and creates its own client and server spans;
+  of the trace is a turn span. mcp 2.x: the SDK propagates and creates its own client and server spans;
   `instrument_mcp()` only adds the baggage on the server (the check sets those spans apart).
 
 ## Overhead per turn (SMART 4)

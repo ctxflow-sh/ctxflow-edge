@@ -71,8 +71,7 @@ export function codePointLength(text: string): number {
   return Array.from(text).length;
 }
 
-/** `value` trimmed, if it is a string of 1 to 256 code points once trimmed, else `undefined`. */
-/** `value` trimmed, if it is a string of 1 to 256 characters once trimmed (internal: not exported from the package). */
+/** `value` trimmed, if it is a string of 1 to 256 code points once trimmed (internal: not exported from the package). */
 export function cleanTitle(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const text = pyTrim(value);

@@ -94,16 +94,16 @@ export const RESOURCE_SEMCONV_VERSION = "ctxflow.semconv.version";
 /** Name of the tool called. */
 export const TOOL_NAME = "tool.name";
 
-/** Destination of an action without content (collection name or recipient domain, never an address). */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Destination of an action without content (collection name or recipient domain, never an address). */
 export const ACTION_TARGET = "ctxflow.action.target";
 
-/** Hash of the action parameters as recorded on the span (`gen_ai.tool.call.arguments` or `input.value`), same rule as ctxflow.data.result_hash. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Hash of the action parameters as recorded on the span (`gen_ai.tool.call.arguments` or `input.value`), same rule as ctxflow.data.result_hash. */
 export const ACTION_PARAMS_HASH = "ctxflow.action.params_hash";
 
-/** Outcome of the action (server side). */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Outcome of the action (server side). */
 export const ACTION_STATUS = "ctxflow.action.status";
 
-/** Outcome of the tool call (client side). */
+/** Deprecated: use ctxflow.call.status. Kept so that older data can be read. Outcome of the tool call (client side). */
 export const TOOL_STATUS = "ctxflow.tool.status";
 
 /** Which agent: a stable id of the agent, chosen by the application or by the MCP gateway token. Without it the receiver uses the agent name. */
@@ -170,7 +170,7 @@ export const ActionStatus = {
 } as const;
 export type ActionStatus = (typeof ActionStatus)[keyof typeof ActionStatus];
 
-// --- C4: Index observer events ---
+// --- C4: Index and source change events (deprecated) and retrieval identity ---
 
 /** Read-side item identity: the id of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same id as ctxflow.chunks.ids, as the vector store holds it. An empty string where the item had no id. */
 export const RETRIEVAL_ITEM_IDS = "ctxflow.retrieval.item_ids";
@@ -190,43 +190,43 @@ export const RETRIEVAL_ITEM_METADATA = "ctxflow.retrieval.item_metadata";
 /** Deprecated: use ctxflow.tool.kind = retrieval. True on a ctxflow tool-call span (`agent.tool_call`, `tool.<name>`, `mcp.tool <name>`, or a span with `ctxflow.action.*` attributes) whose result lists retrieved items, for example an MCP search tool: the call then counts as a retrieval call. It does not deliver chunks (those come from `retrieval.documents.*` and `reranker.output_documents.*`), and OpenInference TOOL and GenAI `execute_tool` spans ignore it. */
 export const RETRIEVAL_TOOL = "ctxflow.retrieval.tool";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Name of the observed index (the adapter name). Present on every `index.change` span; `kind` of the event id is `index`. */
 export const OBSERVE_INDEX = "ctxflow.observe.index";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Id of the chunk as the index stores it. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Id of the chunk as the index stores it. */
 export const OBSERVE_CHUNK_ID = "ctxflow.observe.chunk_id";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Change seen (C4). */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Change seen (C4). */
 export const OBSERVE_OP = "ctxflow.observe.op";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen. */
 export const OBSERVE_VERSION = "ctxflow.observe.version";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. sha256 of the chunk text, computed inside the customer's database (level N2 only). */
+/** Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (level N2 only). */
 export const OBSERVE_TEXT_HASH = "ctxflow.observe.text_hash";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Observation level that produced the span. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Observation level that produced the span. */
 export const OBSERVE_LEVEL = "ctxflow.observe.level";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it. */
 export const OBSERVE_OBSERVED_AT = "ctxflow.observe.observed_at";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity). */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity). */
 export const OBSERVE_POLL_INTERVAL_S = "ctxflow.observe.poll_interval_s";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS), so the control plane can compute the same value. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS). */
 export const OBSERVE_CONFIG_VERSION = "ctxflow.observe.config_version";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. The event belongs to a baseline. The observer had no usable state (first run, lost state file, changed adapter layout or connection), so it emitted an `insert` for every chunk that existed and a `delete` for every chunk of the old state that is gone. `observed_at` is only an upper bound of when such a chunk appeared; consumers must not read it as a publication time. */
 export const OBSERVE_RESYNC = "ctxflow.observe.resync";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Start (RFC 3339 UTC) of the previous successful poll of the same observed system. The change happened between `since` and `observed_at`, so this is the real granularity after downtime. Absent when there was no previous poll. */
 export const OBSERVE_SINCE = "ctxflow.observe.since";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Idempotency key, sha256 hex of (kind, index, chunk_id, op, anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the poll time when there is no previous poll. A poll re-emitted after a crash repeats the same ids (the outbox stores them); a later genuine delete or insert of the same chunk and version, or a baseline after a lost state, has another anchor, so another id. Fingerprints are internal hashes, never sent. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Idempotency key, sha256 hex of (kind, index, chunk_id, op, anchor, previous fingerprint, new fingerprint); the anchor is `since`, or the poll time when there is no previous poll. A poll re-emitted after a crash repeats the same ids (the outbox stores them); a later genuine delete or insert of the same chunk and version, or a baseline after a lost state, has another anchor, so another id. Fingerprints are internal hashes, never sent. */
 export const OBSERVE_EVENT_ID = "ctxflow.observe.event_id";
 
-/** Kind of change seen by an observer (index, source or rows). */
+/** Deprecated: kind of change of an index or source. Kept so that older data can be read. */
 export const IndexOp = {
   /** First seen. */
   INSERT: "insert",
@@ -237,11 +237,11 @@ export const IndexOp = {
 } as const;
 export type IndexOp = (typeof IndexOp)[keyof typeof IndexOp];
 
-/** Deprecated: observers retired. What an observer read. Never content. */
+/** Deprecated, kept for older data. What an observer read. Never content. */
 export const ObserveLevel = {
   /** Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source). */
   N1: "N1",
-  /** Adds a hash computed inside the customer's system (text_hash of a chunk, sha256 of an original). */
+  /** Adds a hash computed inside the observed system (text_hash of a chunk, sha256 of an original). */
   N2: "N2",
 } as const;
 export type ObserveLevel = (typeof ObserveLevel)[keyof typeof ObserveLevel];
@@ -278,7 +278,7 @@ export const USAGE_METHOD_LEXICAL = "lexical-overlap-v1";
 /** Deprecated (context usage judgement removed): the core ignores it; SDK 0.2.0/0.2.1 and the 0.2.0/0.2.1 collector still emit it. Span emitted by the usage evaluator after each turn. */
 export const USAGE_SPAN_NAME = "ctxflow.usage";
 
-/** Observable context omissions computed from traces. */
+/** Deprecated, kept for older data. Context omissions. */
 export const OmissionKind = {
   /** Turn without any retrieval span. */
   NO_RETRIEVAL: "no_retrieval",
@@ -293,7 +293,7 @@ export const OmissionKind = {
 } as const;
 export type OmissionKind = (typeof OmissionKind)[keyof typeof OmissionKind];
 
-/** Confidence of a link of the retired observer; not that of a step edge. */
+/** Deprecated, kept for older data. Confidence of a link; not that of a step edge. */
 export const Confidence = {
   /** Ids match the C1 metadata of a chunk valid at t (DB log, traceparent). */
   VERIFIED: "verified",
@@ -306,19 +306,19 @@ export type Confidence = (typeof Confidence)[keyof typeof Confidence];
 
 // --- C6: Source publication and staleness ---
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1). */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1). */
 export const OBSERVE_SOURCE = "ctxflow.observe.source";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Native checksum of the original as the store reports it (S3 ETag). Level N1. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Native checksum of the original as the store reports it (S3 ETag). Level N1. */
 export const OBSERVE_ETAG = "ctxflow.observe.etag";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1. */
 export const OBSERVE_LAST_MODIFIED = "ctxflow.observe.last_modified";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. Size of the original in bytes. Level N1. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Size of the original in bytes. Level N1. */
 export const OBSERVE_SIZE = "ctxflow.observe.size";
 
-/** Is what the agent was shown still what the source had published at t? */
+/** Deprecated, kept for older data. State of the source of a chunk. */
 export const SourceState = {
   /** Published hash equals the chunk source hash. */
   CURRENT: "current",
@@ -419,7 +419,7 @@ export const DataOperation = {
 } as const;
 export type DataOperation = (typeof DataOperation)[keyof typeof DataOperation];
 
-/** C5 omissions of SQL and API tool results. */
+/** Deprecated, kept for older data. Data omissions. */
 export const DataOmissionKind = {
   /** The read succeeded and returned nothing. */
   EMPTY_RESULT: "empty_result",
@@ -489,7 +489,7 @@ export const STEP_TRUNCATED = "ctxflow.step.truncated";
 /** A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are written when it starts; outputs and their derivation when it ends. */
 export const STEP_SPAN_FMT = "step {name}";
 
-/** Where the id of an artifact in a step comes from, not how much its link is trusted. */
+/** Where the id of an artifact in a step comes from. */
 export const ArtifactBasis = {
   /** The application declared it with `artifact(kind, id, hash)`. */
   DECLARED: "declared",
@@ -640,7 +640,7 @@ export const CallStatus = {
 } as const;
 export type CallStatus = (typeof CallStatus)[keyof typeof CallStatus];
 
-// --- Span names emitted by ctxflow components or read by the reconciler ---
+// --- Span names emitted by ctxflow components ---
 
 /** One turn of the agent. */
 export const AGENT_TURN_SPAN = "agent.turn";
@@ -654,7 +654,7 @@ export const RETRIEVAL_SPAN = "retrieval";
 /** MCP server span of a tool call. */
 export const MCP_TOOL_SPAN_FMT = "mcp.tool {name}";
 
-/** Ingress proxy span; identity from the mapping file. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. Ingress proxy span. */
 export const INGRESS_SPAN = "ingress.request";
 
 /** n8n connector span with the identity of an execution. */
@@ -669,7 +669,7 @@ export const N8N_WORKFLOW_SPAN = "workflow.execute";
 /** One ingestion run over a corpus version. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. */
 export const INGEST_RUN_SPAN = "ingest.run";
 
-/** Ingestion of one document. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. No SDK emits it. */
+/** Ingestion of one document. A receiver reads the kind of an ingest span from the attribute ctxflow.ingest.operation, not from the span name. Deprecated: no SDK emits it; kept so that older data can be read. */
 export const INGEST_DOCUMENT_SPAN = "ingest.document";
 
 /** Parse of one document. */
@@ -690,10 +690,10 @@ export const INGEST_DELETE_SPAN = "ingest.delete";
 /** One write of records by the app or an ETL (C7): the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids. */
 export const DATA_WRITE_SPAN = "data.write";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the C1 keys of the chunk. A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true. */
+/** Deprecated: no SDK writes it; kept so that older data can be read. One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the C1 keys of the chunk. A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true. */
 export const INDEX_CHANGE_SPAN = "index.change";
 
-/** Deprecated: no producer since the edge worker (observers) was retired; kept so that data from pre-release builds can be read. One publication of one original seen by the source observer (C6). Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (level N2). */
+/** Deprecated: no SDK writes it; kept so that older data can be read. One publication of one original seen by the source observer (C6). Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (level N2). */
 export const SOURCE_VERSION_SPAN = "source.version";
 
 /** Keys of a `filter` entry's JSON value that survive: ours and external C1 keys. */
