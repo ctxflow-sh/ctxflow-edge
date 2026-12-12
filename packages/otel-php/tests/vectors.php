@@ -122,7 +122,7 @@ LoggerHolder::set($logger);
 $exporter = new InMemoryExporter();
 $provider = new TracerProvider([new IdentityProcessor(), new SimpleSpanProcessor($exporter)]);
 $scope = Context::getCurrent()->with(ContextKeys::tracerProvider(), $provider)->activate();
-\Ctxflow\Otel\ActiveSpan::resetUnmarkedWarnings();
+\Ctxflow\Otel\ActiveSpan::resetOnceWarnings();
 $logger->drain();
 \Ctxflow\Otel\conversation(static fn(): null => \Ctxflow\Otel\agentTurn(static fn(): null => null, 'a'), 'c-1');
 $request = $provider->getTracer('vectors')->spanBuilder('request')->startSpan();
@@ -150,7 +150,7 @@ $warnings = $logger->drain();
 $check('marks: one pipeline warning', 1, count($warnings));
 $check('marks: pipeline warning text', true, str_contains($warnings[0] ?? '', 'pipeline marked no span'));
 // A step with no pipeline around warns once per process; inside a pipeline it does not.
-\Ctxflow\Otel\ActiveSpan::resetUnmarkedWarnings();
+\Ctxflow\Otel\ActiveSpan::resetOnceWarnings();
 $logger->drain();
 \Ctxflow\Otel\pipeline(static fn(): null => \Ctxflow\Otel\step(static fn(): null => null, 'inside'), 'run-1');
 $check('step: no warning inside a pipeline', [], $logger->drain());

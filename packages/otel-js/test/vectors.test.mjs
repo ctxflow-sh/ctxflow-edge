@@ -19,7 +19,7 @@ import {
   SimpleSpanProcessor,
   TracerProvider,
 } from "@opentelemetry/sdk-trace";
-import { _resetUnmarkedWarnings } from "../dist/active-span.js";
+import { _resetOnceWarnings } from "../dist/active-span.js";
 import {
   Config,
   ConfigError,
@@ -66,7 +66,7 @@ function readVectors(name) {
 context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
 
 test("conversation and pipeline warn once when the block marks no span", () => {
-  _resetUnmarkedWarnings();
+  _resetOnceWarnings();
   const messages = [];
   diag.setLogger(
     { warn: (m) => messages.push(m), error() {}, info() {}, debug() {}, verbose() {} },
@@ -106,7 +106,7 @@ test("conversation and pipeline warn once when the block marks no span", () => {
 });
 
 test("step warns once outside a pipeline and not inside one", () => {
-  _resetUnmarkedWarnings();
+  _resetOnceWarnings();
   const messages = [];
   diag.setLogger(
     { warn: (m) => messages.push(m), error() {}, info() {}, debug() {}, verbose() {} },

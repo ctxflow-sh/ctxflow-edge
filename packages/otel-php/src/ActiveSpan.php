@@ -103,11 +103,11 @@ final class ActiveSpan
     }
 
     /**
-     * Forget which helpers already warned (each warning is once per process).
+     * Forget which once-only warnings were logged (each is once per process).
      *
      * @internal For tests.
      */
-    public static function resetUnmarkedWarnings(): void
+    public static function resetOnceWarnings(): void
     {
         self::$onceWarned = [];
     }

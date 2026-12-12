@@ -77,7 +77,7 @@ export function warnUnmarked(helper: string): void {
   );
 }
 
-/** Internal, for tests: forget which helpers already warned (each warning is once per process). */
-export function _resetUnmarkedWarnings(): void {
+/** Internal, for tests: forget which once-only warnings were logged (each is once per process). */
+export function _resetOnceWarnings(): void {
   onceWarned.clear();
 }
