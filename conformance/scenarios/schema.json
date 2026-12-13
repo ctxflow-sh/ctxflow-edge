@@ -65,6 +65,7 @@
           { "$ref": "#/$defs/agent_turn" },
           { "$ref": "#/$defs/data_write" },
           { "$ref": "#/$defs/pipeline" },
+          { "$ref": "#/$defs/step" },
           { "$ref": "#/$defs/openai_chat" },
           { "$ref": "#/$defs/llphant_chat" },
           { "$ref": "#/$defs/prism_text" },
@@ -95,7 +96,7 @@
       "additionalProperties": { "$ref": "#/$defs/attributeValue" }
     },
     "conversation": {
-      "description": "`conversation(id, end_user_id, title, propagate)` around the child steps: it opens no span; it marks the spans started in the block with the conversation keys. A field that is absent is not passed. `propagate` (default false) puts the keys in the baggage as well; by default they stay in the process-local context.",
+      "description": "`conversation(id, end_user_id, title, propagate, turn)` around the child steps: without `turn` it opens no span; it marks the spans started in the block with the conversation keys. A field that is absent is not passed. `propagate` (default false) puts the keys in the baggage as well; by default they stay in the process-local context. With `turn` (an agent name) the block also opens that agent's turn, the span `invoke_agent <turn>`, and receives it: `input` and `output` are set on it as in `agent_turn` (they need `turn`). With `error` the block ends with that error (a `ScenarioError` thrown after the child steps, which the driver swallows); with `turn` the error is on the turn span.",
       "type": "object",
       "required": ["op", "id", "steps"],
       "additionalProperties": false,
@@ -105,6 +106,10 @@
         "end_user_id": { "type": "string" },
         "title": { "type": "string" },
         "propagate": { "type": "boolean", "default": false },
+        "turn": { "type": "string", "minLength": 1 },
+        "input": { "type": "string" },
+        "output": { "type": "string" },
+        "error": { "type": "string", "minLength": 1 },
         "steps": { "$ref": "#/$defs/steps" }
       }
     },
@@ -197,6 +202,38 @@
         "name": { "type": "string" },
         "parent": { "type": "string" },
         "step": { "type": "string", "minLength": 1 },
+        "inputs": { "type": "array", "items": { "$ref": "#/$defs/stepValue" } },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["value"],
+            "additionalProperties": false,
+            "properties": {
+              "value": { "$ref": "#/$defs/stepValue" },
+              "derived_from": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "$ref": "#/$defs/stepValue" }
+              }
+            }
+          }
+        },
+        "attempt": { "type": "integer", "minimum": 1 },
+        "propagate": { "type": "boolean", "default": false },
+        "async": { "type": "boolean", "default": false },
+        "error": { "type": "string", "minLength": 1 },
+        "steps": { "$ref": "#/$defs/steps" }
+      }
+    },
+    "step": {
+      "description": "`step(name, inputs, attempt)` around the child steps (sdk-spec 4.8): the span `step <name>` of the pipeline around it, the same one `pipeline(id, step=name)` makes for that id. Outside any pipeline the span has no `ctxflow.pipeline.*` keys and the SDK logs a warning. `inputs`, `outputs`, `attempt`, `propagate`, `async` and `error` are as in `pipeline`; the step does not inherit `propagate` from the pipeline around.",
+      "type": "object",
+      "required": ["op", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "step" },
+        "name": { "type": "string", "minLength": 1 },
         "inputs": { "type": "array", "items": { "$ref": "#/$defs/stepValue" } },
         "outputs": {
           "type": "array",

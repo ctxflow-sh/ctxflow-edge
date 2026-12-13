@@ -1,0 +1,105 @@
+{
+  "$schema": "schema.json",
+  "name": "active-span-marks",
+  "description": "conversation() and pipeline() without a step also mark the span that is active when the block starts, with the keys the spans started inside get; no span is opened. A span marked by conversation (id, end user and title), a span marked by pipeline (id, name and parent), and a pipeline whose block fails before any step: its span has the pipeline id, ERROR status and the exception event with the run id. First mark wins: a pipeline opened with `parent` inside the step of another pipeline leaves the step with the id of the outer pipeline, and a second conversation opened after the first one under the same span leaves the span with the first conversation id. The two kinds are independent: a span can have one conversation and one pipeline.",
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-active-span-marks"
+  },
+  "steps": [
+    {
+      "op": "span",
+      "name": "request-conversation",
+      "steps": [
+        {
+          "op": "conversation",
+          "id": "conv-1",
+          "end_user_id": "user-1",
+          "title": "Alta de empleado",
+          "steps": [
+            {
+              "op": "span",
+              "name": "inside-conversation"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "op": "span",
+      "name": "request-pipeline",
+      "steps": [
+        {
+          "op": "pipeline",
+          "id": "run-1",
+          "name": "nightly-sync",
+          "parent": "run-0",
+          "steps": [
+            {
+              "op": "span",
+              "name": "inside-pipeline"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "op": "span",
+      "name": "request-pipeline-fails",
+      "steps": [
+        {
+          "op": "pipeline",
+          "id": "run-2",
+          "name": "nightly-sync",
+          "error": "the job failed before its first step",
+          "steps": []
+        }
+      ]
+    },
+    {
+      "op": "pipeline",
+      "id": "run-3",
+      "name": "parent-job",
+      "step": "extract",
+      "steps": [
+        {
+          "op": "pipeline",
+          "id": "run-4",
+          "name": "child-job",
+          "parent": "run-3",
+          "steps": [
+            {
+              "op": "span",
+              "name": "inside-child"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "op": "span",
+      "name": "request-two-conversations",
+      "steps": [
+        {
+          "op": "conversation",
+          "id": "conv-a",
+          "steps": []
+        },
+        {
+          "op": "conversation",
+          "id": "conv-b",
+          "steps": [
+            {
+              "op": "span",
+              "name": "inside-b"
+            }
+          ]
+        },
+        {
+          "op": "pipeline",
+          "id": "run-5",
+          "steps": []
+        }
+      ]
+    }
+  ]
+}

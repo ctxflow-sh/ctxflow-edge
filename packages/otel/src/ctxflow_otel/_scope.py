@@ -1,15 +1,21 @@
 """Shared parts of the span scopes (`conversation`, `pipeline`, `agent_turn`)."""
 
+import logging
+import threading
+from collections.abc import Mapping
 from contextvars import Token
 from types import TracebackType
 from typing import Protocol, Self, TypeVar
+from weakref import WeakKeyDictionary
 
 from opentelemetry import context, trace
 from opentelemetry.context import Context
 from opentelemetry.trace import Span, SpanKind, Status, StatusCode
-from opentelemetry.util.types import Attributes
+from opentelemetry.util.types import Attributes, AttributeValue
 
 from ctxflow_otel._version import dist_version
+
+_log = logging.getLogger(__name__)
 
 
 class _Scope(Protocol):
@@ -85,3 +91,48 @@ def mark_error(span: Span, exc: BaseException, event_attributes: Attributes | No
     """Record `exc` on the span and set its status to ERROR (the message is the description)."""
     span.set_status(Status(StatusCode.ERROR, str(exc)))
     span.record_exception(exc, attributes=event_attributes)
+
+
+_owners: dict[str, WeakKeyDictionary[Span, str]] = {}
+_warned: set[str] = set()
+_lock = threading.Lock()
+
+
+def mark_active_span(
+    kind: str, owner: str, attributes: Mapping[str, AttributeValue], enclosing: str | None = None
+) -> bool:
+    """Write `attributes` on the active span if it records and no other set of `kind` owns it.
+
+    First mark wins: nothing is written when `enclosing` (the id of the block around the call) is
+    another id, or when this function already marked the span for another `owner` of the same
+    `kind`. The same `owner` writes again. Returns whether a span was active (it may be one that
+    does not record, for example sampled out), written or not."""
+    span = trace.get_current_span()
+    if not span.get_span_context().is_valid:
+        return False
+    if not span.is_recording():
+        return True
+    with _lock:
+        owners = _owners.setdefault(kind, WeakKeyDictionary())
+        if (enclosing is None or enclosing == owner) and owners.get(span, owner) == owner:
+            owners[span] = owner
+            span.set_attributes(attributes)
+    return True
+
+
+def warn_once(key: str, message: str) -> None:
+    """Log `message` as a warning, once per `key` and process."""
+    with _lock:
+        if key in _warned:
+            return
+        _warned.add(key)
+    _log.warning("%s", message)
+
+
+def warn_unmarked(helper: str) -> None:
+    """Log one warning per `helper` and process: its block marked no span."""
+    warn_once(
+        f"unmarked:{helper}",
+        f"ctxflow: {helper} marked no span: no span was active when it started and none started "
+        "inside it. Call it where a span is active, or open a span inside the block.",
+    )

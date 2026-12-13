@@ -44,9 +44,15 @@ function markError(span: Span, error: unknown, eventAttributes?: Attributes): vo
  * Run `fn` in `ctx`, which opens no span. An error (a throw or a rejection) is recorded on the span
  * that was active when the call started, if it is recording (exception event, ERROR status), and
  * rethrown unchanged. With no active span nothing is recorded. `eventAttributes` go on the exception
- * event only, not on the span.
+ * event only, not on the span. `done` runs once the block is over (when its promise settles, if
+ * it returns one).
  */
-export function runMarked<T>(ctx: Context, fn: () => T, eventAttributes?: Attributes): T {
+export function runMarked<T>(
+  ctx: Context,
+  fn: () => T,
+  eventAttributes?: Attributes,
+  done?: () => void,
+): T {
   const outer = trace.getActiveSpan();
   const record = (error: unknown): void => {
     if (outer?.isRecording() === true) markError(outer, error, eventAttributes);
@@ -56,6 +62,7 @@ export function runMarked<T>(ctx: Context, fn: () => T, eventAttributes?: Attrib
     result = context.with(ctx, fn);
   } catch (error) {
     record(error);
+    done?.();
     throw error;
   }
   if (typeof result === "object" && result !== null && "then" in result) {
@@ -63,14 +70,19 @@ export function runMarked<T>(ctx: Context, fn: () => T, eventAttributes?: Attrib
     if (typeof then === "function") {
       return (then as PromiseLike<unknown>["then"]).call(
         result,
-        (value: unknown) => value,
+        (value: unknown) => {
+          done?.();
+          return value;
+        },
         (error: unknown) => {
           record(error);
+          done?.();
           throw error;
         },
       ) as T;
     }
   }
+  done?.();
   return result;
 }
 

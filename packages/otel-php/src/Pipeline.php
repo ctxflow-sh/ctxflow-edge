@@ -14,6 +14,7 @@ use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\Context\ScopeInterface;
 use Throwable;
 
@@ -53,6 +54,7 @@ final class Pipeline
         private readonly ?SpanInterface $outer = null,
         /** @var array<non-empty-string, string> The run mark, for the exception event of an error with no span of its own. */
         private readonly array $errorEvent = [],
+        private readonly ?MarkUse $use = null,
     ) {}
 
     /**
@@ -65,7 +67,9 @@ final class Pipeline
      * By default the pipeline keys are in a process-local context key only (the spans of this process carry them, the
      * baggage does not) and the block removes the pipeline keys of an outer block from the baggage. With `$propagate`
      * they also go in the baggage, which the propagator sends in plain headers to every service called, third parties too.
-     * Without a `$step`, `end($error)` records the error on the active span, if any. `$inputs` and `$attempt` need a `$step`;
+     * Without a `$step`, the span active at the call gets the same marks, unless it already belongs to another
+     * pipeline (first mark wins), a block that marks no span at all logs one warning, and `end($error)` records the
+     * error on the active span, if any. `$inputs` and `$attempt` need a `$step`;
      * `$attempt` (an integer from 1) is `ctxflow.step.attempt`, written only if you pass it: the SDK does not count retries.
      *
      * @param iterable<mixed> $inputs strings, integers, `Bytes` or `Artifact`
@@ -106,14 +110,22 @@ final class Pipeline
             $propagate && $value !== null ? $builder->set($key, $value) : $builder->remove($key);
         }
         $context = $builder->build()->storeInContext($context);
+        // The block's own use of the mark, also for a step: a reopen with the same id shares it.
+        $use = IdentityProcessor::blockUse(true, IdentityProcessor::currentPipelineMark($context)[Semconv::PIPELINE_ID] ?? null, $id, $context);
+        $context = $context->with(IdentityProcessor::useKey(true), $use);
         if ($checkedStep === null) {
             // No span of its own: `end($error)` records on the span that is active now, before it detaches.
             $errorEvent = [Semconv::PIPELINE_ID => $id];
             if ($markName !== null) {
                 $errorEvent[Semconv::PIPELINE_NAME] = $markName;
             }
+            // The span active now gets the same marks the processor writes on spans started inside (first mark
+            // wins); a block that marks no span at all logs one warning when it ends.
+            if (ActiveSpan::mark(Semconv::PIPELINE_ID, $id, IdentityProcessor::currentPipelineMark($context), $outerId)) {
+                $use->used = true;
+            }
 
-            return new self(null, null, $ledger, null, $context->activate(), Span::getCurrent(), $errorEvent);
+            return new self(null, null, $ledger, null, $context->activate(), Span::getCurrent(), $errorEvent, $use);
         }
         $attributes = [Semconv::PIPELINE_ID => $id];
         if ($markName !== null) {
@@ -122,15 +134,62 @@ final class Pipeline
         if ($markParent !== null) {
             $attributes[Semconv::PIPELINE_PARENT_ID] = $markParent;
         }
-        $attributes += self::build($checkedStep, $checkedAttempt, $ledger, self::MAX_ITEMS);
+
+        return self::open($checkedStep, $checkedAttempt, $ledger, $attributes, $context);
+    }
+
+    /**
+     * Make the step span `step <name>` of the pipeline around current (the same one as `start(<its id>, step: ...)`).
+     * Outside any pipeline the span is made anyway, with no `ctxflow.pipeline.*` keys, and one warning is logged:
+     * the step belongs to no run because there is no pipeline id. The caller MUST `end()` it (use `finally`).
+     *
+     * @param iterable<mixed> $inputs strings, integers, `Bytes` or `Artifact`
+     * @throws InvalidArgumentException on a bad argument; the message starts with its name
+     */
+    public static function step(string $name, iterable $inputs = [], ?int $attempt = null, bool $propagate = false): self
+    {
+        $checkedName = Conversation::text('name', $name);
+        [$outerId] = self::enclosing();
+        // An id of the baggage is not trusted (an upstream service wrote it): one that fails the check is no pipeline.
+        try {
+            $validId = $outerId === null ? null : Conversation::text('pipelineId', $outerId);
+        } catch (InvalidArgumentException) {
+            $validId = null;
+        }
+        if ($validId !== null) {
+            return self::start($validId, step: $checkedName, inputs: $inputs, attempt: $attempt, propagate: $propagate);
+        }
+        $ledger = new StepLedger($inputs);
+        $checkedAttempt = self::attempt($attempt);
+        ActiveSpan::warnOnce('step:no-pipeline', 'ctxflow: step opened outside a pipeline: it belongs to no run because there is no pipeline id. Call it inside pipeline(<id>, ...).');
+
+        // The step carries no pipeline key: the pipeline keys of the baggage leave the context of the span.
+        $context = Context::getCurrent();
+        $builder = Baggage::fromContext($context)->toBuilder();
+        $builder->remove(Semconv::PIPELINE_ID);
+        $builder->remove(Semconv::PIPELINE_NAME);
+        $builder->remove(Semconv::PIPELINE_PARENT_ID);
+
+        return self::open($checkedName, $checkedAttempt, $ledger, [], $builder->build()->storeInContext($context));
+    }
+
+    /**
+     * Start the step span in `$context` with `$attributes` plus the step ones and make it current.
+     *
+     * @param non-empty-string $step
+     * @param array<non-empty-string, bool|int|string> $attributes
+     */
+    private static function open(string $step, ?int $attempt, StepLedger $ledger, array $attributes, ContextInterface $context): self
+    {
+        $attributes += self::build($step, $attempt, $ledger, self::MAX_ITEMS);
         $span = Globals::tracerProvider()->getTracer(Ctxflow::DISTRO_NAME)
-            ->spanBuilder(str_replace('{name}', $checkedStep, Semconv::STEP_SPAN_FMT))
+            ->spanBuilder(str_replace('{name}', $step, Semconv::STEP_SPAN_FMT))
             ->setParent($context)
             ->setSpanKind(SpanKind::KIND_INTERNAL)
             ->setAttributes($attributes)
             ->startSpan();
 
-        return new self($checkedStep, $checkedAttempt, $ledger, $span, $span->storeInContext($context)->activate());
+        return new self($step, $attempt, $ledger, $span, $span->storeInContext($context)->activate());
     }
 
     /**
@@ -210,6 +269,9 @@ final class Pipeline
         }
         $this->scope->detach();
         $this->span?->end();
+        if ($this->use !== null && !$this->use->used) {
+            ActiveSpan::warnUnmarked('pipeline');
+        }
     }
 
     /**

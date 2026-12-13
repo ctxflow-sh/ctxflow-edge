@@ -29,6 +29,7 @@ use function Ctxflow\Otel\agentTurn;
 use function Ctxflow\Otel\conversation;
 use function Ctxflow\Otel\dataWriteSpan;
 use function Ctxflow\Otel\pipeline;
+use function Ctxflow\Otel\step;
 
 require __DIR__ . '/../../../packages/otel-php/vendor/autoload.php';
 
@@ -283,26 +284,31 @@ function runPipeline(TracerInterface $tracer, array $spec, ?string $openAiUri): 
     usleep(CLOCK_STEP_US);
     $inputs = array_map(stepValue(...), arr($spec['inputs'] ?? []));
     $attempt = $spec['attempt'] ?? null;
+    $block = static function (Pipeline $running) use ($tracer, $spec, $openAiUri): void {
+        runSteps($tracer, arr($spec['steps'] ?? []), $openAiUri);
+        foreach (arr($spec['outputs'] ?? []) as $output) {
+            $output = arr($output);
+            $running->output(stepValue($output['value']), isset($output['derived_from']) ? array_map(stepValue(...), arr($output['derived_from'])) : null);
+        }
+        if (isset($spec['error'])) {
+            throw new ScenarioError(text($spec['error']));
+        }
+    };
     try {
-        pipeline(
-            static function (Pipeline $running) use ($tracer, $spec, $openAiUri): void {
-                runSteps($tracer, arr($spec['steps'] ?? []), $openAiUri);
-                foreach (arr($spec['outputs'] ?? []) as $output) {
-                    $output = arr($output);
-                    $running->output(stepValue($output['value']), isset($output['derived_from']) ? array_map(stepValue(...), arr($output['derived_from'])) : null);
-                }
-                if (isset($spec['error'])) {
-                    throw new ScenarioError(text($spec['error']));
-                }
-            },
-            text($spec['id']),
-            optionalText($spec, 'name'),
-            optionalText($spec, 'parent'),
-            optionalText($spec, 'step'),
-            $inputs,
-            is_int($attempt) ? $attempt : null,
-            ($spec['propagate'] ?? false) === true,
-        );
+        if ($spec['op'] === 'step') {
+            step($block, text($spec['name']), $inputs, is_int($attempt) ? $attempt : null, ($spec['propagate'] ?? false) === true);
+        } else {
+            pipeline(
+                $block,
+                text($spec['id']),
+                optionalText($spec, 'name'),
+                optionalText($spec, 'parent'),
+                optionalText($spec, 'step'),
+                $inputs,
+                is_int($attempt) ? $attempt : null,
+                ($spec['propagate'] ?? false) === true,
+            );
+        }
     } catch (ScenarioError) {
         // the span ended with the error; the scenario goes on
     }
@@ -322,17 +328,33 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     $op = text($step['op']);
     if ($op === 'conversation') {
         usleep(CLOCK_STEP_US);
-        conversation(
-            static fn() => runSteps($tracer, arr($step['steps']), $openAiUri),
-            text($step['id']),
-            optionalText($step, 'end_user_id'),
-            optionalText($step, 'title'),
-            ($step['propagate'] ?? false) === true,
-        );
+        try {
+            conversation(
+                static function (?AgentTurn $turn = null) use ($tracer, $step, $openAiUri): void {
+                    if ($turn !== null && isset($step['input'])) {
+                        $turn->setInput(text($step['input']));
+                    }
+                    runSteps($tracer, arr($step['steps']), $openAiUri);
+                    if ($turn !== null && isset($step['output'])) {
+                        $turn->setOutput(text($step['output']));
+                    }
+                    if (isset($step['error'])) {
+                        throw new ScenarioError(text($step['error']));
+                    }
+                },
+                text($step['id']),
+                optionalText($step, 'end_user_id'),
+                optionalText($step, 'title'),
+                ($step['propagate'] ?? false) === true,
+                optionalText($step, 'turn'),
+            );
+        } catch (ScenarioError) {
+            // the block ended with the error; the scenario goes on
+        }
 
         return;
     }
-    if ($op === 'pipeline') {
+    if ($op === 'pipeline' || $op === 'step') {
         runPipeline($tracer, $step, $openAiUri);
 
         return;

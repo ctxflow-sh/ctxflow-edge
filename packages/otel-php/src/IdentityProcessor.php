@@ -103,6 +103,75 @@ final class IdentityProcessor implements SpanProcessorInterface
         return $attributes;
     }
 
+    /** @var ContextKeyInterface<mixed>|null */
+    private static ?ContextKeyInterface $conversationUseKey = null;
+
+    /** @var ContextKeyInterface<mixed>|null */
+    private static ?ContextKeyInterface $pipelineUseKey = null;
+
+    /**
+     * Process-local context key of the `MarkUse` of the innermost `conversation()` block (`$pipeline` false) or
+     * `Pipeline::start()` block without a step (`$pipeline` true).
+     *
+     * @internal Used by `Conversation` and `Pipeline`; not part of the public API.
+     *
+     * @return ContextKeyInterface<mixed>
+     */
+    public static function useKey(bool $pipeline): ContextKeyInterface
+    {
+        return $pipeline
+            ? self::$pipelineUseKey ??= Context::createKey('ctxflow.pipeline.use')
+            : self::$conversationUseKey ??= Context::createKey('ctxflow.conversation.use');
+    }
+
+    /**
+     * The `MarkUse` for a block with id `$id` in `$context`: the one of the enclosing local block when that block has
+     * the same id (a reopen), so a span marked inside either counts for both.
+     *
+     * @internal Used by `Conversation` and `Pipeline`; not part of the public API.
+     */
+    public static function blockUse(bool $pipeline, ?string $outerId, string $id, ContextInterface $context): MarkUse
+    {
+        $outer = $context->get(self::useKey($pipeline));
+
+        return $outer instanceof MarkUse && $outerId === $id ? $outer : new MarkUse();
+    }
+
+    private static function touch(ContextInterface $context, bool $pipeline): void
+    {
+        $use = $context->get(self::useKey($pipeline));
+        if ($use instanceof MarkUse) {
+            $use->used = true;
+        }
+    }
+
+    /**
+     * What the local conversation mark of `$context` puts on a span: the id, the end user and the title (when valid);
+     * empty outside a `conversation()` block.
+     *
+     * @internal
+     * @return array<non-empty-string, string>
+     */
+    public static function conversationMark(ContextInterface $context): array
+    {
+        $local = $context->get(self::conversationKey());
+        if (!is_array($local) || !is_string($local[Semconv::CONVERSATION_ID] ?? null)) {
+            return [];
+        }
+        $marks = [];
+        foreach ([Semconv::CONVERSATION_ID, Semconv::END_USER_ID] as $key) {
+            if (is_string($local[$key] ?? null)) {
+                $marks[$key] = $local[$key];
+            }
+        }
+        $title = self::cleanTitle($context->get(self::titleKey()));
+        if ($title !== null) {
+            $marks[Semconv::CONVERSATION_TITLE] = $title;
+        }
+
+        return $marks;
+    }
+
     /**
      * `$value` trimmed, if it is a string of 1 to 256 characters once trimmed, else null.
      *
@@ -160,6 +229,7 @@ final class IdentityProcessor implements SpanProcessorInterface
                     $attributes[$key] = $conversation[$key];
                 }
             }
+            self::touch($parentContext, false);
         }
         $pipeline = self::currentPipelineMark($parentContext);
         if ($pipeline !== []) {
@@ -167,6 +237,7 @@ final class IdentityProcessor implements SpanProcessorInterface
                 unset($attributes[$key]);
             }
             $attributes = $pipeline + $attributes;
+            self::touch($parentContext, true);
         }
     }
 
