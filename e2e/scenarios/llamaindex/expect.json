@@ -5,6 +5,7 @@
   "tokensIn": 128,
   "tokensOut": 20,
   "status": "ok",
+  "agent": "support-bot",
   "tools": [{ "name": "lookup_policy", "status": "ok" }],
   "retrievalItems": 2
 }

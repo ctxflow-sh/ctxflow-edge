@@ -1,0 +1,17 @@
+[project]
+name = "ctxflow-e2e-langfuse"
+version = "0.0.0"
+description = "End-to-end scenario: a Langfuse-instrumented OpenAI agent with one tool round trip."
+requires-python = ">=3.11"
+dependencies = [
+    "ctxflow-otel",
+    "langfuse==5.3.0",
+    "openai==3.69.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+ctxflow-otel = { path = "../../../packages/otel", editable = true }
+ctxflow-semconv = { path = "../../../packages/semconv", editable = true }

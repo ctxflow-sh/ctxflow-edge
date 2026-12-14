@@ -47,7 +47,9 @@ async def run() -> str:
         system_prompt="Answer from the policies.",
     )
     with ctxflow_otel.conversation(
-        os.environ["CTXFLOW_E2E_CONVERSATION"], end_user_id=os.environ["CTXFLOW_E2E_USER"]
+        os.environ["CTXFLOW_E2E_CONVERSATION"],
+        end_user_id=os.environ["CTXFLOW_E2E_USER"],
+        turn="support-bot",
     ):
         return str(await agent.run(QUESTION))
 
