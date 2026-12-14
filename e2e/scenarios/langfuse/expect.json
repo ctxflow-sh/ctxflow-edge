@@ -5,6 +5,6 @@
   "tokensIn": 128,
   "tokensOut": 20,
   "status": "unset",
-  "agent": { "id": "support-bot", "name": "support-bot", "serviceName": "e2e-langfuse" },
+  "agent": "support-bot",
   "tools": [{ "name": "lookup_policy", "status": "unset" }]
 }

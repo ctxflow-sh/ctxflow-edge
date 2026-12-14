@@ -1,18 +1,21 @@
 """An agent instrumented with Langfuse (`@observe` and the OpenAI drop-in), on the model stub.
 
 Run it with `ctxflow-instrument python langfuse_app.py`. ctxflow registers the OpenTelemetry
-TracerProvider first; the Langfuse client then adds its processor to that provider, so the spans
-reach ctxflow and Langfuse. The Langfuse keys are dummy values and the Langfuse host is an
-address nothing listens on: the app needs no Langfuse server. The runner sets the model base URL,
-the exporter endpoint and headers, and the conversation and user of the run.
+TracerProvider first; the Langfuse client then adds its processor to that provider. Its exporter
+discards the spans, because ctxflow is the only destination, so the app needs no Langfuse server
+and no real keys. The runner sets the model base URL, the exporter endpoint and headers, and the
+conversation and user of the run.
 """
 
 import json
 import os
+from collections.abc import Sequence
 
 import ctxflow_otel
-from langfuse import get_client, observe
+from langfuse import Langfuse, observe
 from langfuse.openai import OpenAI
+from opentelemetry.sdk.trace import ReadableSpan
+from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 
 QUESTION = "How long is the warranty on the Aurora kettle?"
 POLICIES = {"warranty": "The Aurora kettle comes with a two year limited warranty."}
@@ -30,6 +33,17 @@ TOOLS = [
         },
     }
 ]
+
+
+class DiscardExporter(SpanExporter):
+    """Drops every span: ctxflow is the destination, Langfuse gets nothing."""
+
+    def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
+        """Accept the batch."""
+        return SpanExportResult.SUCCESS
+
+
+Langfuse(public_key="unused", secret_key="unused", span_exporter=DiscardExporter())
 
 
 @observe(as_type="tool", name="lookup_policy")
@@ -62,4 +76,3 @@ if __name__ == "__main__":
         os.environ["CTXFLOW_E2E_CONVERSATION"], end_user_id=os.environ["CTXFLOW_E2E_USER"]
     ):
         print(support_bot(QUESTION))
-    get_client().flush()
