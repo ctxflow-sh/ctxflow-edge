@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "prism-openai-chat",
-  "description": "PHP only. An agent turn that calls the real Laravel Prism (OpenAI provider) four times against a local stub of the OpenAI API: a text call, a structured call, a text call with a tool (two LLM calls in one Prism call) and a text call that fails with HTTP 429. The instrumentation (the Laravel service provider of ctxflow for Laravel/Prism) makes one GenAI span per LLM call, as siblings under the turn (model, tokens, input and output messages, error type); the SDK helper agentTurn() adds the invoke_agent span around them. The golden is fixed by hand from the GenAI attributes.",
+  "description": "PHP only. An agent turn that calls the real Laravel Prism (OpenAI provider) four times against a local stub of the OpenAI API: a text call, a structured call, a text call with a tool (two LLM calls in one Prism call) and a text call that fails with HTTP 429. The instrumentation (the Laravel service provider of ctxflow for Laravel/Prism) makes one GenAI span per LLM call and an execute_tool span per tool run, as siblings under the turn (model, tokens, input and output messages, error type; tool name, arguments, result and the id of the model's tool call); the SDK helper agentTurn() adds the invoke_agent span around them. The golden is fixed by hand from the GenAI attributes.",
   "drivers": ["php"],
   "env": {
     "OTEL_SERVICE_NAME": "conformance-prism"
