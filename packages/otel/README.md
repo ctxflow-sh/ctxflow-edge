@@ -157,7 +157,7 @@ RequestsInstrumentor().instrument(request_hook=request_hook)
 `pip install openinference-instrumentation-langchain` next to your app; `ctxflow-instrument` activates it through its OpenTelemetry entry point, with no code. It instruments the LangChain callbacks, so a LangChain agent (`create_agent`), a hand-built LangGraph graph (`StateGraph` with a `ToolNode`) and any chain export their graph and node, LLM, tool and retriever spans. Tested with `langchain` 1.6.0, `langgraph` 1.3.3 and `openinference-instrumentation-langchain` 0.1.93 (one end-to-end scenario each, in `e2e/scenarios`).
 
 - Text leaves as the app wrote it. The retriever spans get the read-side item identity, so a manual `retrieval` span around a LangChain retriever is not needed.
-- The name you give the agent (`create_agent(name=...)`, `StateGraph.compile(name=...)`) is only the name of the root chain span. To name the agent in ctxflow, open the turn yourself: `with ctxflow_otel.conversation("conv-42", turn="support-bot"): agent.invoke(...)`.
+- A LangChain run whose name contains "agent" (case-insensitive) becomes an AGENT span named after the run: `create_agent(name="billing_agent")`, `StateGraph.compile(name="support-agent")` and a LangGraph node called `agent` each make one. Any other run name stays a CHAIN span. To name the agent in ctxflow, open the turn yourself: `with ctxflow_otel.conversation("conv-42", turn="support-bot"): agent.invoke(...)`.
 - Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=langchain`.
 
 ## Skipped instrumentors

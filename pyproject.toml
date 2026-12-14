@@ -71,7 +71,15 @@ module = ["llama_index.llms.openai"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["langchain.*", "langchain_core.*", "langchain_openai", "langgraph.*"]
+module = [
+    "langchain.agents",
+    "langchain_core.documents",
+    "langchain_core.tools",
+    "langchain_core.vectorstores",
+    "langchain_openai",
+    "langgraph.graph",
+    "langgraph.prebuilt",
+]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
