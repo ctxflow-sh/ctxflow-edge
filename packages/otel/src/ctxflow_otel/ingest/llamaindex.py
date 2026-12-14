@@ -1078,6 +1078,9 @@ def _remember_nodes(nodes: object) -> None:
                     continue
                 ref = node.ref_doc_id or None
                 sid = _source_id(node, _doc_meta(node, None), ref or "") or None
+                old = _node_info.get(node.node_id)
+                if old is not None and old[1] != ref:  # re-parented: no longer the old doc's
+                    _drop_chunk(node.node_id, old)
                 _node_info[node.node_id] = (sid, ref)
                 _node_info.move_to_end(node.node_id)
                 if ref is not None:
@@ -1157,7 +1160,7 @@ def _partly_unknown(
     if name.removeprefix("a") != "delete_nodes":
         return False
     wanted = _delete_arg(args, kwargs, 0, "node_ids")
-    return isinstance(wanted, Sequence) and len(wanted) > sum(len(ids) for _, ids in targets)
+    return isinstance(wanted, Sequence) and len(set(wanted)) > sum(len(ids) for _, ids in targets)
 
 
 def _plan_delete(name: str, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> list[_Target]:
