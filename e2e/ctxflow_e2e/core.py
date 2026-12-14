@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ctxflow_e2e.jsonutil import JsonObject, JsonValue, arr, obj, parse, text
-from ctxflow_e2e.secrets_mask import mask
+from ctxflow_e2e.secrets_mask import mask, mask_image
 
 HERE = Path(__file__).resolve().parent.parent
 COMPOSE = HERE / "compose.yaml"
@@ -108,7 +108,7 @@ def up() -> Stack:
         raise SystemExit(f"{IMAGE_VARIABLE} is empty: set it to the core image to test")
     port = free_port()
     env = {
-        IMAGE_VARIABLE: mask(image),
+        IMAGE_VARIABLE: mask_image(image),
         "E2E_CORE_PORT": str(port),
         "E2E_DB_ADMIN_PASSWORD": mask(secrets.token_hex(16)),
         "E2E_DB_OWNER_PASSWORD": mask(secrets.token_hex(16)),
@@ -230,3 +230,15 @@ class Reader:
         """The conversations seen in the window."""
         window = f"?from={quote(since)}&to={quote(until)}&limit=100"
         return [obj(i) for i in arr(self.get("/conversations" + window)["items"])]
+
+    def sources(self, since: str, until: str) -> list[JsonObject]:
+        """The sources view (freshness, live chunks, deleted but still indexed) in the window."""
+        window = f"?from={quote(since)}&to={quote(until)}&limit=100"
+        rows: list[JsonObject] = []
+        cursor = ""
+        while True:
+            page = self.get("/data/sources" + window + cursor)
+            rows += [obj(i) for i in arr(page["items"])]
+            if page.get("nextCursor") is None:
+                return rows
+            cursor = f"&cursor={quote(text(page['nextCursor'], 'cursor'))}"

@@ -18,10 +18,12 @@ use Psr\Http\Message\StreamInterface;
 use Throwable;
 
 /**
- * A PSR-18 client that gives every OpenAI chat completion and Responses API call a GenAI span.
- * Anything else passes through untouched. A streamed call (`"stream": true`) has the same span: it
+ * A PSR-18 client that gives every chat and embeddings call of a provider API a GenAI span (by default the
+ * OpenAI chat completions, Responses and embeddings APIs; another provider is a `GenAiDialect`).
+ * Anything else passes through untouched. A streamed OpenAI call (`"stream": true`) has the same span: it
  * ends when the app has read the stream to its end, closed it, or the read failed, and its attributes
- * come from the SSE events as they pass (the app gets the bytes as they come, nothing is held back).
+ * come from the SSE events as they pass (the app gets the bytes as they come, nothing is held back). A
+ * streamed call of a dialect that cannot read its stream (Anthropic, Ollama) passes through untouched.
  * A failure of the instrumentation is logged once and the call goes on; an exception of the inner
  * client is recorded and rethrown as it is.
  */
@@ -37,7 +39,11 @@ final class TracedHttpClient implements ClientInterface
     /** The most of an error body of a streamed call that is kept to read the error code from. */
     private const ERROR_BODY_LIMIT = 65536;
 
-    public function __construct(private readonly ClientInterface $inner) {}
+    public function __construct(
+        private readonly ClientInterface $inner,
+        private readonly GenAiDialect $dialect = new OpenAiDialect(),
+        private readonly string $scopeName = self::SCOPE_NAME,
+    ) {}
 
     public function sendRequest(RequestInterface $request): ResponseInterface
     {
@@ -82,16 +88,16 @@ final class TracedHttpClient implements ClientInterface
     /** @return array{SpanInterface, ScopeInterface, string, bool}|null null: not a traced call */
     private function start(RequestInterface $request): ?array
     {
-        $api = $request->getMethod() === 'POST' ? GenAi::apiOf($request->getUri()->getPath()) : null;
+        $api = $request->getMethod() === 'POST' ? $this->dialect->apiOf($request->getUri()->getPath()) : null;
         $text = $api === null ? null : $this->bodyText($request->getBody(), 'request');
         $body = $text === null ? null : Json::decode($text);
-        if ($api === null || $body === null) {
+        if ($api === null || $body === null || $this->dialect->isStreamed($api, $body)) {
             return null;
         }
-        $attributes = GenAi::requestAttributes($api, $body, GenAi::providerOf($request->getUri()->getHost()));
+        $attributes = $this->dialect->requestAttributes($api, $body, $request->getUri()->getHost());
         $model = Json::str($body['model'] ?? null) ?? 'unknown';
-        $span = Globals::tracerProvider()->getTracer(self::SCOPE_NAME)
-            ->spanBuilder("chat $model")
+        $span = Globals::tracerProvider()->getTracer($this->scopeName)
+            ->spanBuilder($this->dialect->operationOf($api) . " $model")
             ->setSpanKind(SpanKind::KIND_CLIENT)
             ->setAttributes($attributes)
             ->startSpan();
@@ -103,10 +109,10 @@ final class TracedHttpClient implements ClientInterface
     {
         $text = $this->bodyText($response->getBody(), 'response');
         $status = $response->getStatusCode();
-        if ($status < 400) {
+        if ($status >= 200 && $status < 300) {
             $body = $text === null ? null : Json::decode($text);
             if ($body !== null) {
-                $span->setAttributes(GenAi::responseAttributes($api, $body));
+                $span->setAttributes($this->dialect->responseAttributes($api, $body));
             }
 
             return;
@@ -120,18 +126,19 @@ final class TracedHttpClient implements ClientInterface
         $status = $response->getStatusCode();
         $stream = new StreamedGenAi($api);
         $raw = '';
-        $onData = $status < 400
+        $ok = $status >= 200 && $status < 300;
+        $onData = $ok
             ? fn(string $chunk): bool => $this->guard(fn(): bool => $stream->feed($chunk)) ?? false
             : function (string $chunk) use (&$raw): bool {
                 $raw = strlen($raw) < self::ERROR_BODY_LIMIT ? $raw . $chunk : $raw;
 
                 return false;
             };
-        $onEnd = function (?Throwable $error) use ($span, $stream, $response, $status, &$raw): void {
-            $this->guard(function () use ($span, $stream, $response, $status, $error, &$raw): void {
+        $onEnd = function (?Throwable $error) use ($span, $stream, $response, $ok, &$raw): void {
+            $this->guard(function () use ($span, $stream, $response, $ok, $error, &$raw): void {
                 if ($error !== null) {
                     $this->fail($span, $error);
-                } elseif ($status >= 400) {
+                } elseif (!$ok) {
                     $this->failStatus($span, $response, $raw);
                 } else {
                     $span->setAttributes($stream->attributes());
@@ -151,9 +158,9 @@ final class TracedHttpClient implements ClientInterface
     /** Mark the span failed by the HTTP status, with the provider error of the body (`$text`) when it has one. */
     private function failStatus(SpanInterface $span, ResponseInterface $response, ?string $text): void
     {
-        // Guzzle's PSR-18 `sendRequest()` forces `http_errors` off, so a 4xx/5xx comes back as a response, not as an exception: the provider error code (else its type, else the HTTP status) is the error type.
-        $span->setAttribute('error.type', GenAi::errorCode($text ?? '') ?? (string) $response->getStatusCode());
-        $span->setStatus(StatusCode::STATUS_ERROR, GenAi::errorMessage($text ?? '') ?? $response->getReasonPhrase());
+        // Guzzle's PSR-18 `sendRequest()` forces `http_errors` off, so a 4xx/5xx comes back as a response, not as an exception (a 3xx the client did not follow is no answer either: the libraries treat every non-2xx as a failure): the provider error code (else its type, else the HTTP status) is the error type.
+        $span->setAttribute('error.type', $this->dialect->errorCode($text ?? '') ?? (string) $response->getStatusCode());
+        $span->setStatus(StatusCode::STATUS_ERROR, $this->dialect->errorMessage($text ?? '') ?? $response->getReasonPhrase());
     }
 
     private function fail(SpanInterface $span, Throwable $e): void
