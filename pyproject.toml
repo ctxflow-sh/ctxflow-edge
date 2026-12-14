@@ -67,7 +67,26 @@ ignore_missing_imports = true
 
 # The e2e scenario apps run in their own environments with their own library versions.
 [[tool.mypy.overrides]]
-module = ["llama_index.llms.openai"]
+module = ["llama_index.llms.openai", "haystack", "haystack.*", "openinference.instrumentation.haystack"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = [
+    "langchain.agents",
+    "langchain_core.documents",
+    "langchain_core.tools",
+    "langchain_core.vectorstores",
+    "langchain_openai",
+    "langgraph.graph",
+    "langgraph.prebuilt",
+    "pydantic_ai",
+    "pydantic_ai.models.openai",
+    "pydantic_ai.providers.openai",
+    "google.adk.agents",
+    "google.adk.models.lite_llm",
+    "google.adk.runners",
+    "google.genai",
+]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

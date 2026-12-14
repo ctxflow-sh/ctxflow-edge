@@ -106,11 +106,19 @@ _UNSTRUCTURED_TARGETS: dict[str, tuple[str, tuple[str, ...]]] = {
     "unstructured_ingest.pipeline.pipeline": ("pipeline", ("Pipeline.run",)),
     "unstructured_ingest.pipeline.interfaces": (
         "pipeline",
-        ("PipelineStep.run_async", "PipelineStep.asyncio_run", "BatchPipelineStep.run_batch"),
+        (
+            "PipelineStep.run_async",
+            "PipelineStep.asyncio_run",
+            "PipelineStep.run",
+            "BatchPipelineStep.run_batch",
+        ),
     ),
     "unstructured_ingest.processes.chunker": ("pipeline", ("Chunker.run",)),
     "unstructured_ingest.processes.embedder": ("pipeline", ("Embedder.run",)),
 }
+
+
+_UNSTRUCTURED_POOL_MODULE = "unstructured_ingest.pipeline.interfaces"
 
 
 class UnstructuredIngestInstrumentor(BaseInstrumentor):
@@ -123,6 +131,7 @@ class UnstructuredIngestInstrumentor(BaseInstrumentor):
     _active: bool = False
     _generation: int = 0  # a hook registered by an earlier instrument() must not run
     _wrapped: list[tuple[Any, str]]
+    _undo_pools: list[Callable[[], None]]  # restore the `multiprocessing` of a module
 
     def instrumentation_dependencies(self) -> Collection[str]:
         """The Unstructured versions this extra is tested with (and the pipeline, if installed)."""
@@ -157,6 +166,7 @@ class UnstructuredIngestInstrumentor(BaseInstrumentor):
         self._generation += 1
         generation = self._generation
         self._wrapped = []
+        self._undo_pools = []
         wrappers: dict[str, Any] = {}
 
         def wrapper_for(kind: str, name: str) -> Any:
@@ -180,11 +190,18 @@ class UnstructuredIngestInstrumentor(BaseInstrumentor):
             if kind == "pipeline" and not _installed("unstructured_ingest"):
                 continue
 
-            def register(module: Any, kind: str = kind, names: tuple[str, ...] = names) -> None:
+            def register(
+                module: Any,
+                kind: str = kind,
+                names: tuple[str, ...] = names,
+                module_name: str = module_name,
+            ) -> None:
                 if generation != self._generation or not self._active:
                     return
                 for name in names:
                     self._wrap(module, name, wrapper_for(kind, name))
+                if module_name == _UNSTRUCTURED_POOL_MODULE:
+                    self._undo_pools.append(wrapper_for("pipeline", "install_worker_pool")(module))
 
             wrapt.register_post_import_hook(register, module_name)
 
@@ -193,6 +210,9 @@ class UnstructuredIngestInstrumentor(BaseInstrumentor):
         for owner, attr in self._wrapped:
             unwrap(owner, attr)
         self._wrapped = []
+        for undo in self._undo_pools:
+            undo()
+        self._undo_pools = []
 
 
 class DoclingIngestInstrumentor(BaseInstrumentor):

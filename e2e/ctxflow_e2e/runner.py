@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ctxflow_e2e.core import ApiError, Reader, Stack
-from ctxflow_e2e.jsonutil import JsonObject, arr, integer, obj, parse, text
+from ctxflow_e2e.jsonutil import JsonObject, JsonValue, arr, integer, obj, parse, text
 from ctxflow_e2e.stub import StubServer
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,13 +45,15 @@ def load(name: str) -> Scenario:
     """Read `e2e/scenarios/<name>/scenario.json` and `expect.json`."""
     directory = SCENARIOS / name
     spec = obj(parse((directory / "scenario.json").read_text()), "scenario.json")
+    expect = obj(parse((directory / "expect.json").read_text()), "expect.json")
+    validate_expect(name, expect)
     return Scenario(
         name=name,
         directory=directory,
         command=_strings(spec["command"], "command"),
         env={k: text(v, k) for k, v in obj(spec.get("env", {}), "env").items()},
         stub=obj(spec.get("stub", {}), "stub"),
-        expect=obj(parse((directory / "expect.json").read_text()), "expect.json"),
+        expect=expect,
         setup=[_strings(c, "setup") for c in arr(spec.get("setup", []), "setup")],
     )
 
@@ -95,6 +97,7 @@ def app_env(stack: Stack, scenario: Scenario, stub: StubServer, run_id: str) -> 
             "OTEL_SERVICE_NAME": f"e2e-{scenario.name}",
             "CTXFLOW_E2E_CONVERSATION": conversation_key(scenario, run_id),
             "CTXFLOW_E2E_USER": user_id(run_id),
+            "CTXFLOW_E2E_RUN": run_id,
             "NO_PROXY": "127.0.0.1,localhost",
             "no_proxy": "127.0.0.1,localhost",
         }
@@ -114,33 +117,152 @@ def user_id(run_id: str) -> str:
 
 
 def check(reader: Reader, scenario: Scenario, run_id: str, since: datetime) -> list[str]:
-    """The failed checks (`what: expected X, got Y`) of the scenario; empty when it passed."""
-    key = conversation_key(scenario, run_id)
+    """The failed checks (`what: expected X, got Y`) of the scenario; empty when it passed.
+
+    `conversations` (with `turns`, `tools`...) checks the conversation read model; `ingestion`
+    checks the sources and the index. A scenario holds either or both.
+    """
     until = datetime.now(UTC) + timedelta(minutes=5)
-    stamp = "%Y-%m-%dT%H:%M:%SZ"
-    found = [
-        c
-        for c in reader.conversations(since.strftime(stamp), until.strftime(stamp))
-        if c.get("key") == key
-    ]
+    failures: list[str] = []
+    if "conversations" in scenario.expect:
+        failures += check_conversation(reader, scenario, run_id, since, until)
+    if "ingestion" in scenario.expect:
+        failures += check_ingestion(reader, scenario, run_id, since, until)
+    return failures
+
+
+TOP_KEYS = frozenset(
+    {
+        "conversations",
+        "turns",
+        "model",
+        "tokensIn",
+        "tokensOut",
+        "status",
+        "agent",
+        "tools",
+        "retrievalItems",
+        "ingestion",
+    }
+)
+INGESTION_KEYS = frozenset({"sources", "deletedStillIndexed"})
+SOURCE_KEYS = frozenset({"id", "liveChunks", "op", "indexUpToDate"})
+
+
+def validate_expect(name: str, expect: JsonObject) -> None:
+    """Stop before the app runs when `expect.json` is malformed (a typo would check nothing)."""
+    problems: list[str] = []
+
+    def keys(
+        data: JsonObject, allowed: frozenset[str], required: frozenset[str], where: str
+    ) -> None:
+        problems.extend(f"{where}: unknown key {k!r}" for k in sorted(set(data) - allowed))
+        problems.extend(f"{where}: missing key {k!r}" for k in sorted(required - set(data)))
+
+    keys(expect, TOP_KEYS, frozenset(), "expect.json")
+    if "conversations" not in expect and "ingestion" not in expect:
+        problems.append("expect.json: it checks nothing, it needs `conversations` or `ingestion`")
+    if "conversations" in expect:
+        keys(expect, TOP_KEYS, frozenset({"turns", "tools"}), "expect.json (with conversations)")
+    if "ingestion" in expect:
+        ingestion = obj(expect["ingestion"], "ingestion")
+        keys(ingestion, INGESTION_KEYS, frozenset(), "ingestion")
+        for entry in arr(ingestion.get("sources", []), "ingestion.sources"):
+            keys(obj(entry, "source"), SOURCE_KEYS, frozenset({"id"}), "ingestion.sources")
+    if problems:
+        raise SystemExit(f"{name}: " + "; ".join(problems))
+
+
+def compare(failures: list[str], what: str, expected: object, actual: object) -> None:
+    """Add `what` to `failures` when the values differ."""
+    if expected != actual:
+        failures.append(f"{what}: expected {expected!r}, got {actual!r}")
+
+
+def check_ingestion(
+    reader: Reader, scenario: Scenario, run_id: str, since: datetime, until: datetime
+) -> list[str]:
+    """The `ingestion` expectation against the sources view of the core.
+
+    `ingestion.sources` lists the sources of this run (`{run}` in an id is the run id) with the
+    `liveChunks` they must have in the index and, optionally, their `op` (`insert`, `update`,
+    `delete`) and `indexUpToDate`. `ingestion.deletedStillIndexed` is the number of sources of this
+    run that were deleted and still have live chunks. Sources of other runs are ignored.
+    """
+    expect = obj(scenario.expect["ingestion"], "ingestion")
+    failures: list[str] = []
+    rows = {
+        text(r["sourceId"]): r
+        for r in reader.sources(_stamp(since), _stamp(until))
+        if run_id in text(r["sourceId"])
+    }
+    for entry in arr(expect.get("sources", []), "ingestion.sources"):
+        want = obj(entry, "source")
+        source_id = text(want["id"], "source id").replace("{run}", run_id)
+        row = rows.get(source_id)
+        if row is None:
+            failures.append(f"source {source_id}: expected in the sources view, not found")
+            continue
+        if "liveChunks" in want:
+            compare(
+                failures,
+                f"{source_id} live chunks",
+                want["liveChunks"],
+                figure(row["liveChunks"]),
+            )
+        if "op" in want:
+            compare(failures, f"{source_id} op", want["op"], row.get("op"))
+        if "indexUpToDate" in want:
+            compare(
+                failures,
+                f"{source_id} index up to date",
+                want["indexUpToDate"],
+                figure(row["indexUpToDate"]),
+            )
+    if "deletedStillIndexed" in expect:
+        stuck = [sid for sid, r in rows.items() if figure(r["deletedStillIndexed"]) is True]
+        compare(
+            failures, "sources deleted but still indexed", expect["deletedStillIndexed"], len(stuck)
+        )
+    return failures
+
+
+def figure(value: JsonValue) -> JsonValue:
+    """The value of an `available` or `partial` figure of the data views; `unavailable` as is."""
+    data = obj(value, "figure")
+    return data.get("value") if data.get("status") in ("available", "partial") else data
+
+
+def _stamp(moment: datetime) -> str:
+    """A moment as the ISO 8601 text the read API takes."""
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def check_conversation(
+    reader: Reader, scenario: Scenario, run_id: str, since: datetime, until: datetime
+) -> list[str]:
+    """The conversation, turn, tool and retrieval expectations of the scenario."""
+    key = conversation_key(scenario, run_id)
+    found = [c for c in reader.conversations(_stamp(since), _stamp(until)) if c.get("key") == key]
     expect = scenario.expect
     failures: list[str] = []
 
-    def compare(what: str, expected: object, actual: object) -> None:
-        if expected != actual:
-            failures.append(f"{what}: expected {expected!r}, got {actual!r}")
+    def check_equal(what: str, expected: object, actual: object) -> None:
+        compare(failures, what, expected, actual)
 
-    compare("conversations with the run key", expect["conversations"], len(found))
+    check_equal("conversations with the run key", expect["conversations"], len(found))
     if len(found) != 1:
         return failures
     conversation = found[0]
     ref = text(conversation["ref"], "ref")
-    compare("end user", user_id(run_id), conversation.get("principalRef"))
+    check_equal("end user", user_id(run_id), conversation.get("principalRef"))
     if "agent" in expect:
-        agent = obj(conversation.get("agent") or {}, "agent")
-        compare("agent", expect["agent"], agent.get("name"))
+        agent = conversation.get("agent")
+        check_equal(
+            "agent", expect["agent"], agent.get("name") if isinstance(agent, dict) else agent
+        )
     turns = [obj(t) for t in arr(reader.get(f"/conversations/{ref}/turns")["items"])]
-    compare("turns", expect["turns"], len(turns))
+    check_equal("turns", expect["turns"], len(turns))
     if not turns:
         return failures
     if len(turns) > 1:
@@ -151,19 +273,19 @@ def check(reader: Reader, scenario: Scenario, run_id: str, since: datetime) -> l
     turn = reader.get(f"/turns/{text(turns[0]['ref'], 'turn ref')}")
     for field_name in ("model", "tokensIn", "tokensOut", "status"):
         if field_name in expect:
-            compare(field_name, expect[field_name], turn.get(field_name))
+            check_equal(field_name, expect[field_name], turn.get(field_name))
     calls = [obj(c) for c in arr(turn["toolCalls"])]
     tools = [
         {"name": c.get("toolName"), "status": c.get("status")}
         for c in calls
         if c.get("kind") == "tool"
     ]
-    compare(
+    check_equal(
         "tools", sorted(tool_key(t) for t in arr(expect["tools"])), sorted(map(tool_key, tools))
     )
     items = sum(len(arr(c.get("contextItems", []))) for c in calls)
     if "retrievalItems" in expect:
-        compare("retrieval items", integer(expect["retrievalItems"]), items)
+        check_equal("retrieval items", integer(expect["retrievalItems"]), items)
     return failures
 
 

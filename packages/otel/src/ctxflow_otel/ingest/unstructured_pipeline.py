@@ -19,18 +19,23 @@ Hooks the public pipeline classes (wrapt, installed when `unstructured_ingest` i
 - `PipelineStep.run_async` / `BatchPipelineStep.run_batch`, `identifier == "upload"` ->
   `ingest.upsert` (the whole destination write of one file; chunk ids read from the staged file
   when it is JSON or ndjson, nested or flattened by the destination's stager).
+- `PipelineStep.process_multiprocess` (`num_processes > 1`): the steps run in a `multiprocessing`
+  pool. `multiprocessing` as the pipeline module sees it is replaced by a proxy whose `Pool` starts
+  the SDK in each worker before the library's own initializer (a `spawn`/`forkserver` worker starts
+  from scratch; the library's tracer provider must not win). The library hands the trace context
+  of the step to each task. `PipelineStep.run` (one task: a pool calls it through `_wrap_mp`, which
+  cannot be wrapped because a pool pickles it) flushes the exporter of a forked worker when it
+  ends, because a pool terminates its workers without a chance to flush.
 - `PipelineStep.asyncio_run`: when the pipeline runs inside a running event loop the library hops
   to a worker thread; the wrapper copies the context there so identities and parent spans follow.
 
 Not covered: the Unstructured API partition/chunk (`partition_by_api`, `chunk_by_api`: remote, no
-local C1) and `ingest.delete` (the pipeline does not propagate deletions). With
-`num_processes > 1` the Unstructured `PipelineStep`s run in forked worker processes, whose spans
-are lost (the exporter thread does not survive the fork): run with `num_processes=1`
-(`--num-processes 1`) to trace.
+local C1) and `ingest.delete` (the pipeline does not propagate deletions).
 """
 
 import contextlib
 import contextvars
+import multiprocessing
 import time
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
@@ -72,8 +77,53 @@ from ctxflow_otel.ingest.unstructured import (
     document_identity,
     finish_chunk_scope,
 )
+from ctxflow_otel.workers import ensure_worker_sdk, flush, parent_carrier
 
 __all__ = ["make_pipeline_wrappers"]
+
+
+def _start_worker(
+    carrier: dict[str, str], initializer: Callable[..., object] | None, initargs: tuple[Any, ...]
+) -> None:
+    """Pool initializer: the SDK first, then the library's own initializer."""
+    ensure_worker_sdk(carrier)
+    if initializer is not None:
+        initializer(*initargs)
+
+
+class _WorkerPool:
+    """`multiprocessing` for `PipelineStep.process_multiprocess`: its pools start the SDK."""
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(multiprocessing, name)
+
+    def Pool(
+        self,
+        processes: int | None = None,
+        initializer: Callable[..., object] | None = None,
+        initargs: Sequence[Any] = (),
+        **kwargs: Any,
+    ) -> Any:
+        """`multiprocessing.Pool` with `_start_worker` in front of `initializer`."""
+        return multiprocessing.Pool(
+            processes, _start_worker, (parent_carrier(), initializer, tuple(initargs)), **kwargs
+        )
+
+
+def install_worker_pool(module: Any) -> Callable[[], None]:
+    """Make the pools of `unstructured_ingest.pipeline.interfaces` start the SDK in each worker.
+
+    Returns the function that undoes it.
+    """
+    previous = module.mp
+    if not isinstance(previous, _WorkerPool):
+        module.mp = _WorkerPool()
+
+    def undo() -> None:
+        if isinstance(module.mp, _WorkerPool):
+            module.mp = previous
+
+    return undo
 
 
 def _file_identity(path: str | None, file_data_path: str | None) -> Identity:
@@ -233,8 +283,16 @@ def make_pipeline_wrappers(deterministic: bool) -> dict[str, Callable[..., Any]]
                 set_chunks(span, stamped.ids, stamped.hashes)
         return items
 
+    def wrap_mp(wrapped: Callable[..., Any], instance: Any, args: Any, kwargs: Any) -> Any:
+        try:
+            return wrapped(*args, **kwargs)
+        finally:
+            flush()
+
     return {
+        "install_worker_pool": install_worker_pool,
         "Pipeline.run": run,
+        "PipelineStep.run": wrap_mp,
         "PipelineStep.asyncio_run": asyncio_run,
         "PipelineStep.run_async": step_run_async,
         "BatchPipelineStep.run_batch": run_batch,

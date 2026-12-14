@@ -68,20 +68,32 @@ implements `Provider` and one line in `PROVIDERS` in `server.py`.
    dependency to an exact version.
 2. Write `scenario.json`. The app environment has `OPENAI_BASE_URL`, `OPENAI_API_KEY`,
    `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` (the ingest key; the Node.js and PHP
-   SDKs do not read `CTXFLOW_API_KEY`), `OTEL_SERVICE_NAME`, `CTXFLOW_E2E_CONVERSATION` and
-   `CTXFLOW_E2E_USER`. The app must put the conversation and the user on its turn (for example with
-   `ctxflow_otel.conversation(...)`) and exit with code 0.
-3. Write `expect.json`: `conversations`, `turns`, `tools` (name and status of the tool calls) and
-   optionally `model`, `tokensIn`, `tokensOut`, `status`, `agent` and `retrievalItems`. The
-   conversation key and the end user are always checked. A field that is not listed is not checked.
+   SDKs do not read `CTXFLOW_API_KEY`), `OTEL_SERVICE_NAME`, `CTXFLOW_E2E_CONVERSATION`,
+   `CTXFLOW_E2E_USER` and `CTXFLOW_E2E_RUN` (the id of the run: put it in the ids of the sources
+   an ingestion writes, so runs on one core do not share them). The app must put the conversation
+   and the user on its turn (for example with `ctxflow_otel.conversation(...)`) and exit with
+   code 0.
+3. Write `expect.json`. It needs `conversations` or `ingestion` (or both). A malformed file (an
+   unknown or missing required key) stops the run before the app starts. A field that is not
+   listed is not checked.
+   - `conversations`, `turns` and `tools` (all required; name and status of the tool calls) check
+     the conversation read model, and optionally `model`, `tokensIn`, `tokensOut`, `status`, `agent`
+     (a string, compared with the name of the agent) and `retrievalItems`. The conversation key
+     and the end user are always checked.
+   - `ingestion` checks the sources view of the core: `sources` is a list of `{id, liveChunks,
+     op, indexUpToDate}` (`{run}` in an id is the run id; only `id` is required) and
+     `deletedStillIndexed` is the number of sources of the run that were deleted and still have
+     live chunks. Sources of other runs are ignored.
 4. Node.js scenarios install the local SDK: `setup` commands may use `{semconv_tgz}` and
    `{otel_tgz}`, the packed `packages/semconv-js` and `packages/otel-js`
-   (for example `["npm", "install", "--no-save", "--no-package-lock", "{semconv_tgz}", "{otel_tgz}"]`).
+   (for example `["npm", "install", "--no-save", "{semconv_tgz}", "{otel_tgz}"]`).
 
 ## CI
 
 The `e2e` job of `.github/workflows/ci.yml` logs in to GHCR with the workflow token, reads the image
 from the repository secret `CTXFLOW_CORE_E2E_IMAGE` (a secret, so GitHub masks the name in the logs)
 and fails with a message when it is empty. It does not run for pull requests from forks or from
-Dependabot, which get no secrets. The lock file of each Python scenario is checked with
-`uv lock --check`; `make lock` refreshes it.
+Dependabot, which get no secrets. The job has Python (uv), Node.js 22 and PHP 8.4 (with `sockets`), so
+scenarios of the three languages run there. The lock file of every Python scenario (each
+`e2e/scenarios/*/pyproject.toml`) is checked with `uv lock --check`; `make lock` refreshes the lock
+files of all the Python, Node.js and PHP scenarios.

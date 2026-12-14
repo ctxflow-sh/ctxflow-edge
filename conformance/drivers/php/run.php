@@ -231,7 +231,7 @@ function neuronAgentRun(array $step, ?string $baseUri): void
 }
 
 /**
- * Play a `llphant_chat` step (the code is in `llphant.php`, loaded for a scenario that has the step).
+ * Play a `llphant_chat` or `llphant_embed` step (the code is in `llphant.php`, loaded for a scenario that has the step).
  *
  * @param array<mixed> $step
  */
@@ -242,7 +242,7 @@ function llphantCall(array $step, ?string $baseUri): void
     if (!is_callable($run)) {
         throw new RuntimeException('llphant.php must return a callable');
     }
-    $run($step, $baseUri ?? throw new InvalidArgumentException('scenario: llphant_chat needs `stub`'));
+    $run($step, $baseUri ?? throw new InvalidArgumentException('scenario: an llphant step needs `stub`'));
 }
 
 /** A value of a scenario as the SDK takes it: bytes and artifacts are wrapped in the file. */
@@ -404,6 +404,12 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     if ($op === 'llphant_chat') {
         usleep(CLOCK_STEP_US);
         llphantCall($step, $openAiUri); // the spans are made by the instrumentation
+
+        return;
+    }
+    if ($op === 'llphant_embed') {
+        usleep(CLOCK_STEP_US);
+        llphantCall($step, $openAiUri); // the span is made by the instrumentation
 
         return;
     }
