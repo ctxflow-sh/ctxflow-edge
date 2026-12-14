@@ -1,0 +1,10 @@
+{
+  "conversations": 1,
+  "turns": 1,
+  "model": "gpt-4o-mini",
+  "tokensIn": 128,
+  "tokensOut": 20,
+  "status": "ok",
+  "tools": [{ "name": "lookup_policy", "status": "ok" }],
+  "retrievalItems": 2
+}

@@ -1,0 +1,19 @@
+[project]
+name = "ctxflow-e2e-llamaindex"
+version = "0.0.0"
+description = "End-to-end scenario: a LlamaIndex FunctionAgent with a tool and a retriever."
+requires-python = ">=3.11"
+dependencies = [
+    "ctxflow-otel[llamaindex]",
+    "llama-index-core==0.14.26",
+    "llama-index-llms-openai==0.9.1",
+    "openai==3.69.0",
+    "openinference-instrumentation-llama-index==4.7.14",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+ctxflow-otel = { path = "../../../packages/otel" }
+ctxflow-semconv = { path = "../../../packages/semconv" }

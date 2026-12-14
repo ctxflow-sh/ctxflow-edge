@@ -1,0 +1,200 @@
+"""Run scenarios: stub the model, run the app against the core, check the core read API."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from urllib.parse import quote
+
+from ctxflow_e2e.core import ApiError, Reader, Stack
+from ctxflow_e2e.jsonutil import JsonObject, arr, integer, obj, parse, text
+from ctxflow_e2e.stub import StubServer
+
+ROOT = Path(__file__).resolve().parents[2]
+SCENARIOS = ROOT / "e2e" / "scenarios"
+PACKS = ROOT / "e2e" / ".state" / "packs"
+APP_TIMEOUT_S = 300
+READ_TIMEOUT_S = 60
+OUTPUT_TAIL = 3000
+
+
+@dataclass(frozen=True)
+class Scenario:
+    """A scenario folder: how to run the app, what the stub answers, what the core must show."""
+
+    name: str
+    directory: Path
+    command: list[str]
+    env: dict[str, str]
+    stub: JsonObject
+    expect: JsonObject
+    setup: list[list[str]] = field(default_factory=list)
+
+
+def _strings(value: object, what: str) -> list[str]:
+    """A JSON array of strings."""
+    return [text(v, what) for v in arr(value, what)]
+
+
+def load(name: str) -> Scenario:
+    """Read `e2e/scenarios/<name>/scenario.json` and `expect.json`."""
+    directory = SCENARIOS / name
+    spec = obj(parse((directory / "scenario.json").read_text()), "scenario.json")
+    return Scenario(
+        name=name,
+        directory=directory,
+        command=_strings(spec["command"], "command"),
+        env={k: text(v, k) for k, v in obj(spec.get("env", {}), "env").items()},
+        stub=obj(spec.get("stub", {}), "stub"),
+        expect=obj(parse((directory / "expect.json").read_text()), "expect.json"),
+        setup=[_strings(c, "setup") for c in arr(spec.get("setup", []), "setup")],
+    )
+
+
+def names() -> list[str]:
+    """Every scenario folder."""
+    return sorted(p.parent.name for p in SCENARIOS.glob("*/scenario.json"))
+
+
+def pack_js() -> dict[str, str]:
+    """Pack the local JS SDK (`{semconv_tgz}`, `{otel_tgz}`): the dev versions are not on npm."""
+    PACKS.mkdir(parents=True, exist_ok=True)
+    for old in PACKS.glob("*.tgz"):
+        old.unlink()
+    subprocess.run(["npm", "run", "build", "--workspaces", "--if-present"], cwd=ROOT, check=True)
+    subprocess.run(
+        ["npm", "pack", "--workspace", "@ctxflow/semconv", "--workspace", "@ctxflow/otel"]
+        + ["--pack-destination", str(PACKS)],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    )
+    return {
+        "semconv_tgz": str(next(PACKS.glob("ctxflow-semconv-*.tgz"))),
+        "otel_tgz": str(next(PACKS.glob("ctxflow-otel-*.tgz"))),
+    }
+
+
+def app_env(stack: Stack, scenario: Scenario, stub: StubServer, run_id: str) -> dict[str, str]:
+    """The environment of the app: model base URL, exporter, identity of the run."""
+    env = {
+        k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "CTXFLOW_CORE_E2E_IMAGE")
+    }
+    env.update(
+        {
+            "OPENAI_BASE_URL": stub.base_url("openai"),
+            "OPENAI_API_KEY": "stub",
+            "OTEL_EXPORTER_OTLP_ENDPOINT": stack.ingest_endpoint,
+            "OTEL_EXPORTER_OTLP_HEADERS": f"Authorization=Bearer%20{quote(stack.ingest_key)}",
+            "CTXFLOW_API_KEY": stack.ingest_key,
+            "OTEL_SERVICE_NAME": f"e2e-{scenario.name}",
+            "CTXFLOW_E2E_CONVERSATION": conversation_key(scenario, run_id),
+            "CTXFLOW_E2E_USER": user_id(run_id),
+            "NO_PROXY": "127.0.0.1,localhost",
+            "no_proxy": "127.0.0.1,localhost",
+        }
+    )
+    env.update(scenario.env)
+    return env
+
+
+def conversation_key(scenario: Scenario, run_id: str) -> str:
+    """The conversation key of this run of the scenario (unique per run)."""
+    return f"e2e-{scenario.name}-{run_id}"
+
+
+def user_id(run_id: str) -> str:
+    """The end user of this run."""
+    return f"e2e-user-{run_id}"
+
+
+def check(reader: Reader, scenario: Scenario, run_id: str, since: datetime) -> list[str]:
+    """The failed checks (`what: expected X, got Y`) of the scenario; empty when it passed."""
+    key = conversation_key(scenario, run_id)
+    until = datetime.now(UTC) + timedelta(minutes=5)
+    stamp = "%Y-%m-%dT%H:%M:%SZ"
+    found = [
+        c
+        for c in reader.conversations(since.strftime(stamp), until.strftime(stamp))
+        if c.get("key") == key
+    ]
+    expect = scenario.expect
+    failures: list[str] = []
+
+    def compare(what: str, expected: object, actual: object) -> None:
+        if expected != actual:
+            failures.append(f"{what}: expected {expected!r}, got {actual!r}")
+
+    compare("conversations with the run key", expect["conversations"], len(found))
+    if len(found) != 1:
+        return failures
+    conversation = found[0]
+    ref = text(conversation["ref"], "ref")
+    compare("end user", user_id(run_id), conversation.get("principalRef"))
+    if "agent" in expect:
+        compare("agent", expect["agent"], conversation.get("agent"))
+    turns = [obj(t) for t in arr(reader.get(f"/conversations/{ref}/turns")["items"])]
+    compare("turns", expect["turns"], len(turns))
+    if not turns:
+        return failures
+    turn = reader.get(f"/turns/{text(turns[0]['ref'], 'turn ref')}")
+    for field_name in ("model", "tokensIn", "tokensOut", "status"):
+        if field_name in expect:
+            compare(field_name, expect[field_name], turn.get(field_name))
+    calls = [obj(c) for c in arr(turn["toolCalls"])]
+    tools = [
+        {"name": c.get("toolName"), "status": c.get("status")}
+        for c in calls
+        if c.get("kind") == "tool"
+    ]
+    compare("tools", expect["tools"], tools)
+    items = sum(len(arr(c.get("contextItems", []))) for c in calls)
+    if "retrievalItems" in expect:
+        compare("retrieval items", integer(expect["retrievalItems"]), items)
+    return failures
+
+
+def run(stack: Stack, scenario: Scenario, run_id: str, packs: dict[str, str]) -> bool:
+    """Run one scenario; print PASS or the failed checks. Returns whether it passed."""
+    for command in scenario.setup:
+        subprocess.run(
+            [part.format(**packs) for part in command], cwd=scenario.directory, check=True
+        )
+    since = datetime.now(UTC) - timedelta(minutes=1)
+    with StubServer(scenario.stub) as stub:
+        done = subprocess.run(
+            scenario.command,
+            cwd=scenario.directory,
+            env=app_env(stack, scenario, stub, run_id),
+            capture_output=True,
+            text=True,
+            timeout=APP_TIMEOUT_S,
+            check=False,
+        )
+        calls = list(stub.requests)
+    if done.returncode != 0:
+        print(f"FAIL {scenario.name}: the app exited with code {done.returncode}")
+        print((done.stdout + done.stderr)[-OUTPUT_TAIL:])
+        return False
+    reader = Reader(stack)
+    deadline = time.monotonic() + READ_TIMEOUT_S
+    while True:
+        try:
+            failures = check(reader, scenario, run_id, since)
+        except (ApiError, KeyError, TypeError) as exc:
+            failures = [f"the core did not answer as expected ({exc})"]
+        if not failures or time.monotonic() > deadline:
+            break
+        time.sleep(2)
+    if failures:
+        print(f"FAIL {scenario.name}:")
+        print("\n".join(f"  {f}" for f in failures))
+        print(f"  model stub requests: {len(calls)}")
+        print((done.stdout + done.stderr)[-OUTPUT_TAIL:])
+        return False
+    print(f"PASS {scenario.name}")
+    return True

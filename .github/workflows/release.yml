@@ -27,6 +27,10 @@ jobs:
   ci:
     name: CI
     if: github.ref_type == 'branch'
+    # The `e2e` job of ci.yml pulls the core image from GHCR.
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/ci.yml
 
   verify:

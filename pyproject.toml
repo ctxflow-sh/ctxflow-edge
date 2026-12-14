@@ -43,7 +43,7 @@ docling = [
 [tool.mypy]
 strict = true
 python_version = "3.11"
-files = ["packages", "tools", "examples", "tests", "conformance"]
+files = ["packages", "tools", "examples", "tests", "conformance", "e2e"]
 mypy_path = "conformance"
 # Composer installs (symlinks to the PHP packages, which hold Python code) are not ours to check.
 exclude = ["/vendor/"]
@@ -63,6 +63,11 @@ disallow_untyped_calls = false
 # `BaseInstrumentor` is untyped (same reason).
 [[tool.mypy.overrides]]
 module = ["unstructured_ingest", "unstructured_ingest.*"]
+ignore_missing_imports = true
+
+# The e2e scenario apps run in their own environments with their own library versions.
+[[tool.mypy.overrides]]
+module = ["llama_index.llms.openai"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

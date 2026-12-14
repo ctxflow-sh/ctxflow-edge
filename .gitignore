@@ -11,3 +11,4 @@ vendor/
 .php-cs-fixer.cache
 .repowise/
 /storage/
+e2e/.state/
