@@ -47,12 +47,29 @@
               "body": { "type": "object" }
             }
           }
-        }
+        },
+        "mistral": { "$ref": "#/$defs/stubAnswers" },
+        "gemini": { "$ref": "#/$defs/stubAnswers" },
+        "anthropic": { "$ref": "#/$defs/stubAnswers" },
+        "ollama": { "$ref": "#/$defs/stubAnswers" }
       }
     },
     "steps": { "$ref": "#/$defs/steps", "minItems": 1 }
   },
   "$defs": {
+    "stubAnswers": {
+      "description": "Answers of the stub of a provider (`mistral`, `gemini`, `anthropic`, `ollama`) by `model` of the request, as `stub.openai`. A chat request whose last message is a tool result gets `<model>+tool_result` when it exists. An embeddings request is answered by its `model` too.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["status", "body"],
+        "additionalProperties": false,
+        "properties": {
+          "status": { "type": "integer", "minimum": 200, "maximum": 599 },
+          "body": { "type": "object" }
+        }
+      }
+    },
     "steps": {
       "description": "Steps run in order. A step with children (`steps`) runs them inside its scope.",
       "type": "array",
@@ -68,6 +85,7 @@
           { "$ref": "#/$defs/step" },
           { "$ref": "#/$defs/openai_chat" },
           { "$ref": "#/$defs/llphant_chat" },
+          { "$ref": "#/$defs/llphant_embed" },
           { "$ref": "#/$defs/prism_text" },
           { "$ref": "#/$defs/neuron_agent" }
         ]
@@ -303,12 +321,16 @@
       }
     },
     "llphant_chat": {
-      "description": "A call with the real LLPhant `OpenAIChat` (instrumented by the SDK) to the stub of the scenario: `generateText(prompt)` with the optional `system` message and `tools`. LLPhant sends the chat completion to the stub (`stub.openai[model]`) and runs the tool calls of the answer itself; a request whose last message is a tool result gets `stub.openai[\"<model>+tool_result\"]` when it exists. A tool answers with its canned `result`. The spans (one `chat` per request, one `execute_tool` per tool call) are made by the instrumentation, not by the driver. With `expect_error` the call MUST throw LLPhant's `HttpException` (the stub answers an error status). Needs `drivers` and `stub`. No child steps.",
+      "description": "A call with a real LLPhant chat (instrumented by the SDK) to the stub of the scenario: the `OpenAIChat` or, with `provider`, `MistralAIChat`, `GeminiAIChat`, `AnthropicChat` or `OllamaChat` (the answers are in `stub.<provider>`, `stub.openai` for the default): `generateText(prompt)` with the optional `system` message and `tools`. LLPhant sends the chat completion to the stub (`stub.openai[model]`) and runs the tool calls of the answer itself; a request whose last message is a tool result gets `stub.openai[\"<model>+tool_result\"]` when it exists. A tool answers with its canned `result`. The spans (one `chat` per request, one `execute_tool` per tool call) are made by the instrumentation, not by the driver. With `expect_error` the call MUST throw the HTTP exception of the library (LLPhant's `HttpException`, or the Guzzle one for Ollama; the stub answers an error status). Needs `drivers` and `stub`. No child steps.",
       "type": "object",
       "required": ["op", "model", "prompt"],
       "additionalProperties": false,
       "properties": {
         "op": { "const": "llphant_chat" },
+        "provider": {
+          "enum": ["openai", "mistral", "gemini", "anthropic", "ollama"],
+          "default": "openai"
+        },
         "model": { "type": "string", "minLength": 1 },
         "system": { "type": "string" },
         "prompt": { "type": "string" },
@@ -339,6 +361,18 @@
           }
         },
         "expect_error": { "type": "boolean", "default": false }
+      }
+    },
+    "llphant_embed": {
+      "description": "One `embedText(input)` of a real LLPhant embedding generator (instrumented by the SDK) against the stub of the scenario (`stub.<provider>[model]`; the answer is an embeddings body). The generators of `openai` (`OpenAI3SmallEmbeddingGenerator`) and `mistral` fix their model, so `model` is the one the stub is told. The span (`embeddings`) is made by the instrumentation. Needs `drivers` and `stub`. No child steps.",
+      "type": "object",
+      "required": ["op", "provider", "model", "input"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "llphant_embed" },
+        "provider": { "enum": ["openai", "mistral", "ollama"] },
+        "model": { "type": "string", "minLength": 1 },
+        "input": { "type": "string" }
       }
     },
     "neuron_agent": {

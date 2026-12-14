@@ -8,6 +8,10 @@ declare(strict_types=1);
  * (`stub.openai[<model of the request>]`, scenario path in `CTXFLOW_STUB_SCENARIO`) and refuses the rest.
  * A request whose last message (chat) or input item (Responses) is a tool result gets `stub.openai["<model>+tool_result"]`
  * when the scenario has it, so a tool round trip needs no state in the stub.
+ *
+ * The other providers live under a path prefix and read `stub.<prefix>[<model>]`: `/mistral/v1/chat/completions` and
+ * `/mistral/v1/embeddings`, `/gemini/v1beta/openai/chat/completions` (the OpenAI wire format), `/anthropic/v1/messages`
+ * and `/ollama/api/chat`, `/ollama/api/embed`. A request with no prefix is the OpenAI one.
  */
 
 function reply(int $status, mixed $body): bool
@@ -21,16 +25,19 @@ function reply(int $status, mixed $body): bool
 
 $uri = $_SERVER['REQUEST_URI'] ?? null;
 $path = is_string($uri) ? parse_url($uri, PHP_URL_PATH) : null;
-if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_string($path) || !preg_match('#/(chat/completions|responses)$#', $path)) {
+$provider = is_string($path) && preg_match('#^/(mistral|gemini|anthropic|ollama)/#', $path, $prefix) ? $prefix[1] : 'openai';
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_string($path) || !preg_match('#/(chat/completions|responses|embeddings|messages|chat|embed)$#', $path)) {
     return reply(404, ['error' => ['message' => 'not found', 'type' => 'invalid_request_error']]);
 }
 $request = json_decode((string) file_get_contents('php://input'), true);
 $scenario = json_decode((string) file_get_contents((string) getenv('CTXFLOW_STUB_SCENARIO')), true);
 $model = is_array($request) ? ($request['model'] ?? null) : null;
-$openai = is_array($scenario) && is_array($scenario['stub'] ?? null) && is_array($scenario['stub']['openai'] ?? null) ? $scenario['stub']['openai'] : [];
+$openai = is_array($scenario) && is_array($scenario['stub'] ?? null) && is_array($scenario['stub'][$provider] ?? null) ? $scenario['stub'][$provider] : [];
 $messages = is_array($request) && is_array($request['messages'] ?? null) ? $request['messages'] : [];
 $last = end($messages);
 $afterTool = is_array($last) && ($last['role'] ?? null) === 'tool';
+$lastBlocks = is_array($last) && is_array($last['content'] ?? null) ? $last['content'] : [];
+$afterTool = $afterTool || (isset($lastBlocks[0]) && is_array($lastBlocks[0]) && ($lastBlocks[0]['type'] ?? null) === 'tool_result');
 $input = is_array($request) && is_array($request['input'] ?? null) ? $request['input'] : [];
 $lastInput = end($input);
 $afterTool = $afterTool || (is_array($lastInput) && ($lastInput['type'] ?? null) === 'function_call_output');

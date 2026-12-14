@@ -17,7 +17,8 @@ use Psr\Http\Message\StreamInterface;
 use Throwable;
 
 /**
- * A PSR-18 client that gives every OpenAI chat completion and Responses API call a GenAI span.
+ * A PSR-18 client that gives every chat and embeddings call of a provider API a GenAI span (by default the
+ * OpenAI chat completions, Responses and embeddings APIs; another provider is a `GenAiDialect`).
  * Anything else, and streamed calls, pass through untouched. A failure of the instrumentation is
  * logged once and the call goes on; an exception of the inner client is recorded and rethrown as it is.
  */
@@ -30,7 +31,11 @@ final class TracedHttpClient implements ClientInterface
     /** @var array<string, true> */
     private static array $warned = [];
 
-    public function __construct(private readonly ClientInterface $inner) {}
+    public function __construct(
+        private readonly ClientInterface $inner,
+        private readonly GenAiDialect $dialect = new OpenAiDialect(),
+        private readonly string $scopeName = self::SCOPE_NAME,
+    ) {}
 
     public function sendRequest(RequestInterface $request): ResponseInterface
     {
@@ -56,16 +61,16 @@ final class TracedHttpClient implements ClientInterface
     /** @return array{SpanInterface, ScopeInterface, string}|null null: not a traced call */
     private function start(RequestInterface $request): ?array
     {
-        $api = $request->getMethod() === 'POST' ? GenAi::apiOf($request->getUri()->getPath()) : null;
+        $api = $request->getMethod() === 'POST' ? $this->dialect->apiOf($request->getUri()->getPath()) : null;
         $text = $api === null ? null : $this->bodyText($request->getBody(), 'request');
         $body = $text === null ? null : Json::decode($text);
-        if ($api === null || $body === null || ($body['stream'] ?? false) === true) {
+        if ($api === null || $body === null || $this->dialect->isStreamed($api, $body)) {
             return null;
         }
-        $attributes = GenAi::requestAttributes($api, $body);
+        $attributes = $this->dialect->requestAttributes($api, $body);
         $model = Json::str($body['model'] ?? null) ?? 'unknown';
-        $span = Globals::tracerProvider()->getTracer(self::SCOPE_NAME)
-            ->spanBuilder("chat $model")
+        $span = Globals::tracerProvider()->getTracer($this->scopeName)
+            ->spanBuilder($this->dialect->operationOf($api) . " $model")
             ->setSpanKind(SpanKind::KIND_CLIENT)
             ->setAttributes($attributes)
             ->startSpan();
@@ -77,17 +82,17 @@ final class TracedHttpClient implements ClientInterface
     {
         $text = $this->bodyText($response->getBody(), 'response');
         $status = $response->getStatusCode();
-        if ($status < 400) {
+        if ($status >= 200 && $status < 300) {
             $body = $text === null ? null : Json::decode($text);
             if ($body !== null) {
-                $span->setAttributes(GenAi::responseAttributes($api, $body));
+                $span->setAttributes($this->dialect->responseAttributes($api, $body));
             }
 
             return;
         }
-        // Guzzle's PSR-18 `sendRequest()` forces `http_errors` off, so a 4xx/5xx comes back as a response, not as an exception: the provider error code (else its type, else the HTTP status) is the error type.
-        $span->setAttribute('error.type', GenAi::errorCode($text ?? '') ?? (string) $status);
-        $span->setStatus(StatusCode::STATUS_ERROR, GenAi::errorMessage($text ?? '') ?? $response->getReasonPhrase());
+        // Guzzle's PSR-18 `sendRequest()` forces `http_errors` off, so a 4xx/5xx comes back as a response, not as an exception; a 3xx the client did not follow is no answer either (the libraries treat every non-2xx as a failure): the provider error code (else its type, else the HTTP status) is the error type.
+        $span->setAttribute('error.type', $this->dialect->errorCode($text ?? '') ?? (string) $status);
+        $span->setStatus(StatusCode::STATUS_ERROR, $this->dialect->errorMessage($text ?? '') ?? $response->getReasonPhrase());
     }
 
     private function fail(SpanInterface $span, Throwable $e): void

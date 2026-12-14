@@ -117,7 +117,7 @@ test-php-lowest:
 # Guzzle is taken at the latest too (8.x). packages/otel-prism has its own vendor/ tree (Guzzle 7); loaded next to the
 # Guzzle 8 tree of otel-php it fatals (mixed vendor trees), so the Prism scenario is skipped as well.
 # composer.json and composer.lock are put back, and vendor/ is reinstalled from them.
-NEEDS_LLPHANT := conformance/scenarios/llphant-chat.json
+NEEDS_LLPHANT := conformance/scenarios/llphant-chat.json conformance/scenarios/llphant-providers.json
 # PHPStan config without the LLPhant code, for the runs that remove LLPhant from the dev tree.
 PHPSTAN_NO_LLPHANT_NEON := printf 'includes:\n\t- phpstan.neon\nparameters:\n\texcludePaths:\n\t\t- src/Instrumentation/LLPhant\n\t\t- ../../examples/php/llphant\n\t\t- ../../conformance/drivers/php/run.php\n' > phpstan.no-llphant.neon
 NEEDS_PRISM_VENDOR := conformance/scenarios/prism-openai-chat.json

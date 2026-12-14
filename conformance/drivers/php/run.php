@@ -20,8 +20,17 @@ use Ctxflow\Otel\Instrumentation\LLPhant\LlphantInstrumentation;
 use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
 use LLPhant\Chat\FunctionInfo\FunctionInfo;
 use LLPhant\Chat\FunctionInfo\Parameter;
+use GuzzleHttp\Exception\BadResponseException;
+use LLPhant\Chat\AnthropicChat;
+use LLPhant\Chat\ChatInterface;
+use LLPhant\Chat\GeminiAIChat;
+use LLPhant\Chat\MistralAIChat;
 use LLPhant\Chat\OpenAIChat;
+use LLPhant\Embeddings\EmbeddingGenerator\EmbeddingGeneratorInterface;
+use LLPhant\Embeddings\EmbeddingGenerator\Mistral\MistralEmbeddingGenerator;
+use LLPhant\Embeddings\EmbeddingGenerator\OpenAI\OpenAI3SmallEmbeddingGenerator;
 use LLPhant\Exception\HttpException;
+use LLPhant\OllamaConfig;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\TracerInterface;
 
@@ -218,15 +227,43 @@ final class ScenarioTools
 }
 
 /**
- * Call the real LLPhant OpenAI chat, built by the instrumentation, against the stub. LLPhant runs the tool
- * calls of the model itself; the driver gives it the tools of the step.
+ * The real LLPhant chat of a `provider` (default `openai`), built by the instrumentation, against the stub.
+ *
+ * @param array<mixed> $step
+ */
+function llphantChat(array $step, string $baseUri): ChatInterface
+{
+    $model = text($step['model']);
+    $root = preg_replace('#/v1$#', '', $baseUri) ?? $baseUri;
+
+    return match (optionalText($step, 'provider') ?? 'openai') {
+        'openai' => new OpenAIChat(LlphantInstrumentation::openAiConfig('sk-conformance', $baseUri, $model)),
+        'mistral' => new MistralAIChat(LlphantInstrumentation::mistralConfig('sk-conformance', "$root/mistral/v1", $model)),
+        'gemini' => new GeminiAIChat(LlphantInstrumentation::geminiConfig('sk-conformance', "$root/gemini/v1beta/openai", $model)),
+        'anthropic' => new AnthropicChat(LlphantInstrumentation::anthropicConfig('sk-conformance', $model, url: "$root/anthropic")),
+        'ollama' => LlphantInstrumentation::ollamaChat(llphantOllamaConfig($root, $model)),
+        default => throw new InvalidArgumentException('scenario: unknown llphant provider'),
+    };
+}
+
+function llphantOllamaConfig(string $root, string $model): OllamaConfig
+{
+    $config = new OllamaConfig();
+    $config->model = $model;
+    $config->url = "$root/ollama/api/";
+
+    return $config;
+}
+
+/**
+ * Call a real LLPhant chat against the stub. LLPhant runs the tool calls of the model itself; the driver gives it the
+ * tools of the step.
  *
  * @param array<mixed> $step
  */
 function llphantCall(array $step, ?string $baseUri): void
 {
-    $config = LlphantInstrumentation::openAiConfig('sk-conformance', $baseUri ?? throw new InvalidArgumentException('scenario: llphant_chat needs `stub`'), text($step['model']));
-    $chat = new OpenAIChat($config);
+    $chat = llphantChat($step, $baseUri ?? throw new InvalidArgumentException('scenario: llphant_chat needs `stub`'));
     $system = optionalText($step, 'system');
     if ($system !== null) {
         $chat->setSystemMessage($system);
@@ -241,7 +278,7 @@ function llphantCall(array $step, ?string $baseUri): void
         $chat->generateText(text($step['prompt']));
     } catch (Throwable $e) {
         // The exception the app sees is LLPhant's own, untouched by the instrumentation.
-        if (($step['expect_error'] ?? false) !== true || !$e instanceof HttpException) {
+        if (($step['expect_error'] ?? false) !== true || !($e instanceof HttpException || $e instanceof BadResponseException)) {
             throw $e;
         }
 
@@ -249,6 +286,32 @@ function llphantCall(array $step, ?string $baseUri): void
     }
     if (($step['expect_error'] ?? false) === true) {
         throw new RuntimeException('scenario: the call had to fail');
+    }
+}
+
+/**
+ * Call a real LLPhant embedding generator (`embedText()`) against the stub, and check that it got a vector.
+ *
+ * @param array<mixed> $step
+ */
+function llphantEmbedCall(array $step, ?string $baseUri): void
+{
+    $baseUri ??= throw new InvalidArgumentException('scenario: llphant_embed needs `stub`');
+    $model = text($step['model']);
+    $root = preg_replace('#/v1$#', '', $baseUri) ?? $baseUri;
+    $generator = match (text($step['provider'])) {
+        'openai' => new OpenAI3SmallEmbeddingGenerator(LlphantInstrumentation::openAiConfig('sk-conformance', $baseUri, $model)),
+        'mistral' => new MistralEmbeddingGenerator(LlphantInstrumentation::mistralConfig('sk-conformance', "$root/mistral/v1", $model)),
+        'ollama' => LlphantInstrumentation::ollamaEmbeddingGenerator(llphantOllamaConfig($root, $model)),
+        default => throw new InvalidArgumentException('scenario: unknown llphant embeddings provider'),
+    };
+    llphantEmbed($generator, text($step['input']));
+}
+
+function llphantEmbed(EmbeddingGeneratorInterface $generator, string $input): void
+{
+    if ($generator->embedText($input) === []) {
+        throw new RuntimeException('scenario: no vector');
     }
 }
 
@@ -411,6 +474,12 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     if ($op === 'llphant_chat') {
         usleep(CLOCK_STEP_US);
         llphantCall($step, $openAiUri); // the spans are made by the instrumentation
+
+        return;
+    }
+    if ($op === 'llphant_embed') {
+        usleep(CLOCK_STEP_US);
+        llphantEmbedCall($step, $openAiUri); // the span is made by the instrumentation
 
         return;
     }
