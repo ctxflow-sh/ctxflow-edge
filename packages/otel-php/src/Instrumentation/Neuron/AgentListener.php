@@ -305,20 +305,17 @@ final class AgentListener
 
     /**
      * A tool of a parallel batch that threw: Neuron fails the run before any `ToolCalled`, and only the message of the
-     * exception ("Tool NAME failed with CLASS: ...") says which call it was. The first open call of that name.
+     * exception ("Tool NAME failed with CLASS: ...") says which call it was, with no call id. The call is known only
+     * when exactly one open call has that name; with several the call is not known and none is marked.
      *
      * @param list<OpenSpan> $open
      */
     private function failedTool(Throwable $error, array $open): ?OpenSpan
     {
         $name = $this->toolFailure($error)[0] ?? null;
-        foreach ($open as $item) {
-            if ($name !== null && $item->toolName === $name) {
-                return $item;
-            }
-        }
+        $named = $name === null ? [] : array_values(array_filter($open, static fn(OpenSpan $t): bool => $t->toolName === $name));
 
-        return null;
+        return count($named) === 1 ? $named[0] : null;
     }
 
     private function toolFailureClass(Throwable $error): ?string
