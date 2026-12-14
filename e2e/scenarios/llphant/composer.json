@@ -5,7 +5,7 @@
     "license": "Apache-2.0",
     "require": {
         "ctxflow/otel": "0.6.0-alpha.0",
-        "theodo-group/llphant": "1.10.11"
+        "theodo-group/llphant": "1.10.12"
     },
     "repositories": [
         {

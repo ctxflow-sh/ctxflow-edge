@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "d3adac06bd773ce9c0968f4472fbe569",
+    "content-hash": "4adf451e9c7c0776766991aafef8527a",
     "packages": [
         {
             "name": "brick/math",
@@ -151,7 +151,7 @@
             "dist": {
                 "type": "path",
                 "url": "../../../packages/otel-php",
-                "reference": "6492224a4f109fe7dbdda30547d3a46e5b6f3eb9"
+                "reference": "574bce869a17a8e1ecb139323c24e394d06e4251"
             },
             "require": {
                 "ctxflow/semconv": "^0.6.0-alpha.0",
@@ -184,7 +184,7 @@
                 "ext-protobuf": "Faster OTLP encoding than the pure PHP protobuf library",
                 "neuron-core/neuron-ai": "Traced Neuron AI 4.x agents: agent runs, model calls and tool calls (Ctxflow\\Otel\\Instrumentation\\Neuron\\NeuronInstrumentation)",
                 "openai-php/client": "Traced chat completions and Responses API calls (Ctxflow\\Otel\\Instrumentation\\OpenAI\\OpenAiInstrumentation)",
-                "theodo-group/llphant": "Traced LLPhant chats (OpenAI) and tool calls (Ctxflow\\Otel\\Instrumentation\\LLPhant\\LlphantInstrumentation); needs openai-php/client too"
+                "theodo-group/llphant": "Traced LLPhant chats (OpenAI, Mistral, Gemini, Anthropic, Ollama), embeddings and tool calls (Ctxflow\\Otel\\Instrumentation\\LLPhant\\LlphantInstrumentation); needs openai-php/client too"
             },
             "type": "library",
             "autoload": {
@@ -2534,16 +2534,16 @@
         },
         {
             "name": "theodo-group/llphant",
-            "version": "1.10.11",
+            "version": "1.10.12",
             "source": {
                 "type": "git",
                 "url": "https://github.com/LLPhant/LLPhant.git",
-                "reference": "b6b99e48f364248e5f980fe91e1f71bacbf0ef64"
+                "reference": "9f03e7de0cf1b3957d0a3d93954028884d3c11ab"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/LLPhant/LLPhant/zipball/b6b99e48f364248e5f980fe91e1f71bacbf0ef64",
-                "reference": "b6b99e48f364248e5f980fe91e1f71bacbf0ef64",
+                "url": "https://api.github.com/repos/LLPhant/LLPhant/zipball/9f03e7de0cf1b3957d0a3d93954028884d3c11ab",
+                "reference": "9f03e7de0cf1b3957d0a3d93954028884d3c11ab",
                 "shasum": ""
             },
             "require": {
@@ -2575,7 +2575,7 @@
                 "pestphp/pest": "^3.0",
                 "pestphp/pest-plugin-arch": "^3.0",
                 "pestphp/pest-plugin-type-coverage": "^3.0",
-                "phpstan/phpstan": "^2",
+                "phpstan/phpstan": "^2.1.19 <2.3.6",
                 "predis/predis": "^2.4",
                 "rector/rector": "^2",
                 "scotteuser/pinecone-php": "^1.0.4",
@@ -2624,10 +2624,10 @@
             ],
             "support": {
                 "issues": "https://github.com/LLPhant/LLPhant/issues",
-                "source": "https://github.com/LLPhant/LLPhant/tree/1.10.11"
+                "source": "https://github.com/LLPhant/LLPhant/tree/1.10.12"
             },
-            "time": "2026-11-15T15:28:33+00:00",
-            "published-time": "2026-11-15T15:45:26+00:00"
+            "time": "2026-11-18T22:40:06+00:00",
+            "published-time": "2026-11-18T23:00:28+00:00"
         },
         {
             "name": "yethee/tiktoken",
