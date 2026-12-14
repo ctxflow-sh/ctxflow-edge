@@ -71,6 +71,10 @@ module = ["llama_index.llms.openai"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+module = ["langchain.*", "langchain_core.*", "langchain_openai", "langgraph.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 module = ["ctxflow_otel.ingest", "ctxflow_otel.llamaindex"]
 disallow_subclassing_any = false
 
