@@ -34,7 +34,9 @@ gen:
 
 lock:
 	uv lock
-	cd e2e/scenarios/llamaindex && uv lock
+	for f in e2e/scenarios/*/pyproject.toml; do [ -e "$$f" ] || continue; (cd "$${f%/*}" && uv lock) || exit 1; done
+	for f in e2e/scenarios/*/package.json; do [ -e "$$f" ] || continue; (cd "$${f%/*}" && npm install --package-lock-only --ignore-scripts --no-audit --no-fund) || exit 1; done
+	for f in e2e/scenarios/*/composer.json; do [ -e "$$f" ] || continue; (cd "$${f%/*}" && composer update --no-install --minimal-changes --no-scripts --no-interaction) || exit 1; done
 	npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 	cd packages/otel-php && composer update --no-install --no-scripts --no-interaction 'ctxflow/*'
 	cd packages/otel-prism && composer update --no-install --no-scripts --no-interaction 'ctxflow/*'
@@ -59,10 +61,10 @@ check-js:
 	npm run lint
 
 check-php:
-	vendor/bin/phpstan analyse --no-progress
+	vendor/bin/phpstan analyse --memory-limit=512M --no-progress
 	vendor/bin/php-cs-fixer fix --dry-run --diff
-	cd packages/otel-php && composer install --no-interaction --quiet && composer validate --strict && vendor/bin/phpstan analyse --no-progress && vendor/bin/php-cs-fixer fix --dry-run --diff
-	cd packages/otel-prism && composer install --no-interaction --quiet && composer validate --strict && vendor/bin/phpstan analyse --no-progress && vendor/bin/php-cs-fixer fix --dry-run --diff
+	cd packages/otel-php && composer install --no-interaction --quiet && composer validate --strict && vendor/bin/phpstan analyse --memory-limit=512M --no-progress && vendor/bin/php-cs-fixer fix --dry-run --diff
+	cd packages/otel-prism && composer install --no-interaction --quiet && composer validate --strict && vendor/bin/phpstan analyse --memory-limit=512M --no-progress && vendor/bin/php-cs-fixer fix --dry-run --diff
 
 check: lint typecheck gen-check check-js check-php
 
@@ -107,9 +109,9 @@ test-php-lowest:
 	cd packages/otel-php && cp composer.json composer.json.bak && cp composer.lock composer.lock.bak && cd ../otel-prism && cp composer.lock composer.lock.bak && \
 		{ cd ../otel-php && composer remove --dev theodo-group/llphant --no-update --no-interaction --quiet && \
 		composer update --prefer-lowest --no-interaction --quiet && php tests/vectors.php && \
-		$(PHPSTAN_NO_LLPHANT_NEON) && vendor/bin/phpstan analyse --no-progress -c phpstan.no-llphant.neon && \
+		$(PHPSTAN_NO_LLPHANT_NEON) && vendor/bin/phpstan analyse --memory-limit=512M --no-progress -c phpstan.no-llphant.neon && \
 		cd ../otel-prism && composer update --prefer-lowest --no-interaction --quiet && \
-		vendor/bin/phpstan analyse --no-progress && cd ../.. && uv run python conformance/harness.py compare php $(LOWEST_SCENARIOS); }; \
+		vendor/bin/phpstan analyse --memory-limit=512M --no-progress && cd ../.. && uv run python conformance/harness.py compare php $(LOWEST_SCENARIOS); }; \
 		status=$$?; cd $(CURDIR)/packages/otel-php && rm -f phpstan.no-llphant.neon && mv composer.json.bak composer.json && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet; \
 		cd $(CURDIR)/packages/otel-prism && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet; exit $$status
 
@@ -118,7 +120,7 @@ test-php-lowest:
 # Guzzle is taken at the latest too (8.x). packages/otel-prism has its own vendor/ tree (Guzzle 7); loaded next to the
 # Guzzle 8 tree of otel-php it fatals (mixed vendor trees), so the Prism scenario is skipped as well.
 # composer.json and composer.lock are put back, and vendor/ is reinstalled from them.
-NEEDS_LLPHANT := conformance/scenarios/llphant-chat.json
+NEEDS_LLPHANT := conformance/scenarios/llphant-chat.json conformance/scenarios/llphant-providers.json
 # PHPStan config without the LLPhant code, for the runs that remove LLPhant from the dev tree.
 PHPSTAN_NO_LLPHANT_NEON := printf 'includes:\n\t- phpstan.neon\nparameters:\n\texcludePaths:\n\t\t- src/Instrumentation/LLPhant\n\t\t- ../../examples/php/llphant\n\t\t- ../../conformance/drivers/php/llphant.php\n' > phpstan.no-llphant.neon
 NEEDS_PRISM_VENDOR := conformance/scenarios/prism-openai-chat.json
@@ -129,7 +131,7 @@ test-php-latest:
 		composer update openai-php/client guzzlehttp/guzzle --with-all-dependencies --no-interaction --quiet && \
 		composer show openai-php/client | grep -E '^versions' && composer show guzzlehttp/guzzle | grep -E '^versions' && php tests/vectors.php && \
 		$(PHPSTAN_NO_LLPHANT_NEON) && \
-		vendor/bin/phpstan analyse --no-progress -c phpstan.no-llphant.neon && cd ../.. && uv run python conformance/harness.py compare php $(LATEST_SCENARIOS); }; \
+		vendor/bin/phpstan analyse --memory-limit=512M --no-progress -c phpstan.no-llphant.neon && cd ../.. && uv run python conformance/harness.py compare php $(LATEST_SCENARIOS); }; \
 		status=$$?; cd $(CURDIR)/packages/otel-php && rm -f phpstan.no-llphant.neon && mv composer.json.bak composer.json && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet; exit $$status
 
 # Collector version: change together in this file, collector/builder-config.yaml

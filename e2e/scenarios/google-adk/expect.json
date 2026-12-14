@@ -1,7 +1,7 @@
 {
   "conversations": 1,
   "turns": 1,
-  "agent": { "id": "support_bot", "serviceName": "e2e-google-adk", "name": "support_bot" },
+  "agent": "support_bot",
   "model": "gpt-4o-mini",
   "tokensIn": 128,
   "tokensOut": 20,

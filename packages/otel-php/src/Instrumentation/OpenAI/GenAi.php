@@ -15,11 +15,12 @@ final class GenAi
 {
     public const API_CHAT = 'chat/completions';
     public const API_RESPONSES = 'responses';
+    public const API_EMBEDDINGS = 'embeddings';
 
-    /** Which instrumented API a request path calls (`.../chat/completions`, `.../responses`), or null. */
+    /** Which instrumented API a request path calls (`.../chat/completions`, `.../responses`, `.../embeddings`), or null. */
     public static function apiOf(string $path): ?string
     {
-        foreach ([self::API_CHAT, self::API_RESPONSES] as $api) {
+        foreach ([self::API_CHAT, self::API_RESPONSES, self::API_EMBEDDINGS] as $api) {
             if (str_ends_with(rtrim($path, '/'), '/' . $api)) {
                 return $api;
             }
@@ -48,10 +49,13 @@ final class GenAi
      */
     public static function requestAttributes(string $api, array $body, string $provider = 'openai'): array
     {
-        $attributes = ['gen_ai.operation.name' => 'chat', 'gen_ai.provider.name' => $provider];
+        $attributes = ['gen_ai.operation.name' => self::operationOf($api), 'gen_ai.provider.name' => $provider];
         $model = Json::str($body['model'] ?? null);
         if ($model !== null) {
             $attributes['gen_ai.request.model'] = $model;
+        }
+        if ($api === self::API_EMBEDDINGS) { // the texts to embed are not copied
+            return $attributes;
         }
         $messages = $api === self::API_CHAT ? self::chatMessages($body['messages'] ?? null) : self::responsesInput($body['input'] ?? null);
         if ($messages !== []) {
@@ -65,6 +69,12 @@ final class GenAi
         return $attributes;
     }
 
+    /** The GenAI operation of an API: `chat`, or `embeddings`. */
+    public static function operationOf(string $api): string
+    {
+        return $api === self::API_EMBEDDINGS ? 'embeddings' : 'chat';
+    }
+
     /**
      * @param array<mixed> $body response body
      * @return array<non-empty-string, bool|int|string|list<string>>
@@ -72,6 +82,7 @@ final class GenAi
     public static function responseAttributes(string $api, array $body): array
     {
         $chat = $api === self::API_CHAT;
+        $embeddings = $api === self::API_EMBEDDINGS;
         $attributes = [];
         foreach (['gen_ai.response.model' => 'model', 'gen_ai.response.id' => 'id'] as $key => $field) {
             $value = Json::str($body[$field] ?? null);
@@ -80,12 +91,15 @@ final class GenAi
             }
         }
         $usage = Json::arr($body['usage'] ?? null);
-        $tokens = ['gen_ai.usage.input_tokens' => $chat ? 'prompt_tokens' : 'input_tokens', 'gen_ai.usage.output_tokens' => $chat ? 'completion_tokens' : 'output_tokens'];
+        $tokens = ['gen_ai.usage.input_tokens' => $chat || $embeddings ? 'prompt_tokens' : 'input_tokens', 'gen_ai.usage.output_tokens' => $chat ? 'completion_tokens' : 'output_tokens'];
         foreach ($tokens as $key => $field) {
             $count = Json::int($usage[$field] ?? null);
             if ($count !== null) {
                 $attributes[$key] = $count;
             }
+        }
+        if ($embeddings) { // the vectors in `data` are never copied
+            return $attributes;
         }
         [$messages, $reasons] = $chat ? self::chatOutput($body['choices'] ?? null) : self::responsesOutput($body);
         if ($messages !== []) {

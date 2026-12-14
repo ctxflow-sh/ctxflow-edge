@@ -19,8 +19,8 @@ use Throwable;
  * Instrumentation of `openai-php/client` (an optional package: it is in `suggest`, never in `require`).
  *
  * Hook mechanism: the library takes any PSR-18 client in `Factory::withHttpClient()`, so ctxflow
- * decorates that client (`TracedHttpClient`) and reads the chat completion and Responses API calls
- * from the HTTP layer. It is plain PHP: no `ext-opentelemetry`, no patching, and it works with every
+ * decorates that client (`TracedHttpClient`) and reads the chat completion, Responses API and embeddings
+ * calls from the HTTP layer. It is plain PHP: no `ext-opentelemetry`, no patching, and it works with every
  * version of the library that has `withHttpClient()` (the HTTP bodies are the contract, not the
  * library classes). The cost is that the app builds its client through this class.
  *
