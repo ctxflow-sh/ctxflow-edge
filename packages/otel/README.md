@@ -1,6 +1,6 @@
 # ctxflow-otel
 
-ctxflow OpenTelemetry distribution for Python: conversation and pipeline identity from baggage and the read-side item identity on top of the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them, with chunk ids as stored and plain sha256 hashes (see [What is sent](https://docs.ctxflow.sh/data-and-privacy/what-is-sent/); if your data must not leave your network, run ctxflow self-hosted). The extras activate the instrumentations they need (`[mcp]`, `[llamaindex]`); any other one (OpenInference, Traceloop...) you install yourself.
+ctxflow OpenTelemetry distribution for Python: conversation and pipeline identity from baggage and the read-side item identity on top of the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them, with chunk ids as stored and plain sha256 hashes (see [What is sent](https://docs.ctxflow.sh/data-and-privacy/what-is-sent/); if your data must not leave your network, run ctxflow self-hosted). The extras activate the instrumentations they need (`[mcp]`, `[llamaindex]`); any other one (OpenInference, Traceloop...) you install yourself. Pydantic AI and Google ADK emit their own spans and need no extra (see their sections below).
 
 ## Quickstart
 
@@ -151,6 +151,37 @@ RequestsInstrumentor().instrument(request_hook=request_hook)
 - The retriever spans are kept: they feed the read-side item identity. With them, a manual `retrieval` span around a LlamaIndex retriever is not needed. If you keep one inside an agent tool, the two spans are siblings and both carry the same items; outside an agent (a plain retriever call under your own span) the retriever span is a child of yours.
 - Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index`.
 - `init()` and `attach(provider)` do not activate it, so a `LlamaIndexInstrumentor().instrument(config=TraceConfig(...))` of your own (after `init()`) is the one in effect. Under `ctxflow-instrument` such a call has no effect (the instrumentor already runs; OpenTelemetry only logs that it is already instrumented): use the `OPENINFERENCE_HIDE_*` variables, or set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index` and make your own call.
+
+## Pydantic AI
+
+No extra: Pydantic AI (`pydantic-ai-slim` 2.x) emits its own OpenTelemetry spans, and `ctxflow-otel` only has to be the SDK that receives them. Turn them on in your code, once, before you run an agent:
+
+```python
+from pydantic_ai import Agent
+
+Agent.instrument_all()  # or Agent(..., instrument=True) for one agent
+```
+
+Under `ctxflow-instrument` or after `init()`, Pydantic AI uses the global tracer provider, so nothing else is needed. With `attach(provider)` pass your provider: `Agent.instrument_all(InstrumentationSettings(tracer_provider=provider))` (`from pydantic_ai.agent import InstrumentationSettings`). Without `instrument_all()` or `instrument=True` the agent exports no spans.
+
+- Spans (instrumentation version 5, the default): `invoke_agent <name>` for the run, `chat <model>` for each model request and `execute_tool <tool>` for each tool call, all with `gen_ai.operation.name`. Name the agent (`Agent(..., name="support-bot")`): `gen_ai.agent.name` comes from it.
+- Attributes: `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.provider.name`, `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` on `chat`; `gen_ai.input.messages`, `gen_ai.output.messages` and `gen_ai.system_instructions` (JSON, `parts` format); `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result` and `gen_ai.tool.call.id` on `execute_tool`. The run span carries the sum of the run in `gen_ai.aggregated_usage.input_tokens` and `gen_ai.aggregated_usage.output_tokens` (a custom namespace, so it is never added to the per-request counts).
+- Text leaves as the app wrote it. To keep prompts, answers and tool text out, pass `InstrumentationSettings(include_content=False)`.
+- Known gaps: Pydantic AI leaves the span status unset on success (it sets only errors). It has no retrieval span: a retriever you call in a tool needs your own `retrieval` span (see Record reads).
+
+## Google ADK
+
+No extra: Google ADK (`google-adk` 2.x) emits its own OpenTelemetry spans through the global tracer provider, so `ctxflow-instrument` or `init()` is enough. With `attach(provider)` make that provider the global one (`opentelemetry.trace.set_tracer_provider(provider)`): ADK has no per-agent provider.
+
+```sh
+export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY   # prompts, answers, tool arguments and results on the spans
+ctxflow-instrument python app.py
+```
+
+- Spans (the default schema, GenAI conventions): `invoke_workflow <app agent>` for the run (the root), `invoke_agent <agent>` under it, `generate_content <model>` for each model request and `execute_tool <tool>` for each tool call. The agent name is `gen_ai.agent.name` on `invoke_agent`, `generate_content` and `execute_tool` (the root carries `gen_ai.workflow.name`); `gen_ai.conversation.id` is ADK's own session id, not the ctxflow conversation.
+- Model and tokens: `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.provider.name`, `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` on `generate_content`. A model that goes through ADK's LiteLLM model keeps its LiteLLM name (`openai/gpt-4o-mini`) in `gen_ai.request.model`.
+- Text: ADK records no content unless `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` is `SPAN_ONLY` (or `SPAN_AND_EVENT`). Then `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.system_instructions`, `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result` are on the spans. `ADK_TELEMETRY_SCHEMA_VERSION_OPT_IN=1` selects the older ADK format instead (different span names and attributes); this page describes the default.
+- Known gaps: ADK leaves the span status unset on success. It has no retrieval span: a retriever you call in a tool needs your own `retrieval` span (see Record reads). The `finish_reasons` of a model request that asks for a tool is `stop`.
 
 ## Skipped instrumentors
 

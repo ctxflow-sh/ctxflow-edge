@@ -1,0 +1,16 @@
+[project]
+name = "ctxflow-e2e-pydantic-ai"
+version = "0.0.0"
+description = "End-to-end scenario: a Pydantic AI agent with one tool."
+requires-python = ">=3.11"
+dependencies = [
+    "ctxflow-otel",
+    "pydantic-ai-slim[openai]==2.81.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+ctxflow-otel = { path = "../../../packages/otel", editable = true }
+ctxflow-semconv = { path = "../../../packages/semconv", editable = true }
