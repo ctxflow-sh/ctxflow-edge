@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "2e41352635d62907913e217b538450ea",
+    "content-hash": "c6ad5bce76063d69a9b111ff9f3bac40",
     "packages": [
         {
             "name": "brick/math",
@@ -303,7 +303,7 @@
             "dist": {
                 "type": "path",
                 "url": "../semconv",
-                "reference": "392c7d6f7caae46d72db47a023181b21292e9dfb"
+                "reference": "3befe50bf6cc1cb261a641c766d528dc9a3e0dff"
             },
             "require": {
                 "php": ">=8.2"
@@ -7406,7 +7406,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-19T10:31:11+00:00"
+            "time": "2026-11-19T10:31:11+00:00",
+            "published-time": "2026-11-19T10:31:27+00:00"
         },
         {
             "name": "react/cache",
@@ -8292,7 +8293,8 @@
     "aliases": [],
     "minimum-stability": "alpha",
     "stability-flags": {
-        "ctxflow/otel": 15
+        "ctxflow/otel": 15,
+        "ctxflow/semconv": 15
     },
     "prefer-stable": true,
     "prefer-lowest": false,
