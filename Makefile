@@ -135,7 +135,7 @@ test-php-latest:
 # (every gomod; dist.version is the ctxflow distribution version, not the OCB one) and the OCB_VERSION ARG in collector/Dockerfile.
 OCB_VERSION := 0.165.0
 COLLECTOR_BIN := collector/build/ctxflow-collector
-# Default config: text passes through, no API key needed; the receivers require CTXFLOW_COLLECTOR_TOKEN.
+# Default config: text passes through, no hashing key needed; the receivers require CTXFLOW_COLLECTOR_TOKEN.
 # For TLS add a second file: COLLECTOR_CONFIG="--config collector/config.gateway.yaml --config collector/config.tls.yaml".
 COLLECTOR_CONFIG := --config collector/config.gateway.yaml
 

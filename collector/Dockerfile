@@ -39,7 +39,7 @@ COPY --from=build /src/build/ctxflow-collector /ctxflow-collector
 COPY LICENSE /LICENSE
 COPY collector/NOTICE /NOTICE
 COPY --from=build /licenses /licenses
-# Text passes through, no key. The receivers require CTXFLOW_COLLECTOR_TOKEN. config.tls.yaml is an
+# Text passes through, no hashing key. The receivers require CTXFLOW_COLLECTOR_TOKEN. config.tls.yaml is an
 # optional second --config (see its header).
 COPY collector/config.gateway.yaml /etc/ctxflow/config.yaml
 COPY collector/config.tls.yaml /etc/ctxflow/config.tls.yaml

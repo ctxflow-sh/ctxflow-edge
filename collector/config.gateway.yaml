@@ -1,7 +1,7 @@
 # ctxflow collector, gateway mode: receives OTLP and forwards traces to ctxflow-core.
 #
 # Default config: text passes through. Prompts, answers, chunk text, tool results and
-# exceptions reach ctxflow-core as the app sent them; chunk ids leave as stored. No key is needed.
+# exceptions reach ctxflow-core as the app sent them; chunk ids leave as stored. No hashing key is needed.
 #
 # Env: CTXFLOW_CORE_ENDPOINT (e.g. https://core.example.com), CTXFLOW_API_KEY (project key),
 # CTXFLOW_COLLECTOR_TOKEN (shared secret the apps send as `Authorization: Bearer <token>`).
