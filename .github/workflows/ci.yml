@@ -114,6 +114,7 @@ jobs:
       - name: Scenario lock files are current
         run: |
           for f in e2e/scenarios/*/pyproject.toml; do
+            [ -e "$f" ] || continue
             uv lock --check --directory "$(dirname "$f")" || exit 1
           done
       - run: npm ci

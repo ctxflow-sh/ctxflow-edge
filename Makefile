@@ -34,9 +34,9 @@ gen:
 
 lock:
 	uv lock
-	for f in e2e/scenarios/*/pyproject.toml; do [ -e $$f ] || continue; (cd $${f%/*} && uv lock) || exit 1; done
-	for f in e2e/scenarios/*/package.json; do [ -e $$f ] || continue; (cd $${f%/*} && npm install --package-lock-only --ignore-scripts --no-audit --no-fund) || exit 1; done
-	for f in e2e/scenarios/*/composer.json; do [ -e $$f ] || continue; (cd $${f%/*} && composer update --no-install --no-scripts --no-interaction) || exit 1; done
+	for f in e2e/scenarios/*/pyproject.toml; do [ -e "$$f" ] || continue; (cd "$${f%/*}" && uv lock) || exit 1; done
+	for f in e2e/scenarios/*/package.json; do [ -e "$$f" ] || continue; (cd "$${f%/*}" && npm install --package-lock-only --ignore-scripts --no-audit --no-fund) || exit 1; done
+	for f in e2e/scenarios/*/composer.json; do [ -e "$$f" ] || continue; (cd "$${f%/*}" && composer update --no-install --minimal-changes --no-scripts --no-interaction) || exit 1; done
 	npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 	cd packages/otel-php && composer update --no-install --no-scripts --no-interaction 'ctxflow/*'
 	cd packages/otel-prism && composer update --no-install --no-scripts --no-interaction 'ctxflow/*'
