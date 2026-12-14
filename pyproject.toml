@@ -71,6 +71,18 @@ module = ["llama_index.llms.openai", "haystack", "haystack.*", "openinference.in
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+module = [
+    "langchain.agents",
+    "langchain_core.documents",
+    "langchain_core.tools",
+    "langchain_core.vectorstores",
+    "langchain_openai",
+    "langgraph.graph",
+    "langgraph.prebuilt",
+]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 module = ["ctxflow_otel.ingest", "ctxflow_otel.llamaindex"]
 disallow_subclassing_any = false
 

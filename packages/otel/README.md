@@ -152,6 +152,14 @@ RequestsInstrumentor().instrument(request_hook=request_hook)
 - Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index`.
 - `init()` and `attach(provider)` do not activate it, so a `LlamaIndexInstrumentor().instrument(config=TraceConfig(...))` of your own (after `init()`) is the one in effect. Under `ctxflow-instrument` such a call has no effect (the instrumentor already runs; OpenTelemetry only logs that it is already instrumented): use the `OPENINFERENCE_HIDE_*` variables, or set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index` and make your own call.
 
+## LangChain and LangGraph
+
+`pip install openinference-instrumentation-langchain` next to your app; `ctxflow-instrument` activates it through its OpenTelemetry entry point, with no code. It instruments the LangChain callbacks, so a LangChain agent (`create_agent`), a hand-built LangGraph graph (`StateGraph` with a `ToolNode`) and any chain export their graph and node, LLM, tool and retriever spans. Tested with `langchain` 1.6.0, `langgraph` 1.3.3 and `openinference-instrumentation-langchain` 0.1.93 (one end-to-end scenario each, in `e2e/scenarios`).
+
+- Text leaves as the app wrote it. The retriever spans get the read-side item identity, so a manual `retrieval` span around a LangChain retriever is not needed.
+- A LangChain run of any type (chain, graph node, tool, model) whose name contains "agent" (case-insensitive) becomes an AGENT span named after the run: `create_agent(name="billing_agent")`, `StateGraph.compile(name="support-agent")`, a LangGraph node called `agent` and a tool called `agent_handoff` each make one. Every other run keeps the kind of its run type (CHAIN, LLM, TOOL, RETRIEVER; a type with no kind of its own becomes CHAIN). To name the agent in ctxflow, open the turn yourself: `with ctxflow_otel.conversation("conv-42", turn="support-bot"): agent.invoke(...)`.
+- Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=langchain`.
+
 ## Haystack agent, LLM and retriever spans
 
 Tested with `haystack-ai` 3.6 and `openinference-instrumentation-haystack` 0.1.59 (`pip install ctxflow-otel haystack-ai openinference-instrumentation-haystack`; ctxflow has no `haystack` extra). Haystack itself exports no OpenTelemetry spans: its own tracing hooks (`haystack.tracing.enable_tracing`) take a tracer you provide, and this release has no OpenTelemetry one. The OpenInference instrumentor wraps `Pipeline.run`, every component `run` and the component step of a pipeline, so an app gets, with no manual span for them: `Agent.run` and the pipelines as chain spans, one LLM span per `OpenAIChatGenerator` call (model, messages, tool calls, token counts) and one retriever span per retriever (the documents, so the read-side item identity works).
