@@ -8,7 +8,6 @@ ids carry the run id (`CTXFLOW_E2E_RUN`), so runs on one core do not share sourc
 import os
 import tempfile
 from pathlib import Path
-from typing import Any
 
 from ctxflow_otel.ingest.common import source_version
 from ctxflow_otel.ingest.llamaindex import load_documents
@@ -37,7 +36,7 @@ FAQ = "Returns. Unused products can be returned within thirty days with the rece
 class PagesReader(BaseReader):
     """A text file whose pages are separated by a form feed: one Document per page."""
 
-    def load_data(self, file: Path, extra_info: dict[str, Any] | None = None) -> list[Document]:
+    def load_data(self, file: Path, extra_info: dict[str, object] | None = None) -> list[Document]:
         """One Document per page."""
         pages = Path(file).read_text().split(PAGE_BREAK)
         return [Document(text=page, metadata=extra_info or {}) for page in pages]

@@ -1,8 +1,8 @@
 {
   "ingestion": {
     "sources": [
-      { "id": "{run}/handbook.pages", "liveChunks": 2 },
-      { "id": "{run}/faq.md", "liveChunks": 0 }
+      { "id": "{run}/handbook.pages", "op": "update", "liveChunks": 2, "indexUpToDate": true },
+      { "id": "{run}/faq.md", "op": "update", "liveChunks": 0, "indexUpToDate": false }
     ],
     "deletedStillIndexed": 0
   }

@@ -54,7 +54,6 @@ def run() -> str:
             model="gpt-4o-mini",
             api_base_url=os.environ["OPENAI_BASE_URL"],
             api_key=Secret.from_token(os.environ["OPENAI_API_KEY"]),
-            generation_kwargs={"stream_options": {"include_usage": True}},
         ),
         tools=[create_tool_from_function(lookup_policy)],
         system_prompt="Answer from the policies.",

@@ -121,12 +121,37 @@ def check(reader: Reader, scenario: Scenario, run_id: str, since: datetime) -> l
     checks the sources and the index. A scenario holds either or both.
     """
     until = datetime.now(UTC) + timedelta(minutes=5)
-    failures: list[str] = []
+    failures = unknown_keys(scenario.expect, TOP_KEYS, "expect.json")
+    if "conversations" not in scenario.expect and "ingestion" not in scenario.expect:
+        failures.append("expect.json checks nothing: it needs `conversations` or `ingestion`")
     if "conversations" in scenario.expect:
         failures += check_conversation(reader, scenario, run_id, since, until)
     if "ingestion" in scenario.expect:
         failures += check_ingestion(reader, scenario, run_id, since, until)
     return failures
+
+
+TOP_KEYS = frozenset(
+    {
+        "conversations",
+        "turns",
+        "model",
+        "tokensIn",
+        "tokensOut",
+        "status",
+        "agent",
+        "tools",
+        "retrievalItems",
+        "ingestion",
+    }
+)
+INGESTION_KEYS = frozenset({"sources", "deletedStillIndexed"})
+SOURCE_KEYS = frozenset({"id", "liveChunks", "op", "indexUpToDate"})
+
+
+def unknown_keys(data: JsonObject, allowed: frozenset[str], where: str) -> list[str]:
+    """One failure per key of `data` that is not in `allowed` (a typo would check nothing)."""
+    return [f"{where}: unknown key {key!r}" for key in sorted(set(data) - allowed)]
 
 
 def compare(failures: list[str], what: str, expected: object, actual: object) -> None:
@@ -142,11 +167,11 @@ def check_ingestion(
 
     `ingestion.sources` lists the sources of this run (`{run}` in an id is the run id) with the
     `liveChunks` they must have in the index and, optionally, their `op` (`insert`, `update`,
-    `delete`). `ingestion.deletedStillIndexed` is the number of sources of this run that were
-    deleted and still have live chunks. Sources of other runs are ignored.
+    `delete`) and `indexUpToDate`. `ingestion.deletedStillIndexed` is the number of sources of this
+    run that were deleted and still have live chunks. Sources of other runs are ignored.
     """
     expect = obj(scenario.expect["ingestion"], "ingestion")
-    failures: list[str] = []
+    failures = unknown_keys(expect, INGESTION_KEYS, "ingestion")
     rows = {
         text(r["sourceId"]): r
         for r in reader.sources(_stamp(since), _stamp(until))
@@ -154,6 +179,7 @@ def check_ingestion(
     }
     for entry in arr(expect.get("sources", []), "ingestion.sources"):
         want = obj(entry, "source")
+        failures += unknown_keys(want, SOURCE_KEYS, "ingestion.sources")
         source_id = text(want["id"], "source id").replace("{run}", run_id)
         row = rows.get(source_id)
         if row is None:
@@ -168,6 +194,13 @@ def check_ingestion(
             )
         if "op" in want:
             compare(failures, f"{source_id} op", want["op"], row.get("op"))
+        if "indexUpToDate" in want:
+            compare(
+                failures,
+                f"{source_id} index up to date",
+                want["indexUpToDate"],
+                figure(row["indexUpToDate"]),
+            )
     if "deletedStillIndexed" in expect:
         stuck = [sid for sid, r in rows.items() if figure(r["deletedStillIndexed"]) is True]
         compare(
