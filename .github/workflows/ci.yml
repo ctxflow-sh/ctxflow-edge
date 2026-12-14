@@ -34,7 +34,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: iconv, mbstring
+          extensions: iconv, mbstring, sockets
           tools: composer
           coverage: none
       - run: uv sync --all-packages --locked
@@ -65,7 +65,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
-          extensions: mbstring, iconv
+          extensions: mbstring, iconv, sockets
           tools: composer
           coverage: none
       - run: composer install --no-interaction --prefer-dist --working-dir=packages/otel-php

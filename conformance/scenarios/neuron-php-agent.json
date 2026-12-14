@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "neuron-php-agent",
-  "description": "PHP only. Three runs of a real Neuron AI agent (neuron-core/neuron-ai 4.x, an OpenAI-compatible provider pointed at a local stub): a run that uses a tool (invoke_agent, a chat span for each of the two model calls, an execute_tool span), a run inside the SDK helper agentTurn() (the run adds no second invoke_agent span), and a run whose model call fails with HTTP 429. The instrumentation reads Neuron's observability events; the SDK helper agentTurn() adds the one invoke_agent span of the second run. The golden is fixed by hand from the GenAI attributes.",
+  "description": "PHP only. Four runs of a real Neuron AI agent (neuron-core/neuron-ai 4.x, an OpenAI-compatible provider pointed at a local stub): a run that uses a tool (invoke_agent, a chat span for each of the two model calls, an execute_tool span), a run inside the SDK helper agentTurn() (the run adds no second invoke_agent span), a run whose model call fails with HTTP 429, and a run whose parallel batch of three tool calls has one tool that throws (that tool span and the agent span end in error; the other two spans end). The instrumentation reads Neuron's observability events; the SDK helper agentTurn() adds the one invoke_agent span of the second run. The golden is fixed by hand from the GenAI attributes.",
   "drivers": ["php"],
   "env": {
     "OTEL_SERVICE_NAME": "conformance-neuron-php"
@@ -36,7 +36,11 @@
               "finish_reason": "tool_calls"
             }
           ],
-          "usage": { "prompt_tokens": 42, "completion_tokens": 14, "total_tokens": 56 }
+          "usage": {
+            "prompt_tokens": 42,
+            "completion_tokens": 14,
+            "total_tokens": 56
+          }
         }
       },
       "gpt-conformance-agent+tool_result": {
@@ -57,7 +61,11 @@
               "finish_reason": "stop"
             }
           ],
-          "usage": { "prompt_tokens": 71, "completion_tokens": 12, "total_tokens": 83 }
+          "usage": {
+            "prompt_tokens": 71,
+            "completion_tokens": 12,
+            "total_tokens": 83
+          }
         }
       },
       "gpt-conformance-plain": {
@@ -78,7 +86,11 @@
               "finish_reason": "stop"
             }
           ],
-          "usage": { "prompt_tokens": 25, "completion_tokens": 9, "total_tokens": 34 }
+          "usage": {
+            "prompt_tokens": 25,
+            "completion_tokens": 9,
+            "total_tokens": 34
+          }
         }
       },
       "gpt-conformance-agent-error": {
@@ -89,6 +101,57 @@
             "type": "requests",
             "param": null,
             "code": "rate_limit_exceeded"
+          }
+        }
+      },
+      "gpt-conformance-parallel": {
+        "status": 200,
+        "body": {
+          "id": "chatcmpl-neuron-4",
+          "object": "chat.completion",
+          "created": 1767225603,
+          "model": "gpt-conformance-parallel-2026-01-01",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "call_stock_1",
+                    "type": "function",
+                    "function": {
+                      "name": "lookup_stock",
+                      "arguments": "{\"topic\":\"Aurora kettle\"}"
+                    }
+                  },
+                  {
+                    "id": "call_price_1",
+                    "type": "function",
+                    "function": {
+                      "name": "lookup_price",
+                      "arguments": "{\"topic\":\"Aurora kettle\"}"
+                    }
+                  },
+                  {
+                    "id": "call_ship_1",
+                    "type": "function",
+                    "function": {
+                      "name": "lookup_shipping",
+                      "arguments": "{\"topic\":\"Aurora kettle\"}"
+                    }
+                  }
+                ]
+              },
+              "logprobs": null,
+              "finish_reason": "tool_calls"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 50,
+            "completion_tokens": 20,
+            "total_tokens": 70
           }
         }
       }
@@ -131,6 +194,33 @@
           "model": "gpt-conformance-agent-error",
           "system": "You answer questions about the Aurora kettle.",
           "prompt": "Does the kettle have an auto shut-off?",
+          "expect_error": true
+        },
+        {
+          "op": "neuron_agent",
+          "agent": "stock-bot",
+          "model": "gpt-conformance-parallel",
+          "system": "Check stock, price and shipping in parallel.",
+          "prompt": "Is the Aurora kettle in stock?",
+          "parallel": true,
+          "tools": [
+            {
+              "name": "lookup_stock",
+              "description": "Look up the stock of a product.",
+              "result": "In stock."
+            },
+            {
+              "name": "lookup_price",
+              "description": "Look up the price of a product.",
+              "result": "Not available.",
+              "fail": true
+            },
+            {
+              "name": "lookup_shipping",
+              "description": "Look up the shipping time of a product.",
+              "result": "Two days."
+            }
+          ],
           "expect_error": true
         }
       ]

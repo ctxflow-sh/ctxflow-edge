@@ -14,6 +14,7 @@ use NeuronAI\Agent\Observability\ToolCalled;
 use NeuronAI\Agent\Observability\ToolCalling;
 use NeuronAI\Chat\Messages\Message;
 use NeuronAI\Exceptions\HttpException;
+use NeuronAI\Exceptions\ToolException;
 use NeuronAI\Observability\ObservabilityEvent;
 use NeuronAI\Workflow\ExecutionContext;
 use NeuronAI\Workflow\Observability\NodeOutcome;
@@ -282,7 +283,13 @@ final class AgentListener
         $run->chat = null;
         $detached = array_values(array_filter($run->tools, static fn(OpenSpan $t): bool => $t->scope === null));
         $run->tools = [];
-        foreach ($detached as $item) { // calls of a parallel batch still open: which one failed is not known, so none is marked
+        if ($error !== null) { // calls of a parallel batch still open: only the one the failure names is marked
+            $failed = $this->failedTool($error, $detached);
+            if ($failed !== null) {
+                $this->fail($failed->span, $this->toolFailureClass($error) ?? $this->errorType($error), $error);
+            }
+        }
+        foreach ($detached as $item) {
             $this->end($item);
         }
         while (($item = end($run->open)) !== false) {
@@ -294,6 +301,41 @@ final class AgentListener
             }
             $this->close($run, $item);
         }
+    }
+
+    /**
+     * A tool of a parallel batch that threw: Neuron fails the run before any `ToolCalled`, and only the message of the
+     * exception ("Tool NAME failed with CLASS: ...") says which call it was. The first open call of that name.
+     *
+     * @param list<OpenSpan> $open
+     */
+    private function failedTool(Throwable $error, array $open): ?OpenSpan
+    {
+        $name = $this->toolFailure($error)[0] ?? null;
+        foreach ($open as $item) {
+            if ($name !== null && $item->toolName === $name) {
+                return $item;
+            }
+        }
+
+        return null;
+    }
+
+    private function toolFailureClass(Throwable $error): ?string
+    {
+        return $this->toolFailure($error)[1] ?? null;
+    }
+
+    /** @return array{string, string}|null the tool name and the exception class that Neuron reports for a tool that threw in a parallel child */
+    private function toolFailure(Throwable $error): ?array
+    {
+        for ($cause = $error; $cause !== null; $cause = $cause->getPrevious()) {
+            if ($cause instanceof ToolException && preg_match('/^Tool (.+?) failed with ([\w\\\\]+): /s', $cause->getMessage(), $m) === 1) {
+                return [$m[1], $m[2]];
+            }
+        }
+
+        return null;
     }
 
     private function fail(SpanInterface $span, string $type, Throwable $e): void
