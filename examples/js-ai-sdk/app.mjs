@@ -1,24 +1,28 @@
 // One agent turn with the Vercel AI SDK 7: generateText calls one tool, then answers. The AI SDK spans
 // (model call and tool call) come from @ai-sdk/otel and are grouped in a conversation by @ctxflow/otel.
-// Run `node app.mjs` (or `npm start`) with the environment of the quickstart:
+// Run `node app.mjs` (or `npm start`) with:
 //   OTEL_EXPORTER_OTLP_ENDPOINT=<core URL>  CTXFLOW_API_KEY=<api key>
+// OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<api key>" (the quickstart) also works and wins over CTXFLOW_API_KEY.
 // The model is OpenAI (OPENAI_API_KEY, and OPENAI_BASE_URL to change the API address). Without a key and
 // without OPENAI_BASE_URL the app talks to a stub of the chat completions API on a local port.
 // Optional: CTXFLOW_E2E_CONVERSATION and CTXFLOW_E2E_USER set the conversation id and the end-user id.
 import { Buffer } from "node:buffer";
 import { createServer } from "node:http";
 import { OpenTelemetry } from "@ai-sdk/otel";
-import { createOpenAI } from "@ai-sdk/openai";
 import { agentTurn, conversation, init, shutdown } from "@ctxflow/otel";
 import { generateText, registerTelemetry, stepCountIs, tool } from "ai";
 import { z } from "zod";
+
+// @ai-sdk/openai reads OPENAI_BASE_URL when it is imported and rejects an empty value: treat empty as unset.
+if (!process.env.OPENAI_BASE_URL) delete process.env.OPENAI_BASE_URL;
+const { createOpenAI } = await import("@ai-sdk/openai");
 
 // The SDK reads the standard OTEL_EXPORTER_OTLP_* variables, not CTXFLOW_API_KEY: send that key as the OTLP header.
 if (process.env.CTXFLOW_API_KEY && !process.env.OTEL_EXPORTER_OTLP_HEADERS) {
   process.env.OTEL_EXPORTER_OTLP_HEADERS = `Authorization=Bearer%20${process.env.CTXFLOW_API_KEY}`;
 }
 // Once at start-up, before any AI SDK call: the OTel pipeline of @ctxflow/otel, then the AI SDK integration
-// (every AI SDK call then emits OTel GenAI spans). init() is idempotent, so `--import @ctxflow/otel/register` also works.
+// (every AI SDK call then emits OTel GenAI spans).
 init();
 registerTelemetry(new OpenTelemetry());
 
@@ -76,8 +80,8 @@ const lookupPolicy = tool({
 const stub =
   process.env.OPENAI_API_KEY || process.env.OPENAI_BASE_URL ? undefined : await startStub();
 const openai = createOpenAI({
-  apiKey: process.env.OPENAI_API_KEY ?? "stub",
-  baseURL: process.env.OPENAI_BASE_URL ?? stub?.url,
+  apiKey: process.env.OPENAI_API_KEY || "stub",
+  baseURL: process.env.OPENAI_BASE_URL || stub?.url,
 });
 
 async function answer(question) {
