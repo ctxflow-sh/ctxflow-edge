@@ -170,7 +170,7 @@ OpenTelemetry skips an instrumentor whose declared dependencies do not match the
 
 - **Level 0 (no code):** `init()` or `ctxflow-instrument` registers one dispatcher span handler when `llama_index.core` is imported (apps that never ingest never load it). It stamps every `NodeParser` output in `IngestionPipeline.run`, `run_transformations`, `VectorStoreIndex.from_documents` (with or without `transformations=`), `index.insert`, chained and hierarchical parsers, custom `NodeParser` subclasses and parsers built before `init()`. `pipeline.transformations` is never changed.
 - **Direct vector store writes (level 0, no code):** if your app builds its own nodes and calls `vector_store.add(nodes)` / `async_add` (any `BasePydanticVectorStore`, also one imported after `init()`), each write emits one `ingest.upsert` span per source: ids and text hashes of the nodes that have an embedding, plus the `ctxflow.source_id`, `source_version`, `source_hash` (and `chunker_version`, `id_mode`, `embed_model`) the nodes already carry in their metadata. `source_id` falls back to `file_path` (relative to `CTXFLOW_SOURCE_ROOT`) or `ref_doc_id`, and the version to `source_version()` / `CTXFLOW_SOURCE_VERSION`; a version or hash the nodes do not have is left out (it is never taken from the batch). No span is added when the run's own `ingest.upsert` is open (`IngestionPipeline.run` with a `vector_store`; `arun`, a cache hit and `num_workers > 1` have none open, so the write is reported) or for a write nested in a reported one (`async_add` calling `add`). Set the C1 keys on your nodes yourself: nothing stamps nodes you do not get from a `NodeParser`.
-- **Level 1 (one line):** `from ctxflow_otel.ingest.llamaindex import ctxflow_transformations`, then `IngestionPipeline(transformations=ctxflow_transformations([...]))`. It adds a picklable stage after each parser, so it also covers `arun` and `num_workers > 1`. Its settings are part of the pipeline cache key. If both levels are on, nothing is stamped twice.
+- **Level 1 (one line):** `from ctxflow_otel.ingest.llamaindex import ctxflow_transformations`, then `IngestionPipeline(transformations=ctxflow_transformations([...]))`. It adds a picklable stage after each parser, so it also covers `arun` and `num_workers > 1`. Its settings are part of the pipeline cache key. With `num_workers > 1` the spans of the stage (`ingest.chunk`, and `ingest.embed` for the stages after it) are made in the worker processes and exported from there, with the run span as their parent; see "Worker processes" below. If both levels are on, nothing is stamped twice.
 
 Each chunk carries `ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version` and `id_mode` in its metadata, hidden from embedding models and LLMs (`excluded_*_metadata_keys` of the chunk; your Documents are not changed). Spans: `ingest.run`, `ingest.parse` (`load_documents`), `ingest.chunk`, `ingest.embed`, `ingest.upsert`; they hold ids, hashes and lengths, never text.
 
@@ -192,6 +192,18 @@ Limits:
 - `ingest.embed` is emitted only inside a run, a pipeline embed stage or an index insert/build.
 - `ingest.parse` is a root span: `load_documents` runs before the pipeline.
 - Only llama-index-core 0.14.x is tested.
+
+### Worker processes
+
+LlamaIndex (`IngestionPipeline.run(num_workers=N)` with level 1, and `arun`) and `unstructured-ingest` (`num_processes=N`) run part of the work in `multiprocessing` workers. Nothing changes in your code: the spans made there are exported by the worker itself.
+
+- `spawn` and `forkserver` workers (LlamaIndex `run` always uses `spawn`; `spawn` is also the default on macOS; `forkserver` is the default on Linux from Python 3.14): the worker starts the SDK with `init()`, so it needs the same environment as the parent (`OTEL_*`, `CTXFLOW_*`; child processes inherit it). It sends each span when the span ends. A worker with `OTEL_SDK_DISABLED=true` or without a usable SDK still does its work, without spans.
+- `fork` workers: they use the exporter of the parent, and flush it at the end of each task and when they exit.
+- The workers join the trace of the run: each span has the run span among its ancestors. This needs the library to run inside `init()` (or `ctxflow-instrument`) of the parent. For LlamaIndex it needs the level 1 stage; level 0 sees only the parent process.
+- A worker never slows the ingestion: a worker rebuilds its OTLP exporter from the environment with a 2 s timeout (and a fresh HTTP session), and after the first failed export (collector down) a worker drops its spans and does not try again. Those spans are lost.
+- Limit: concurrent runs of the same pipeline object (several threads calling `run` on one `IngestionPipeline`) share the trace context held by its stages, so worker spans can attach to the wrong run. Use one pipeline object per concurrent run.
+- A `pipeline()` block (ctxflow pipeline id and name) of the parent does not reach the workers: pass the id in the payload and open `pipeline(id)` there (see the SDK spec).
+- If you build your own `TracerProvider` and call `attach()` instead of `init()`, a `spawn` worker still builds the ctxflow SDK from the environment (it has no access to your provider).
 
 ## Reporting deletions
 
@@ -225,7 +237,8 @@ An error in the block marks the span as an error and propagates.
 
 Limits:
 - A chunk call over several documents is split per source (each chunked alone), so its output differs from the library's even with ids off.
-- Run the pipeline with `num_processes=1`: with more, the steps run in forked workers and their spans are lost.
+- `unstructured-ingest` builds its own gRPC OTLP exporter whenever `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set, so `Pipeline(...)` fails with `ModuleNotFoundError` unless `opentelemetry-exporter-otlp-proto-grpc` is installed. Install it next to `ctxflow-otel[unstructured]` when you export with an endpoint.
+- With `num_processes > 1` the spans of the steps (`ingest.parse`, `ingest.chunk`, `ingest.embed`, `ingest.upsert`) are made in the worker processes and exported from there, below the run span, for every start method; see "Worker processes" below.
 - Chunk strategies the pipeline does not run locally (`by_page`, `by_similarity`, API chunking) get no C1 and keep the library's ids; `ingest.upsert` then has no `id_mode`.
 - Not covered: the Unstructured API (`partition_by_api`, `chunk_by_api`). The pipeline does not propagate deletions: report them with `delete_span` (see "Reporting deletions").
 - ctxflow does not change the library's own usage telemetry: set `DO_NOT_TRACK` / `SCARF_NO_ANALYTICS` yourself.
