@@ -169,11 +169,11 @@ final class GenAi
             $choice = Json::arr($choice);
             $message = Json::arr($choice['message'] ?? null);
             $reason = Json::str($choice['finish_reason'] ?? null) ?? '';
-            $messages[] = [
-                'role' => Json::str($message['role'] ?? null) ?? 'assistant',
-                'parts' => [...self::textParts($message['content'] ?? null), ...self::textParts($message['refusal'] ?? null), ...self::toolCallParts($message['tool_calls'] ?? null)],
-                'finish_reason' => $reason,
-            ];
+            $parts = [...self::textParts($message['content'] ?? null), ...self::textParts($message['refusal'] ?? null), ...self::toolCallParts($message['tool_calls'] ?? null)];
+            if ($parts === [] && $reason === '') { // a stream closed before any content
+                continue;
+            }
+            $messages[] = ['role' => Json::str($message['role'] ?? null) ?? 'assistant', 'parts' => $parts, 'finish_reason' => $reason];
             if ($reason !== '') {
                 $reasons[] = $reason;
             }

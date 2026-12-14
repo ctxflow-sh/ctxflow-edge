@@ -121,9 +121,11 @@ final class TracedHttpClient implements ClientInterface
         $stream = new StreamedGenAi($api);
         $raw = '';
         $onData = $status < 400
-            ? fn(string $chunk) => $this->guard(fn() => $stream->feed($chunk))
-            : function (string $chunk) use (&$raw): void {
+            ? fn(string $chunk): bool => $this->guard(fn(): bool => $stream->feed($chunk)) ?? false
+            : function (string $chunk) use (&$raw): bool {
                 $raw = strlen($raw) < self::ERROR_BODY_LIMIT ? $raw . $chunk : $raw;
+
+                return false;
             };
         $onEnd = function (?Throwable $error) use ($span, $stream, $response, $status, &$raw): void {
             $this->guard(function () use ($span, $stream, $response, $status, $error, &$raw): void {

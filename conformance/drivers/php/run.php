@@ -130,13 +130,22 @@ function startOpenAiStub(string $scenarioPath): array
     throw new RuntimeException('the OpenAI stub did not start');
 }
 
+/** The streams the steps have read: they stay alive until the script ends. */
+final class KeptStreams
+{
+    /** @var list<iterable<mixed>> */
+    public static array $all = [];
+}
+
 /**
- * Read a streamed response to its end, as an app does.
+ * Read a streamed response to its end, as an app does, and keep it alive until the script ends (an app often holds
+ * the stream in a variable): the span of the call must be over when the stream is, not when the object is dropped.
  *
  * @param iterable<mixed> $stream
  */
 function drain(iterable $stream): void
 {
+    KeptStreams::$all[] = $stream;
     foreach ($stream as $_) {
     }
 }

@@ -21,7 +21,7 @@ final class TracedStream implements StreamInterface
     private bool $ended = false;
 
     /**
-     * @param Closure(string): void $onData
+     * @param Closure(string): bool $onData shows the bytes read; true when they were the end of the stream (the app may stop reading before the body is at its end)
      * @param Closure(?Throwable): void $onEnd the read error, if the end is a failure
      */
     public function __construct(
@@ -74,7 +74,12 @@ final class TracedStream implements StreamInterface
 
     public function eof(): bool
     {
-        return $this->inner->eof();
+        $eof = $this->inner->eof();
+        if ($eof) {
+            $this->end(null);
+        }
+
+        return $eof;
     }
 
     public function isSeekable(): bool
@@ -133,10 +138,8 @@ final class TracedStream implements StreamInterface
             throw $e;
         }
         if (!$this->ended) {
-            if ($data !== '') {
-                ($this->onData)($data);
-            }
-            if ($this->inner->eof()) {
+            $over = $data !== '' && ($this->onData)($data);
+            if ($over || $this->inner->eof()) {
                 $this->end(null);
             }
         }

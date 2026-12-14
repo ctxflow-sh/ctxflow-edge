@@ -17,9 +17,7 @@ final class StreamedGenAi
 {
     private string $buffer = '';
 
-    /** @var list<string> the `data:` lines of the event being read */
-    private array $data = [];
-
+    private bool $done = false;
     private ?string $id = null;
     private ?string $model = null;
 
@@ -40,18 +38,25 @@ final class StreamedGenAi
 
     public function __construct(private readonly string $api) {}
 
-    /** Read the next bytes of the stream. */
-    public function feed(string $chunk): void
+    /**
+     * Read the next bytes of the stream.
+     *
+     * @return bool true once the stream has said it is over: `[DONE]` (chat), a terminal `response.*` event or an
+     *              `error` event (Responses). The app may never read to the end of the body, so this is the end of the call.
+     */
+    public function feed(string $chunk): bool
     {
         $this->buffer .= $chunk;
         if (!str_contains($chunk, "\n")) {
-            return;
+            return $this->done;
         }
         $lines = explode("\n", $this->buffer);
         $this->buffer = (string) array_pop($lines);
         foreach ($lines as $line) {
             $this->line(rtrim($line, "\r"));
         }
+
+        return $this->done;
     }
 
     /**
@@ -63,7 +68,6 @@ final class StreamedGenAi
     {
         $this->line(rtrim($this->buffer, "\r"));
         $this->buffer = '';
-        $this->line('');
 
         return GenAi::responseAttributes($this->api, $this->body());
     }
@@ -80,16 +84,24 @@ final class StreamedGenAi
         return $error === [] ? null : [Json::str($error['code'] ?? null) ?? Json::str($error['type'] ?? null) ?? 'error', Json::str($error['message'] ?? null) ?? 'stream error'];
     }
 
+    /**
+     * An OpenAI event is one `data:` line, so it is used as soon as its line is complete: the app may stop
+     * reading at `data: [DONE]`, before the blank line that follows it.
+     */
     private function line(string $line): void
     {
-        if ($line === '') { // a blank line ends the event
-            $event = Json::decode(implode("\n", $this->data));
-            $this->data = [];
-            if ($event !== null) {
-                $this->event($event);
-            }
-        } elseif (str_starts_with($line, 'data:')) {
-            $this->data[] = ltrim(substr($line, 5), ' ');
+        if (!str_starts_with($line, 'data:')) {
+            return;
+        }
+        $payload = trim(substr($line, 5));
+        if ($payload === '[DONE]') {
+            $this->done = true;
+
+            return;
+        }
+        $event = Json::decode($payload);
+        if ($event !== null) {
+            $this->event($event);
         }
     }
 
@@ -97,8 +109,13 @@ final class StreamedGenAi
     private function event(array $event): void
     {
         $error = Json::arr($event['error'] ?? null);
+        if (($event['type'] ?? null) === 'error') { // Responses: the event is the error (`code`, `message`)
+            $error = $event;
+            $this->done = true;
+        }
         if ($error !== []) {
             $this->error = $error;
+            $this->done = true;
         }
         if ($this->api === GenAi::API_CHAT) {
             $this->chatChunk($event);
@@ -146,6 +163,7 @@ final class StreamedGenAi
             $this->model = Json::str($response['model'] ?? null) ?? $this->model;
             if (in_array($type, ['response.completed', 'response.incomplete', 'response.failed'], true)) {
                 $this->final = $response;
+                $this->done = true;
             }
 
             return;
