@@ -36,7 +36,7 @@ const TOOLS = [
 const tracer = trace.getTracer("support-bot");
 
 /** Run a tool inside an `execute_tool` span: OpenLLMetry traces model calls only. */
-function runTool(name, call, fn) {
+async function runTool(name, call, fn) {
   return tracer.startActiveSpan(
     `execute_tool ${name}`,
     {
@@ -46,9 +46,9 @@ function runTool(name, call, fn) {
         "gen_ai.tool.call.id": call.id,
       },
     },
-    (span) => {
+    async (span) => {
       try {
-        return fn();
+        return await fn();
       } catch (error) {
         span.recordException(error);
         span.setStatus({ code: SpanStatusCode.ERROR });
@@ -82,7 +82,7 @@ async function answer(question) {
     messages.push({
       role: "tool",
       tool_call_id: call.id,
-      content: runTool("lookup_policy", call, lookupPolicy),
+      content: await runTool("lookup_policy", call, lookupPolicy),
     });
   }
   const second = await openai.chat.completions.create({
