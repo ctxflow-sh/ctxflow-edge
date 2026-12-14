@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "llphant-providers",
-  "description": "PHP only. The LLPhant chats of Anthropic, Mistral, Gemini and Ollama, and the LLPhant embedding generators of OpenAI, Mistral and Ollama, against local stubs of each provider API (each chat or embeddings request is one GenAI span: `chat` or `embeddings`, with the provider name, the model and the token usage the provider reports; the Anthropic chat calls a tool, which is an execute_tool span), plus the failures: an Anthropic 429, an Ollama 404, an Ollama chat answered by a redirect that the client follows (one span, no error) and an OpenAI chat whose answer is a 302 that LLPhant refuses (the span ends with ERROR and the HTTP status as error.type). The vectors are never on a span. The golden is fixed by hand from the GenAI attributes.",
+  "description": "PHP only. The LLPhant chats of Anthropic, Mistral, Gemini and Ollama, and the LLPhant embedding generators of OpenAI, Mistral and Ollama, against local stubs of each provider API (each chat or embeddings request is one GenAI span: `chat` or `embeddings`, with the provider name, the model and the token usage the provider reports; the Anthropic chat calls a tool, which is an execute_tool span), plus the failures: an Anthropic 429, an Ollama 404, an Ollama chat answered by a redirect that the client follows (one span, no error) and an OpenAI chat whose answer is a 302 with a Location that LLPhant refuses (the stub would answer the target) (the span ends with ERROR and the HTTP status as error.type). The vectors are never on a span. The golden is fixed by hand from the GenAI attributes.",
   "drivers": ["php"],
   "env": {
     "OTEL_SERVICE_NAME": "conformance-llphant-providers"
@@ -10,6 +10,9 @@
     "openai": {
       "gpt-conformance-redirect": {
         "status": 302,
+        "headers": {
+          "Location": "/v1/chat/completions?redirected=1"
+        },
         "body": {}
       },
       "text-embedding-3-small": {
@@ -26,6 +29,31 @@
           "model": "text-embedding-3-small",
           "usage": {
             "prompt_tokens": 6,
+            "total_tokens": 6
+          }
+        }
+      },
+      "gpt-conformance-redirect+redirected": {
+        "status": 200,
+        "body": {
+          "id": "chatcmpl-redirected",
+          "object": "chat.completion",
+          "created": 1767225600,
+          "model": "gpt-conformance-redirect",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "The redirect was followed."
+              },
+              "logprobs": null,
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 3,
+            "completion_tokens": 3,
             "total_tokens": 6
           }
         }
