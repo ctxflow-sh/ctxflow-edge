@@ -1,6 +1,6 @@
 # ctxflow-otel
 
-ctxflow OpenTelemetry distribution for Python: conversation and pipeline identity from baggage and the read-side item identity on top of the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them, with chunk ids as stored and plain sha256 hashes (see [What is sent](https://docs.ctxflow.sh/data-and-privacy/what-is-sent/); if your data must not leave your network, run ctxflow self-hosted). The extras activate the instrumentations they need (`[mcp]`, `[llamaindex]`); any other one (OpenInference, Traceloop...) you install yourself (see Haystack below).
+ctxflow OpenTelemetry distribution for Python: conversation and pipeline identity from baggage and the read-side item identity on top of the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them, with chunk ids as stored and plain sha256 hashes (see [What is sent](https://docs.ctxflow.sh/data-and-privacy/what-is-sent/); if your data must not leave your network, run ctxflow self-hosted). The extras activate the instrumentations they need (`[mcp]`, `[llamaindex]`); any other one (OpenInference, Traceloop...) you install yourself (see Haystack below). Pydantic AI and Google ADK emit their own spans and need no extra (see their sections below).
 
 ## Quickstart
 
@@ -160,6 +160,38 @@ RequestsInstrumentor().instrument(request_hook=request_hook)
 - A LangChain run of any type (chain, graph node, tool, model) whose name contains "agent" (case-insensitive) becomes an AGENT span named after the run: `create_agent(name="billing_agent")`, `StateGraph.compile(name="support-agent")`, a LangGraph node called `agent` and a tool called `agent_handoff` each make one. Every other run keeps the kind of its run type (CHAIN, LLM, TOOL, RETRIEVER; a type with no kind of its own becomes CHAIN). To name the agent in ctxflow, open the turn yourself: `with ctxflow_otel.conversation("conv-42", turn="support-bot"): agent.invoke(...)`.
 - Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=langchain`.
 
+## Pydantic AI
+
+No extra: Pydantic AI (`pydantic-ai-slim` 2.x) emits its own OpenTelemetry spans, and `ctxflow-otel` only has to be the SDK that receives them. Turn them on in your code, once, before you run an agent:
+
+```python
+from pydantic_ai import Agent
+
+Agent.instrument_all()  # or Agent(..., instrument=True) for one agent
+```
+
+Under `ctxflow-instrument` or after `init()`, Pydantic AI uses the global tracer provider, so nothing else is needed. With `attach(provider)` pass your provider: `Agent.instrument_all(InstrumentationSettings(tracer_provider=provider))` (`from pydantic_ai.agent import InstrumentationSettings`). Without `instrument_all()` or `instrument=True` the agent exports no spans.
+
+- Spans (instrumentation version 5, the default): `invoke_agent <name>` for the run, `chat <model>` for each model request and `execute_tool <tool>` for each tool call, all with `gen_ai.operation.name`. Name the agent (`Agent(..., name="support-bot")`): `gen_ai.agent.name` comes from it.
+- Attributes: `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.provider.name`, `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` on `chat`; `gen_ai.input.messages`, `gen_ai.output.messages` and `gen_ai.system_instructions` (JSON, `parts` format); `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result` and `gen_ai.tool.call.id` on `execute_tool`. The run span carries the sum of the run in `gen_ai.aggregated_usage.input_tokens` and `gen_ai.aggregated_usage.output_tokens` (a custom namespace, so it is never added to the per-request counts).
+- Conversation: `ctxflow_otel.conversation(...)` sets the conversation and wins. Without it ctxflow takes Pydantic AI's `gen_ai.conversation.id`, which is a new id for every run unless you pass `message_history` or `agent.run(..., conversation_id=...)`, so each run is its own conversation.
+- Text leaves as the app wrote it. To keep prompts, answers and tool text out, pass `InstrumentationSettings(include_content=False)`.
+- Known gaps: Pydantic AI leaves the span status unset on success (it sets only errors). It has no retrieval span: a retriever you call in a tool needs your own `retrieval` span (see Record reads).
+
+## Google ADK
+
+No extra: Google ADK (`google-adk` 2.x) emits its own OpenTelemetry spans through the global tracer provider, so `ctxflow-instrument` or `init()` is enough. With `attach(provider)` make that provider the global one (`opentelemetry.trace.set_tracer_provider(provider)`): ADK has no per-agent provider.
+
+```sh
+export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY   # prompts, answers, tool arguments and results on the spans
+ctxflow-instrument python app.py
+```
+
+- Spans (the default schema, GenAI conventions): `invoke_workflow <root agent>` for the run (the root), `invoke_agent <agent>` under it, `generate_content <model>` for each model request and `execute_tool <tool>` for each tool call. The agent name is `gen_ai.agent.name` on `invoke_agent`, `generate_content` and `execute_tool` (the root carries `gen_ai.workflow.name`); `gen_ai.conversation.id` is ADK's session id.
+- Model and tokens: `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.provider.name`, `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` on `generate_content`. A model that goes through ADK's LiteLLM model keeps its LiteLLM name (`openai/gpt-4o-mini`) in `gen_ai.request.model`.
+- Conversation: `ctxflow_otel.conversation(...)` sets the conversation and wins. Without it ctxflow takes ADK's `gen_ai.conversation.id`, the session id, which is stable for the session.
+- Text: ADK records no content unless `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` is `SPAN_ONLY` (or `SPAN_AND_EVENT`). Then `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.system_instructions`, `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result` are on the spans. The value `true` maps to `EVENT_ONLY`, which puts the content on log events and not on the spans. A single run can override the variable: `from google.adk.agents.run_config import RunConfig`, `from google.adk.telemetry import TelemetryConfig`, `from google.adk.telemetry.context import ContentCapturingMode`, then `RunConfig(telemetry=TelemetryConfig(capture_message_content=ContentCapturingMode.SPAN_ONLY))`; `ADK_TELEMETRY_IGNORE_RUN_CONFIG=1` disables that per-run override. `ADK_TELEMETRY_SCHEMA_VERSION_OPT_IN=1` selects the older ADK format instead (different span names and attributes); this page describes the default.
+- Known gaps: ADK leaves the span status unset on success. It has no retrieval span: a retriever you call in a tool needs your own `retrieval` span (see Record reads). ADK maps the provider's tool-call finish reason to `STOP`, so the `finish_reasons` of a model request that asks for a tool is `stop`.
 ## Haystack agent, LLM and retriever spans
 
 Tested with `haystack-ai` 3.6 and `openinference-instrumentation-haystack` 0.1.59 (`pip install ctxflow-otel haystack-ai openinference-instrumentation-haystack`; ctxflow has no `haystack` extra). Haystack itself exports no OpenTelemetry spans: its own tracing hooks (`haystack.tracing.enable_tracing`) take a tracer you provide, and this release has no OpenTelemetry one. The OpenInference instrumentor wraps `Pipeline.run`, every component `run` and the component step of a pipeline, so an app gets, with no manual span for them: `Agent.run` and the pipelines as chain spans, one LLM span per `OpenAIChatGenerator` call (model, messages, tool calls, token counts) and one retriever span per retriever (the documents, so the read-side item identity works).

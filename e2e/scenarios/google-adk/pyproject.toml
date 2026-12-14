@@ -1,0 +1,17 @@
+[project]
+name = "ctxflow-e2e-google-adk"
+version = "0.0.0"
+description = "End-to-end scenario: a Google ADK agent with one tool."
+requires-python = ">=3.11"
+dependencies = [
+    "ctxflow-otel",
+    "google-adk==2.16.1",
+    "litellm==1.113.4",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+ctxflow-otel = { path = "../../../packages/otel", editable = true }
+ctxflow-semconv = { path = "../../../packages/semconv", editable = true }

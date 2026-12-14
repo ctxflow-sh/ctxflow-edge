@@ -79,6 +79,13 @@ module = [
     "langchain_openai",
     "langgraph.graph",
     "langgraph.prebuilt",
+    "pydantic_ai",
+    "pydantic_ai.models.openai",
+    "pydantic_ai.providers.openai",
+    "google.adk.agents",
+    "google.adk.models.lite_llm",
+    "google.adk.runners",
+    "google.genai",
 ]
 ignore_missing_imports = true
 
