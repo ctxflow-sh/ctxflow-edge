@@ -13,6 +13,9 @@ declare(strict_types=1);
  * `/mistral/v1/embeddings`, `/gemini/v1beta/openai/chat/completions` (the OpenAI wire format), `/anthropic/v1/messages`
  * and `/ollama/api/chat`, `/ollama/api/embed`. A request with no prefix is the OpenAI one. An answer may have `headers`
  * (a redirect), and a request with `?redirected=1` gets `<model>+redirected` when the scenario has it.
+ * A request with `"stream": true` gets the `stream` of that answer as server-sent events: every item of `stream.events`
+ * as one `data:` event, then (only when the request has `stream_options.include_usage`) `stream.usage`, then `data: [DONE]`.
+ * The events go out one by one with a flush, as a real server sends them.
  */
 
 function reply(int $status, mixed $body, mixed $headers = []): bool
@@ -23,6 +26,24 @@ function reply(int $status, mixed $body, mixed $headers = []): bool
     }
     header('Content-Type: application/json');
     echo json_encode($body, JSON_THROW_ON_ERROR);
+
+    return true;
+}
+
+/** @param array<mixed> $stream the `stream` of a canned answer */
+function replyStream(array $stream, bool $withUsage): bool
+{
+    header('Content-Type: text/event-stream');
+    header('Cache-Control: no-cache');
+    $events = is_array($stream['events'] ?? null) ? $stream['events'] : [];
+    if ($withUsage && isset($stream['usage'])) {
+        $events[] = $stream['usage'];
+    }
+    foreach ($events as $event) {
+        echo 'data: ' . json_encode($event, JSON_THROW_ON_ERROR) . "\n\n";
+        flush();
+    }
+    echo "data: [DONE]\n\n";
 
     return true;
 }
@@ -49,6 +70,13 @@ $afterToolAnswer = $afterTool && is_string($model) ? ($openai["$model+tool_resul
 $afterRedirect = isset($_GET['redirected']) && is_string($model) ? ($openai["$model+redirected"] ?? null) : null;
 $canned = is_string($model) ? ($afterRedirect ?? $afterToolAnswer ?? $openai[$model] ?? null) : null;
 
-return is_array($canned) && is_int($canned['status'] ?? null)
+$streamOptions = is_array($request) && is_array($request['stream_options'] ?? null) ? $request['stream_options'] : [];
+$streamed = is_array($request) ? ($request['stream'] ?? false) === true : false;
+$canned = is_array($canned) ? $canned : [];
+if ($streamed && is_array($canned['stream'] ?? null)) {
+    return replyStream($canned['stream'], ($streamOptions['include_usage'] ?? false) === true);
+}
+
+return is_int($canned['status'] ?? null)
     ? reply($canned['status'], $canned['body'] ?? null, $canned['headers'] ?? [])
     : reply(400, ['error' => ['message' => 'no canned answer for this model', 'type' => 'invalid_request_error']]);

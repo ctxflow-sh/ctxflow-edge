@@ -31,7 +31,7 @@ final class AnthropicDialect implements GenAiDialect
         return ($body['stream'] ?? false) === true;
     }
 
-    public function requestAttributes(string $api, array $body): array
+    public function requestAttributes(string $api, array $body, string $host): array
     {
         $attributes = ['gen_ai.operation.name' => 'chat', 'gen_ai.provider.name' => 'anthropic'];
         $model = Json::str($body['model'] ?? null);

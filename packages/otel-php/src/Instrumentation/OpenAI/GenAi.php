@@ -29,8 +29,22 @@ final class GenAi
         return null;
     }
 
+    /** `azure.ai.openai` for an Azure OpenAI host, else `openai` (the GenAI semconv provider names). */
+    public static function providerOf(string $host): string
+    {
+        $host = strtolower($host);
+        foreach (['.openai.azure.com', '.cognitiveservices.azure.com'] as $suffix) {
+            if (str_ends_with($host, $suffix)) {
+                return 'azure.ai.openai';
+            }
+        }
+
+        return 'openai';
+    }
+
     /**
      * @param array<mixed> $body request body
+     * @param string $provider `gen_ai.provider.name`, see `providerOf()`
      * @return array<non-empty-string, bool|int|string|list<string>>
      */
     public static function requestAttributes(string $api, array $body, string $provider = 'openai'): array
@@ -130,7 +144,7 @@ final class GenAi
             if ($role === 'tool') {
                 $parts = [['type' => 'tool_call_response', 'id' => Json::str($message['tool_call_id'] ?? null), 'response' => self::contentText($message['content'] ?? null)]];
             } else {
-                $parts = [...self::textParts($message['content'] ?? null), ...self::toolCallParts($message['tool_calls'] ?? null)];
+                $parts = [...self::textParts($message['content'] ?? null), ...self::textParts($message['refusal'] ?? null), ...self::toolCallParts($message['tool_calls'] ?? null)];
             }
             $out[] = ['role' => $role, 'parts' => $parts];
         }
@@ -169,11 +183,11 @@ final class GenAi
             $choice = Json::arr($choice);
             $message = Json::arr($choice['message'] ?? null);
             $reason = Json::str($choice['finish_reason'] ?? null) ?? '';
-            $messages[] = [
-                'role' => Json::str($message['role'] ?? null) ?? 'assistant',
-                'parts' => [...self::textParts($message['content'] ?? null), ...self::toolCallParts($message['tool_calls'] ?? null)],
-                'finish_reason' => $reason,
-            ];
+            $parts = [...self::textParts($message['content'] ?? null), ...self::textParts($message['refusal'] ?? null), ...self::toolCallParts($message['tool_calls'] ?? null)];
+            if ($parts === [] && $reason === '') { // a stream closed before any content
+                continue;
+            }
+            $messages[] = ['role' => Json::str($message['role'] ?? null) ?? 'assistant', 'parts' => $parts, 'finish_reason' => $reason];
             if ($reason !== '') {
                 $reasons[] = $reason;
             }
@@ -189,7 +203,7 @@ final class GenAi
     private static function responsesOutput(array $body): array
     {
         $status = Json::str($body['status'] ?? null);
-        $reason = $status === null || $status === 'completed' ? 'stop' : (Json::str(Json::arr($body['incomplete_details'] ?? null)['reason'] ?? null) ?? $status);
+        $reason = $status === 'completed' ? 'stop' : (Json::str(Json::arr($body['incomplete_details'] ?? null)['reason'] ?? null) ?? $status ?? ''); // no status (a stream closed early): no reason
         $parts = [];
         foreach (Json::arr($body['output'] ?? null) as $item) {
             $item = Json::arr($item);
@@ -200,11 +214,12 @@ final class GenAi
             }
         }
 
-        return $parts === [] ? [[], []] : [[['role' => 'assistant', 'parts' => $parts, 'finish_reason' => $reason]], [$reason]];
+        return $parts === [] ? [[], []] : [[['role' => 'assistant', 'parts' => $parts, 'finish_reason' => $reason]], $reason === '' ? [] : [$reason]];
     }
 
     /**
-     * A string, or a list of parts (`{type: text|input_text|output_text, text}`), as text parts.
+     * A string, or a list of parts (`{type: text|input_text|output_text, text}` or `{type: refusal, refusal}`), as text parts.
+     * A refusal is the text the model said to refuse.
      *
      * @return list<array<string, mixed>>
      */
@@ -215,7 +230,8 @@ final class GenAi
         }
         $parts = [];
         foreach (Json::arr($content) as $part) {
-            $text = Json::str(Json::arr($part)['text'] ?? null);
+            $part = Json::arr($part);
+            $text = Json::str($part['text'] ?? null) ?? Json::str($part['refusal'] ?? null);
             if ($text !== null) { // images, audio and files are not copied
                 $parts[] = ['type' => 'text', 'content' => $text];
             }

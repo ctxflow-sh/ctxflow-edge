@@ -19,7 +19,8 @@ interface GenAiDialect
     public function operationOf(string $api): string;
 
     /**
-     * Whether the request asks for a streamed answer (not traced).
+     * Whether the request is a streamed one that this dialect cannot trace: the call passes through untouched.
+     * (The OpenAI dialect traces its streams, see `StreamedGenAi`.)
      *
      * @param array<mixed> $body request body
      */
@@ -27,9 +28,10 @@ interface GenAiDialect
 
     /**
      * @param array<mixed> $body request body
+     * @param string $host the host of the request (the OpenAI dialect tells Azure from OpenAI by it)
      * @return array<non-empty-string, bool|int|string|list<string>>
      */
-    public function requestAttributes(string $api, array $body): array;
+    public function requestAttributes(string $api, array $body, string $host): array;
 
     /**
      * @param array<mixed> $body response body

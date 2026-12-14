@@ -29,6 +29,7 @@
         "neuron-core/neuron-ai": "^4.0",
         "openai-php/client": "^0.19.2 || ^0.20 || ^0.21 || ^0.22",
         "phpstan/phpstan": "^2.1",
+        "spatie/fork": "^1.2",
         "theodo-group/llphant": "^1.10.11"
     },
     "repositories": [

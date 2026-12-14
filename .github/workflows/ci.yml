@@ -34,7 +34,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: iconv, mbstring
+          extensions: iconv, mbstring, sockets
           tools: composer
           coverage: none
       - run: uv sync --all-packages --locked
@@ -65,7 +65,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
-          extensions: mbstring, iconv
+          extensions: mbstring, iconv, sockets
           tools: composer
           coverage: none
       - run: composer install --no-interaction --prefer-dist --working-dir=packages/otel-php
@@ -76,6 +76,43 @@ jobs:
       # Last two: each rewrites vendor/ (the lowest versions composer.json allows; openai-php/client and Guzzle at the latest, without LLPhant and the Prism scenario) and then restores it.
       - run: make test-php-lowest
       - run: make test-php-latest
+
+  # End to end: real framework apps (e2e/scenarios) against a model stub, exporting to a real ctxflow core in
+  # Docker. The core image is in a private registry and its name is a secret (so GitHub masks it in the log): the
+  # job needs the package permission and does not run for pull requests from forks or Dependabot (no access to
+  # either). The log shows only failed checks, never the core's log or keys.
+  e2e:
+    if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    env:
+      UV_LINK_MODE: copy
+      CTXFLOW_CORE_E2E_IMAGE: ${{ secrets.CTXFLOW_CORE_E2E_IMAGE }}
+    steps:
+      - name: The core image is configured
+        run: |
+          [ -n "$CTXFLOW_CORE_E2E_IMAGE" ] \
+            || { echo "::error::The repository secret CTXFLOW_CORE_E2E_IMAGE is empty: set it to the core image the end-to-end scenarios run against"; exit 1; }
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: uv sync --all-packages --locked
+      - run: uv lock --check --directory e2e/scenarios/llamaindex
+      - run: npm ci
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+      - run: make e2e
 
   collector:
     runs-on: ubuntu-latest

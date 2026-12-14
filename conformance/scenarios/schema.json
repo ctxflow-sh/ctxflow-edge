@@ -40,12 +40,23 @@
           "type": "object",
           "additionalProperties": {
             "type": "object",
-            "required": ["status", "body"],
+            "required": ["status"],
+            "anyOf": [{ "required": ["body"] }, { "required": ["stream"] }],
             "additionalProperties": false,
             "properties": {
               "status": { "type": "integer", "minimum": 200, "maximum": 599 },
               "body": { "type": "object" },
-              "headers": { "type": "object", "additionalProperties": { "type": "string" } }
+              "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+              "stream": {
+                "description": "The answer to a request with `stream: true`, as server-sent events: each of `events` is sent as one `data:` event, then `usage` (a last event with the token usage) only when the request has `stream_options.include_usage`, then `data: [DONE]`.",
+                "type": "object",
+                "required": ["events"],
+                "additionalProperties": false,
+                "properties": {
+                  "events": { "type": "array", "items": { "type": "object" } },
+                  "usage": { "type": "object" }
+                }
+              }
             }
           }
         },
@@ -294,7 +305,7 @@
       }
     },
     "openai_chat": {
-      "description": "A call with the real `openai-php/client` (instrumented by the SDK) to the stub of the scenario: `chat()->create()` or `responses()->create()` with `model` and the messages `system` (optional) and `prompt`. The stub answers with `stub.openai[model]`. The span of the call is made by the instrumentation, not by the driver. With `expect_error` the call MUST throw (the stub answers an error status), and the driver swallows the exception after checking it. Needs `drivers` and `stub`. No child steps.",
+      "description": "A call with the real `openai-php/client` (instrumented by the SDK) to the stub of the scenario: `chat()->create()` or `responses()->create()` (`createStreamed()` of both with `stream`) with `model` and the messages `system` (optional) and `prompt`. The stub answers with `stub.openai[model]`. The span of the call is made by the instrumentation, not by the driver. With `expect_error` the call MUST throw (the stub answers an error status), and the driver swallows the exception after checking it. Needs `drivers` and `stub`. No child steps.",
       "type": "object",
       "required": ["op", "model", "prompt"],
       "additionalProperties": false,
@@ -304,7 +315,17 @@
         "model": { "type": "string", "minLength": 1 },
         "system": { "type": "string" },
         "prompt": { "type": "string" },
-        "expect_error": { "type": "boolean", "default": false }
+        "expect_error": { "type": "boolean", "default": false },
+        "stream": {
+          "type": "boolean",
+          "default": false,
+          "description": "Call `createStreamed()` and read the stream to its end; the stub answers with the `stream` of `stub.openai[model]`."
+        },
+        "include_usage": {
+          "type": "boolean",
+          "default": false,
+          "description": "With `stream` on a chat call: ask for the usage chunk (`stream_options.include_usage`)."
+        }
       }
     },
     "prism_text": {
@@ -397,6 +418,26 @@
             "description": { "type": "string", "minLength": 1 },
             "result": { "type": "string" }
           }
+        },
+        "tools": {
+          "description": "More tools of the agent (added to `tool`, if both are given). A tool with `fail` throws when it runs.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "description", "result"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "description": { "type": "string", "minLength": 1 },
+              "result": { "type": "string" },
+              "fail": { "type": "boolean", "default": false }
+            }
+          }
+        },
+        "parallel": {
+          "description": "The agent runs the tool calls of one model answer in a parallel batch (`parallelToolCalls()`).",
+          "type": "boolean",
+          "default": false
         },
         "expect_error": { "type": "boolean", "default": false }
       }

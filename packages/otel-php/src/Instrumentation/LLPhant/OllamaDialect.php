@@ -37,7 +37,7 @@ final class OllamaDialect implements GenAiDialect
         return $api === 'chat' && ($body['stream'] ?? true) !== false; // Ollama streams unless told not to
     }
 
-    public function requestAttributes(string $api, array $body): array
+    public function requestAttributes(string $api, array $body, string $host): array
     {
         $attributes = ['gen_ai.operation.name' => $this->operationOf($api), 'gen_ai.provider.name' => 'ollama'];
         $model = Json::str($body['model'] ?? null);

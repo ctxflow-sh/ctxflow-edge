@@ -12,7 +12,8 @@ namespace Ctxflow\Otel\Instrumentation\OpenAI;
  */
 final class OpenAiDialect implements GenAiDialect
 {
-    public function __construct(private readonly string $provider = 'openai') {}
+    /** @param string|null $provider `gen_ai.provider.name`; null: `openai`, or `azure.ai.openai` by the host of the request */
+    public function __construct(private readonly ?string $provider = null) {}
 
     public function apiOf(string $path): ?string
     {
@@ -27,13 +28,13 @@ final class OpenAiDialect implements GenAiDialect
     /** @param array<mixed> $body */
     public function isStreamed(string $api, array $body): bool
     {
-        return ($body['stream'] ?? false) === true;
+        return false; // a streamed chat or Responses call is traced from its events
     }
 
     /** @param array<mixed> $body */
-    public function requestAttributes(string $api, array $body): array
+    public function requestAttributes(string $api, array $body, string $host): array
     {
-        return GenAi::requestAttributes($api, $body, $this->provider);
+        return GenAi::requestAttributes($api, $body, $this->provider ?? GenAi::providerOf($host));
     }
 
     /** @param array<mixed> $body */

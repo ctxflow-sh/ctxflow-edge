@@ -8,11 +8,11 @@ use NeuronAI\Tools\ToolProperty;
 
 /**
  * The tool of a `neuron_agent` step: a Neuron tool with one string argument (`topic`) that answers with
- * the canned text of the scenario. Loaded by run.php only for that step, so the driver runs without Neuron.
+ * the canned text of the scenario (or throws, when it is meant to fail). Loaded by run.php only for that step, so the driver runs without Neuron.
  */
 final class ConformanceNeuronTool extends Tool
 {
-    public function __construct(string $name, string $description, private readonly string $answer)
+    public function __construct(string $name, string $description, private readonly string $answer, private readonly bool $fails = false)
     {
         $this->name = $name;
         $this->description = $description;
@@ -26,6 +26,6 @@ final class ConformanceNeuronTool extends Tool
 
     public function __invoke(string $topic): string
     {
-        return $this->answer;
+        return $this->fails ? throw new RuntimeException('the tool failed') : $this->answer;
     }
 }

@@ -241,7 +241,7 @@ final class LlphantInstrumentation
         }
         try {
             $options = $timeout === null ? [] : ['timeout' => $timeout, 'connect_timeout' => $timeout, 'read_timeout' => $timeout];
-            $traced = self::tracedClient(new OpenAiDialect($provider), new GuzzleClient($options), $provider === 'openai' ? TracedHttpClient::SCOPE_NAME : self::SCOPE_NAME);
+            $traced = self::tracedClient(new OpenAiDialect($provider === 'openai' ? null : $provider), new GuzzleClient($options), $provider === 'openai' ? TracedHttpClient::SCOPE_NAME : self::SCOPE_NAME);
             $http = self::guzzleOver($traced, $options, llphantErrors: true);
             $config->client = OpenAI::factory()->withApiKey($config->apiKey)->withBaseUri($config->url)->withHttpClient($http)->make();
         } catch (Throwable $e) {

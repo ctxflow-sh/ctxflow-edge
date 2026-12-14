@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "a5e2c76a6f5fbb11eea9baaf5004e1f2",
+    "content-hash": "91dd538b2cb4748a814ffa56ae750969",
     "packages": [
         {
             "name": "brick/math",
@@ -149,7 +149,7 @@
             "dist": {
                 "type": "path",
                 "url": "../semconv",
-                "reference": "392c7d6f7caae46d72db47a023181b21292e9dfb"
+                "reference": "3befe50bf6cc1cb261a641c766d528dc9a3e0dff"
             },
             "require": {
                 "php": ">=8.2"
@@ -3619,6 +3619,72 @@
                 "source": "https://github.com/smalot/pdfparser/tree/v2.14.0"
             },
             "time": "2026-11-27T17:51:35+00:00"
+        },
+        {
+            "name": "spatie/fork",
+            "version": "1.2.6",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/spatie/fork.git",
+                "reference": "749d995d027be319b325f1901cc33a646ef19f75"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/spatie/fork/zipball/749d995d027be319b325f1901cc33a646ef19f75",
+                "reference": "749d995d027be319b325f1901cc33a646ef19f75",
+                "shasum": ""
+            },
+            "require": {
+                "ext-pcntl": "*",
+                "ext-sockets": "*",
+                "php": "^8.0"
+            },
+            "require-dev": {
+                "nesbot/carbon": "^2.66",
+                "pestphp/pest": "^1.23",
+                "phpunit/phpunit": "^9.5",
+                "spatie/ray": "^1.10"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Spatie\\Fork\\": "src"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Brent Roose",
+                    "email": "brent@spatie.be",
+                    "role": "Developer"
+                },
+                {
+                    "name": "Freek Van der Herten",
+                    "email": "freek@spatie.be",
+                    "role": "Developer"
+                }
+            ],
+            "description": "A lightweight solution for running code concurrently in PHP",
+            "homepage": "https://github.com/spatie/fork",
+            "keywords": [
+                "fork",
+                "spatie"
+            ],
+            "support": {
+                "issues": "https://github.com/spatie/fork/issues",
+                "source": "https://github.com/spatie/fork/tree/1.2.6"
+            },
+            "funding": [
+                {
+                    "url": "https://github.com/spatie",
+                    "type": "github"
+                }
+            ],
+            "time": "2026-03-27T18:49:28+00:00",
+            "published-time": "2026-03-27T18:50:48+00:00"
         },
         {
             "name": "symfony/console",
