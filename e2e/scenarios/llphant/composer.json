@@ -1,0 +1,49 @@
+{
+    "name": "ctxflow/e2e-llphant",
+    "description": "End-to-end scenario: theodo-group/llphant traced by ctxflow/otel (not published).",
+    "type": "project",
+    "license": "Apache-2.0",
+    "require": {
+        "ctxflow/otel": "0.6.0-alpha.0",
+        "theodo-group/llphant": "1.10.11"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../../../packages/otel-php",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "ctxflow/otel": "0.6.0-alpha.0"
+                }
+            }
+        },
+        {
+            "type": "path",
+            "url": "../../../packages/semconv",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "ctxflow/semconv": "0.6.0-alpha.0"
+                }
+            }
+        }
+    ],
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "php-http/discovery": true,
+            "tbachert/spi": true
+        },
+        "platform": {
+            "php": "8.2.0"
+        },
+        "audit": {
+            "ignore": {
+                "PKSA-vsw1-c3px-5pp8": "openai-php/client 0.19.x is the version LLPhant pins; the scenario only sends chat requests to a local stub"
+            }
+        }
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}

@@ -1,0 +1,14 @@
+{
+  "description": "openai-php/client: one agent turn with a chat completion and a streamed chat completion.",
+  "setup": [["composer", "install", "--no-interaction", "--no-progress"]],
+  "command": ["php", "app.php"],
+  "env": { "OTEL_SERVICE_NAME": "e2e-openai-php" },
+  "stub": {
+    "openai": {
+      "gpt-4o-mini": {
+        "text": "The Aurora kettle has a two year limited warranty.",
+        "usage": { "prompt_tokens": 40, "completion_tokens": 9 }
+      }
+    }
+  }
+}

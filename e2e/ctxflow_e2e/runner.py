@@ -137,7 +137,8 @@ def check(reader: Reader, scenario: Scenario, run_id: str, since: datetime) -> l
     ref = text(conversation["ref"], "ref")
     compare("end user", user_id(run_id), conversation.get("principalRef"))
     if "agent" in expect:
-        compare("agent", expect["agent"], conversation.get("agent"))
+        agent = conversation.get("agent")
+        compare("agent", expect["agent"], agent.get("name") if isinstance(agent, dict) else agent)
     turns = [obj(t) for t in arr(reader.get(f"/conversations/{ref}/turns")["items"])]
     compare("turns", expect["turns"], len(turns))
     if not turns:
