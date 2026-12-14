@@ -54,7 +54,7 @@ Not named, so NO span and one warning per kind of call (use `delete_span`): a `r
 ids this process never wrote (a job that only deletes), `delete_nodes(filters=...)` (which
 chunks match is not known), ids together with filters, and `clear`/`aclear` (the whole index).
 The ref_doc_id is never used as the source id. The memory is bounded: the most recent 100,000
-chunk ids and 100,000 documents; older ones count as unknown.
+chunk ids (and the documents they belong to); older ones count as unknown.
 
 Not covered at level 0: `IngestionPipeline.arun` (`NodeParser.acall` is not a dispatcher span, so
 no C1/ids; the run and embed spans still appear), `num_workers > 1` (the work happens in other
@@ -1058,6 +1058,15 @@ _identity_lock = threading.Lock()
 _Target = tuple[str | None, list[str]]  # (source_id or None, chunk ids)
 
 
+def _drop_chunk(node_id: str, info: tuple[str | None, str | None]) -> None:
+    """Remove a chunk (already out of `_node_info`) from its document; the lock is held."""
+    ref = info[1]
+    if ref is not None and ref in _ref_chunks:
+        _ref_chunks[ref].pop(node_id, None)
+        if not _ref_chunks[ref]:
+            del _ref_chunks[ref]
+
+
 def _remember_nodes(nodes: object) -> None:
     """Record the chunks (those with an embedding, as `ingest.upsert`) a write carries."""
     try:
@@ -1075,9 +1084,7 @@ def _remember_nodes(nodes: object) -> None:
                     _ref_chunks.setdefault(ref, {})[node.node_id] = None
                     _ref_chunks.move_to_end(ref)
             while len(_node_info) > _IDENTITY_CAP:
-                _node_info.popitem(last=False)
-            while len(_ref_chunks) > _IDENTITY_CAP:
-                _ref_chunks.popitem(last=False)
+                _drop_chunk(*_node_info.popitem(last=False))
     except Exception:
         _log.warning("ctxflow ingest: could not record a source identity", exc_info=True)
 
@@ -1097,7 +1104,11 @@ def _delete_targets(name: str, args: tuple[Any, ...], kwargs: Mapping[str, Any])
     with _identity_lock:
         if base == "delete":
             ref = _delete_arg(args, kwargs, 0, "ref_doc_id")
-            ids = list(_ref_chunks.get(ref, ())) if isinstance(ref, str) else []
+            ids = (
+                [i for i in _ref_chunks.get(ref, ()) if i in _node_info]
+                if isinstance(ref, str)
+                else []
+            )
         elif base == "delete_nodes" and _delete_arg(args, kwargs, 1, "filters") is None:
             wanted = _delete_arg(args, kwargs, 0, "node_ids")
             ids = [i for i in wanted if i in _node_info] if isinstance(wanted, Sequence) else []
@@ -1112,12 +1123,8 @@ def _forget(targets: Sequence[_Target]) -> None:
     with _identity_lock:
         for _sid, chunk_ids in targets:
             for node_id in chunk_ids:
-                info = _node_info.pop(node_id, None)
-                ref = info[1] if info else None
-                if ref is not None and ref in _ref_chunks:
-                    _ref_chunks[ref].pop(node_id, None)
-                    if not _ref_chunks[ref]:
-                        del _ref_chunks[ref]
+                if (info := _node_info.pop(node_id, None)) is not None:
+                    _drop_chunk(node_id, info)
 
 
 def _open_delete_spans(targets: Sequence[_Target]) -> list[Span]:
@@ -1143,16 +1150,26 @@ def _open_delete_spans(targets: Sequence[_Target]) -> list[Span]:
     return spans
 
 
+def _partly_unknown(
+    name: str, args: tuple[Any, ...], kwargs: Mapping[str, Any], targets: Sequence[_Target]
+) -> bool:
+    """True if a `delete_nodes` asked for more ids than the targets name."""
+    if name.removeprefix("a") != "delete_nodes":
+        return False
+    wanted = _delete_arg(args, kwargs, 0, "node_ids")
+    return isinstance(wanted, Sequence) and len(wanted) > sum(len(ids) for _, ids in targets)
+
+
 def _plan_delete(name: str, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> list[_Target]:
     """`_delete_targets`, never raising; warns once per kind of call when it names nothing."""
     try:
         targets = _delete_targets(name, args, kwargs)
-        if not targets:
+        if not targets or _partly_unknown(name, args, kwargs, targets):
             warn_once(
                 f"delete-unnamed-{name.removeprefix('a')}",
-                "A vector store `%s` names no chunk that this process wrote, so no "
-                "`ingest.delete` span is emitted (`clear`, filters, and ids or documents this "
-                "process did not write are never named). Report it with "
+                "A vector store `%s` names chunks that this process did not write (or none), so no "
+                "`ingest.delete` span is emitted for them (`clear`, filters, and ids or documents "
+                "this process did not write are never named). Report them with "
                 "`ctxflow_otel.ingest.delete_span`",
                 name,
             )

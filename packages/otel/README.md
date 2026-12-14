@@ -182,7 +182,7 @@ Each chunk carries `ctxflow.source_id`, `source_version`, `source_hash`, `chunke
 Deletes (level 0). `delete`, `adelete`, `delete_nodes` and `adelete_nodes` of every vector store class (also one imported after `init()`) give `ingest.delete` spans, so the chunks you delete or replace leave the index view. A call nested in another reported delete (`adelete` calling `delete`) adds none; a delete the pipeline makes for a docstore upsert is reported under the run.
 - A store only receives a `ref_doc_id` or chunk ids, and one `ref_doc_id` is one LlamaIndex document while a `ctxflow.source_id` can cover several (for example one per PDF page). So the wrappers only name chunks, never a whole source. The SDK remembers, in the process, the chunk ids (with their `source_id` and `ref_doc_id`) of the chunks with an embedding that went through a vector store write. `delete(ref_doc_id)` emits the chunk ids it remembers for that document in `ctxflow.chunks.ids`; `delete_nodes(node_ids=...)` emits the ids it remembers. Both group by source id and carry `ctxflow.source_id` when it is known. A successful delete forgets those chunks.
 - What it cannot name it does not report: no span, and one warning per kind of call. This covers a `ref_doc_id` or ids this process never wrote (a job that only deletes), `delete_nodes(filters=...)`, ids together with filters, and `clear()`/`aclear()` (the whole index). The `ref_doc_id` is never used as the source id. Report those with `delete_span`.
-- The memory holds the most recent 100,000 chunk ids and 100,000 documents; older ones count as unknown.
+- The memory holds the most recent 100,000 chunk ids (and the documents they belong to); older ones count as unknown.
 
 
 Limits:
