@@ -69,13 +69,15 @@ implements `Provider` and one line in `PROVIDERS` in `server.py`.
 2. Write `scenario.json`. The app environment has `OPENAI_BASE_URL`, `OPENAI_API_KEY`,
    `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` (the ingest key; the Node.js and PHP
    SDKs do not read `CTXFLOW_API_KEY`), `OTEL_SERVICE_NAME`, `CTXFLOW_E2E_CONVERSATION`,
-   `CTXFLOW_E2E_USER` and `CTXFLOW_E2E_RUN` (the id of the run: put it in the ids of the sources an
-   ingestion writes, so runs on one core do not share them). The app must put the conversation and the user on its turn (for example with
-   `ctxflow_otel.conversation(...)`) and exit with code 0.
-3. Write `expect.json`. It needs `conversations` or `ingestion` (or both); an unknown key fails the
-   run. A field that is not listed is not checked.
-   - `conversations`, `turns` and `tools` (name and status of the tool calls) check the
-     conversation read model, and optionally `model`, `tokensIn`, `tokensOut`, `status`, `agent`
+   `CTXFLOW_E2E_USER` and `CTXFLOW_E2E_RUN` (the id of the run: put it in the ids of the sources
+   an ingestion writes, so runs on one core do not share them). The app must put the conversation
+   and the user on its turn (for example with `ctxflow_otel.conversation(...)`) and exit with
+   code 0.
+3. Write `expect.json`. It needs `conversations` or `ingestion` (or both). A malformed file (an
+   unknown or missing required key) stops the run before the app starts. A field that is not
+   listed is not checked.
+   - `conversations`, `turns` and `tools` (all required; name and status of the tool calls) check
+     the conversation read model, and optionally `model`, `tokensIn`, `tokensOut`, `status`, `agent`
      (a string, compared with the name of the agent) and `retrievalItems`. The conversation key
      and the end user are always checked.
    - `ingestion` checks the sources view of the core: `sources` is a list of `{id, liveChunks,

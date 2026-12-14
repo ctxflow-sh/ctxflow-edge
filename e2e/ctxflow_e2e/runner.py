@@ -45,13 +45,15 @@ def load(name: str) -> Scenario:
     """Read `e2e/scenarios/<name>/scenario.json` and `expect.json`."""
     directory = SCENARIOS / name
     spec = obj(parse((directory / "scenario.json").read_text()), "scenario.json")
+    expect = obj(parse((directory / "expect.json").read_text()), "expect.json")
+    validate_expect(name, expect)
     return Scenario(
         name=name,
         directory=directory,
         command=_strings(spec["command"], "command"),
         env={k: text(v, k) for k, v in obj(spec.get("env", {}), "env").items()},
         stub=obj(spec.get("stub", {}), "stub"),
-        expect=obj(parse((directory / "expect.json").read_text()), "expect.json"),
+        expect=expect,
         setup=[_strings(c, "setup") for c in arr(spec.get("setup", []), "setup")],
     )
 
@@ -121,9 +123,7 @@ def check(reader: Reader, scenario: Scenario, run_id: str, since: datetime) -> l
     checks the sources and the index. A scenario holds either or both.
     """
     until = datetime.now(UTC) + timedelta(minutes=5)
-    failures = unknown_keys(scenario.expect, TOP_KEYS, "expect.json")
-    if "conversations" not in scenario.expect and "ingestion" not in scenario.expect:
-        failures.append("expect.json checks nothing: it needs `conversations` or `ingestion`")
+    failures: list[str] = []
     if "conversations" in scenario.expect:
         failures += check_conversation(reader, scenario, run_id, since, until)
     if "ingestion" in scenario.expect:
@@ -149,9 +149,28 @@ INGESTION_KEYS = frozenset({"sources", "deletedStillIndexed"})
 SOURCE_KEYS = frozenset({"id", "liveChunks", "op", "indexUpToDate"})
 
 
-def unknown_keys(data: JsonObject, allowed: frozenset[str], where: str) -> list[str]:
-    """One failure per key of `data` that is not in `allowed` (a typo would check nothing)."""
-    return [f"{where}: unknown key {key!r}" for key in sorted(set(data) - allowed)]
+def validate_expect(name: str, expect: JsonObject) -> None:
+    """Stop before the app runs when `expect.json` is malformed (a typo would check nothing)."""
+    problems: list[str] = []
+
+    def keys(
+        data: JsonObject, allowed: frozenset[str], required: frozenset[str], where: str
+    ) -> None:
+        problems.extend(f"{where}: unknown key {k!r}" for k in sorted(set(data) - allowed))
+        problems.extend(f"{where}: missing key {k!r}" for k in sorted(required - set(data)))
+
+    keys(expect, TOP_KEYS, frozenset(), "expect.json")
+    if "conversations" not in expect and "ingestion" not in expect:
+        problems.append("expect.json: it checks nothing, it needs `conversations` or `ingestion`")
+    if "conversations" in expect:
+        keys(expect, TOP_KEYS, frozenset({"turns", "tools"}), "expect.json (with conversations)")
+    if "ingestion" in expect:
+        ingestion = obj(expect["ingestion"], "ingestion")
+        keys(ingestion, INGESTION_KEYS, frozenset(), "ingestion")
+        for entry in arr(ingestion.get("sources", []), "ingestion.sources"):
+            keys(obj(entry, "source"), SOURCE_KEYS, frozenset({"id"}), "ingestion.sources")
+    if problems:
+        raise SystemExit(f"{name}: " + "; ".join(problems))
 
 
 def compare(failures: list[str], what: str, expected: object, actual: object) -> None:
@@ -171,7 +190,7 @@ def check_ingestion(
     run that were deleted and still have live chunks. Sources of other runs are ignored.
     """
     expect = obj(scenario.expect["ingestion"], "ingestion")
-    failures = unknown_keys(expect, INGESTION_KEYS, "ingestion")
+    failures: list[str] = []
     rows = {
         text(r["sourceId"]): r
         for r in reader.sources(_stamp(since), _stamp(until))
@@ -179,7 +198,6 @@ def check_ingestion(
     }
     for entry in arr(expect.get("sources", []), "ingestion.sources"):
         want = obj(entry, "source")
-        failures += unknown_keys(want, SOURCE_KEYS, "ingestion.sources")
         source_id = text(want["id"], "source id").replace("{run}", run_id)
         row = rows.get(source_id)
         if row is None:
