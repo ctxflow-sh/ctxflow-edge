@@ -86,7 +86,7 @@ implements `Provider` and one line in `PROVIDERS` in `server.py`.
      live chunks. Sources of other runs are ignored.
 4. Node.js scenarios install the local SDK: `setup` commands may use `{semconv_tgz}` and
    `{otel_tgz}`, the packed `packages/semconv-js` and `packages/otel-js`
-   (for example `["npm", "install", "--no-save", "--no-package-lock", "{semconv_tgz}", "{otel_tgz}"]`).
+   (for example `["npm", "install", "--no-save", "{semconv_tgz}", "{otel_tgz}"]`).
 
 ## CI
 

@@ -1,0 +1,33 @@
+{
+  "description": "A Vercel AI SDK 6 agent: one tool, one tool round trip, traced with experimental_telemetry.",
+  "command": ["node", "--import", "@ctxflow/otel/register", "app.mjs"],
+  "env": {
+    "OTEL_SERVICE_NAME": "e2e-ai-sdk-6"
+  },
+  "stub": {
+    "openai": {
+      "gpt-4o-mini": {
+        "tool_calls": [
+          {
+            "name": "lookup_policy",
+            "arguments": {
+              "query": "How long is the warranty on the Aurora kettle?"
+            }
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 40,
+          "completion_tokens": 9
+        }
+      },
+      "gpt-4o-mini+tool_result": {
+        "text": "The Aurora kettle has a two year limited warranty.",
+        "usage": {
+          "prompt_tokens": 88,
+          "completion_tokens": 11
+        }
+      }
+    }
+  },
+  "setup": [["npm", "install", "--no-save", "--no-audit", "{semconv_tgz}", "{otel_tgz}"]]
+}

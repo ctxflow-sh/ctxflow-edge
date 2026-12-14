@@ -1,0 +1,13 @@
+{
+  "name": "ctxflow-e2e-ai-sdk-7",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ai-sdk/openai": "4.0.134",
+    "@ai-sdk/otel": "1.0.196",
+    "@opentelemetry/api": "1.10.0",
+    "ai": "7.1.5",
+    "zod": "4.1.12"
+  }
+}
