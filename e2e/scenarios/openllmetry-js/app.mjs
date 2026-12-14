@@ -3,7 +3,7 @@
 // Run it with `node --import @ctxflow/otel/register app.mjs`. The runner sets the model base URL,
 // the exporter endpoint and headers, and the conversation and user of the run.
 import { conversation } from "@ctxflow/otel";
-import { trace } from "@opentelemetry/api";
+import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { registerInstrumentations } from "@opentelemetry/instrumentation";
 import { OpenAIInstrumentation } from "@traceloop/instrumentation-openai";
 import OpenAI from "openai";
@@ -35,25 +35,34 @@ const TOOLS = [
 
 const tracer = trace.getTracer("support-bot");
 
-/** The tool: the policy text for a question. OpenLLMetry traces model calls only, so the app opens the tool span. */
-function lookupPolicy(call) {
+/** Run a tool inside an `execute_tool` span: OpenLLMetry traces model calls only. */
+function runTool(name, call, fn) {
   return tracer.startActiveSpan(
-    "execute_tool lookup_policy",
+    `execute_tool ${name}`,
     {
       attributes: {
         "gen_ai.operation.name": "execute_tool",
-        "gen_ai.tool.name": "lookup_policy",
+        "gen_ai.tool.name": name,
         "gen_ai.tool.call.id": call.id,
       },
     },
     (span) => {
       try {
-        return "The Aurora kettle comes with a two year limited warranty.";
+        return fn();
+      } catch (error) {
+        span.recordException(error);
+        span.setStatus({ code: SpanStatusCode.ERROR });
+        throw error;
       } finally {
         span.end();
       }
     },
   );
+}
+
+/** The tool: the policy text for a question. */
+function lookupPolicy() {
+  return "The Aurora kettle comes with a two year limited warranty.";
 }
 
 /** One turn: the model calls `lookup_policy`, then answers from its result. */
@@ -70,7 +79,11 @@ async function answer(question) {
   const message = first.choices[0].message;
   messages.push(message);
   for (const call of message.tool_calls ?? []) {
-    messages.push({ role: "tool", tool_call_id: call.id, content: lookupPolicy(call) });
+    messages.push({
+      role: "tool",
+      tool_call_id: call.id,
+      content: runTool("lookup_policy", call, lookupPolicy),
+    });
   }
   const second = await openai.chat.completions.create({
     model: "gpt-4o-mini",

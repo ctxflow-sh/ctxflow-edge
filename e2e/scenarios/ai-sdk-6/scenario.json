@@ -29,15 +29,5 @@
       }
     }
   },
-  "setup": [
-    [
-      "npm",
-      "install",
-      "--no-save",
-      "--no-package-lock",
-      "--no-audit",
-      "{semconv_tgz}",
-      "{otel_tgz}"
-    ]
-  ]
+  "setup": [["npm", "install", "--no-save", "--no-audit", "{semconv_tgz}", "{otel_tgz}"]]
 }

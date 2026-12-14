@@ -146,8 +146,38 @@ White space is Unicode `White_Space` (not `\s` or `trim()`, which differ), so th
 The SDK does not wrap LLM libraries: it installs the OpenTelemetry pipeline, and the instrumentation of your library sends its spans through it. Call `init()` (or use `--import`) first.
 
 - **OpenInference.** Install the instrumentation of your library, for example `@arizeai/openinference-instrumentation-openai`. In ES modules, patch the class by hand: `new OpenAIInstrumentation().manuallyInstrument(OpenAI)`. Put the calls of a turn under one root span (for example of kind `AGENT`, made with `@arizeai/openinference-core` or the OpenTelemetry API, with `openinference.span.kind`), or use `agentTurn()`. See `examples/js`.
-- **Vercel AI SDK.** AI SDK 7 (tested): install `@ai-sdk/otel` and call `registerTelemetry(new OpenTelemetry())` once at start-up, after `init()`; calls then emit OTel GenAI spans. AI SDK 6 (tested): pass `experimental_telemetry: { isEnabled: true }` to each call; its spans carry the `ai.*` attributes of that version (with only `gen_ai.system`, `gen_ai.request.model` and the `gen_ai.usage.*` token counts from the GenAI set) and no `gen_ai.operation.name`. AI SDK 5 and older: not tested.
-- **OpenLLMetry (Traceloop)** (tested with `@traceloop/instrumentation-openai` 0.27). Do not call `traceloop.initialize()`: it installs its own provider. Use the instrumentation packages (for example `@traceloop/instrumentation-openai`) and register them with `registerInstrumentations` from `@opentelemetry/instrumentation` after `init()`. In ES modules, also patch the client class by hand: `instrumentation.manuallyInstrument(OpenAI)`. The instrumentation traces the model calls only: open a span with `gen_ai.operation.name` `execute_tool` and `gen_ai.tool.name` around each tool you run, so the tool shows in the turn.
+- **Vercel AI SDK.** AI SDK 7 (tested): install `@ai-sdk/otel` and call `registerTelemetry(new OpenTelemetry())` once at start-up, after `init()`; calls then emit OTel GenAI spans. AI SDK 6 (tested): pass `experimental_telemetry: { isEnabled: true }` to each call; its spans carry the `ai.*` attributes of that version (not the OTel GenAI ones). AI SDK 5 and older: not tested.
+- **OpenLLMetry (Traceloop)** (tested with `@traceloop/instrumentation-openai` 0.27). Do not call `traceloop.initialize()`: it installs its own provider. Use the instrumentation packages (for example `@traceloop/instrumentation-openai`) and register them with `registerInstrumentations` from `@opentelemetry/instrumentation` after `init()`. In ES modules, also patch the client class by hand: `instrumentation.manuallyInstrument(OpenAI)`. The instrumentation traces the model calls only: open a span with `gen_ai.operation.name` `execute_tool` and `gen_ai.tool.name` around each tool you run, so the tool shows in the turn:
+
+```js
+import { SpanStatusCode, trace } from "@opentelemetry/api";
+
+const tracer = trace.getTracer("my-agent");
+
+function runTool(name, call, fn) {
+  return tracer.startActiveSpan(
+    `execute_tool ${name}`,
+    {
+      attributes: {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.name": name,
+        "gen_ai.tool.call.id": call.id,
+      },
+    },
+    (span) => {
+      try {
+        return fn();
+      } catch (error) {
+        span.recordException(error);
+        span.setStatus({ code: SpanStatusCode.ERROR });
+        throw error;
+      } finally {
+        span.end();
+      }
+    },
+  );
+}
+```
 - **MCP.** `@arizeai/openinference-instrumentation-mcp` propagates the trace context and the baggage (so the identity) in MCP calls.
 
 ## Settings
