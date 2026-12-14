@@ -41,6 +41,12 @@ ends when the write does (an awaitable result is awaited first). A missing `sour
 `source_version()` counts). `ingest.delete` is
 not emitted.
 
+Worker processes (`num_workers > 1`, level 1): the stage is pickled to each worker together with the
+trace context of the run span (a private field of the stage, set when the run starts). Unpickling
+it in a worker starts the SDK there (`ctxflow_otel.workers`) and joins that context, so the
+`ingest.chunk` spans made in the worker are exported from it with the run as their parent. In a
+worker the stage is the only reporter of chunks (level 0 skips the parsers there).
+
 Not covered at level 0: `IngestionPipeline.arun` (`NodeParser.acall` is not a dispatcher span, so
 no C1/ids; the run and embed spans still appear), `num_workers > 1` (the work happens in other
 processes) and calling `parser.get_nodes_from_documents(docs)` directly (it is not a dispatcher
@@ -169,6 +175,7 @@ from ctxflow_otel.ingest.common import (
     warn_once,
     warn_unversioned,
 )
+from ctxflow_otel.workers import ensure_worker_sdk, parent_carrier
 
 __all__ = [
     "SOURCE_ROOT_ENV",
@@ -547,6 +554,19 @@ class CtxflowChunkMetadata(TransformComponent):
     chain: str
     source_version: str | None = None
     deterministic: bool = False
+    _parent: dict[str, str] = PrivateAttr(default_factory=dict)
+
+    def __setstate__(self, state: dict[Any, Any]) -> None:
+        """Unpickling in a worker process: start the SDK there and join the run that sent us."""
+        super().__setstate__(state)
+        # LlamaIndex rebuilds the stage from its fields only: the private carrier is read back.
+        self._parent = dict((state.get("__pydantic_private__") or {}).get("_parent") or {})
+        ensure_worker_sdk(self._parent)
+        _worker_stage.set()
+
+    def set_parent(self, carrier: dict[str, str]) -> None:
+        """The trace context a worker process gets with this stage (empty: none)."""
+        self._parent = carrier
 
     def _stamp(self, nodes: Sequence[BaseNode]) -> Sequence[BaseNode]:
         stamped = stamp_chunks(
@@ -595,6 +615,13 @@ def ctxflow_transformations(
                 )
             )
     return out
+
+
+def _send_parent(pipeline: IngestionPipeline, carrier: dict[str, str]) -> None:
+    """Give the level 1 stages of `pipeline` the trace context its worker processes join."""
+    for stage in pipeline.transformations:
+        if isinstance(stage, CtxflowChunkMetadata):
+            stage.set_parent(carrier)
 
 
 # --- Level 0: dispatcher span handler -------------------------------------------------------------
@@ -673,6 +700,7 @@ def _in_ingest_scope(depth: int = 25) -> bool:
     return False
 
 
+_worker_stage = threading.Event()  # set in a worker process that received a `CtxflowChunkMetadata`
 _current_run: ContextVar[_RunState | None] = ContextVar("ctxflow_ingest_run", default=None)
 
 
@@ -745,6 +773,7 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
                 attributes={**ingest_operation(INGEST_RUN_SPAN), ID_MODE: mode.value},
             )
             state = _RunState(instance, span)
+            _send_parent(instance, parent_carrier(span))
             state.run_token = _current_run.set(state)
             record = _OpenSpan("run", run=state)
         elif isinstance(instance, NodeParser) and name.endswith(".__call__"):
@@ -794,8 +823,9 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
             return
         run = _current_run.get()
         if isinstance(instance, NodeParser) and name.endswith(".__call__"):
-            if run is not None and any(
-                isinstance(t, CtxflowChunkMetadata) for t in run.pipeline.transformations
+            if _worker_stage.is_set() or (
+                run is not None
+                and any(isinstance(t, CtxflowChunkMetadata) for t in run.pipeline.transformations)
             ):
                 return  # the explicit stage of this pipeline stamps (and reports) the chunks
             inputs = bound_args.arguments.get("nodes")
@@ -825,6 +855,7 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
                 _current_run.reset(state.run_token)
             except ValueError:  # exited in another context (cancelled task): just clear it
                 _current_run.set(None)
+        _send_parent(state.pipeline, {})
         state.end(error)
 
 
