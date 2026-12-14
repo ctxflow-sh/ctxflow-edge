@@ -101,7 +101,7 @@ async function answer(question) {
 try {
   const reply = await conversation(
     process.env.CTXFLOW_E2E_CONVERSATION ?? "conv-js-ai-sdk-1",
-    { endUserId: process.env.CTXFLOW_E2E_USER ?? "u1" },
+    { endUserId: process.env.CTXFLOW_E2E_USER ?? "u1", title: "Shipping question" },
     () => answer("How long does shipping take?"),
   );
   console.log(reply);
