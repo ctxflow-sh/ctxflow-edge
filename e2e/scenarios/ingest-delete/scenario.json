@@ -1,0 +1,7 @@
+{
+  "description": "A LlamaIndex IngestionPipeline: two sources, a changed page upserted, one document deleted.",
+  "command": ["uv", "run", "--frozen", "ctxflow-instrument", "python", "ingest_app.py"],
+  "env": {
+    "OTEL_SERVICE_NAME": "e2e-ingest-delete"
+  }
+}
