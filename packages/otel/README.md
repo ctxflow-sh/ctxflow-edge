@@ -10,6 +10,7 @@ Requires Python 3.11 or later.
 pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP (mcp 1.x and 2.x)
 export OTEL_SERVICE_NAME=my-agent
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # a ctxflow collector, or the ctxflow OTLP endpoint
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<token>"   # the collector token (or the project key for the core)
 ```
 
 Check a host's setup (config, exporter endpoint and API key; with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`, the core as the collector reaches it):

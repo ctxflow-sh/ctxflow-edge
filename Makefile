@@ -135,7 +135,8 @@ test-php-latest:
 # (every gomod; dist.version is the ctxflow distribution version, not the OCB one) and the OCB_VERSION ARG in collector/Dockerfile.
 OCB_VERSION := 0.165.0
 COLLECTOR_BIN := collector/build/ctxflow-collector
-# Default config: text passes through, no key needed.
+# Default config: text passes through, no hashing key needed; the receivers require CTXFLOW_COLLECTOR_TOKEN.
+# For TLS add a second file: COLLECTOR_CONFIG="--config collector/config.gateway.yaml --config collector/config.tls.yaml".
 COLLECTOR_CONFIG := --config collector/config.gateway.yaml
 
 collector:
@@ -143,11 +144,12 @@ collector:
 	cd collector && bin/builder --config builder-config.yaml
 
 collector-validate: collector
-	CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x $(COLLECTOR_BIN) validate $(COLLECTOR_CONFIG)
+	CTXFLOW_CORE_ENDPOINT=https://ci.invalid CTXFLOW_API_KEY=x CTXFLOW_COLLECTOR_TOKEN=x $(COLLECTOR_BIN) validate $(COLLECTOR_CONFIG)
 
 collector-run: collector
 	@test -n "$$CTXFLOW_CORE_ENDPOINT" || { echo "CTXFLOW_CORE_ENDPOINT is empty"; exit 1; }
 	@test -n "$$CTXFLOW_API_KEY" || { echo "CTXFLOW_API_KEY is empty"; exit 1; }
+	@test -n "$$CTXFLOW_COLLECTOR_TOKEN" || { echo "CTXFLOW_COLLECTOR_TOKEN is empty"; exit 1; }
 	$(COLLECTOR_BIN) $(COLLECTOR_CONFIG)
 
 # Release: wheels and sdists of the two published packages, in dist/ (gitignored).

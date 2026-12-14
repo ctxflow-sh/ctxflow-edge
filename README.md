@@ -60,11 +60,13 @@ Point the SDK at ctxflow (or at your collector) and run your agent. No code chan
 # Python
 pip install ctxflow-otel
 OTEL_SERVICE_NAME=my-agent OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 \
+  OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<collector token>" \
   ctxflow-instrument python agent.py
 
 # Node.js
 npm install @ctxflow/otel
 OTEL_SERVICE_NAME=my-agent OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 \
+  OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<collector token>" \
   node --import @ctxflow/otel/register agent.js
 ```
 
@@ -96,9 +98,9 @@ Customer? Go to **[docs.ctxflow.sh](https://docs.ctxflow.sh)** and its [quicksta
 
 The ctxflow OpenTelemetry Collector distribution (built from upstream components only; no own code, no fork; manifest `collector/builder-config.yaml`). How to run it: [Deploy the collector](https://docs.ctxflow.sh/collector/deploy/).
 
-One config, `collector/config.gateway.yaml` (the Dockerfile `CMD`). Health check on `:13133`.
+One config, `collector/config.gateway.yaml` (the Dockerfile `CMD`), and one optional overlay, `collector/config.tls.yaml`, for TLS on the receivers. Health check on `:13133` (no token needed).
 
-- OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `batch` → OTLP/HTTP to ctxflow-core. Text passes through, chunk ids leave as stored, no key is needed. The upstream `transform`, `attributes` and `filter` processors are built into the distribution for your own rules; the config does not use them.
+- OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `batch` → OTLP/HTTP to ctxflow-core. Both receivers require the shared token (`Authorization: Bearer <token>`). Text passes through, chunk ids leave as stored. The upstream `transform`, `attributes` and `filter` processors are built into the distribution for your own rules; the config does not use them.
 
 The collector has no usage processor since 0.2.2: ctxflow no longer judges whether the answer used a chunk (the core states that a chunk was delivered to the model). A config that still lists `usage` under `processors` and in the pipeline is rejected by the collector ("unknown type: usage"): remove both.
 
@@ -106,10 +108,30 @@ The collector has no usage processor since 0.2.2: ctxflow no longer judges wheth
 |---|---|
 | `CTXFLOW_CORE_ENDPOINT` | Base URL of ctxflow-core (OTLP/HTTP), e.g. `https://core.example.com`. `https://` is mandatory outside dev (`tls.insecure: false`) |
 | `CTXFLOW_API_KEY` | Project key, sent as `Authorization: Bearer <key>` |
+| `CTXFLOW_COLLECTOR_TOKEN` | Shared secret between your apps and the collector. Both OTLP receivers (`:4317`, `:4318`) reject a request without `Authorization: Bearer <token>` (HTTP `401`, gRPC `Unauthenticated`). Choose a long random value, for example `openssl rand -hex 32` |
+| `CTXFLOW_COLLECTOR_TLS_CERT_FILE`, `CTXFLOW_COLLECTOR_TLS_KEY_FILE` | Only with the TLS overlay: paths to the PEM certificate chain and private key, readable inside the container |
 
 Operational notes:
-- All variables the config reads must be non-empty. `make collector-run` checks this; the distroless image has no shell, so there you must check it yourself before `docker run`.
-- Run the gateway in a private network only: the OTLP receivers have no auth or TLS.
+- All variables the config reads must be non-empty. `make collector-run` checks this; the distroless image has no shell, so there you must check it yourself before `docker run`. The collector fails closed on the token: with `CTXFLOW_COLLECTOR_TOKEN` unset or empty it refuses to start (`no bearer token provided`), it never accepts unauthenticated traffic.
+- The token is always required. Without TLS it crosses the network in clear text: when app traffic leaves a network you trust, enable TLS (below). Rotate the token by restarting the collector with the new value and updating the apps.
+- Apps send the token with the standard variable. The space after `Bearer` is written `%20`, as the OpenTelemetry exporter specification requires for header values:
+
+  ```sh
+  OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 \
+  OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<token>"
+  ```
+
+- TLS (server side only, no client certificates): add the overlay as a second `--config` and mount the certificate and key. Apps then use `https://` endpoints and must trust the certificate (`OTEL_EXPORTER_OTLP_CERTIFICATE` for a private CA).
+
+  ```sh
+  docker run --rm -p 4317:4317 -p 4318:4318 -v "$PWD/certs:/certs:ro" \
+    -e CTXFLOW_CORE_ENDPOINT -e CTXFLOW_API_KEY -e CTXFLOW_COLLECTOR_TOKEN \
+    -e CTXFLOW_COLLECTOR_TLS_CERT_FILE=/certs/tls.crt -e CTXFLOW_COLLECTOR_TLS_KEY_FILE=/certs/tls.key \
+    ghcr.io/ctxflow-sh/ctxflow-collector:<tag> \
+    --config=/etc/ctxflow/config.yaml --config=/etc/ctxflow/config.tls.yaml
+  ```
+
+  The key file must be readable by the image user (non-root).
 - The `:13133` health check only says the process is up, not that the core accepts the key: run `ctxflow-otel check` with the same `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` ([ctxflow-otel check](#ctxflow-otel-check)).
 - Give the container a memory limit (`docker run --memory ...`): `memory_limiter` uses `limit_percentage`, which needs a limit to be meaningful.
 - Collector version changes in three places together: every `gomod` line of `collector/builder-config.yaml`, `OCB_VERSION` in the `Makefile` and the `OCB_VERSION` ARG in `collector/Dockerfile`. The distribution version (`dist.version`, image tag) is separate and follows the release.
@@ -143,13 +165,15 @@ The step-by-step guide with a copy-paste agent is the [quickstart](https://docs.
 pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP (mcp 1.x and 2.x)
 export OTEL_SERVICE_NAME=my-agent
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # a ctxflow collector, or ctxflow-core's OTLP endpoint
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<token>"   # the collector token, or the project key for the core
 ```
 
 Pick one of three integration levels, from least to most control:
 
 ```sh
 # 0 lines of code: opentelemetry-instrument with the ctxflow distro and configurator
-OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 ctxflow-instrument python app.py
+OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<token>" \
+  ctxflow-instrument python app.py
 ```
 
 ```python
@@ -255,7 +279,7 @@ A command of the SDK (`ctxflow-otel check`, or `python -m ctxflow_otel check`) t
 | Exporter | `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_[TRACES_]ENDPOINT`, `..._HEADERS`, `..._CERTIFICATE`, `..._CLIENT_CERTIFICATE`, `..._CLIENT_KEY` | The traces endpoint is unreachable, answers `401` or `403`, or redirects. Passes when it is the core and accepts the key, or when another endpoint (your collector) accepts an empty OTLP request (`2xx`). Another status is a warning. Another `OTEL_TRACES_EXPORTER` is a warning, not probed |
 | Core | `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` (the collector's), only when set | The core is unreachable, answers `401` or `403`, redirects, or the endpoint is not the core |
 
-The probe is the request an OTLP exporter sends (same URL and headers) with a `text/plain` body: the core checks the key before the content type, so a good key gets `415` with the core's OTLP error body (`{"code":3,...}`) and nothing is ingested. Redirects are never followed (the key must not reach another host) and fail the check. Each probe has a 10 s deadline in total (DNS and slow servers included). A `user:password@` in a URL is sent as Basic auth, as the exporter's HTTP client does, and is never printed. The output never shows header values, credentials or URL query strings: errors are fixed reasons (`connection refused`, `TLS certificate not trusted`, ...), and a malformed header entry is reported by its position or name only. Like the exporter, the probe honours `HTTP_PROXY` / `HTTPS_PROXY`: an HTTP (non-TLS) proxy sees the headers, the API key included, the same as with the exporter. Use it where the collector runs (the collector reports healthy while its exporter drops every batch with a `401`, and its image has no shell) and on each app host. Treat it as readiness (an alert), not liveness: a restart does not fix a key or the network.
+The probe is the request an OTLP exporter sends (same URL and headers) with a `text/plain` body: the core checks the key before the content type, so a good key gets `415` with the core's OTLP error body (`{"code":3,...}`) and nothing is ingested. Redirects are never followed (the key must not reach another host) and fail the check. Each probe has a 10 s deadline in total (DNS and slow servers included). A `user:password@` in a URL is sent as Basic auth, as the exporter's HTTP client does, and is never printed. The output never shows header values, credentials or URL query strings: errors are fixed reasons (`connection refused`, `TLS certificate not trusted`, ...), and a malformed header entry is reported by its position or name only. Like the exporter, the probe honours `HTTP_PROXY` / `HTTPS_PROXY`: an HTTP (non-TLS) proxy sees the headers, the API key included, the same as with the exporter. Use it where the collector runs (the collector reports healthy while its exporter drops every batch with a `401`, and its image has no shell) and on each app host. When the probe targets a collector that requires the collector token, put the token in `OTEL_EXPORTER_OTLP_HEADERS` (`Authorization=Bearer <token>`, URL-encoded as the exporter reads it); without it the probe reports a `401` FAIL. Treat it as readiness (an alert), not liveness: a restart does not fix a key or the network.
 
 ## Development
 
@@ -279,8 +303,9 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 
 ```sh
 make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
-make collector-run   # runs the default config (text passes)
+make collector-run   # runs the default config (text passes; needs CTXFLOW_CORE_ENDPOINT, CTXFLOW_API_KEY, CTXFLOW_COLLECTOR_TOKEN)
 make collector-validate  # validates the default config
+collector/smoke-test.sh [image]  # e2e: receiver token auth and TLS overlay against a built image (needs docker, curl, openssl)
 docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.6.0-alpha.0 .   # optional, distroless
 ```
 

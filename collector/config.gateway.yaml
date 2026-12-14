@@ -1,20 +1,29 @@
 # ctxflow collector, gateway mode: receives OTLP and forwards traces to ctxflow-core.
 #
 # Default config: text passes through. Prompts, answers, chunk text, tool results and
-# exceptions reach ctxflow-core as the app sent them; chunk ids leave as stored. No key is needed.
+# exceptions reach ctxflow-core as the app sent them; chunk ids leave as stored. No hashing key is needed.
 #
-# Env: CTXFLOW_CORE_ENDPOINT (e.g. https://core.example.com), CTXFLOW_API_KEY (project key).
+# Env: CTXFLOW_CORE_ENDPOINT (e.g. https://core.example.com), CTXFLOW_API_KEY (project key),
+# CTXFLOW_COLLECTOR_TOKEN (shared secret the apps send as `Authorization: Bearer <token>`).
+# Both receivers require the token. Without TLS, the token travels in clear text: for traffic over an
+# untrusted network add config.tls.yaml as a second --config.
 extensions:
   health_check:
     endpoint: 0.0.0.0:13133
+  bearertokenauth/receiver:
+    token: ${env:CTXFLOW_COLLECTOR_TOKEN}
 
 receivers:
   otlp:
     protocols:
       grpc:
         endpoint: 0.0.0.0:4317
+        auth:
+          authenticator: bearertokenauth/receiver
       http:
         endpoint: 0.0.0.0:4318
+        auth:
+          authenticator: bearertokenauth/receiver
 
 processors:
   memory_limiter:
@@ -32,7 +41,7 @@ exporters:
       Authorization: Bearer ${env:CTXFLOW_API_KEY}
 
 service:
-  extensions: [health_check]
+  extensions: [health_check, bearertokenauth/receiver]
   pipelines:
     traces:
       receivers: [otlp]

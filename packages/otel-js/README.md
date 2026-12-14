@@ -12,6 +12,7 @@ Zero code (the SDK starts before your app and flushes at exit):
 npm install @ctxflow/otel
 export OTEL_SERVICE_NAME=my-agent
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318   # the collector, or the core URL; the SDK adds /v1/traces
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<token>"   # the collector token (or the project key for the core)
 node --import @ctxflow/otel/register app.js
 ```
 
