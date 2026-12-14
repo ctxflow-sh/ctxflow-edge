@@ -362,6 +362,26 @@
             "result": { "type": "string" }
           }
         },
+        "tools": {
+          "description": "More tools of the agent (added to `tool`, if both are given). A tool with `fail` throws when it runs.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "description", "result"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "description": { "type": "string", "minLength": 1 },
+              "result": { "type": "string" },
+              "fail": { "type": "boolean", "default": false }
+            }
+          }
+        },
+        "parallel": {
+          "description": "The agent runs the tool calls of one model answer in a parallel batch (`parallelToolCalls()`).",
+          "type": "boolean",
+          "default": false
+        },
         "expect_error": { "type": "boolean", "default": false }
       }
     },
