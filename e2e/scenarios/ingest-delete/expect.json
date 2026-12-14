@@ -1,0 +1,9 @@
+{
+  "ingestion": {
+    "sources": [
+      { "id": "{run}/handbook.pages", "liveChunks": 2 },
+      { "id": "{run}/faq.md", "liveChunks": 0 }
+    ],
+    "deletedStillIndexed": 0
+  }
+}

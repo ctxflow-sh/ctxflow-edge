@@ -230,3 +230,15 @@ class Reader:
         """The conversations seen in the window."""
         window = f"?from={quote(since)}&to={quote(until)}&limit=100"
         return [obj(i) for i in arr(self.get("/conversations" + window)["items"])]
+
+    def sources(self, since: str, until: str) -> list[JsonObject]:
+        """The sources view (freshness, live chunks, deleted but still indexed) in the window."""
+        window = f"?from={quote(since)}&to={quote(until)}&limit=100"
+        rows: list[JsonObject] = []
+        cursor = ""
+        while True:
+            page = self.get("/data/sources" + window + cursor)
+            rows += [obj(i) for i in arr(page["items"])]
+            if page.get("nextCursor") is None:
+                return rows
+            cursor = f"&cursor={quote(text(page['nextCursor'], 'cursor'))}"
