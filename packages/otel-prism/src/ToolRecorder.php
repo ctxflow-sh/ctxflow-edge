@@ -101,7 +101,7 @@ final class ToolRecorder
                 if ($run === null) {
                     continue;
                 }
-                $run->callId = $call->id;
+                $run->callId = $call->resultId ?? $call->id;
                 $end = $run->end ?? $run->start;
                 $bounds[$i] = [min($bounds[$i][0] ?? $run->start, $run->start), max($bounds[$i][1] ?? $end, $end)];
             }

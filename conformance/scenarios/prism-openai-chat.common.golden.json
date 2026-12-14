@@ -261,7 +261,7 @@
                 {
                   "key": "gen_ai.output.messages",
                   "value": {
-                    "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"fc_prism_1\",\"name\":\"warranty_lookup\",\"arguments\":\"{\\\"sku\\\":\\\"aurora\\\"}\"}],\"finish_reason\":\"tool_calls\"}]"
+                    "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_prism_1\",\"name\":\"warranty_lookup\",\"arguments\":\"{\\\"sku\\\":\\\"aurora\\\"}\"}],\"finish_reason\":\"tool_calls\"}]"
                   }
                 },
                 {
@@ -354,7 +354,7 @@
                 {
                   "key": "gen_ai.tool.call.id",
                   "value": {
-                    "stringValue": "fc_prism_1"
+                    "stringValue": "call_prism_1"
                   }
                 },
                 {
@@ -405,7 +405,7 @@
                 {
                   "key": "gen_ai.input.messages",
                   "value": {
-                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"What is the warranty of sku aurora?\"}]},{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"fc_prism_1\",\"name\":\"warranty_lookup\",\"arguments\":\"{\\\"sku\\\":\\\"aurora\\\"}\"}]},{\"role\":\"tool\",\"parts\":[{\"type\":\"tool_call_response\",\"id\":\"fc_prism_1\",\"response\":\"aurora: 24 months\"}]}]"
+                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"What is the warranty of sku aurora?\"}]},{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_prism_1\",\"name\":\"warranty_lookup\",\"arguments\":\"{\\\"sku\\\":\\\"aurora\\\"}\"}]},{\"role\":\"tool\",\"parts\":[{\"type\":\"tool_call_response\",\"id\":\"call_prism_1\",\"response\":\"aurora: 24 months\"}]}]"
                   }
                 },
                 {

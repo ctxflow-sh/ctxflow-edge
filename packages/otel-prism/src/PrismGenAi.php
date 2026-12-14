@@ -85,9 +85,11 @@ final class PrismGenAi
      * prompt tokens without the cache reads and writes (for every provider it maps), so they are added
      * back and also given as `gen_ai.usage.cache_read.input_tokens` and `gen_ai.usage.cache_write.input_tokens`.
      *
+     * The id of a tool call is the one the model uses (`resultId`, the `call_id` of OpenAI Responses), else Prism's own.
+     *
      * @return array<non-empty-string, bool|int|string|list<string>>
      */
-    public static function responseAttributes(TextStep|StructuredStep|TextResponse|StructuredResponse $call): array
+    public static function responseAttributes(TextStep|StructuredStep|TextResponse|StructuredResponse $call, string $providerKey = ''): array
     {
         $attributes = [];
         if ($call->meta->model !== '') {
@@ -112,11 +114,9 @@ final class PrismGenAi
         if ($call instanceof StructuredStep || $call instanceof StructuredResponse) {
             $answer = $call->structured === null || $call->structured === [] ? null : self::json($call->structured);
             // Anthropic's tool strategy gets the answer as a call of a tool of its own that Prism never runs: it is
-            // the answer (given once, below), not a tool call, and a call that only has it ended by itself.
-            $other = array_values(array_filter($toolCalls, static fn(ToolCall $c): bool => $c->name !== ToolStructuredStrategy::STRUCTURED_OUTPUT_TOOL_NAME));
-            if ($other !== $toolCalls) {
-                $toolCalls = $other;
-                $reason = $toolCalls === [] ? 'stop' : $reason;
+            // the answer (given once, below), not a tool call. The finish reason stays as the provider gave it.
+            if (strtolower($providerKey) === 'anthropic') {
+                $toolCalls = array_values(array_filter($toolCalls, static fn(ToolCall $c): bool => $c->name !== ToolStructuredStrategy::STRUCTURED_OUTPUT_TOOL_NAME));
             }
             if ($text !== '' && $answer !== null && json_decode($text, true) === $call->structured) {
                 $answer = null; // `text` is the answer already
@@ -179,7 +179,7 @@ final class PrismGenAi
             } elseif ($message instanceof AssistantMessage) {
                 $out[] = ['role' => 'assistant', 'parts' => [...self::textParts($message->content), ...self::toolCallParts($message->toolCalls)]];
             } elseif ($message instanceof ToolResultMessage) {
-                $out[] = ['role' => 'tool', 'parts' => array_values(array_map(static fn(ToolResult $r): array => ['type' => 'tool_call_response', 'id' => $r->toolCallId, 'response' => is_string($r->result) ? $r->result : self::json($r->result)], $message->toolResults))];
+                $out[] = ['role' => 'tool', 'parts' => array_values(array_map(static fn(ToolResult $r): array => ['type' => 'tool_call_response', 'id' => $r->toolCallResultId ?? $r->toolCallId, 'response' => is_string($r->result) ? $r->result : self::json($r->result)], $message->toolResults))];
             }
         }
 
@@ -198,6 +198,6 @@ final class PrismGenAi
      */
     private static function toolCallParts(array $calls): array
     {
-        return array_values(array_map(static fn(ToolCall $c): array => ['type' => 'tool_call', 'id' => $c->id, 'name' => $c->name, 'arguments' => is_string($c->arguments) ? $c->arguments : self::json($c->arguments)], $calls));
+        return array_values(array_map(static fn(ToolCall $c): array => ['type' => 'tool_call', 'id' => $c->resultId ?? $c->id, 'name' => $c->name, 'arguments' => is_string($c->arguments) ? $c->arguments : self::json($c->arguments)], $calls));
     }
 }

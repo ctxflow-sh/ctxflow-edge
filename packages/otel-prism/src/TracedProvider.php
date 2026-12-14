@@ -176,6 +176,7 @@ final class TracedProvider extends Provider
      */
     private static function setTools(TextRequest|StructuredRequest $request, array $tools): void
     {
+        // No public setter in prism ^0.103: if Prism changes the property only the tool spans are lost (Guard), and the tier-2 scenario detects it.
         (new ReflectionProperty($request, 'tools'))->setValue($request, $tools);
     }
 
@@ -188,13 +189,13 @@ final class TracedProvider extends Provider
         [$provider, $model] = $input;
         $steps = array_values($response->steps->values()->all());
         if ($steps === []) { // not expected: Prism always has a step; the call is then one span from its totals
-            $this->span($model, [...PrismGenAi::requestAttributes($provider, $model, $input[2], $input[3]), ...PrismGenAi::responseAttributes($response)], $start)->end($end);
+            $this->span($model, [...PrismGenAi::requestAttributes($provider, $model, $input[2], $input[3]), ...PrismGenAi::responseAttributes($response, $provider)], $start)->end($end);
 
             return;
         }
         $windows = self::windows(count($steps), $start, $end, $bounds);
         foreach ($steps as $i => $step) {
-            $this->span($model, [...PrismGenAi::requestAttributes($provider, $model, $step->systemPrompts, PrismGenAi::inputMessages($step)), ...PrismGenAi::responseAttributes($step)], $windows[$i][0])->end($windows[$i][1]);
+            $this->span($model, [...PrismGenAi::requestAttributes($provider, $model, $step->systemPrompts, PrismGenAi::inputMessages($step)), ...PrismGenAi::responseAttributes($step, $provider)], $windows[$i][0])->end($windows[$i][1]);
         }
     }
 
