@@ -1,4 +1,4 @@
-.PHONY: stamp test-php test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check lock check collector collector-validate collector-run quality quality-ci quality-update
+.PHONY: stamp test-php test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check lock check collector collector-validate collector-run quality quality-ci quality-update e2e e2e-scenario e2e-up e2e-down
 
 install: install-js install-php
 	uv sync --all-packages
@@ -34,6 +34,7 @@ gen:
 
 lock:
 	uv lock
+	cd e2e/scenarios/llamaindex && uv lock
 	npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 	cd packages/otel-php && composer update --no-install --no-scripts --no-interaction 'ctxflow/*'
 	cd packages/otel-prism && composer update --no-install --no-scripts --no-interaction 'ctxflow/*'
@@ -178,3 +179,21 @@ quality-ci:
 
 quality-update:
 	uv run python tools/quality.py update
+
+# End-to-end: real framework apps against a model stub, exporting to a real ctxflow core in Docker.
+# Needs CTXFLOW_CORE_E2E_IMAGE (the core image). See e2e/README.md.
+#   make e2e                       every scenario
+#   make e2e-scenario S=llamaindex one scenario
+e2e:
+	PYTHONPATH=e2e uv run python -m ctxflow_e2e test
+
+e2e-scenario:
+	@test -n "$(S)" || { echo "S is empty: make e2e-scenario S=<scenario folder in e2e/scenarios>"; exit 1; }
+	PYTHONPATH=e2e uv run python -m ctxflow_e2e test $(S)
+
+# Keep a stack up between runs (`make e2e-scenario` then reuses it); `make e2e-down` removes it.
+e2e-up:
+	PYTHONPATH=e2e uv run python -m ctxflow_e2e up
+
+e2e-down:
+	PYTHONPATH=e2e uv run python -m ctxflow_e2e down

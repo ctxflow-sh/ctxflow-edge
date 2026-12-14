@@ -2,7 +2,7 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", "**/node_modules/**", "**/vendor/**", ".venv/**", "collector/**"] },
+  { ignores: ["**/dist/**", "**/node_modules/**", "**/vendor/**", "**/.venv/**", "collector/**"] },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   {
