@@ -179,13 +179,36 @@ Each chunk carries `ctxflow.source_id`, `source_version`, `source_hash`, `chunke
 - `source_version`: `ctxflow.source_version` metadata, else `with source_version("v2"):`, else `CTXFLOW_SOURCE_VERSION`, else the label `h:<12 hex>` of the content hash with a one-time warning. That fallback is not a corpus version label. Set the version explicitly.
 - `CTXFLOW_DETERMINISTIC_IDS=on`: chunk ids are `uuid5(source_id | source_version | chunker_version | ordinal)`. With a stable document id (`load_documents`, or your own `id_`) the ordinal is `<doc_id>:<i>`, the chunk position inside that document, so inserting page by page, `num_workers > 1` and re-ingesting after one page changed never collide. With a random document id the ordinal is `h:<16 hex>` of the sha256 of the document text plus the page occurrence and position, so the ids follow the content. Chained parsers join their chunker versions with `/`; the chunker version also holds the parameters that change the chunks (chunk size and overlap, `chunk_sizes`, window and buffer sizes, breakpoint threshold, embedding model name). Every relationship is rewritten, so none dangles.
 
+Deletes (level 0). `delete`, `adelete`, `delete_nodes`, `adelete_nodes`, `clear` and `aclear` of every vector store class (also one imported after `init()`) give one `ingest.delete` span per call, so the chunks you delete or replace leave the index view. A call nested in another reported delete (`adelete` calling `delete`) adds none; a delete the pipeline makes for a docstore upsert is reported under the run.
+- A delete must name the document its `ingest.upsert` named, but a store only receives a `ref_doc_id` or chunk ids. The SDK remembers, in the process and with a bound, the `ctxflow.source_id` of each `ref_doc_id` and chunk id that went through a vector store write or a pipeline run. `delete(ref_doc_id)` then names that source id and no chunk ids: the whole document leaves. `delete_nodes(node_ids=...)` lists the ids as stored in `ctxflow.chunks.ids`, one span per source.
+- What it does not know it does not guess. The `ref_doc_id` is never used as the source id (the upsert may have used `file_path`). A delete of an id the process never wrote (for example a job that only deletes) gives a span with no `ctxflow.source_id`, and one warning; name it with `delete_span`.
+- `delete_nodes(filters=...)` names a source only for one `EQ` filter on `ctxflow.source_id` (or on `ref_doc_id`, `doc_id`, `document_id` of a document the process wrote). Other filters, and ids together with filters, name nothing.
+- `clear()` empties the whole index and `ingest.delete` cannot name an index: its span has no source id. Report each document with `delete_span` if the index view must follow.
+
 Limits:
 - Level 0 does not cover `arun` (the run and embed spans appear, but no C1 and no ids), `num_workers > 1`, or `parser.get_nodes_from_documents(docs)` called directly (call `parser(docs)` instead). Use level 1 for `arun` and workers.
 - Any `IngestionCache`, including the default in-memory one of each pipeline, keeps the chunks and the version of its first run at level 0. Use level 1 if the version changes while a cache lives.
 - If both levels are on, the first one to stamp sets the id mode (a stage never turns deterministic ids back into default ones; it does upgrade default chunks to deterministic). A stage with an explicit version re-stamps chunks of another version, such as a cached output.
 - `ingest.embed` is emitted only inside a run, a pipeline embed stage or an index insert/build.
-- `ingest.parse` is a root span: `load_documents` runs before the pipeline. No `ingest.delete` span (LlamaIndex has no hook).
+- `ingest.parse` is a root span: `load_documents` runs before the pipeline.
 - Only llama-index-core 0.14.x is tested.
+
+## Reporting deletions
+
+For a store with no LlamaIndex vector store (Unstructured destinations, a database, a job that cleans up), report the deletion yourself with `delete_span(source, chunk_ids)`. It runs the block in an `ingest.delete` span: with chunk ids only those chunks leave the index, with an empty list the whole document named by `source.source_id` leaves it. Use the same `source_id` the upsert used.
+
+```python
+from ctxflow_otel.ingest import delete_span
+from ctxflow_otel.ingest.common import ChunkSource
+
+source = ChunkSource(source_id="docs/guide.md", source_version="v3", source_hash="")
+with delete_span(source, []):  # the whole document
+    index.delete_document("docs/guide.md")
+with delete_span(source, ["a1", "a2"]):  # only these chunks
+    index.delete_chunks(["a1", "a2"])
+```
+
+An error in the block marks the span as an error and propagates.
 
 ## Ingestion (Unstructured)
 
@@ -204,7 +227,7 @@ Limits:
 - A chunk call over several documents is split per source (each chunked alone), so its output differs from the library's even with ids off.
 - Run the pipeline with `num_processes=1`: with more, the steps run in forked workers and their spans are lost.
 - Chunk strategies the pipeline does not run locally (`by_page`, `by_similarity`, API chunking) get no C1 and keep the library's ids; `ingest.upsert` then has no `id_mode`.
-- Not covered: the Unstructured API (`partition_by_api`, `chunk_by_api`) and `ingest.delete` (the pipeline does not propagate deletions).
+- Not covered: the Unstructured API (`partition_by_api`, `chunk_by_api`). The pipeline does not propagate deletions: report them with `delete_span` (see "Reporting deletions").
 - ctxflow does not change the library's own usage telemetry: set `DO_NOT_TRACK` / `SCARF_NO_ANALYTICS` yourself.
 - Elements built by hand have no filename: source id is the label `h:<12 hex>` of the hash of their text (it changes with the content: give a filename).
 

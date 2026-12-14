@@ -38,8 +38,23 @@ open and the write span is parented to the run); a write nested in another repor
 `ingest.upsert`: the later `VectorStoreIndex(nodes)` or `store.add` is the only report. The span
 ends when the write does (an awaitable result is awaited first). A missing `source_version` or
 `source_hash` is not invented: the span says only what the nodes say (the ambient
-`source_version()` counts). `ingest.delete` is
-not emitted.
+`source_version()` counts).
+
+Direct vector store deletes (level 0). `delete`, `adelete`, `delete_nodes`, `adelete_nodes`,
+`clear` and `aclear` of the same store classes give one `ingest.delete` span per call (a call
+nested in another reported delete, such as `adelete` calling `delete`, adds none). A delete must
+name the document its `ingest.upsert` named, and a store only gets a `ref_doc_id` or chunk ids, so
+the SDK remembers, per process (bounded), the `source_id` of every `ref_doc_id` and chunk id it saw
+in a vector store write or in the documents of a pipeline run. Then: `delete(ref_doc_id)` names
+that source id and no chunk ids (the whole document leaves); `delete_nodes(node_ids)` gives the
+ids as stored, grouped by source id (ids it never saw go in a span with no source id);
+`delete_nodes(filters=...)` names a source only for one `EQ` filter on `ctxflow.source_id` (or on
+`ref_doc_id`/`doc_id`/`document_id` of a document it saw); ids together with filters name nothing,
+because which ids pass the filters is unknown. What is not known is never guessed (the `ref_doc_id`
+is NOT used as the source id: the upsert may have used a `file_path`): the span has no
+`ctxflow.source_id`, one warning is logged and `delete_span` is the way to name it. `clear` empties
+the whole index, which `ingest.delete` cannot name: its span has no identity. A process that
+only deletes (a fresh job) knows no identity: use `delete_span` there.
 
 Not covered at level 0: `IngestionPipeline.arun` (`NodeParser.acall` is not a dispatcher span, so
 no C1/ids; the run and embed spans still appear), `num_workers > 1` (the work happens in other
@@ -106,7 +121,7 @@ import logging
 import sys
 import threading
 import time
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
@@ -119,6 +134,7 @@ from ctxflow_semconv import (
     EMBED_MODEL,
     ID_MODE,
     INGEST_CHUNK_SPAN,
+    INGEST_DELETE_SPAN,
     INGEST_EMBED_SPAN,
     INGEST_PARSE_SPAN,
     INGEST_RUN_SPAN,
@@ -137,7 +153,13 @@ from llama_index.core.instrumentation.span import BaseSpan
 from llama_index.core.instrumentation.span_handlers import BaseSpanHandler
 from llama_index.core.node_parser import NodeParser
 from llama_index.core.schema import BaseNode, MetadataMode, RelatedNodeInfo, TransformComponent
-from llama_index.core.vector_stores.types import BasePydanticVectorStore, VectorStore
+from llama_index.core.vector_stores.types import (
+    BasePydanticVectorStore,
+    FilterOperator,
+    MetadataFilter,
+    MetadataFilters,
+    VectorStore,
+)
 from opentelemetry import trace
 from opentelemetry.trace import Span
 from pydantic import BaseModel, PrivateAttr
@@ -700,7 +722,7 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
         **kwargs: Any,
     ) -> BaseSpan | None:
         try:
-            self._enter(id_, instance)
+            self._enter(id_, instance, bound_args)
         except Exception:
             _log.warning("ctxflow ingest: could not open a span", exc_info=True)
         return None  # the dispatcher must not track it: we keep our own map
@@ -735,10 +757,13 @@ class _IngestHandler(BaseSpanHandler[BaseSpan]):
 
     # -- logic --
 
-    def _enter(self, id_: str, instance: Any | None) -> None:
+    def _enter(self, id_: str, instance: Any | None, bound_args: inspect.BoundArguments) -> None:
         name = id_.split("-", 1)[0]
         record: _OpenSpan | None = None
         if isinstance(instance, IngestionPipeline) and name.endswith((".run", ".arun")):
+            # a docstore upsert deletes the old chunks of a changed document before they are parsed
+            for arg in ("documents", "nodes"):
+                _remember_nodes(bound_args.arguments.get(arg))
             mode = IdMode.DETERMINISTIC if self._deterministic else IdMode.DEFAULT
             span = ingest_tracer().start_span(
                 INGEST_RUN_SPAN,
@@ -989,6 +1014,7 @@ def _wrap_write(method: Callable[..., Any]) -> Callable[..., Any]:
     @functools.wraps(method)
     def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
         key = _flight_key(self, args, kwargs)
+        _remember_nodes(_write_nodes(args, kwargs))
         if _reported_elsewhere(key):
             return method(self, *args, **kwargs)
         spans = _open_write_spans(_write_nodes(args, kwargs))
@@ -1010,6 +1036,7 @@ def _wrap_write(method: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(method)
         async def awrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
             key = _flight_key(self, args, kwargs)
+            _remember_nodes(_write_nodes(args, kwargs))
             if _reported_elsewhere(key):
                 return await method(self, *args, **kwargs)
             spans = _open_write_spans(_write_nodes(args, kwargs))
@@ -1022,16 +1049,199 @@ def _wrap_write(method: Callable[..., Any]) -> Callable[..., Any]:
     return wrapper
 
 
+# --- Level 0: direct vector store deletes ---------------------------------------------------------
+
+_in_delete: ContextVar[bool] = ContextVar("ctxflow_ingest_in_delete", default=False)
+_DELETE_METHODS: Final = ("delete", "adelete", "delete_nodes", "adelete_nodes", "clear", "aclear")
+_IDENTITY_CAP: Final = 100_000
+
+# What the writes (and the documents of the pipeline runs) of this process told about identity: the
+# `source_id` that each `ref_doc_id` and each chunk id was reported with. A delete names the same
+# document only through these tables; what they do not hold is never guessed.
+_ref_source: OrderedDict[str, str] = OrderedDict()
+_node_source: OrderedDict[str, str] = OrderedDict()
+_identity_lock = threading.Lock()
+_Target = tuple[str | None, list[str]]  # (source_id or None, chunk ids)
+
+
+def _remember(table: OrderedDict[str, str], key: str, value: str) -> None:
+    with _identity_lock:
+        table[key] = value
+        table.move_to_end(key)
+        if len(table) > _IDENTITY_CAP:
+            table.popitem(last=False)
+
+
+def _remember_nodes(nodes: object) -> None:
+    """Record the `source_id` of the documents and chunks `nodes` holds. Never raises."""
+    try:
+        if not isinstance(nodes, Sequence):
+            return
+        for node in nodes:
+            if not isinstance(node, BaseNode):
+                continue
+            ref = node.ref_doc_id or node.node_id
+            sid = _source_id(node, _doc_meta(node, None), ref)
+            if sid:
+                _remember(_ref_source, ref, sid)
+                if node.ref_doc_id:
+                    _remember(_node_source, node.node_id, sid)
+    except Exception:
+        _log.warning("ctxflow ingest: could not record a source identity", exc_info=True)
+
+
+def _lookup(table: OrderedDict[str, str], key: str) -> str | None:
+    with _identity_lock:
+        return table.get(key)
+
+
+def _delete_arg(args: tuple[Any, ...], kwargs: Mapping[str, Any], index: int, name: str) -> Any:
+    return args[index] if len(args) > index else kwargs.get(name)
+
+
+def _filter_target(filters: object) -> str | None:
+    """The `source_id` a filter set selects, only if it selects exactly that document.
+
+    That is one `EQ` filter (alone, or the only one of the set) on `ctxflow.source_id`, or on
+    `ref_doc_id` / `doc_id` / `document_id` of a document this process wrote. Any other filter, or
+    a filter combined with others, may select a part of a document or of several: not named.
+    """
+    if not isinstance(filters, MetadataFilters) or len(filters.filters) != 1:
+        return None
+    only = filters.filters[0]
+    if not isinstance(only, MetadataFilter) or only.operator != FilterOperator.EQ:
+        return None
+    if not isinstance(only.value, str):
+        return None
+    if only.key == SOURCE_ID:
+        return only.value
+    if only.key in ("ref_doc_id", "doc_id", "document_id"):
+        return _lookup(_ref_source, only.value)
+    return None
+
+
+def _delete_targets(name: str, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> list[_Target]:
+    """What a delete call names, one entry per source: `(source_id or None, chunk ids)`.
+
+    No chunk ids means the whole document `source_id` (the contract of `ingest.delete`).
+    """
+    base = name.removeprefix("a")
+    if base == "delete":
+        ref = _delete_arg(args, kwargs, 0, "ref_doc_id")
+        return [(_lookup(_ref_source, ref) if isinstance(ref, str) else None, [])]
+    if base == "delete_nodes":
+        ids = _delete_arg(args, kwargs, 0, "node_ids")
+        filters = _delete_arg(args, kwargs, 1, "filters")
+        if not ids:
+            return [(_filter_target(filters), [])]
+        if filters is not None:
+            return [(None, [])]  # ids AND filters: which ids pass the filters is unknown
+        groups: dict[str | None, list[str]] = defaultdict(list)
+        for node_id in ids:
+            groups[_lookup(_node_source, node_id)].append(node_id)
+        return [(sid, chunk_ids) for sid, chunk_ids in groups.items()]
+    return [(None, [])]  # clear: the whole index, which the contract cannot name
+
+
+def _open_delete_spans(name: str, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> list[Span]:
+    """Start one `ingest.delete` span per source a vector store delete names.
+
+    Never raises: a failure here must not stop the user's delete. A call that names nothing (an
+    unknown document, `clear`, filters that are not a whole document) still gives one span without
+    `ctxflow.source_id`: it says that a delete happened, and no document is claimed.
+    """
+    spans: list[Span] = []
+    try:
+        run = _current_run.get()
+        context = trace.set_span_in_context(run.span) if run is not None else None
+        for sid, chunk_ids in _delete_targets(name, args, kwargs):
+            attributes: dict[str, Any] = dict(ingest_operation(INGEST_DELETE_SPAN))
+            if sid:
+                attributes[SOURCE_ID] = sid
+            span = ingest_tracer().start_span(
+                INGEST_DELETE_SPAN, context=context, attributes=attributes
+            )
+            if chunk_ids:
+                set_chunks(span, chunk_ids)
+            spans.append(span)
+            if not sid and not chunk_ids:
+                warn_once(
+                    f"delete-unnamed-{name.removeprefix('a')}",
+                    "A vector store `%s` names no document that this process wrote, so its "
+                    "`ingest.delete` span has no `ctxflow.source_id` (`clear` empties the whole "
+                    "index). Report the documents with `ctxflow_otel.ingest.delete_span`",
+                    name,
+                )
+    except Exception:
+        _log.warning("ctxflow ingest: could not report a vector store delete", exc_info=True)
+    return spans
+
+
+def _wrap_delete(method: Callable[..., Any], name: str) -> Callable[..., Any]:
+    """Report `method` (a vector store delete or clear) as `ingest.delete` spans.
+
+    A call made inside a reported delete (`adelete` calling `delete`, `clear` calling
+    `delete_nodes`) adds no span. The span ends when the call does.
+    """
+    if inspect.iscoroutinefunction(method):
+
+        @functools.wraps(method)
+        async def awrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+            if _in_delete.get():
+                return await method(self, *args, **kwargs)
+            spans = _open_delete_spans(name, args, kwargs)
+            token = _in_delete.set(True)
+            try:
+                result = await method(self, *args, **kwargs)
+            except BaseException as exc:
+                _end_write_spans(spans, exc)
+                raise
+            finally:
+                _reset_in_delete(token)
+            _end_write_spans(spans, None)
+            return result
+
+        setattr(awrapper, _WRAPPED_ATTR, True)
+        return awrapper
+
+    @functools.wraps(method)
+    def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        if _in_delete.get():
+            return method(self, *args, **kwargs)
+        spans = _open_delete_spans(name, args, kwargs)
+        token = _in_delete.set(True)
+        try:
+            result = method(self, *args, **kwargs)
+        except BaseException as exc:
+            _end_write_spans(spans, exc)
+            raise
+        finally:
+            _reset_in_delete(token)
+        _end_write_spans(spans, None)
+        return result
+
+    setattr(wrapper, _WRAPPED_ATTR, True)
+    return wrapper
+
+
+def _reset_in_delete(token: Token[bool]) -> None:
+    try:
+        _in_delete.reset(token)
+    except ValueError:  # left in another context (cancelled task): just clear it
+        _in_delete.set(False)
+
+
 def _wrap_store_class(cls: type) -> None:
-    """Wrap the `add`/`async_add` that `cls` itself defines (inherited ones are wrapped where they
-    are defined). Abstract methods and already wrapped ones are left alone."""
-    for name in _WRITE_METHODS:
+    """Wrap the write and delete methods that `cls` itself defines (inherited ones are wrapped
+    where they are defined). Abstract methods and already wrapped ones are left alone."""
+    for name in (*_WRITE_METHODS, *_DELETE_METHODS):
         method = cls.__dict__.get(name)
         if not callable(method) or getattr(method, "__isabstractmethod__", False):
             continue
         if getattr(method, _WRAPPED_ATTR, False):
             continue
-        setattr(cls, name, _wrap_write(method))
+        wrapped = _wrap_write(method) if name in _WRITE_METHODS else _wrap_delete(method, name)
+        setattr(cls, name, wrapped)
         _wrapped_methods.append((cls, name, method))
 
 
@@ -1077,6 +1287,9 @@ def _uninstall_store_wrappers() -> None:
     while _wrapped_methods:
         cls, name, original = _wrapped_methods.pop()
         setattr(cls, name, original)
+    with _identity_lock:
+        _ref_source.clear()
+        _node_source.clear()
 
 
 def install_handler(deterministic: bool) -> BaseSpanHandler[BaseSpan]:
