@@ -12,9 +12,5 @@
     }
   ],
   "retrievalItems": 2,
-  "agent": {
-    "id": "support-bot",
-    "serviceName": "e2e-langchain",
-    "name": "support-bot"
-  }
+  "agent": "support-bot"
 }
