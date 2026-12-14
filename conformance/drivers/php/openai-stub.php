@@ -11,12 +11,16 @@ declare(strict_types=1);
  *
  * The other providers live under a path prefix and read `stub.<prefix>[<model>]`: `/mistral/v1/chat/completions` and
  * `/mistral/v1/embeddings`, `/gemini/v1beta/openai/chat/completions` (the OpenAI wire format), `/anthropic/v1/messages`
- * and `/ollama/api/chat`, `/ollama/api/embed`. A request with no prefix is the OpenAI one.
+ * and `/ollama/api/chat`, `/ollama/api/embed`. A request with no prefix is the OpenAI one. An answer may have `headers`
+ * (a redirect), and a request with `?redirected=1` gets `<model>+redirected` when the scenario has it.
  */
 
-function reply(int $status, mixed $body): bool
+function reply(int $status, mixed $body, mixed $headers = []): bool
 {
     http_response_code($status);
+    foreach (is_array($headers) ? $headers : [] as $name => $value) {
+        header($name . ': ' . (is_string($value) ? $value : ''));
+    }
     header('Content-Type: application/json');
     echo json_encode($body, JSON_THROW_ON_ERROR);
 
@@ -42,8 +46,9 @@ $input = is_array($request) && is_array($request['input'] ?? null) ? $request['i
 $lastInput = end($input);
 $afterTool = $afterTool || (is_array($lastInput) && ($lastInput['type'] ?? null) === 'function_call_output');
 $afterToolAnswer = $afterTool && is_string($model) ? ($openai["$model+tool_result"] ?? null) : null;
-$canned = is_string($model) ? ($afterToolAnswer ?? $openai[$model] ?? null) : null;
+$afterRedirect = isset($_GET['redirected']) && is_string($model) ? ($openai["$model+redirected"] ?? null) : null;
+$canned = is_string($model) ? ($afterRedirect ?? $afterToolAnswer ?? $openai[$model] ?? null) : null;
 
 return is_array($canned) && is_int($canned['status'] ?? null)
-    ? reply($canned['status'], $canned['body'] ?? null)
+    ? reply($canned['status'], $canned['body'] ?? null, $canned['headers'] ?? [])
     : reply(400, ['error' => ['message' => 'no canned answer for this model', 'type' => 'invalid_request_error']]);

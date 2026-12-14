@@ -32,7 +32,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000001",
-              "parentSpanId": "000000000000000d",
+              "parentSpanId": "000000000000000e",
               "name": "chat claude-conformance-tools",
               "kind": 3,
               "attributes": [
@@ -109,15 +109,15 @@
                   }
                 },
                 {
-                  "key": "gen_ai.usage.cache_creation.input_tokens",
-                  "value": {
-                    "intValue": "0"
-                  }
-                },
-                {
                   "key": "gen_ai.usage.cache_read.input_tokens",
                   "value": {
                     "intValue": "10"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.cache_write.input_tokens",
+                  "value": {
+                    "intValue": "0"
                   }
                 },
                 {
@@ -137,7 +137,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000002",
-              "parentSpanId": "000000000000000d",
+              "parentSpanId": "000000000000000e",
               "name": "execute_tool lookup_warranty",
               "kind": 1,
               "attributes": [
@@ -194,7 +194,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000003",
-              "parentSpanId": "000000000000000d",
+              "parentSpanId": "000000000000000e",
               "name": "chat claude-conformance-tools",
               "kind": 3,
               "attributes": [
@@ -287,7 +287,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000004",
-              "parentSpanId": "000000000000000d",
+              "parentSpanId": "000000000000000e",
               "name": "chat claude-conformance-error",
               "kind": 3,
               "attributes": [
@@ -342,7 +342,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000005",
-              "parentSpanId": "000000000000000d",
+              "parentSpanId": "000000000000000e",
               "name": "chat mistral-conformance",
               "kind": 3,
               "attributes": [
@@ -429,7 +429,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000006",
-              "parentSpanId": "000000000000000d",
+              "parentSpanId": "000000000000000e",
               "name": "chat gemini-conformance",
               "kind": 3,
               "attributes": [
@@ -516,7 +516,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000007",
-              "parentSpanId": "000000000000000d",
+              "parentSpanId": "000000000000000e",
               "name": "chat llama-conformance",
               "kind": 3,
               "attributes": [
@@ -597,7 +597,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000008",
-              "parentSpanId": "000000000000000d",
+              "parentSpanId": "000000000000000e",
               "name": "chat llama-conformance-missing",
               "kind": 3,
               "attributes": [
@@ -652,7 +652,88 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000009",
-              "parentSpanId": "000000000000000d",
+              "parentSpanId": "000000000000000e",
+              "name": "chat llama-conformance-redirect",
+              "kind": 3,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-llphant-providers-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                },
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Say hello.\"}]}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Ollama followed the redirect.\"}],\"finish_reason\":\"stop\"}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "ollama"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "llama-conformance-redirect"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.finish_reasons",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "stop"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "llama-conformance-redirect"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "9"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "5"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "000000000000000a",
+              "parentSpanId": "000000000000000e",
               "name": "embeddings mistral-embed",
               "kind": 3,
               "attributes": [
@@ -708,8 +789,8 @@
             },
             {
               "traceId": "00000000000000000000000000000001",
-              "spanId": "000000000000000a",
-              "parentSpanId": "000000000000000d",
+              "spanId": "000000000000000b",
+              "parentSpanId": "000000000000000e",
               "name": "embeddings embed-conformance",
               "kind": 3,
               "attributes": [
@@ -766,8 +847,8 @@
           "spans": [
             {
               "traceId": "00000000000000000000000000000001",
-              "spanId": "000000000000000b",
-              "parentSpanId": "000000000000000d",
+              "spanId": "000000000000000c",
+              "parentSpanId": "000000000000000e",
               "name": "chat gpt-conformance-redirect",
               "kind": 3,
               "attributes": [
@@ -821,8 +902,8 @@
             },
             {
               "traceId": "00000000000000000000000000000001",
-              "spanId": "000000000000000c",
-              "parentSpanId": "000000000000000d",
+              "spanId": "000000000000000d",
+              "parentSpanId": "000000000000000e",
               "name": "embeddings text-embedding-3-small",
               "kind": 3,
               "attributes": [
@@ -879,7 +960,7 @@
           "spans": [
             {
               "traceId": "00000000000000000000000000000001",
-              "spanId": "000000000000000d",
+              "spanId": "000000000000000e",
               "parentSpanId": "",
               "name": "invoke_agent support-bot",
               "kind": 1,

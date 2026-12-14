@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "llphant-providers",
-  "description": "PHP only. The LLPhant chats of Anthropic, Mistral, Gemini and Ollama, and the LLPhant embedding generators of OpenAI, Mistral and Ollama, against local stubs of each provider API (each chat or embeddings request is one GenAI span: `chat` or `embeddings`, with the provider name, the model and the token usage the provider reports; the Anthropic chat calls a tool, which is an execute_tool span), plus the failures: an Anthropic 429, an Ollama 404 and an OpenAI chat whose answer is a 302 that LLPhant refuses (the span ends with ERROR and the HTTP status as error.type). The vectors are never on a span. The golden is fixed by hand from the GenAI attributes.",
+  "description": "PHP only. The LLPhant chats of Anthropic, Mistral, Gemini and Ollama, and the LLPhant embedding generators of OpenAI, Mistral and Ollama, against local stubs of each provider API (each chat or embeddings request is one GenAI span: `chat` or `embeddings`, with the provider name, the model and the token usage the provider reports; the Anthropic chat calls a tool, which is an execute_tool span), plus the failures: an Anthropic 429, an Ollama 404, an Ollama chat answered by a redirect that the client follows (one span, no error) and an OpenAI chat whose answer is a 302 that LLPhant refuses (the span ends with ERROR and the HTTP status as error.type). The vectors are never on a span. The golden is fixed by hand from the GenAI attributes.",
   "drivers": ["php"],
   "env": {
     "OTEL_SERVICE_NAME": "conformance-llphant-providers"
@@ -197,6 +197,28 @@
           "embeddings": [[0.1, 0.2, 0.3]],
           "prompt_eval_count": 5
         }
+      },
+      "llama-conformance-redirect": {
+        "status": 307,
+        "headers": {
+          "Location": "/ollama/api/chat?redirected=1"
+        },
+        "body": {}
+      },
+      "llama-conformance-redirect+redirected": {
+        "status": 200,
+        "body": {
+          "model": "llama-conformance-redirect",
+          "created_at": "2026-01-01T00:00:00Z",
+          "message": {
+            "role": "assistant",
+            "content": "Ollama followed the redirect."
+          },
+          "done": true,
+          "done_reason": "stop",
+          "prompt_eval_count": 9,
+          "eval_count": 5
+        }
       }
     }
   },
@@ -262,6 +284,12 @@
               "model": "llama-conformance-missing",
               "prompt": "Say hello.",
               "expect_error": true
+            },
+            {
+              "op": "llphant_chat",
+              "provider": "ollama",
+              "model": "llama-conformance-redirect",
+              "prompt": "Say hello."
             },
             {
               "op": "llphant_chat",

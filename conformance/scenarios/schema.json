@@ -58,7 +58,7 @@
   },
   "$defs": {
     "stubAnswers": {
-      "description": "Answers of the stub of a provider (`mistral`, `gemini`, `anthropic`, `ollama`) by `model` of the request, as `stub.openai`. A chat request whose last message is a tool result gets `<model>+tool_result` when it exists. An embeddings request is answered by its `model` too.",
+      "description": "Answers of the stub of a provider (`mistral`, `gemini`, `anthropic`, `ollama`) by `model` of the request, as `stub.openai`. A chat request whose last message is a tool result gets `<model>+tool_result` when it exists, and a request with `?redirected=1` (the target of a redirect: `headers` of the answer, e.g. `Location`) gets `<model>+redirected`. An embeddings request is answered by its `model` too.",
       "type": "object",
       "additionalProperties": {
         "type": "object",
@@ -66,7 +66,8 @@
         "additionalProperties": false,
         "properties": {
           "status": { "type": "integer", "minimum": 200, "maximum": 599 },
-          "body": { "type": "object" }
+          "body": { "type": "object" },
+          "headers": { "type": "object", "additionalProperties": { "type": "string" } }
         }
       }
     },

@@ -78,7 +78,7 @@ final class AnthropicDialect implements GenAiDialect
             $attributes['gen_ai.usage.cache_read.input_tokens'] = $read;
         }
         if ($written !== null) {
-            $attributes['gen_ai.usage.cache_creation.input_tokens'] = $written;
+            $attributes['gen_ai.usage.cache_write.input_tokens'] = $written;
         }
         $parts = self::parts($body['content'] ?? null);
         $reason = Json::str($body['stop_reason'] ?? null);

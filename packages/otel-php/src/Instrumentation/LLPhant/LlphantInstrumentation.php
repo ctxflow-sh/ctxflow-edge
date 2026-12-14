@@ -54,6 +54,10 @@ use Throwable;
  * $chat->addTool(LlphantInstrumentation::tool($functionInfo));
  * ```
  *
+ * Scope names: the spans of the OpenAI path keep the scope of the openai-php instrumentation
+ * (`ctxflow.instrumentation.openai-php`); those of the other providers, and the tool spans, have
+ * `ctxflow.instrumentation.llphant`.
+ *
  * Not covered: streamed chats, `embedDocuments()` of the OpenAI and Mistral generators (LLPhant sends it through a
  * client it discovers, not through the config), and the other chat and embedding classes (LM Studio, Voyage AI).
  */
@@ -162,11 +166,14 @@ final class LlphantInstrumentation
     {
         $chat = new OllamaChat($config, $logger ?? new NullLogger());
         try {
+            // The options that the constructor of `OllamaChat` of LLPhant 1.10 gives its client.
             $options = ['base_uri' => $config->url, 'timeout' => $config->timeout, 'connect_timeout' => $config->timeout, 'read_timeout' => $config->timeout];
             if ($config->apiKey !== null && $config->apiKey !== '') {
                 $options['headers'] = ['Authorization' => 'Bearer ' . $config->apiKey];
             }
-            $chat->client = self::guzzleOver(self::tracedClient(new OllamaDialect(), new GuzzleClient()), $options, llphantErrors: false);
+            // The inner client has the same options (timeouts, headers) and follows redirects itself, under the trace:
+            // a followed redirect is one `chat` span that ends with the final answer.
+            $chat->client = self::guzzleOver(self::tracedClient(new OllamaDialect(), new FollowingClient(new GuzzleClient($options))), $options, llphantErrors: false);
         } catch (Throwable $e) {
             self::logWarning('ctxflow llphant instrumentation is off, the chat is not traced: ' . $e->getMessage());
         }
@@ -178,7 +185,8 @@ final class LlphantInstrumentation
     public static function ollamaEmbeddingGenerator(OllamaConfig $config): OllamaEmbeddingGenerator
     {
         try {
-            $http = self::tracedClient(new OllamaDialect(), new GuzzleClient($config->timeout === null ? [] : ['timeout' => $config->timeout, 'connect_timeout' => $config->timeout, 'read_timeout' => $config->timeout]));
+            // The client that LLPhant 1.10 uses when it is given none: Guzzle with the timeout, else the discovered one.
+            $http = self::tracedClient(new OllamaDialect(), $config->timeout === null ? Psr18ClientDiscovery::find() : new GuzzleClient(['timeout' => $config->timeout, 'connect_timeout' => $config->timeout, 'read_timeout' => $config->timeout]));
         } catch (Throwable $e) {
             self::logWarning('ctxflow llphant instrumentation is off, the embeddings are not traced: ' . $e->getMessage());
             $http = null;
@@ -233,7 +241,7 @@ final class LlphantInstrumentation
         }
         try {
             $options = $timeout === null ? [] : ['timeout' => $timeout, 'connect_timeout' => $timeout, 'read_timeout' => $timeout];
-            $traced = self::tracedClient(new OpenAiDialect($provider), new GuzzleClient($options), $provider === 'openai' ? TracedHttpClient::SCOPE_NAME : self::SCOPE_NAME);
+            $traced = self::tracedClient(new OpenAiDialect($provider), new FollowingClient(new GuzzleClient($options)), $provider === 'openai' ? TracedHttpClient::SCOPE_NAME : self::SCOPE_NAME);
             $http = self::guzzleOver($traced, $options, llphantErrors: true);
             $config->client = OpenAI::factory()->withApiKey($config->apiKey)->withBaseUri($config->url)->withHttpClient($http)->make();
         } catch (Throwable $e) {
