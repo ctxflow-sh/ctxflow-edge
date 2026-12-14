@@ -3,3 +3,4 @@
 !collector/NOTICE
 !collector/builder-config.yaml
 !collector/config.gateway.yaml
+!collector/config.tls.yaml

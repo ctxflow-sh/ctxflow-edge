@@ -34,6 +34,7 @@ from turn import QUERIES, SECRET, expected_content
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 COLLECTOR = ROOT / "collector" / "build" / "ctxflow-collector"
+COLLECTOR_TOKEN = "check-token"  # shared secret of the collector receivers
 EXPECTED = {"agent.turn": 1, "llm.plan": 1, "llm.answer": 1, "tool.lookup": 2}
 SERVICES = {
     "agent.turn": "agent-mcp-client",
@@ -231,6 +232,7 @@ def pipeline(path: str, tmp: Path, procs: list[subprocess.Popen[bytes]]) -> Iter
             **os.environ,
             "CTXFLOW_CORE_ENDPOINT": f"http://127.0.0.1:{stub_port}",
             "CTXFLOW_API_KEY": "check-key",
+            "CTXFLOW_COLLECTOR_TOKEN": COLLECTOR_TOKEN,
         }
         config = ROOT / "collector"
         with log.open("wb") as log_fh:
@@ -279,6 +281,8 @@ def run_scenario(path: str, transport: str, init: bool, index: int, venv_bin: Pa
             "OTEL_SERVICE_NAME": "agent-mcp-client",
             "OTEL_BSP_SCHEDULE_DELAY": "200",
         }
+        if stack.collector_log is not None:  # the collector requires its token
+            env["OTEL_EXPORTER_OTLP_HEADERS"] = f"Authorization=Bearer%20{COLLECTOR_TOKEN}"
         client = (
             [py, "client.py", "--init"]
             if init

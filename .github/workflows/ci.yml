@@ -115,6 +115,9 @@ jobs:
           context: .
           file: collector/Dockerfile
           push: false
+          load: true
           tags: ctxflow-collector:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Smoke test (receiver auth and TLS)
+        run: collector/smoke-test.sh ctxflow-collector:ci

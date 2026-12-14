@@ -256,7 +256,7 @@ The same SDK serves two topologies; only the environment changes.
 | | A. SDK to collector to core | B. SDK to core |
 |---|---|---|
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://<collector>:4318` | The core URL |
-| `OTEL_EXPORTER_OTLP_HEADERS` | none | `Authorization=Bearer%20<api key>` |
+| `OTEL_EXPORTER_OTLP_HEADERS` | `Authorization=Bearer%20<collector token>` | `Authorization=Bearer%20<api key>` |
 | API key in | the collector | every app that exports |
 
 The SDK adds `/v1/traces` to the endpoint as every OTLP exporter does. The transport is OTLP/HTTP with protobuf bodies. gRPC and JSON bodies are not required.
