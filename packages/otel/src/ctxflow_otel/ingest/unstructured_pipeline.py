@@ -77,14 +77,16 @@ from ctxflow_otel.ingest.unstructured import (
     document_identity,
     finish_chunk_scope,
 )
-from ctxflow_otel.workers import ensure_worker_sdk, flush
+from ctxflow_otel.workers import ensure_worker_sdk, flush, parent_carrier
 
 __all__ = ["make_pipeline_wrappers"]
 
 
-def _start_worker(initializer: Callable[..., object] | None, initargs: tuple[Any, ...]) -> None:
+def _start_worker(
+    carrier: dict[str, str], initializer: Callable[..., object] | None, initargs: tuple[Any, ...]
+) -> None:
     """Pool initializer: the SDK first, then the library's own initializer."""
-    ensure_worker_sdk()
+    ensure_worker_sdk(carrier)
     if initializer is not None:
         initializer(*initargs)
 
@@ -104,7 +106,7 @@ class _WorkerPool:
     ) -> Any:
         """`multiprocessing.Pool` with `_start_worker` in front of `initializer`."""
         return multiprocessing.Pool(
-            processes, _start_worker, (initializer, tuple(initargs)), **kwargs
+            processes, _start_worker, (parent_carrier(), initializer, tuple(initargs)), **kwargs
         )
 
 
@@ -113,11 +115,13 @@ def install_worker_pool(module: Any) -> Callable[[], None]:
 
     Returns the function that undoes it.
     """
-    if not isinstance(module.mp, _WorkerPool):
+    previous = module.mp
+    if not isinstance(previous, _WorkerPool):
         module.mp = _WorkerPool()
 
     def undo() -> None:
-        module.mp = multiprocessing
+        if isinstance(module.mp, _WorkerPool):
+            module.mp = previous
 
     return undo
 

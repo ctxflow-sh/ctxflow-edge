@@ -194,6 +194,8 @@ LlamaIndex (`IngestionPipeline.run(num_workers=N)` with level 1, and `arun`) and
 - `spawn` and `forkserver` workers (LlamaIndex `run` always uses `spawn`; `spawn` is also the default on macOS; `forkserver` is the default on Linux from Python 3.14): the worker starts the SDK with `init()`, so it needs the same environment as the parent (`OTEL_*`, `CTXFLOW_*`; child processes inherit it). It sends each span when the span ends. A worker with `OTEL_SDK_DISABLED=true` or without a usable SDK still does its work, without spans.
 - `fork` workers: they use the exporter of the parent, and flush it at the end of each task and when they exit.
 - The workers join the trace of the run: each span has the run span among its ancestors. This needs the library to run inside `init()` (or `ctxflow-instrument`) of the parent. For LlamaIndex it needs the level 1 stage; level 0 sees only the parent process.
+- A worker never slows the ingestion: a worker rebuilds its OTLP exporter from the environment with a 2 s timeout (and a fresh HTTP session), and after the first failed export (collector down) a worker drops its spans and does not try again. Those spans are lost.
+- Limit: concurrent runs of the same pipeline object (several threads calling `run` on one `IngestionPipeline`) share the trace context held by its stages, so worker spans can attach to the wrong run. Use one pipeline object per concurrent run.
 - A `pipeline()` block (ctxflow pipeline id and name) of the parent does not reach the workers: pass the id in the payload and open `pipeline(id)` there (see the SDK spec).
 - If you build your own `TracerProvider` and call `attach()` instead of `init()`, a `spawn` worker still builds the ctxflow SDK from the environment (it has no access to your provider).
 
@@ -212,6 +214,7 @@ LlamaIndex (`IngestionPipeline.run(num_workers=N)` with level 1, and `arun`) and
 
 Limits:
 - A chunk call over several documents is split per source (each chunked alone), so its output differs from the library's even with ids off.
+- `unstructured-ingest` builds its own gRPC OTLP exporter whenever `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set, so `Pipeline(...)` fails with `ModuleNotFoundError` unless `opentelemetry-exporter-otlp-proto-grpc` is installed. Install it next to `ctxflow-otel[unstructured]` when you export with an endpoint.
 - With `num_processes > 1` the spans of the steps (`ingest.parse`, `ingest.chunk`, `ingest.embed`, `ingest.upsert`) are made in the worker processes and exported from there, below the run span, for every start method; see "Worker processes" below.
 - Chunk strategies the pipeline does not run locally (`by_page`, `by_similarity`, API chunking) get no C1 and keep the library's ids; `ingest.upsert` then has no `id_mode`.
 - Not covered: the Unstructured API (`partition_by_api`, `chunk_by_api`) and `ingest.delete` (the pipeline does not propagate deletions).

@@ -8,6 +8,7 @@ Usage: `python worker_export_app.py <llamaindex|llamaindex-async|unstructured> <
 """
 
 import asyncio
+import importlib
 import json
 import multiprocessing
 import sys
@@ -54,7 +55,7 @@ def silence_unstructured_grpc_exporter() -> None:
     from opentelemetry.sdk.trace.export import SpanExporter
 
     module = types.ModuleType("opentelemetry.exporter.otlp.proto.grpc.trace_exporter")
-    module.OTLPSpanExporter = type("OTLPSpanExporter", (SpanExporter,), {})  # type: ignore[attr-defined]
+    module.__dict__["OTLPSpanExporter"] = type("OTLPSpanExporter", (SpanExporter,), {})
     sys.modules[module.__name__] = module
 
 
@@ -63,7 +64,7 @@ silence_unstructured_grpc_exporter()
 
 def run_unstructured() -> None:
     """The `unstructured-ingest` pipeline over Markdown files with `num_processes=2`."""
-    import unstructured_ingest.processes.connectors  # noqa: F401  (fills the connector registry)
+    importlib.import_module("unstructured_ingest.processes.connectors")  # fills the registry
     from unstructured_ingest.interfaces import ProcessorConfig
     from unstructured_ingest.pipeline.pipeline import Pipeline
     from unstructured_ingest.processes.chunker import ChunkerConfig

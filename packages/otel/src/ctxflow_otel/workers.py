@@ -31,6 +31,7 @@ from opentelemetry.trace import Span
 
 import ctxflow_otel
 from ctxflow_otel.distro import use_synchronous_export
+from ctxflow_otel.export import bound_worker_export
 
 __all__ = ["ensure_worker_sdk", "flush", "parent_carrier"]
 
@@ -62,17 +63,21 @@ def parent_carrier(span: Span | None = None) -> dict[str, str]:
 def ensure_worker_sdk(carrier: Mapping[str, str] | None = None) -> None:
     """In a worker process: have the SDK running and make `carrier` the parent of its spans.
 
-    A no-op outside a `multiprocessing` child. Never raises: a worker that cannot start the SDK
-    still does its work, without spans. The context is attached to the calling thread for good
-    (a pool worker runs its tasks in its main thread).
+    A no-op outside a `multiprocessing` child, and when `carrier` is empty (the parent has no
+    ctxflow SDK or no trace context: nothing would join). The worker's export is bounded: after
+    one failed export (collector down) its spans are dropped, so it never slows the work.
+    Never raises: a worker that cannot start the SDK still does its work, without spans. The
+    context is attached to the calling thread for good (a pool worker runs its tasks in its
+    main thread).
     """
-    if multiprocessing.parent_process() is None:
+    if multiprocessing.parent_process() is None or not carrier:
         return
     with _lock:
         pid = os.getpid()
         if _worker.ready_pid != pid:
             try:
                 use_synchronous_export()  # used only if this process has to build the SDK
+                bound_worker_export()
                 ctxflow_otel.init()
             except Exception as exc:
                 _log.warning("ctxflow: the SDK did not start in a worker process (%s)", exc)

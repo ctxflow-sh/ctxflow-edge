@@ -109,6 +109,7 @@ import functools
 import inspect
 import json
 import logging
+import multiprocessing
 import sys
 import threading
 import time
@@ -562,7 +563,8 @@ class CtxflowChunkMetadata(TransformComponent):
         # LlamaIndex rebuilds the stage from its fields only: the private carrier is read back.
         self._parent = dict((state.get("__pydantic_private__") or {}).get("_parent") or {})
         ensure_worker_sdk(self._parent)
-        _worker_stage.set()
+        if multiprocessing.parent_process() is not None:
+            _worker_stage.set()
 
     def set_parent(self, carrier: dict[str, str]) -> None:
         """The trace context a worker process gets with this stage (empty: none)."""
