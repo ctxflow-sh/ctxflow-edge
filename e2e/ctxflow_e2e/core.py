@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ctxflow_e2e.jsonutil import JsonObject, JsonValue, arr, obj, parse, text
-from ctxflow_e2e.secrets_mask import mask
+from ctxflow_e2e.secrets_mask import mask, mask_image
 
 HERE = Path(__file__).resolve().parent.parent
 COMPOSE = HERE / "compose.yaml"
@@ -108,7 +108,7 @@ def up() -> Stack:
         raise SystemExit(f"{IMAGE_VARIABLE} is empty: set it to the core image to test")
     port = free_port()
     env = {
-        IMAGE_VARIABLE: mask(image),
+        IMAGE_VARIABLE: mask_image(image),
         "E2E_CORE_PORT": str(port),
         "E2E_DB_ADMIN_PASSWORD": mask(secrets.token_hex(16)),
         "E2E_DB_OWNER_PASSWORD": mask(secrets.token_hex(16)),

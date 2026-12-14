@@ -83,5 +83,6 @@ implements `Provider` and one line in `PROVIDERS` in `server.py`.
 The `e2e` job of `.github/workflows/ci.yml` logs in to GHCR with the workflow token, reads the image
 from the repository secret `CTXFLOW_CORE_E2E_IMAGE` (a secret, so GitHub masks the name in the logs)
 and fails with a message when it is empty. It does not run for pull requests from forks or from
-Dependabot, which get no secrets. The lock file of each Python scenario is checked with
-`uv lock --check`; `make lock` refreshes it.
+Dependabot, which get no secrets. The job has Python (uv), Node.js 22 and PHP 8.4 (with `sockets`), so scenarios of the three languages
+run there. The lock file of every Python scenario (each `e2e/scenarios/*/pyproject.toml`) is checked with
+`uv lock --check`; `make lock` refreshes the lock files of all the Python, Node.js and PHP scenarios.
