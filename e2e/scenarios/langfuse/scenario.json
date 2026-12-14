@@ -1,0 +1,22 @@
+{
+  "description": "A Langfuse-instrumented agent (observe + OpenAI drop-in): one tool round trip.",
+  "command": ["uv", "run", "--frozen", "ctxflow-instrument", "python", "langfuse_app.py"],
+  "env": {
+    "OTEL_SERVICE_NAME": "e2e-langfuse",
+    "LANGFUSE_PUBLIC_KEY": "pk-lf-e2e",
+    "LANGFUSE_SECRET_KEY": "sk-lf-e2e",
+    "LANGFUSE_BASE_URL": "http://127.0.0.1:9"
+  },
+  "stub": {
+    "openai": {
+      "gpt-4o-mini": {
+        "tool_calls": [{ "name": "lookup_policy", "arguments": { "topic": "warranty" } }],
+        "usage": { "prompt_tokens": 40, "completion_tokens": 9 }
+      },
+      "gpt-4o-mini+tool_result": {
+        "text": "The Aurora kettle has a two year limited warranty.",
+        "usage": { "prompt_tokens": 88, "completion_tokens": 11 }
+      }
+    }
+  }
+}
