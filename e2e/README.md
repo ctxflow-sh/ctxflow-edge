@@ -81,5 +81,7 @@ implements `Provider` and one line in `PROVIDERS` in `server.py`.
 ## CI
 
 The `e2e` job of `.github/workflows/ci.yml` logs in to GHCR with the workflow token, reads the image
-from the repository variable `CTXFLOW_CORE_E2E_IMAGE` and fails with a message when it is empty. It
-does not run for pull requests from forks.
+from the repository secret `CTXFLOW_CORE_E2E_IMAGE` (a secret, so GitHub masks the name in the logs)
+and fails with a message when it is empty. It does not run for pull requests from forks or from
+Dependabot, which get no secrets. The lock file of each Python scenario is checked with
+`uv lock --check`; `make lock` refreshes it.

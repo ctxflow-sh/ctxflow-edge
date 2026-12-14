@@ -9,8 +9,10 @@ Embedding entries may set `"dimensions"` (default 8).
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import struct
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -343,7 +345,12 @@ class OpenAI:
         data: list[JsonValue] = []
         for index, item in enumerate(inputs):
             digest = hashlib.sha256(json.dumps(item).encode()).digest()
-            vector: list[JsonValue] = [digest[i % len(digest)] / 255 for i in range(size)]
+            values = [digest[i % len(digest)] / 255 for i in range(size)]
+            vector: JsonValue
+            if body.get("encoding_format") == "base64":
+                vector = base64.b64encode(struct.pack(f"<{size}f", *values)).decode()
+            else:
+                vector = list(values)
             data.append({"object": "embedding", "index": index, "embedding": vector})
         tokens = sum(len(str(i).split()) for i in inputs)
         return Reply(

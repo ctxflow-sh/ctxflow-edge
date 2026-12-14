@@ -58,8 +58,9 @@ class Stack:
     def save(self) -> None:
         """Write the state (it holds secrets: mode 600, ignored by git)."""
         STATE.parent.mkdir(parents=True, exist_ok=True)
-        STATE.write_text(json.dumps(asdict(self)))
-        STATE.chmod(0o600)
+        descriptor = os.open(STATE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w") as handle:
+            handle.write(json.dumps(asdict(self)))
 
     @classmethod
     def load(cls) -> Stack | None:
@@ -75,7 +76,8 @@ class Stack:
             ingest_key=text(data["ingest_key"]),
             environment_id=text(data["environment_id"]),
         )
-        for value in (*stack.compose_env.values(), stack.service_key, stack.ingest_key):
+        secret_values = [v for k, v in stack.compose_env.items() if k != "E2E_CORE_PORT"]
+        for value in (*secret_values, stack.service_key, stack.ingest_key):
             if value:
                 mask(value)
         return stack

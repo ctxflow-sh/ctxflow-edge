@@ -34,6 +34,7 @@ gen:
 
 lock:
 	uv lock
+	cd e2e/scenarios/llamaindex && uv lock
 	npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 	cd packages/otel-php && composer update --no-install --no-scripts --no-interaction 'ctxflow/*'
 	cd packages/otel-prism && composer update --no-install --no-scripts --no-interaction 'ctxflow/*'

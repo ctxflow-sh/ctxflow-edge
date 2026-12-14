@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import time
@@ -141,6 +142,11 @@ def check(reader: Reader, scenario: Scenario, run_id: str, since: datetime) -> l
     compare("turns", expect["turns"], len(turns))
     if not turns:
         return failures
+    if len(turns) > 1:
+        failures.append(
+            f"{len(turns)} turns: the checks below read only the first turn, "
+            "a scenario with several turns needs a per-turn expectation"
+        )
     turn = reader.get(f"/turns/{text(turns[0]['ref'], 'turn ref')}")
     for field_name in ("model", "tokensIn", "tokensOut", "status"):
         if field_name in expect:
@@ -151,11 +157,18 @@ def check(reader: Reader, scenario: Scenario, run_id: str, since: datetime) -> l
         for c in calls
         if c.get("kind") == "tool"
     ]
-    compare("tools", expect["tools"], tools)
+    compare(
+        "tools", sorted(tool_key(t) for t in arr(expect["tools"])), sorted(map(tool_key, tools))
+    )
     items = sum(len(arr(c.get("contextItems", []))) for c in calls)
     if "retrievalItems" in expect:
         compare("retrieval items", integer(expect["retrievalItems"]), items)
     return failures
+
+
+def tool_key(tool: object) -> str:
+    """A tool call as a sortable string, so the tools compare without their order."""
+    return json.dumps(tool, sort_keys=True)
 
 
 def run(stack: Stack, scenario: Scenario, run_id: str, packs: dict[str, str]) -> bool:
@@ -166,15 +179,22 @@ def run(stack: Stack, scenario: Scenario, run_id: str, packs: dict[str, str]) ->
         )
     since = datetime.now(UTC) - timedelta(minutes=1)
     with StubServer(scenario.stub) as stub:
-        done = subprocess.run(
-            scenario.command,
-            cwd=scenario.directory,
-            env=app_env(stack, scenario, stub, run_id),
-            capture_output=True,
-            text=True,
-            timeout=APP_TIMEOUT_S,
-            check=False,
-        )
+        try:
+            done = subprocess.run(
+                scenario.command,
+                cwd=scenario.directory,
+                env=app_env(stack, scenario, stub, run_id),
+                capture_output=True,
+                text=True,
+                timeout=APP_TIMEOUT_S,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            partial = (exc.stdout or b"") + (exc.stderr or b"")
+            output = partial if isinstance(partial, str) else partial.decode(errors="replace")
+            print(f"FAIL {scenario.name}: the app did not finish in {APP_TIMEOUT_S} s")
+            print(output[-OUTPUT_TAIL:])
+            return False
         calls = list(stub.requests)
     if done.returncode != 0:
         print(f"FAIL {scenario.name}: the app exited with code {done.returncode}")

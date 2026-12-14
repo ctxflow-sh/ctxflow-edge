@@ -78,10 +78,11 @@ jobs:
       - run: make test-php-latest
 
   # End to end: real framework apps (e2e/scenarios) against a model stub, exporting to a real ctxflow core in
-  # Docker. The core image is in a private registry: the job needs the package permission and does not run for
-  # pull requests from forks (no access to it). The log shows only failed checks, never the core's log or keys.
+  # Docker. The core image is in a private registry and its name is a secret (so GitHub masks it in the log): the
+  # job needs the package permission and does not run for pull requests from forks or Dependabot (no access to
+  # either). The log shows only failed checks, never the core's log or keys.
   e2e:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -89,12 +90,12 @@ jobs:
       packages: read
     env:
       UV_LINK_MODE: copy
-      CTXFLOW_CORE_E2E_IMAGE: ${{ vars.CTXFLOW_CORE_E2E_IMAGE }}
+      CTXFLOW_CORE_E2E_IMAGE: ${{ secrets.CTXFLOW_CORE_E2E_IMAGE }}
     steps:
       - name: The core image is configured
         run: |
           [ -n "$CTXFLOW_CORE_E2E_IMAGE" ] \
-            || { echo "::error::The repository variable CTXFLOW_CORE_E2E_IMAGE is empty: set it to the core image the end-to-end scenarios run against"; exit 1; }
+            || { echo "::error::The repository secret CTXFLOW_CORE_E2E_IMAGE is empty: set it to the core image the end-to-end scenarios run against"; exit 1; }
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
         with:
@@ -104,6 +105,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: uv sync --all-packages --locked
+      - run: uv lock --check --directory e2e/scenarios/llamaindex
+      - run: npm ci
       - name: Log in to GHCR
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}

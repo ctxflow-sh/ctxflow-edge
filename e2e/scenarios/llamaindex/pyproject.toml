@@ -15,5 +15,5 @@ dependencies = [
 package = false
 
 [tool.uv.sources]
-ctxflow-otel = { path = "../../../packages/otel" }
-ctxflow-semconv = { path = "../../../packages/semconv" }
+ctxflow-otel = { path = "../../../packages/otel", editable = true }
+ctxflow-semconv = { path = "../../../packages/semconv", editable = true }

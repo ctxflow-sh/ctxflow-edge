@@ -443,7 +443,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ctxflow-otel", extras = ["llamaindex"], directory = "../../../packages/otel" },
+    { name = "ctxflow-otel", extras = ["llamaindex"], editable = "../../../packages/otel" },
     { name = "llama-index-core", specifier = "==0.14.26" },
     { name = "llama-index-llms-openai", specifier = "==0.9.1" },
     { name = "openai", specifier = "==3.69.0" },
@@ -453,7 +453,7 @@ requires-dist = [
 [[package]]
 name = "ctxflow-otel"
 version = "0.6.0a0"
-source = { directory = "../../../packages/otel" }
+source = { editable = "../../../packages/otel" }
 dependencies = [
     { name = "ctxflow-semconv" },
     { name = "opentelemetry-exporter-otlp-proto-http" },

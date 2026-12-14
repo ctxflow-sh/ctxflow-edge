@@ -22,13 +22,20 @@ def main() -> int:
         stack = core.Stack.load()
         if stack is not None:
             raise SystemExit("a stack is already up: run `down` first")
-        core.provision(core.up()).save()
+        try:
+            core.provision(core.up()).save()
+        except BaseException:
+            core.down()
+            raise
         return 0
     chosen = [runner.load(n) for n in args.scenarios or runner.names()]
     existing = core.Stack.load()
-    stack = existing or core.provision(core.up())
-    stack.save()
+    if existing is not None and not existing.service_key:
+        core.down()  # left by a start that failed before provisioning: never reuse it
+        existing = None
     try:
+        stack = existing or core.provision(core.up())
+        stack.save()
         packs = (
             runner.pack_js() if any("{" in p for s in chosen for c in s.setup for p in c) else {}
         )
@@ -36,7 +43,7 @@ def main() -> int:
         results = [runner.run(stack, scenario, run_id, packs) for scenario in chosen]
     finally:
         if existing is None:
-            core.down()
+            core.down()  # also when `up` or `provision` failed: no container is left behind
     return 0 if all(results) else 1
 
 

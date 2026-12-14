@@ -30,15 +30,15 @@ class StubServer:
         class Handler(BaseHTTPRequestHandler):
             """One HTTP exchange."""
 
-            def do_GET(self) -> None:  # noqa: N802
+            def do_GET(self) -> None:
                 """Answer a GET."""
                 self._serve()
 
-            def do_POST(self) -> None:  # noqa: N802
+            def do_POST(self) -> None:
                 """Answer a POST."""
                 self._serve()
 
-            def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            def log_message(self, format: str, *args: object) -> None:
                 """Stay silent."""
 
             def _serve(self) -> None:
@@ -83,10 +83,14 @@ class StubServer:
         provider = PROVIDERS.get(name)
         if provider is None:
             return Reply(404, {"error": {"message": f"no stub for {name!r}", "type": "not_found"}})
-        body = obj(parse(raw)) if raw else {}
-        answers: JsonValue = self.script.get(name)
-        request = Request(method, "/" + tail.removeprefix("v1/"), body)
-        return provider.handle(request, obj(answers, f"script.{name}") if answers else {})
+        try:
+            body = obj(parse(raw)) if raw else {}
+            answers: JsonValue = self.script.get(name)
+            request = Request(method, "/" + tail.removeprefix("v1/"), body)
+            return provider.handle(request, obj(answers, f"script.{name}") if answers else {})
+        except Exception as exc:  # a stub bug must reach the app as a JSON error, not a reset
+            message = f"stub error: {type(exc).__name__}: {exc}"
+            return Reply(500, {"error": {"message": message, "type": "stub_error"}})
 
     def __enter__(self) -> Self:
         """Start serving."""
