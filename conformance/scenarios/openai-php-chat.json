@@ -1,7 +1,7 @@
 {
   "$schema": "schema.json",
   "name": "openai-php-chat",
-  "description": "PHP only. An agent turn that calls the real openai-php/client three times against a local stub of the OpenAI API: a chat completion, a Responses API call, and a chat completion that fails with HTTP 429. The instrumentation makes one GenAI span per call (model, tokens, input and output messages, error type); the SDK helper agentTurn() adds the invoke_agent span around them. The golden is fixed by hand from the GenAI attributes.",
+  "description": "PHP only. An agent turn that calls the real openai-php/client six times against a local stub of the OpenAI API: a chat completion, a Responses API call, a chat completion that fails with HTTP 429, and three streamed calls (a chat completion with the usage chunk, one without it, and a Responses API call). The instrumentation makes one GenAI span per call (model, tokens, input and output messages, error type); the SDK helper agentTurn() adds the invoke_agent span around them. The golden is fixed by hand from the GenAI attributes.",
   "drivers": ["php"],
   "env": {
     "OTEL_SERVICE_NAME": "conformance-openai-php"
@@ -26,7 +26,11 @@
               "finish_reason": "stop"
             }
           ],
-          "usage": { "prompt_tokens": 31, "completion_tokens": 11, "total_tokens": 42 }
+          "usage": {
+            "prompt_tokens": 31,
+            "completion_tokens": 11,
+            "total_tokens": 42
+          }
         }
       },
       "gpt-conformance-resp": {
@@ -58,19 +62,30 @@
           ],
           "parallel_tool_calls": true,
           "previous_response_id": null,
-          "reasoning": { "effort": null, "generate_summary": null },
+          "reasoning": {
+            "effort": null,
+            "generate_summary": null
+          },
           "store": true,
           "temperature": 0.7,
-          "text": { "format": { "type": "text" } },
+          "text": {
+            "format": {
+              "type": "text"
+            }
+          },
           "tool_choice": "auto",
           "tools": [],
           "top_p": 0.9,
           "truncation": "disabled",
           "usage": {
             "input_tokens": 17,
-            "input_tokens_details": { "cached_tokens": 0 },
+            "input_tokens_details": {
+              "cached_tokens": 0
+            },
             "output_tokens": 9,
-            "output_tokens_details": { "reasoning_tokens": 0 },
+            "output_tokens_details": {
+              "reasoning_tokens": 0
+            },
             "total_tokens": 26
           },
           "user": null,
@@ -86,6 +101,237 @@
             "param": null,
             "code": "rate_limit_exceeded"
           }
+        }
+      },
+      "gpt-conformance-stream": {
+        "status": 200,
+        "stream": {
+          "events": [
+            {
+              "id": "chatcmpl-conformance-s1",
+              "object": "chat.completion.chunk",
+              "created": 1767225600,
+              "model": "gpt-conformance-stream-2026-01-01",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {
+                    "role": "assistant",
+                    "content": ""
+                  },
+                  "finish_reason": null
+                }
+              ]
+            },
+            {
+              "id": "chatcmpl-conformance-s1",
+              "object": "chat.completion.chunk",
+              "created": 1767225600,
+              "model": "gpt-conformance-stream-2026-01-01",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {
+                    "content": "The Aurora kettle "
+                  },
+                  "finish_reason": null
+                }
+              ]
+            },
+            {
+              "id": "chatcmpl-conformance-s1",
+              "object": "chat.completion.chunk",
+              "created": 1767225600,
+              "model": "gpt-conformance-stream-2026-01-01",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {
+                    "content": "switches off by itself "
+                  },
+                  "finish_reason": null
+                }
+              ]
+            },
+            {
+              "id": "chatcmpl-conformance-s1",
+              "object": "chat.completion.chunk",
+              "created": 1767225600,
+              "model": "gpt-conformance-stream-2026-01-01",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {
+                    "content": "when it boils dry."
+                  },
+                  "finish_reason": null
+                }
+              ]
+            },
+            {
+              "id": "chatcmpl-conformance-s1",
+              "object": "chat.completion.chunk",
+              "created": 1767225600,
+              "model": "gpt-conformance-stream-2026-01-01",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {},
+                  "finish_reason": "stop"
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "id": "chatcmpl-conformance-s1",
+            "object": "chat.completion.chunk",
+            "created": 1767225600,
+            "model": "gpt-conformance-stream-2026-01-01",
+            "choices": [],
+            "usage": {
+              "prompt_tokens": 24,
+              "completion_tokens": 12,
+              "total_tokens": 36
+            }
+          }
+        }
+      },
+      "gpt-conformance-resp-stream": {
+        "status": 200,
+        "stream": {
+          "events": [
+            {
+              "type": "response.created",
+              "response": {
+                "id": "resp_conformance_s1",
+                "object": "response",
+                "created_at": 1767225600,
+                "error": null,
+                "incomplete_details": null,
+                "instructions": "Answer in one short sentence.",
+                "max_output_tokens": null,
+                "model": "gpt-conformance-resp-stream-2026-01-01",
+                "parallel_tool_calls": true,
+                "previous_response_id": null,
+                "reasoning": {
+                  "effort": null,
+                  "generate_summary": null
+                },
+                "store": true,
+                "temperature": 0.7,
+                "text": {
+                  "format": {
+                    "type": "text"
+                  }
+                },
+                "tool_choice": "auto",
+                "tools": [],
+                "top_p": 0.9,
+                "truncation": "disabled",
+                "user": null,
+                "metadata": {},
+                "status": "in_progress",
+                "output": []
+              },
+              "sequence_number": 0
+            },
+            {
+              "type": "response.output_item.added",
+              "output_index": 0,
+              "item": {
+                "type": "message",
+                "id": "msg_conformance_s1",
+                "status": "in_progress",
+                "role": "assistant",
+                "content": []
+              },
+              "sequence_number": 1
+            },
+            {
+              "type": "response.output_text.delta",
+              "item_id": "msg_conformance_s1",
+              "output_index": 0,
+              "content_index": 0,
+              "delta": "Yes, the kettle ",
+              "sequence_number": 2
+            },
+            {
+              "type": "response.output_text.delta",
+              "item_id": "msg_conformance_s1",
+              "output_index": 0,
+              "content_index": 0,
+              "delta": "is dishwasher safe.",
+              "sequence_number": 3
+            },
+            {
+              "type": "response.output_text.done",
+              "item_id": "msg_conformance_s1",
+              "output_index": 0,
+              "content_index": 0,
+              "text": "Yes, the kettle is dishwasher safe.",
+              "sequence_number": 4
+            },
+            {
+              "type": "response.completed",
+              "response": {
+                "id": "resp_conformance_s1",
+                "object": "response",
+                "created_at": 1767225600,
+                "error": null,
+                "incomplete_details": null,
+                "instructions": "Answer in one short sentence.",
+                "max_output_tokens": null,
+                "model": "gpt-conformance-resp-stream-2026-01-01",
+                "parallel_tool_calls": true,
+                "previous_response_id": null,
+                "reasoning": {
+                  "effort": null,
+                  "generate_summary": null
+                },
+                "store": true,
+                "temperature": 0.7,
+                "text": {
+                  "format": {
+                    "type": "text"
+                  }
+                },
+                "tool_choice": "auto",
+                "tools": [],
+                "top_p": 0.9,
+                "truncation": "disabled",
+                "user": null,
+                "metadata": {},
+                "status": "completed",
+                "output": [
+                  {
+                    "type": "message",
+                    "id": "msg_conformance_s1",
+                    "status": "completed",
+                    "role": "assistant",
+                    "content": [
+                      {
+                        "type": "output_text",
+                        "text": "Yes, the kettle is dishwasher safe.",
+                        "annotations": []
+                      }
+                    ]
+                  }
+                ],
+                "usage": {
+                  "input_tokens": 15,
+                  "input_tokens_details": {
+                    "cached_tokens": 0
+                  },
+                  "output_tokens": 8,
+                  "output_tokens_details": {
+                    "reasoning_tokens": 0
+                  },
+                  "total_tokens": 23
+                }
+              },
+              "sequence_number": 5
+            }
+          ]
         }
       }
     }
@@ -118,6 +364,28 @@
               "model": "gpt-conformance-error",
               "prompt": "Does the kettle have an auto shut-off?",
               "expect_error": true
+            },
+            {
+              "op": "openai_chat",
+              "model": "gpt-conformance-stream",
+              "system": "You answer questions about the Aurora kettle.",
+              "prompt": "Does the kettle turn itself off?",
+              "stream": true,
+              "include_usage": true
+            },
+            {
+              "op": "openai_chat",
+              "model": "gpt-conformance-stream",
+              "prompt": "Does the kettle turn itself off?",
+              "stream": true
+            },
+            {
+              "op": "openai_chat",
+              "api": "responses",
+              "model": "gpt-conformance-resp-stream",
+              "system": "Answer in one short sentence.",
+              "prompt": "Can I wash the kettle in the dishwasher?",
+              "stream": true
             }
           ]
         }

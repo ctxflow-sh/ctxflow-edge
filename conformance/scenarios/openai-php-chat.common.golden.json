@@ -32,7 +32,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000001",
-              "parentSpanId": "0000000000000004",
+              "parentSpanId": "0000000000000007",
               "name": "chat gpt-conformance-chat",
               "kind": 3,
               "attributes": [
@@ -119,7 +119,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000002",
-              "parentSpanId": "0000000000000004",
+              "parentSpanId": "0000000000000007",
               "name": "chat gpt-conformance-resp",
               "kind": 3,
               "attributes": [
@@ -212,7 +212,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000003",
-              "parentSpanId": "0000000000000004",
+              "parentSpanId": "0000000000000007",
               "name": "chat gpt-conformance-error",
               "kind": 3,
               "attributes": [
@@ -263,6 +263,261 @@
                 "message": "Rate limit reached for gpt-conformance-error in organization org-conformance on requests per min (RPM): Limit 3, Used 3, Requested 1.",
                 "code": 2
               }
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000004",
+              "parentSpanId": "0000000000000007",
+              "name": "chat gpt-conformance-stream",
+              "kind": 3,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-openai-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                },
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"system\",\"parts\":[{\"type\":\"text\",\"content\":\"You answer questions about the Aurora kettle.\"}]},{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Does the kettle turn itself off?\"}]}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"The Aurora kettle switches off by itself when it boils dry.\"}],\"finish_reason\":\"stop\"}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "openai"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "gpt-conformance-stream"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.finish_reasons",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "stop"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "gen_ai.response.id",
+                  "value": {
+                    "stringValue": "chatcmpl-conformance-s1"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gpt-conformance-stream-2026-01-01"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "24"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "12"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000005",
+              "parentSpanId": "0000000000000007",
+              "name": "chat gpt-conformance-stream",
+              "kind": 3,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-openai-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                },
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Does the kettle turn itself off?\"}]}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"The Aurora kettle switches off by itself when it boils dry.\"}],\"finish_reason\":\"stop\"}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "openai"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "gpt-conformance-stream"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.finish_reasons",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "stop"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "gen_ai.response.id",
+                  "value": {
+                    "stringValue": "chatcmpl-conformance-s1"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gpt-conformance-stream-2026-01-01"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000006",
+              "parentSpanId": "0000000000000007",
+              "name": "chat gpt-conformance-resp-stream",
+              "kind": 3,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-openai-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                },
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Can I wash the kettle in the dishwasher?\"}]}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {
+                    "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Yes, the kettle is dishwasher safe.\"}],\"finish_reason\":\"stop\"}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "openai"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "gpt-conformance-resp-stream"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.finish_reasons",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "stop"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "gen_ai.response.id",
+                  "value": {
+                    "stringValue": "resp_conformance_s1"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "gpt-conformance-resp-stream-2026-01-01"
+                  }
+                },
+                {
+                  "key": "gen_ai.system_instructions",
+                  "value": {
+                    "stringValue": "[{\"type\":\"text\",\"content\":\"Answer in one short sentence.\"}]"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "15"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "8"
+                  }
+                }
+              ]
             }
           ]
         },
@@ -273,7 +528,7 @@
           "spans": [
             {
               "traceId": "00000000000000000000000000000001",
-              "spanId": "0000000000000004",
+              "spanId": "0000000000000007",
               "parentSpanId": "",
               "name": "invoke_agent support-bot",
               "kind": 1,

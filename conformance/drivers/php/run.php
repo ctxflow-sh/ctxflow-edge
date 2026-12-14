@@ -8,7 +8,7 @@ declare(strict_types=1);
  * Usage: `php run.php <scenario.json>`. The harness sets the environment (the scenario `env` and
  * `OTEL_EXPORTER_OTLP_ENDPOINT`); this script only reads the scenario. See `docs/sdk-spec.md`,
  * section 7. Needs `composer install` in `packages/otel-php`. A scenario with a `stub` also starts
- * a local stub of the OpenAI API (`openai-stub.php`) for its `openai_chat`, `llphant_chat` and `prism_text` steps (`prism.php` plays the latter).
+ * a local stub of the OpenAI API (`openai-stub.php`) for its `openai_chat`, `llphant_chat` and `prism_text` steps (`prism.php`, `llphant.php` and `neuron.php` play the library steps).
  */
 
 use Ctxflow\Otel\Artifact;
@@ -16,12 +16,7 @@ use Ctxflow\Otel\AgentTurn;
 use Ctxflow\Otel\Bytes;
 use Ctxflow\Otel\Ctxflow;
 use Ctxflow\Otel\Pipeline;
-use Ctxflow\Otel\Instrumentation\LLPhant\LlphantInstrumentation;
 use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
-use LLPhant\Chat\FunctionInfo\FunctionInfo;
-use LLPhant\Chat\FunctionInfo\Parameter;
-use LLPhant\Chat\OpenAIChat;
-use LLPhant\Exception\HttpException;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\TracerInterface;
 
@@ -136,6 +131,17 @@ function startOpenAiStub(string $scenarioPath): array
 }
 
 /**
+ * Read a streamed response to its end, as an app does.
+ *
+ * @param iterable<mixed> $stream
+ */
+function drain(iterable $stream): void
+{
+    foreach ($stream as $_) {
+    }
+}
+
+/**
  * Call the real openai-php/client, built by the instrumentation, against the stub.
  *
  * @param array<mixed> $step
@@ -146,12 +152,23 @@ function openAiCall(array $step, ?string $baseUri): void
     $model = text($step['model']);
     $system = optionalText($step, 'system');
     $prompt = text($step['prompt']);
+    $streamed = ($step['stream'] ?? false) === true;
     try {
         if (($step['api'] ?? 'chat') === 'responses') {
-            $client->responses()->create(['model' => $model, 'input' => $prompt] + ($system === null ? [] : ['instructions' => $system]));
+            $parameters = ['model' => $model, 'input' => $prompt] + ($system === null ? [] : ['instructions' => $system]);
+            if ($streamed) {
+                drain($client->responses()->createStreamed($parameters));
+            } else {
+                $client->responses()->create($parameters);
+            }
         } else {
             $messages = $system === null ? [] : [['role' => 'system', 'content' => $system]];
-            $client->chat()->create(['model' => $model, 'messages' => [...$messages, ['role' => 'user', 'content' => $prompt]]]);
+            $parameters = ['model' => $model, 'messages' => [...$messages, ['role' => 'user', 'content' => $prompt]]];
+            if ($streamed) {
+                drain($client->chat()->createStreamed($parameters + (($step['include_usage'] ?? false) === true ? ['stream_options' => ['include_usage' => true]] : [])));
+            } else {
+                $client->chat()->create($parameters);
+            }
         }
     } catch (Throwable $e) {
         // The exception the app sees is the library's own, untouched by the instrumentation.
@@ -204,52 +221,19 @@ function neuronAgentRun(array $step, ?string $baseUri): void
     $run($step, $baseUri ?? throw new InvalidArgumentException('scenario: neuron_agent needs `stub`'));
 }
 
-/** The tools of a `llphant_chat` step: any method name answers with the canned result of that tool. */
-final class ScenarioTools
-{
-    /** @param array<string, string> $results */
-    public function __construct(private readonly array $results) {}
-
-    /** @param array<mixed> $arguments */
-    public function __call(string $name, array $arguments): string
-    {
-        return $this->results[$name] ?? throw new BadMethodCallException("scenario: no tool $name");
-    }
-}
-
 /**
- * Call the real LLPhant OpenAI chat, built by the instrumentation, against the stub. LLPhant runs the tool
- * calls of the model itself; the driver gives it the tools of the step.
+ * Play a `llphant_chat` step (the code is in `llphant.php`, loaded for a scenario that has the step).
  *
  * @param array<mixed> $step
  */
 function llphantCall(array $step, ?string $baseUri): void
 {
-    $config = LlphantInstrumentation::openAiConfig('sk-conformance', $baseUri ?? throw new InvalidArgumentException('scenario: llphant_chat needs `stub`'), text($step['model']));
-    $chat = new OpenAIChat($config);
-    $system = optionalText($step, 'system');
-    if ($system !== null) {
-        $chat->setSystemMessage($system);
+    static $run = null;
+    $run ??= require __DIR__ . '/llphant.php';
+    if (!is_callable($run)) {
+        throw new RuntimeException('llphant.php must return a callable');
     }
-    $tools = array_map(arr(...), arr($step['tools'] ?? []));
-    $instance = new ScenarioTools(array_combine(array_map(static fn(array $t): string => text($t['name']), $tools), array_map(static fn(array $t): string => text($t['result']), $tools)));
-    foreach ($tools as $tool) {
-        $parameters = array_map(static fn(mixed $p): Parameter => new Parameter(text(arr($p)['name']), text(arr($p)['type']), text(arr($p)['description'])), arr($tool['parameters'] ?? []));
-        $chat->addTool(LlphantInstrumentation::tool(new FunctionInfo(text($tool['name']), $instance, text($tool['description']), $parameters, $parameters)));
-    }
-    try {
-        $chat->generateText(text($step['prompt']));
-    } catch (Throwable $e) {
-        // The exception the app sees is LLPhant's own, untouched by the instrumentation.
-        if (($step['expect_error'] ?? false) !== true || !$e instanceof HttpException) {
-            throw $e;
-        }
-
-        return;
-    }
-    if (($step['expect_error'] ?? false) === true) {
-        throw new RuntimeException('scenario: the call had to fail');
-    }
+    $run($step, $baseUri ?? throw new InvalidArgumentException('scenario: llphant_chat needs `stub`'));
 }
 
 /** A value of a scenario as the SDK takes it: bytes and artifacts are wrapped in the file. */

@@ -119,7 +119,7 @@ test-php-lowest:
 # composer.json and composer.lock are put back, and vendor/ is reinstalled from them.
 NEEDS_LLPHANT := conformance/scenarios/llphant-chat.json
 # PHPStan config without the LLPhant code, for the runs that remove LLPhant from the dev tree.
-PHPSTAN_NO_LLPHANT_NEON := printf 'includes:\n\t- phpstan.neon\nparameters:\n\texcludePaths:\n\t\t- src/Instrumentation/LLPhant\n\t\t- ../../examples/php/llphant\n\t\t- ../../conformance/drivers/php/run.php\n' > phpstan.no-llphant.neon
+PHPSTAN_NO_LLPHANT_NEON := printf 'includes:\n\t- phpstan.neon\nparameters:\n\texcludePaths:\n\t\t- src/Instrumentation/LLPhant\n\t\t- ../../examples/php/llphant\n\t\t- ../../conformance/drivers/php/llphant.php\n' > phpstan.no-llphant.neon
 NEEDS_PRISM_VENDOR := conformance/scenarios/prism-openai-chat.json
 LATEST_SCENARIOS := $(filter-out $(NEEDS_LLPHANT) $(NEEDS_PRISM_VENDOR) conformance/scenarios/schema.json %.golden.json,$(wildcard conformance/scenarios/*.json))
 test-php-latest:
