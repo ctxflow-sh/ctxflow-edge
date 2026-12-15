@@ -55,7 +55,7 @@ async function answer(question) {
       role: "tool",
       tool_call_id: call.id,
       // OpenLLMetry traces model calls only: `tool` makes the span of the tool call.
-      content: await tool("lookup_policy", lookupPolicy, { callId: call.id }),
+      content: await tool("lookup_policy", { callId: call.id }, lookupPolicy),
     });
   }
   const second = await openai.chat.completions.create({

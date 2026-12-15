@@ -141,14 +141,10 @@ async function runStep(tracer, step) {
   if (step.op === "tool") {
     await sleep(CLOCK_STEP_MS);
     try {
-      await tool(
-        step.name,
-        async () => {
-          await runSteps(tracer, step.steps ?? []);
-          if (step.error !== undefined) throw new ScenarioError(step.error);
-        },
-        { callId: step.call_id },
-      );
+      await tool(step.name, { callId: step.call_id }, async () => {
+        await runSteps(tracer, step.steps ?? []);
+        if (step.error !== undefined) throw new ScenarioError(step.error);
+      });
     } catch (error) {
       if (!(error instanceof ScenarioError)) throw error; // the tool ended with the error; the scenario goes on
     }

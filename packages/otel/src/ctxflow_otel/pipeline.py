@@ -44,6 +44,7 @@ from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel._scope import (
     AsyncScope,
+    check_text,
     end_current_span,
     mark_active_span,
     mark_active_span_error,
@@ -93,17 +94,6 @@ PlainValue = str | int | bytes | bytearray | memoryview
 _entries: ContextVar[tuple[tuple[Span | None, Token[Context], MarkUse | None], ...]] = ContextVar(
     "ctxflow_pipeline_entries"
 )
-
-
-def _check(name: str, value: object) -> str:
-    """`value` if it is text of 1 to 256 characters without surrounding whitespace."""
-    if not isinstance(value, str):
-        raise TypeError(f"{name} must be text")
-    if not value or value != value.strip():
-        raise ValueError(f"{name} must be non-empty, without leading or trailing whitespace")
-    if len(value) > MAX_VALUE_LENGTH:
-        raise ValueError(f"{name} is longer than {MAX_VALUE_LENGTH} characters")
-    return value
 
 
 @dataclass(frozen=True)
@@ -359,7 +349,7 @@ def step_attributes(
     for value, derived_from in outputs:
         ledger.add_output(value, derived_from)
     return _attributes(
-        _check("name", name), _check_attempt(attempt), ledger, _check_max_items(max_items)
+        check_text("name", name), _check_attempt(attempt), ledger, _check_max_items(max_items)
     )
 
 
@@ -418,12 +408,12 @@ class pipeline(AsyncScope):
         propagate: bool = False,
     ) -> None:
         """Check the arguments here, where the call is written."""
-        self._id = _check("pipeline_id", pipeline_id)
-        self._name = None if name is None else _check("name", name)
-        self._parent = None if parent is None else _check("parent", parent)
+        self._id = check_text("pipeline_id", pipeline_id)
+        self._name = None if name is None else check_text("name", name)
+        self._parent = None if parent is None else check_text("parent", parent)
         if self._parent == self._id:
             raise ValueError("parent must differ from pipeline_id")
-        self._step = None if step is None else _check("step", step)
+        self._step = None if step is None else check_text("step", step)
         if self._step is None and (attempt is not None or len(inputs) > 0):
             raise ValueError("inputs and attempt need a step")
         self._attempt = _check_attempt(attempt)
@@ -548,7 +538,7 @@ def _valid_id(value: str | None) -> str | None:
     """`value` if it passes the check of a pipeline id, else None (an id of the baggage is not
     trusted: an upstream service wrote it)."""
     try:
-        return None if value is None else _check("pipeline_id", value)
+        return None if value is None else check_text("pipeline_id", value)
     except (TypeError, ValueError):
         return None
 
@@ -580,7 +570,7 @@ class step(pipeline):
         propagate: bool = False,
     ) -> None:
         """Check the arguments here, where the call is written."""
-        self._label = _check("name", name)
+        self._label = check_text("name", name)
         # The pipeline id is not known yet: `__enter__` takes it from the pipeline around. The
         # placeholder only passes the check of the base class.
         super().__init__("-", step=self._label, inputs=inputs, attempt=attempt, propagate=propagate)

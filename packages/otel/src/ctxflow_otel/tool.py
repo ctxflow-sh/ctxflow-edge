@@ -22,8 +22,13 @@ from opentelemetry.context import Context
 from opentelemetry.trace import Span
 from opentelemetry.util.types import AttributeValue
 
-from ctxflow_otel._scope import AsyncScope, end_current_span, record_failure, start_current_span
-from ctxflow_otel.pipeline import _check
+from ctxflow_otel._scope import (
+    AsyncScope,
+    check_text,
+    end_current_span,
+    record_failure,
+    start_current_span,
+)
 
 __all__ = ["tool"]
 
@@ -47,8 +52,8 @@ class tool(AsyncScope):
 
     def __init__(self, name: str, call_id: str | None = None) -> None:
         """Check the arguments here, where the call is written."""
-        self._name = _check("name", name)
-        self._call_id = None if call_id is None else _check("call_id", call_id)
+        self._name = check_text("name", name)
+        self._call_id = None if call_id is None else check_text("call_id", call_id)
         self._span: Span | None = None
         self._token: Token[Context] | None = None
 

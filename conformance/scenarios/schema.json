@@ -306,7 +306,7 @@
       }
     },
     "tool": {
-      "description": "the tool-call helper of the SDK (Python `tool(name, call_id)`, JavaScript `tool(name, fn, { callId })`, PHP `tool(block, name, callId)`): an `execute_tool <name>` span with `ctxflow.tool.kind`, `ctxflow.tool.name` and, if given, `ctxflow.tool.call_id`, current while the child steps run. With `error` the call ends with that error (a `ScenarioError` thrown after the child steps, which the driver swallows). `async` is the `async with` form in Python (the other drivers have one form).",
+      "description": "the tool-call helper of the SDK (Python `tool(name, call_id)`, JavaScript `tool(name, { callId }, fn)`, PHP `tool(block, name, callId)`): an `execute_tool <name>` span with `ctxflow.tool.kind`, `ctxflow.tool.name` and, if given, `ctxflow.tool.call_id`, current while the child steps run. With `error` the call ends with that error (a `ScenarioError` thrown after the child steps, which the driver swallows). `async` is the `async with` form in Python (the other drivers have one form).",
       "type": "object",
       "required": ["op", "name"],
       "additionalProperties": false,

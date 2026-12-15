@@ -234,7 +234,7 @@ The vectors of this section are `plain-value.json`, `step.json` and the `pipelin
 
 ### 4.9 Tool call (`tool`)
 
-A helper for the tool calls that no instrumentation traces (for example the tools of a Haystack `Agent`, or the tools of an app that uses a library that traces only the model calls). Python `tool(name, call_id=None)` is a context manager (`with` or `async with`) and a decorator of a plain sync or async function; JavaScript `tool(name, fn, { callId })` runs `fn` and returns what it returns; PHP `tool(callable $block, string $name, ?string $callId = null)` does the same.
+A helper for the tool calls that no instrumentation traces (for example the tools of a Haystack `Agent`, or the tools of an app that uses a library that traces only the model calls). Python `tool(name, call_id=None)` is a context manager (`with` or `async with`) and a decorator of a plain sync or async function; JavaScript `tool(name, [options], fn)` (`options.callId`, as `step(name, [options], fn)`) runs `fn` and returns what it returns; PHP `tool(callable $block, string $name, ?string $callId = null)` does the same.
 
 - It opens the span `execute_tool <name>` (kind INTERNAL), current while the block runs, with `ctxflow.tool.kind` = `tool`, `ctxflow.tool.name` = `name` and, when given, `ctxflow.tool.call_id` (the id the model gave to the call). It writes no `gen_ai.*` key.
 - When the block returns, the status stays unset (a receiver shows a finished span with no error as ok). It does not write the arguments or the result: the app can set `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result` on the current span.
