@@ -1,0 +1,35 @@
+{
+  "description": "A LangChain agent: one tool backed by a retriever, one tool round trip.",
+  "command": ["uv", "run", "--frozen", "ctxflow-instrument", "python", "langchain_app.py"],
+  "env": {
+    "OTEL_SERVICE_NAME": "e2e-langchain"
+  },
+  "stub": {
+    "openai": {
+      "gpt-4o-mini": {
+        "tool_calls": [
+          {
+            "name": "lookup_policy",
+            "arguments": {
+              "query": "How long is the warranty on the Aurora kettle?"
+            }
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 40,
+          "completion_tokens": 9
+        }
+      },
+      "gpt-4o-mini+tool_result": {
+        "text": "The Aurora kettle has a two year limited warranty.",
+        "usage": {
+          "prompt_tokens": 88,
+          "completion_tokens": 11
+        }
+      },
+      "text-embedding-3-small": {
+        "dimensions": 8
+      }
+    }
+  }
+}

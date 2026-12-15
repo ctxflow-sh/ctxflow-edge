@@ -1,0 +1,21 @@
+{
+    "name": "ctxflow/e2e-neuron",
+    "description": "End-to-end scenario: Neuron AI traced by ctxflow/otel (not published).",
+    "type": "project",
+    "license": "Apache-2.0",
+    "require": {
+        "ctxflow/otel": "0.7.0-alpha.0",
+        "neuron-core/neuron-ai": "4.1.33"
+    },
+    "repositories": [
+        {"type": "path", "url": "../../../packages/otel-php", "options": {"symlink": true, "versions": {"ctxflow/otel": "0.7.0-alpha.0"}}},
+        {"type": "path", "url": "../../../packages/semconv", "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.7.0-alpha.0"}}}
+    ],
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {"php-http/discovery": true, "tbachert/spi": true},
+        "platform": {"php": "8.2.0"}
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}

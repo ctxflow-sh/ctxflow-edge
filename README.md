@@ -52,6 +52,8 @@ Everything of ctxflow that runs in your environment. All of it is Apache-2.0.
 | **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions with the JSON Schema of span attributes and the `gated` and `baggage` key lists, generated from one registry. |
 | **[Collector](collector)** (optional) | An OpenTelemetry Collector distribution built from upstream components. It keeps the API key in one place in your network. |
 
+The frameworks tested end to end are listed in [Supported frameworks](#supported-frameworks).
+
 ## Quickstart
 
 Point the SDK at ctxflow (or at your collector) and run your agent. No code changes:
@@ -87,6 +89,48 @@ Then check the setup on the host: `ctxflow-otel check`. The full guide (API key,
 - **OpenTelemetry end to end.** OTLP/HTTP, standard `OTEL_*` variables, no proprietary protocol.
 - **Keep your tracing stack.** Instrumentation that emits OpenInference, OTel GenAI or OpenLLMetry works as it is. The collector exports OTLP, so it can also send the same traces to any other OTLP backend.
 - **No rewrite of your retrieval.** Zero code with the launcher, one line with `init()`, or processors only if you own the `TracerProvider`.
+
+## Supported frameworks
+
+Each of these has an end-to-end scenario in [`e2e/`](e2e): a real app of that framework, at the pinned version, runs against a model stub and sends its spans to a real ctxflow core, and the test checks what the core shows (conversation, turn, tool calls, model, tokens, status). Other versions and libraries probably work if they emit OpenTelemetry GenAI or OpenInference spans, but they are not tested.
+
+| Framework | Tested version | How it reaches ctxflow | Section |
+|---|---|---|---|
+| LlamaIndex | `llama-index-core` 0.14.26 | `ctxflow-otel[llamaindex]` (OpenInference) | [Python](packages/otel/README.md#llamaindex-agent-llm-and-tool-spans) |
+| LangChain | `langchain` 1.6.0 | `openinference-instrumentation-langchain` 0.1.93 | [Python](packages/otel/README.md#langchain-and-langgraph) |
+| LangGraph | `langgraph` 1.3.3 | `openinference-instrumentation-langchain` 0.1.93 | [Python](packages/otel/README.md#langchain-and-langgraph) |
+| Haystack | `haystack-ai` 3.6.0 | `openinference-instrumentation-haystack` 0.1.59, started by your code | [Python](packages/otel/README.md#haystack-agent-llm-and-retriever-spans) |
+| Pydantic AI | `pydantic-ai-slim` 2.81.0 | Its own spans (`Agent.instrument_all()`) | [Python](packages/otel/README.md#pydantic-ai) |
+| Google ADK | `google-adk` 2.16.1 | Its own spans | [Python](packages/otel/README.md#google-adk) |
+| OpenLLMetry (Python) | `traceloop-sdk` 0.64.1 | `opentelemetry-instrumentation-openai` 0.64.1 | [Python](packages/otel/README.md#openllmetry-and-langfuse) |
+| Langfuse (Python) | `langfuse` 5.3.0 | Its OpenTelemetry spans, with the OpenAI drop-in | [Python](packages/otel/README.md#openllmetry-and-langfuse) |
+| OpenLLMetry (Node.js) | `@traceloop/instrumentation-openai` 0.27.0 | The instrumentation package, after `init()` | [Node.js](packages/otel-js/README.md#wire-your-llm-library) |
+| Vercel AI SDK 7 | `ai` 7.1.5 | `@ai-sdk/otel` | [Node.js](packages/otel-js/README.md#wire-your-llm-library) |
+| Vercel AI SDK 6 and earlier | `ai` 6.0.347 (5 and earlier: not tested) | `experimental_telemetry` | [Node.js](packages/otel-js/README.md#wire-your-llm-library) |
+| openai-php | `openai-php/client` 0.22.0 (0.19.2 is the minimum) | `OpenAiInstrumentation::factory()` | [PHP](packages/otel-php/README.md#library-instrumentation) |
+| LLPhant | `theodo-group/llphant` 1.10.12 | `LlphantInstrumentation` builders | [PHP](packages/otel-php/README.md#library-instrumentation) |
+| Neuron AI | `neuron-core/neuron-ai` 4.1.33 | `NeuronInstrumentation::instrument($agent)` | [PHP](packages/otel-php/README.md#library-instrumentation) |
+| Laravel Prism | `prism-php/prism` 0.103.0 | `ctxflow/otel-prism` | [PHP](packages/otel-prism/README.md) |
+
+The Python and Node.js MCP propagation (`ctxflow-otel[mcp]`, OpenInference MCP instrumentation) and the ingestion extras (LlamaIndex, Unstructured, Docling) are described in their own sections of the package pages.
+
+## Token usage of streamed calls
+
+A streamed OpenAI-compatible chat completion reports its token usage only when the request sets `stream_options={"include_usage": True}` (`'stream_options' => ['include_usage' => true]` in PHP, `stream_options: { include_usage: true }` in Node.js). The ctxflow SDKs never add it to a request, and ctxflow does not estimate usage: it shows the figures that the instrumentation puts on the span. Without it, ctxflow shows no tokens for those streamed calls (the figure is *not measured*, not zero). Calls that are not streamed are not affected. Some frameworks set the option themselves; for the tested versions:
+
+| Library | Streamed usage |
+|---|---|
+| `openai` (Python, Node.js), `openai-php/client` | Not added: pass `stream_options` in the call. |
+| LlamaIndex (`llama-index-llms-openai` 0.9.1) | Not added: `OpenAI(..., additional_kwargs={"stream_options": {"include_usage": True}})`. |
+| LangChain and LangGraph (`langchain-openai` 1.8.10) | `ChatOpenAI` adds it by default only when it talks to the default OpenAI endpoint (no `base_url`, `OPENAI_API_BASE` or `OPENAI_BASE_URL`, and no `openai_proxy` or custom HTTP client). With another endpoint (an OpenAI-compatible server) set `ChatOpenAI(..., stream_usage=True)`. |
+| Haystack (`OpenAIChatGenerator`, 3.6.0) | Added when you pass a `streaming_callback` (unless you set `stream_options` yourself). |
+| Pydantic AI (`OpenAIChatModel`, 2.81.0) | Added to streamed requests. |
+| Google ADK through LiteLLM (2.16.1) | Added to streamed requests. |
+| OpenLLMetry (Python, `opentelemetry-instrumentation-openai` 0.64.1), Langfuse OpenAI drop-in (5.3.0) | Not added: pass `stream_options` in the call. Both read the usage from the last chunk. |
+| OpenLLMetry (Node.js, `@traceloop/instrumentation-openai` 0.27.0) | Not read: the instrumentation does not read the usage of a streamed chat from the chunks, so `include_usage` does not give tokens. With the instrumentation option `enrichTokens: true` it sets an estimate it counts itself (a local tokenizer, not what the provider billed). |
+| Vercel AI SDK 6 and 7 (`@ai-sdk/openai` chat models) | Added to streamed requests. |
+| LLPhant, Laravel Prism | Streamed chats are not traced by ctxflow, so there is nothing to configure. |
+| Neuron AI (OpenAI and Mistral providers) | Added by Neuron to streamed requests. |
 
 ---
 
@@ -257,7 +301,7 @@ The notes about transports below are for mcp 1.x. With mcp 1.24-1.30 use `stream
 - It uses the public instrumentation dispatcher of LlamaIndex (a span handler, no patching). The embedding spans (`ingest.embed`) find their scope by the names of LlamaIndex functions on the call stack (`embed_nodes`, `BaseEmbedding.__call__`), so they depend on those names: that is why the extra is pinned `<0.15`. Level 1 (`ctxflow_transformations`) is the explicit alternative for `arun` and `num_workers > 1`.
 - Every node gets `ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version` and `id_mode` (and `embed_model`) in its metadata, hidden from the embedding and LLM text. The source comes from the input documents: set `ctxflow.source_id`/`source_version`/`source_hash` in their metadata, or use `ctxflow_otel.ingest.llamaindex.load_documents(root, version)`, which hashes the original file. `source_hash` is the sha256 of the original bytes. Without them: `file_path` or the document id, `source_version()` / `CTXFLOW_SOURCE_VERSION`, and the sha256 of the text.
 - `CTXFLOW_DETERMINISTIC_IDS=on` gives each node `uuid5("ctxflow", source id | version | chunker version | ordinal)`, so re-ingesting the same version keeps the ids. The ordinal is `<document id>:<position>` for stable document ids and, for random (uuid4) ones, `h:<sha256 of the text>:<k>:<position>`. The chunker version is `llamaindex-<kind>-<hash of the parser config>`, so any setting that moves chunk boundaries changes the ids. `source_id` and `load_documents` document ids keep the file extension (`a.md`, `a.txt`).
-- Spans: `ingest.run`, `ingest.parse` (`load_documents`), `ingest.chunk`, `ingest.embed` and `ingest.upsert`, with ids, hashes and lengths only. `ingest.upsert` runs from the last transformation to the end of the run (vector store write and docstore update; only if the pipeline has a `vector_store`); a write made directly with `vector_store.add/async_add` outside a run emits its own `ingest.upsert` per source. `ingest.delete` is not emitted. A transformation served from the `IngestionPipeline` cache emits no span.
+- Spans: `ingest.run`, `ingest.parse` (`load_documents`), `ingest.chunk`, `ingest.embed` and `ingest.upsert`, with ids, hashes and lengths only. `ingest.upsert` runs from the last transformation to the end of the run (vector store write and docstore update; only if the pipeline has a `vector_store`); a write made directly with `vector_store.add/async_add` outside a run emits its own `ingest.upsert` per source. `delete`, `adelete`, `delete_nodes` and `adelete_nodes` of a vector store emit `ingest.delete` with the chunk ids this process wrote (nothing is emitted for ids it did not write, filters or `clear`; see `packages/otel/README.md`). A transformation served from the `IngestionPipeline` cache emits no span.
 
 `pip install ctxflow-otel[docling]` (`docling>=2.150,<3`) adds `ingest.parse` for `DocumentConverter.convert`/`convert_all` with the `source_hash` (sha256) of the original file, and gives `DoclingReader` documents (`llama-index-readers-docling`) the same C1 so the LlamaIndex extra stamps `DoclingNodeParser` chunks. See `packages/otel/README.md` for limits.
 
@@ -306,7 +350,7 @@ make collector       # installs OCB into collector/bin and builds collector/buil
 make collector-run   # runs the default config (text passes; needs CTXFLOW_CORE_ENDPOINT, CTXFLOW_API_KEY, CTXFLOW_COLLECTOR_TOKEN)
 make collector-validate  # validates the default config
 collector/smoke-test.sh [image]  # e2e: receiver token auth and TLS overlay against a built image (needs docker, curl, openssl)
-docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.6.0-alpha.0 .   # optional, distroless
+docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.7.0-alpha.0 .   # optional, distroless
 ```
 
 ### Compatibility and releases
@@ -345,7 +389,7 @@ Ingestion extras, tested on 2026-11-22 (Python 3.12 and 3.13) the same way (buil
 | `[docling]` | 3.13 | not tested | not tested |
 | `[docling]` | any | docling older than 2.151.1 | not tested |
 
-The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once on Python 3.12 and once on Python 3.11, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.6.0a0,<0.7`; all packages share one version, written by hand only in `VERSION` (repository root). `make gen` writes it into the manifests, the ranges between the packages, the collector build, the examples and the generated files (`SEMCONV_VERSION` in TS and PHP, schema `$id`, `content-keys.json`, goldens); `make gen-check` (CI) fails when a copy differs. To change it, edit `VERSION`, run `make gen lock` and commit the result.
+The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once on Python 3.12 and once on Python 3.11, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.7.0a0,<0.8`; all packages share one version, written by hand only in `VERSION` (repository root). `make gen` writes it into the manifests, the ranges between the packages, the collector build, the examples and the generated files (`SEMCONV_VERSION` in TS and PHP, schema `$id`, `content-keys.json`, goldens); `make gen-check` (CI) fails when a copy differs. To change it, edit `VERSION`, run `make gen lock` and commit the result.
 
 Branches: `main` is what is released; `staging` is the integration branch. Open `fix/*` and `feature/*` pull requests against `staging`. On `staging`, `VERSION` holds the next version with `-dev` (`0.5.0-dev`), and every push to `staging` publishes a dev pre-release of every artifact (same workflow, after the CI jobs): `ctxflow-semconv` and `ctxflow-otel` `0.5.0aN` on PyPI (`pip install --pre`, or pin the version), `@ctxflow/semconv` and `@ctxflow/otel` `0.5.0-alpha.N` on npm under the dist-tag `dev` (`npm i @ctxflow/otel@dev`), `ctxflow/*` `0.5.0-alpha.N` on Packagist (stability `alpha`: the root `composer.json` needs `"minimum-stability": "alpha"` with `"prefer-stable": true`), and the collector image `0.5.0-alpha.N` and `dev` on GHCR. N is the run number of the workflow, written into the build (`make stamp`) and never committed. A release is a pull request `staging` > `main` that sets `VERSION` to the release, then the tag (below); `main` is then merged back into `staging`, which moves to the next `-dev` version. Details: [docs/release-checklist.md](docs/release-checklist.md).
 

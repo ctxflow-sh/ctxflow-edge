@@ -39,6 +39,7 @@ from ctxflow_otel.pipeline import (
     step,
     step_attributes,
 )
+from ctxflow_otel.tool import tool
 
 __all__ = [
     "Artifact",
@@ -63,6 +64,7 @@ __all__ = [
     "source_hash",
     "step",
     "step_attributes",
+    "tool",
 ]
 
 _log = logging.getLogger(__name__)

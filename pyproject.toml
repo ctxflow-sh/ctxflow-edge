@@ -43,7 +43,7 @@ docling = [
 [tool.mypy]
 strict = true
 python_version = "3.11"
-files = ["packages", "tools", "examples", "tests", "conformance"]
+files = ["packages", "tools", "examples", "tests", "conformance", "e2e"]
 mypy_path = "conformance"
 # Composer installs (symlinks to the PHP packages, which hold Python code) are not ours to check.
 exclude = ["/vendor/"]
@@ -63,6 +63,35 @@ disallow_untyped_calls = false
 # `BaseInstrumentor` is untyped (same reason).
 [[tool.mypy.overrides]]
 module = ["unstructured_ingest", "unstructured_ingest.*"]
+ignore_missing_imports = true
+
+# The e2e scenario apps run in their own environments with their own library versions.
+[[tool.mypy.overrides]]
+module = ["llama_index.llms.openai", "haystack", "haystack.*", "openinference.instrumentation.haystack", "openai", "traceloop.*", "langfuse", "langfuse.*"]
+ignore_missing_imports = true
+
+# Their decorators come from libraries that are not installed in this environment.
+[[tool.mypy.overrides]]
+module = ["openllmetry_app", "langfuse_app"]
+disallow_untyped_decorators = false
+
+[[tool.mypy.overrides]]
+module = [
+    "langchain.agents",
+    "langchain_core.documents",
+    "langchain_core.tools",
+    "langchain_core.vectorstores",
+    "langchain_openai",
+    "langgraph.graph",
+    "langgraph.prebuilt",
+    "pydantic_ai",
+    "pydantic_ai.models.openai",
+    "pydantic_ai.providers.openai",
+    "google.adk.agents",
+    "google.adk.models.lite_llm",
+    "google.adk.runners",
+    "google.genai",
+]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

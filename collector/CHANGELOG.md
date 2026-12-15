@@ -4,6 +4,16 @@ All notable changes to the ctxflow collector distribution (`ghcr.io/ctxflow-sh/c
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+### Changed
+
+- **Breaking:** the OTLP receivers (gRPC `:4317`, HTTP `:4318`) require a bearer token, `CTXFLOW_COLLECTOR_TOKEN`, through the upstream `bearertokenauth` extension. A request without a valid token gets HTTP `401` or gRPC `Unauthenticated`. If the variable is unset or empty, the collector does not start. The health check (`:13133`) needs no token. Apps send the token with `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<token>"`.
+
+### Added
+
+- `collector/config.tls.yaml`: an optional overlay (an extra `--config`) that serves the receivers over TLS with `CTXFLOW_COLLECTOR_TLS_CERT_FILE` and `CTXFLOW_COLLECTOR_TLS_KEY_FILE`.
+
 ## [0.5.0] - 2026-12-12
 
 Version aligned with the 0.5.0 release; no changes.

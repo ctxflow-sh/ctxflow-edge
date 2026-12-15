@@ -1,0 +1,21 @@
+[project]
+name = "ctxflow-e2e-langgraph"
+version = "0.0.0"
+description = "End-to-end scenario: langgraph."
+requires-python = ">=3.12"
+dependencies = [
+    "ctxflow-otel",
+    "langchain-core==1.9.4",
+    "langgraph==1.3.3",
+    "langchain-openai==1.8.10",
+    "numpy==2.5.5",
+    "openai==3.69.0",
+    "openinference-instrumentation-langchain==0.1.93",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+ctxflow-otel = { path = "../../../packages/otel", editable = true }
+ctxflow-semconv = { path = "../../../packages/semconv", editable = true }

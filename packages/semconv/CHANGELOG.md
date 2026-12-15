@@ -4,6 +4,14 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+No key is added, removed or renamed.
+
+### Changed
+
+- Registry descriptions: the contract range is C1-C9, keys that only older data carries are marked deprecated, and `ctxflow.tool.status` points to `ctxflow.call.status`. The generated Python, TypeScript and PHP constants and the JSON Schemas follow.
+
 ## [0.5.0] - 2026-12-12
 
 Breaking for code that reads the removed names or the old baggage keys. See the [migration note](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.5.0/docs/migration-span-wrappers.md).

@@ -8,7 +8,7 @@ namespace Ctxflow\Semconv;
 
 final class Semconv
 {
-    public const SEMCONV_VERSION = '0.6.0a0';
+    public const SEMCONV_VERSION = '0.7.0a0';
 
     // --- C1: Source identity and version (ingest spans and chunk metadata) ---
 
@@ -663,7 +663,7 @@ final class Semconv
     /** Write of the chunks of one document to the index. */
     public const INGEST_UPSERT_SPAN = 'ingest.upsert';
 
-    /** Deletion from the index. With chunk ids (ctxflow.chunks.ids) only those chunks leave it; without chunk ids the whole document named by the source id leaves it. Python emits it with ctxflow_otel.ingest.delete_span; no other SDK does. */
+    /** Deletion from the index. With chunk ids (ctxflow.chunks.ids) only those chunks leave it; without chunk ids the whole document named by the source id leaves it. Python emits it with ctxflow_otel.ingest.delete_span and, for the chunks it saw written, from the delete methods of LlamaIndex vector stores; no other SDK does. */
     public const INGEST_DELETE_SPAN = 'ingest.delete';
 
     /** One write of records by the app or an ETL (C7): the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids. */

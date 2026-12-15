@@ -4,6 +4,22 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+Requires `@ctxflow/semconv` 0.6.0. No breaking changes.
+
+### Added
+
+- `tool(name, [options], fn)`: opens an `execute_tool <name>` span with the `ctxflow.tool.*` attributes around `fn`, also for async functions. A failure is recorded on the span and thrown again.
+- `conversation(id, { turn }, fn)` (`ConversationTurnOptions`): opens the `invoke_agent <agent>` turn span. `ConversationOptions` is unchanged.
+- `step(name, [options], fn)` (`StepOptions`): opens the same span as `pipeline(id, { step })` inside a pipeline. Outside a pipeline it opens the span with no pipeline keys and logs a warning. It does not inherit `propagate`.
+- README: Vercel AI SDK 7 and 6 and OpenLLMetry JS, with the tested versions.
+
+### Changed
+
+- `conversation(id)` and `pipeline(id)` without a step also mark the span that is active when they are called. The first mark wins. A block that marks no span logs one warning per helper and per process.
+- An error in `pipeline(id)` before the first step is recorded on the marked active span, so the run shows as failed with zero steps.
+
 ## [0.5.0] - 2026-12-12
 
 Requires `@ctxflow/semconv` 0.5.0. Breaking changes: `step()` is removed, `conversation()` options change, and the SDK no longer writes the old attribute names. See the [migration note](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.5.0/docs/migration-span-wrappers.md).

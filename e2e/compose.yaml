@@ -1,0 +1,71 @@
+# The ctxflow core with its database, for the end-to-end scenarios. Started by `up`, which
+# generates every secret and the host port: nothing here is a real credential.
+# The core image comes from CTXFLOW_CORE_E2E_IMAGE (required).
+
+x-core: &core
+  image: ${CTXFLOW_CORE_E2E_IMAGE:?set CTXFLOW_CORE_E2E_IMAGE to the core image}
+  restart: "no"
+
+services:
+  postgres:
+    image: postgres:17.11
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${E2E_DB_ADMIN_PASSWORD:?}
+      POSTGRES_DB: ctxflow
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # One-shot: creates the database roles.
+  bootstrap-roles:
+    <<: *core
+    command: ["bootstrap-roles"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ${E2E_DB_ADMIN_PASSWORD:?}
+      PGDATABASE: ctxflow
+      PGSSLMODE: disable
+      CTXFLOW_DB: ctxflow
+      CTXFLOW_OWNER_PASSWORD: ${E2E_DB_OWNER_PASSWORD:?}
+      CTXFLOW_APP_PASSWORD: ${E2E_DB_APP_PASSWORD:?}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # One-shot: applies the migrations as the owner role.
+  migrate:
+    <<: *core
+    command: ["migrate"]
+    environment:
+      CTXFLOW_DATABASE_MIGRATION_URL: postgres://ctxflow:${E2E_DB_OWNER_PASSWORD:?}@postgres:5432/ctxflow?sslmode=disable
+    depends_on:
+      bootstrap-roles:
+        condition: service_completed_successfully
+
+  core:
+    <<: *core
+    ports:
+      - "127.0.0.1:${E2E_CORE_PORT:?}:3000"
+    environment:
+      CTXFLOW_DATABASE_URL: postgres://ctxflow_app:${E2E_DB_APP_PASSWORD:?}@postgres:5432/ctxflow?sslmode=disable
+      BETTER_AUTH_SECRET: ${E2E_AUTH_SECRET:?}
+      BETTER_AUTH_URL: http://localhost:${E2E_CORE_PORT:?}
+      CTXFLOW_MAIL_TRANSPORT: log
+      # A closed port: the core never reaches a license server from the test stack.
+      CTXFLOW_LICENSE_SERVER_URL: http://127.0.0.1:9
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/v1/health"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 5s

@@ -870,7 +870,8 @@ INGEST_EMBED_SPAN: Final[str] = "ingest.embed"
 INGEST_UPSERT_SPAN: Final[str] = "ingest.upsert"
 # Deletion from the index. With chunk ids (ctxflow.chunks.ids) only those chunks leave it;
 # without chunk ids the whole document named by the source id leaves it. Python emits it with
-# ctxflow_otel.ingest.delete_span; no other SDK does.
+# ctxflow_otel.ingest.delete_span and, for the chunks it saw written, from the delete methods of
+# LlamaIndex vector stores; no other SDK does.
 INGEST_DELETE_SPAN: Final[str] = "ingest.delete"
 # One write of records by the app or an ETL (C7): the records written and their new versions,
 # never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the

@@ -4,6 +4,24 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+Requires `ctxflow-semconv>=0.6.0,<0.7`. No breaking changes.
+
+### Added
+
+- `tool(name, call_id=None)`: a decorator or context manager that opens an `execute_tool <name>` span with the `ctxflow.tool.*` attributes, for frameworks whose tools emit no span of their own (for example a Haystack `Agent`). A failure is recorded on the span and raised again.
+- `conversation(id, turn="agent")`: opens the `invoke_agent <agent>` turn span, the same span as `agent_turn` inside `conversation()`. The block gets the turn.
+- `step(name, inputs=(), *, attempt=None, propagate=False)`: opens the same span as `pipeline(id, step=name)` inside a pipeline. Outside a pipeline it opens the span with no pipeline keys and logs a warning. It does not inherit `propagate`.
+- LlamaIndex: `delete`, `adelete`, `delete_nodes` and `adelete_nodes` of every vector store class give `ingest.delete` spans for the chunks they remove. A delete the SDK cannot name gives no span and one warning; report it with `delete_span`.
+- Spans of forked or spawned worker processes (multiprocessing, LlamaIndex and Unstructured worker pools) are exported before the worker exits, with a bounded timeout.
+- README: how to use LangChain, LangGraph, Haystack, Pydantic AI, Google ADK, OpenLLMetry and Langfuse with ctxflow, the tested versions, and when streamed calls report token usage.
+
+### Changed
+
+- `conversation(id)` and `pipeline(id)` without a step also mark the span that is active when they are called. The first mark wins: a span that already belongs to another conversation or pipeline keeps its mark. A block that marks no span logs one warning per helper and per process.
+- An exception in `pipeline(id)` before the first step is recorded on the marked active span (run id, ERROR status, `exception` event), so the run shows as failed with zero steps.
+
 ## [0.5.0] - 2026-12-12
 
 Requires `ctxflow-semconv>=0.5.0,<0.6`. Breaking changes: `step()` is removed, `conversation()` loses arguments, and the SDK no longer writes the old attribute names. See the [migration note](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.5.0/docs/migration-span-wrappers.md).

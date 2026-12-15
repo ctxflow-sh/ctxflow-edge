@@ -21,6 +21,7 @@ from ctxflow_otel import (
     init,
     pipeline,
     step,
+    tool,
 )
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
@@ -160,6 +161,12 @@ async def _run_turn(tracer: Tracer, spec: Step, turn: agent_turn | conversation)
     _fail_with(spec)
 
 
+async def _run_tool_body(tracer: Tracer, spec: Step) -> None:
+    """The body of a `tool` step: the child steps, then the error if any."""
+    await _run_steps(tracer, spec.get("steps", []))
+    _fail_with(spec)
+
+
 async def _run_step(tracer: Tracer, step: Step) -> None:
     op = step["op"]
     if op == "conversation":
@@ -190,6 +197,18 @@ async def _run_step(tracer: Tracer, step: Step) -> None:
                     await _run_turn(tracer, step, turn)
         except ScenarioError:
             pass  # the turn ended with the error; the scenario goes on
+        return
+    if op == "tool":
+        await asyncio.sleep(_CLOCK_STEP_S)
+        try:
+            if step.get("async"):
+                async with tool(step["name"], step.get("call_id")):
+                    await _run_tool_body(tracer, step)
+            else:
+                with tool(step["name"], step.get("call_id")):
+                    await _run_tool_body(tracer, step)
+        except ScenarioError:
+            pass  # the tool ended with the error; the scenario goes on
         return
     if op == "data_write":
         await asyncio.sleep(_CLOCK_STEP_S)
