@@ -8,6 +8,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from urllib.parse import quote
 
@@ -247,8 +248,7 @@ def check_conversation(
     expect = scenario.expect
     failures: list[str] = []
 
-    def check_equal(what: str, expected: object, actual: object) -> None:
-        compare(failures, what, expected, actual)
+    check_equal = partial(compare, failures)
 
     check_equal("conversations with the run key", expect["conversations"], len(found))
     if len(found) != 1:

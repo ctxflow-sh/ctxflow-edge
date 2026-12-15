@@ -85,9 +85,10 @@ def after_tool_result(body: JsonObject) -> bool:
     return False
 
 
-def sse(events: list[tuple[str | None, JsonValue]]) -> Reply:
-    """A stream reply; each event's data is its JSON."""
-    return Reply(events=tuple((name, json.dumps(data)) for name, data in events))
+def sse(events: list[tuple[str | None, JsonValue]], done: bool = False) -> Reply:
+    """A stream reply; each event's data is its JSON. `done` ends it with `data: [DONE]`."""
+    encoded = tuple((name, json.dumps(data)) for name, data in events)
+    return Reply(events=(*encoded, (None, "[DONE]")) if done else encoded)
 
 
 def words(value: str) -> list[str]:
@@ -202,8 +203,7 @@ class OpenAI:
                     },
                 )
             )
-        stream = sse(events)
-        return Reply(events=(*(stream.events or ()), (None, "[DONE]")))
+        return sse(events, done=True)
 
     def _responses(self, body: JsonObject, model: str, canned: Canned) -> Reply:
         """A Responses API answer, streamed or not."""
