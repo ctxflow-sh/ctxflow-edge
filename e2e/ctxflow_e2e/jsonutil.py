@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
 
 JsonValue = None | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
 JsonObject = dict[str, JsonValue]
@@ -41,13 +40,3 @@ def integer(value: object, what: str = "value") -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise TypeError(f"{what} must be an integer, got {type(value).__name__}")
     return value
-
-
-def get(source: Mapping[str, JsonValue], path: Sequence[str]) -> JsonValue:
-    """The value at `path` of nested objects, or None when a step is missing."""
-    current: JsonValue = dict(source)
-    for key in path:
-        if not isinstance(current, dict) or key not in current:
-            return None
-        current = current[key]
-    return current

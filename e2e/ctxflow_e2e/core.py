@@ -226,14 +226,20 @@ class Reader:
         """GET `path` under the environment and return the JSON object."""
         return obj(self._api.call("GET", self._env + path, None, self._token), path)
 
+    @staticmethod
+    def _window(since: str, until: str) -> str:
+        """The query string of a time window, one page of up to 100 items."""
+        return f"?from={quote(since)}&to={quote(until)}&limit=100"
+
     def conversations(self, since: str, until: str) -> list[JsonObject]:
         """The conversations seen in the window."""
-        window = f"?from={quote(since)}&to={quote(until)}&limit=100"
-        return [obj(i) for i in arr(self.get("/conversations" + window)["items"])]
+        return [
+            obj(i) for i in arr(self.get("/conversations" + self._window(since, until))["items"])
+        ]
 
     def sources(self, since: str, until: str) -> list[JsonObject]:
         """The sources view (freshness, live chunks, deleted but still indexed) in the window."""
-        window = f"?from={quote(since)}&to={quote(until)}&limit=100"
+        window = self._window(since, until)
         rows: list[JsonObject] = []
         cursor = ""
         while True:
