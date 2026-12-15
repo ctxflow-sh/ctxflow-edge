@@ -7,9 +7,7 @@ namespace Ctxflow\Otel;
 use Ctxflow\Semconv\Semconv;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Span;
-use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
-use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
 
 /**
@@ -143,7 +141,7 @@ function agentTurn(callable $block, string $agent): mixed
         ->setAttribute(Semconv::AGENT_OPERATION, Semconv::AGENT_OPERATION_INVOKE)
         ->setAttribute(Semconv::AGENT_NAME, $agent)
         ->startSpan();
-    return runInSpan($span, static fn(): mixed => $block(new AgentTurn($span)));
+    return SpanBlock::run($span, static fn(): mixed => $block(new AgentTurn($span)));
 }
 
 /**
@@ -169,33 +167,7 @@ function tool(callable $block, string $name, ?string $callId = null): mixed
     if ($checkedCallId !== null) {
         $builder->setAttribute(Semconv::TOOL_CALL_ID, $checkedCallId);
     }
-    return runInSpan($builder->startSpan(), $block);
-}
-
-/**
- * Make `$span` current, run `$run`, and end the span. An exception is recorded on it (`error.type`, ERROR status) and
- * rethrown unchanged.
- *
- * @internal Used by `agentTurn()` and `tool()`; not part of the public API.
- *
- * @template T
- * @param callable(): T $run
- * @return T
- */
-function runInSpan(SpanInterface $span, callable $run): mixed
-{
-    $scope = $span->activate();
-    try {
-        return $run();
-    } catch (\Throwable $e) {
-        $span->setAttribute('error.type', $e::class);
-        $span->recordException($e);
-        $span->setStatus(StatusCode::STATUS_ERROR, $e->getMessage());
-        throw $e;
-    } finally {
-        $scope->detach();
-        $span->end();
-    }
+    return SpanBlock::run($builder->startSpan(), $block);
 }
 
 /**
