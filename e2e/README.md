@@ -4,7 +4,7 @@ Each scenario runs a real framework app (for example a LlamaIndex agent) against
 model stub, with the ctxflow SDK exporting OTLP to a real ctxflow core in Docker. The runner then
 reads the result through the core's public HTTP API and compares it with the scenario's
 expectations. The conformance harness (`conformance/`) checks the spans an SDK exports; this one
-checks what the core makes of them.
+checks what the core makes of them. The frameworks that have a scenario, with their pinned versions, are listed in the [root README](../README.md#supported-frameworks).
 
 ## Run
 
