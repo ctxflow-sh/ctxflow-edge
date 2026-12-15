@@ -40,6 +40,17 @@ function markError(span: Span, error: unknown, eventAttributes?: Attributes): vo
   });
 }
 
+/** The class name of a thrown Error; `_OTHER` for anything else (OpenTelemetry `error.type`). */
+function errorType(error: unknown): string {
+  return error instanceof Error && error.constructor.name !== ""
+    ? error.constructor.name
+    : "_OTHER";
+}
+
+export function setErrorType(span: Span, error: unknown): void {
+  span.setAttribute("error.type", errorType(error));
+}
+
 /**
  * Run `fn` in `ctx`, which opens no span. An error (a throw or a rejection) is recorded on the span
  * that was active when the call started, if it is recording (exception event, ERROR status), and

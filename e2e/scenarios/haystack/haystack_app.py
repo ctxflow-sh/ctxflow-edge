@@ -15,9 +15,7 @@ from haystack.dataclasses import ChatMessage
 from haystack.document_stores.in_memory import InMemoryDocumentStore
 from haystack.tools import create_tool_from_function
 from haystack.utils import Secret
-from openinference.instrumentation import OITracer, TraceConfig
 from openinference.instrumentation.haystack import HaystackInstrumentor
-from opentelemetry import trace
 
 QUESTION = "How long is the warranty on the Aurora kettle?"
 DOCUMENTS = [
@@ -30,8 +28,6 @@ DOCUMENTS = [
 # Instrument after the imports above: the instrumentor wraps only the components already imported.
 ctxflow_otel.init()
 HaystackInstrumentor().instrument()
-# The instrumentor makes no span for a tool call of an Agent: this tracer makes the TOOL span.
-tracer = OITracer(trace.get_tracer("haystack-app"), TraceConfig())
 
 
 def run() -> str:
@@ -40,7 +36,8 @@ def run() -> str:
     store.write_documents([Document(content=t) for t in DOCUMENTS])
     retriever = InMemoryBM25Retriever(document_store=store, top_k=2)
 
-    @tracer.tool(name="lookup_policy")
+    # The instrumentor makes no span for a tool call of an Agent: `tool` makes it.
+    @ctxflow_otel.tool("lookup_policy")
     def lookup_policy(query: str) -> str:
         """Find the policy text that answers a customer question.
 

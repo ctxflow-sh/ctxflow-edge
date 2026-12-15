@@ -2,8 +2,7 @@
 // conversation by @ctxflow/otel, run against the model stub.
 // Run it with `node --import @ctxflow/otel/register app.mjs`. The runner sets the model base URL,
 // the exporter endpoint and headers, and the conversation and user of the run.
-import { conversation } from "@ctxflow/otel";
-import { SpanStatusCode, trace } from "@opentelemetry/api";
+import { conversation, tool } from "@ctxflow/otel";
 import { registerInstrumentations } from "@opentelemetry/instrumentation";
 import { OpenAIInstrumentation } from "@traceloop/instrumentation-openai";
 import OpenAI from "openai";
@@ -33,33 +32,6 @@ const TOOLS = [
   },
 ];
 
-const tracer = trace.getTracer("support-bot");
-
-/** Run a tool inside an `execute_tool` span: OpenLLMetry traces model calls only. */
-async function runTool(name, call, fn) {
-  return tracer.startActiveSpan(
-    `execute_tool ${name}`,
-    {
-      attributes: {
-        "gen_ai.operation.name": "execute_tool",
-        "gen_ai.tool.name": name,
-        "gen_ai.tool.call.id": call.id,
-      },
-    },
-    async (span) => {
-      try {
-        return await fn();
-      } catch (error) {
-        span.recordException(error);
-        span.setStatus({ code: SpanStatusCode.ERROR });
-        throw error;
-      } finally {
-        span.end();
-      }
-    },
-  );
-}
-
 /** The tool: the policy text for a question. */
 function lookupPolicy() {
   return "The Aurora kettle comes with a two year limited warranty.";
@@ -82,7 +54,8 @@ async function answer(question) {
     messages.push({
       role: "tool",
       tool_call_id: call.id,
-      content: await runTool("lookup_policy", call, lookupPolicy),
+      // OpenLLMetry traces model calls only: `tool` makes the span of the tool call.
+      content: await tool("lookup_policy", { callId: call.id }, lookupPolicy),
     });
   }
   const second = await openai.chat.completions.create({

@@ -93,6 +93,7 @@
           { "$ref": "#/$defs/retrieval" },
           { "$ref": "#/$defs/llm" },
           { "$ref": "#/$defs/agent_turn" },
+          { "$ref": "#/$defs/tool" },
           { "$ref": "#/$defs/data_write" },
           { "$ref": "#/$defs/pipeline" },
           { "$ref": "#/$defs/step" },
@@ -299,6 +300,20 @@
         "agent": { "type": "string", "minLength": 1 },
         "input": { "type": "string" },
         "output": { "type": "string" },
+        "async": { "type": "boolean", "default": false },
+        "error": { "type": "string", "minLength": 1 },
+        "steps": { "$ref": "#/$defs/steps" }
+      }
+    },
+    "tool": {
+      "description": "the tool-call helper of the SDK (Python `tool(name, call_id)`, JavaScript `tool(name, { callId }, fn)`, PHP `tool(block, name, callId)`): an `execute_tool <name>` span with `ctxflow.tool.kind`, `ctxflow.tool.name` and, if given, `ctxflow.tool.call_id`, current while the child steps run. With `error` the call ends with that error (a `ScenarioError` thrown after the child steps, which the driver swallows). `async` is the `async with` form in Python (the other drivers have one form).",
+      "type": "object",
+      "required": ["op", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "tool" },
+        "name": { "type": "string", "minLength": 1 },
+        "call_id": { "type": "string", "minLength": 1 },
         "async": { "type": "boolean", "default": false },
         "error": { "type": "string", "minLength": 1 },
         "steps": { "$ref": "#/$defs/steps" }

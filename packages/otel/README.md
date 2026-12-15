@@ -78,6 +78,22 @@ Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `c
 
 `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup. Hashes in the ingestion sections below are plain sha256.
 
+## Tool calls
+
+When no instrumentation makes a span for the tool calls of your agent (Haystack is one case), mark them yourself with `tool(name, call_id=None)`. It opens the span `execute_tool <name>` with `ctxflow.tool.kind` `tool`, `ctxflow.tool.name` and, if you pass it, `ctxflow.tool.call_id` (the id the model gave to the call). The status stays unset when the tool returns (ctxflow shows a finished span with no error as ok); an exception is recorded (`exception` event, `error.type`, ERROR status) and propagates. It works as a decorator of a plain sync or async function (a generator or an object with an async `__call__` raises `TypeError`; one span per call; the name, signature and docstring of the function stay) and as a context manager (`with` or `async with`, used once):
+
+```python
+import ctxflow_otel
+
+
+@ctxflow_otel.tool("lookup_policy")
+def lookup_policy(query: str) -> str: ...
+
+
+with ctxflow_otel.tool("lookup_policy", call_id=call.id):  # when you run the call yourself
+    result = run_lookup(call.arguments)
+```
+
 ## Record reads
 
 A tool that returns records (rows of a table, resources of an API) declares which ones, by id and version and never by content:
@@ -226,7 +242,7 @@ HaystackInstrumentor().instrument()
 ```
 
 - **Import the components first, and launch with `python app.py`.** The instrumentor wraps the `run` of the component classes that are already imported when `instrument()` runs. `Pipeline.run` is always wrapped, and a component that runs inside a `Pipeline` is wrapped when it runs, but a component you call directly (`Agent.run`, a generator or a retriever outside a `Pipeline`) is wrapped only if it was imported first. `ctxflow-instrument` instruments before your code imports anything, and then your own `instrument()` does nothing (it is already instrumented), so those components export no span, with no warning. Do not launch with `ctxflow-instrument`, or set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=haystack`: call `init()` and `HaystackInstrumentor().instrument()` yourself, after the imports, as above.
-- **A tool call of an `Agent` has no span.** The agent runs its tools itself, not through a component, so the instrumentor makes none. Wrap each tool function with an OpenInference tool span (`OITracer(trace.get_tracer("my-app"), TraceConfig()).tool(name=...)`, from `openinference-instrumentation`, which the instrumentor already installs): ctxflow then lists the call in the turn, and a retriever called inside the tool is its child.
+- **A tool call of an `Agent` has no span.** The agent runs its tools itself, not through a component, so the instrumentor makes none. Decorate each tool function with `ctxflow_otel.tool(name)` (see [Tool calls](#tool-calls)): put it under `create_tool_from_function` / `Tool(function=...)`, as in `@ctxflow_otel.tool("lookup_policy")` on `def lookup_policy(query: str) -> str`. ctxflow then lists the call in the turn, and a retriever called inside the tool is its child. Haystack gives the tool function only its arguments, not the id of the call, so the span has no call id.
 - **Name the agent and the turn.** `Agent.run` carries no agent name. `with ctxflow_otel.conversation("conv-42", turn="support-bot"): agent.run(...)` opens the `invoke_agent support-bot` span around it, so the turn has that agent. The turn span ends with status `unset` (the success default of OpenTelemetry) unless you set it; ctxflow shows a finished turn with no error as `ok`.
 - Text leaves as the app wrote it (prompts, answers, tool results, retrieved documents). To hide it set the `OPENINFERENCE_HIDE_*` variables.
 - Streaming: `OpenAIChatGenerator` asks for token usage when you pass a `streaming_callback` (see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls)).

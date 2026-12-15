@@ -14,6 +14,7 @@ from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 from opentelemetry.util.types import Attributes, AttributeValue
 
 from ctxflow_otel._version import dist_version
+from ctxflow_otel.identity import MAX_VALUE_LENGTH
 
 _log = logging.getLogger(__name__)
 
@@ -91,6 +92,33 @@ def mark_error(span: Span, exc: BaseException, event_attributes: Attributes | No
     """Record `exc` on the span and set its status to ERROR (the message is the description)."""
     span.set_status(Status(StatusCode.ERROR, str(exc)))
     span.record_exception(exc, attributes=event_attributes)
+
+
+def check_text(name: str, value: object) -> str:
+    """`value` if it is text of 1 to 256 characters without surrounding whitespace, else an error
+    that names the argument (`TypeError` for a non-string, `ValueError` for the rest)."""
+    if not isinstance(value, str):
+        raise TypeError(f"{name} must be text")
+    if not value or value != value.strip():
+        raise ValueError(f"{name} must be non-empty, without leading or trailing whitespace")
+    if len(value) > MAX_VALUE_LENGTH:
+        raise ValueError(f"{name} is longer than {MAX_VALUE_LENGTH} characters")
+    return value
+
+
+def error_type(exc: BaseException) -> str:
+    """The class of `exc` as `module.Name` (bare name for built-ins and classes of a script)."""
+    cls = type(exc)
+    if cls.__module__ in ("builtins", "__main__"):
+        return cls.__qualname__
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
+def record_failure(span: Span, exc: BaseException) -> None:
+    """Mark `span` as failed by `exc`: `error.type`, the exception event and the ERROR status."""
+    span.set_attribute("error.type", error_type(exc))
+    span.record_exception(exc)
+    span.set_status(Status(StatusCode.ERROR, str(exc)))
 
 
 _owners: dict[str, WeakKeyDictionary[Span, str]] = {}
