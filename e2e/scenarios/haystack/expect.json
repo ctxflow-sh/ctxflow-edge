@@ -4,7 +4,7 @@
   "model": "gpt-4o-mini",
   "tokensIn": 128,
   "tokensOut": 20,
-  "status": "unset",
+  "status": "ok",
   "agent": "support-bot",
   "tools": [{ "name": "lookup_policy", "status": "ok" }],
   "retrievalItems": 2
