@@ -1,0 +1,17 @@
+[project]
+name = "ctxflow-e2e-haystack"
+version = "0.0.0"
+description = "End-to-end scenario: a Haystack Agent with a tool backed by a retriever."
+requires-python = ">=3.11"
+dependencies = [
+    "ctxflow-otel",
+    "haystack-ai==3.6.0",
+    "openinference-instrumentation-haystack==0.1.59",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+ctxflow-otel = { path = "../../../packages/otel", editable = true }
+ctxflow-semconv = { path = "../../../packages/semconv", editable = true }

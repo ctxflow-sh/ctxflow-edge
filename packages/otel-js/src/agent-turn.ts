@@ -1,7 +1,7 @@
 /** `agentTurn()`: mark one agent turn by hand, as an `invoke_agent <agent>` span. */
 import { SpanKind, trace, type Span } from "@opentelemetry/api";
 import { AGENT_NAME, AGENT_OPERATION, AgentOperation } from "@ctxflow/semconv";
-import { runInSpan } from "./span-block.js";
+import { runInSpan, setErrorType } from "./span-block.js";
 import { VERSION } from "./version.js";
 
 /** OpenInference content keys: the question and the answer of the turn (plain text). */
@@ -19,17 +19,6 @@ export interface AgentTurn {
 function setText(span: Span, key: string, text: string): void {
   if (typeof text !== "string") throw new TypeError(`${key} must be a string`);
   span.setAttribute(key, text);
-}
-
-/** The class name of a thrown Error; `_OTHER` for anything else (OpenTelemetry `error.type`). */
-function errorType(error: unknown): string {
-  return error instanceof Error && error.constructor.name !== ""
-    ? error.constructor.name
-    : "_OTHER";
-}
-
-function setErrorType(span: Span, error: unknown): void {
-  span.setAttribute("error.type", errorType(error));
 }
 
 /**

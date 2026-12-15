@@ -17,7 +17,7 @@ from opentelemetry import trace
 from opentelemetry.instrumentation.distro import BaseDistro
 from opentelemetry.sdk._configuration import _OTelSDKConfigurator
 from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
+from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor, SpanExporter
 
 from ctxflow_otel._version import dist_version
 from ctxflow_otel.config import Config, ignored_custody_variables, ignored_usage_variables
@@ -33,6 +33,7 @@ __all__ = [
     "configure_sdk",
     "export_processor_factory",
     "installed",
+    "use_synchronous_export",
     "warn_ignored_custody",
     "warn_ignored_usage",
 ]
@@ -48,6 +49,7 @@ _state_lock = threading.Lock()
 _installed: tuple[TracerProvider, Config] | None = None
 _custody_warned = threading.Event()
 _usage_warned = threading.Event()
+_synchronous_export = threading.Event()
 
 # Only traces are shipped for now: metrics and logs exporters stay off unless the user sets them.
 # The exporter is `otlp_proto_http` (the only OTLP exporter in our dependencies).
@@ -102,10 +104,18 @@ def warn_ignored_usage() -> None:
     )
 
 
+def use_synchronous_export() -> None:
+    """Export each span when it ends in the next SDK built here (for workers a pool may kill)."""
+    _synchronous_export.set()
+
+
 def export_processor_factory() -> Callable[[SpanExporter], SpanProcessor]:
-    """Build the `export_span_processor` factory: a batch processor over `ItemIdentityExporter`."""
+    """Build the `export_span_processor` factory: a batch processor over `ItemIdentityExporter`
+    (a simple one if `use_synchronous_export()` was called)."""
 
     def factory(exporter: SpanExporter) -> SpanProcessor:
+        if _synchronous_export.is_set():
+            return SimpleSpanProcessor(ItemIdentityExporter(exporter))
         return BatchSpanProcessor(ItemIdentityExporter(exporter))
 
     return factory

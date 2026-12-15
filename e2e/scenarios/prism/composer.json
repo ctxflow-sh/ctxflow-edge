@@ -1,0 +1,24 @@
+{
+    "name": "ctxflow/e2e-prism",
+    "description": "End-to-end scenario: Laravel Prism traced by ctxflow/otel-prism (not published).",
+    "type": "project",
+    "license": "Apache-2.0",
+    "require": {
+        "ctxflow/otel": "0.6.0-alpha.0",
+        "ctxflow/otel-prism": "0.6.0-alpha.0",
+        "laravel/framework": "13.46.0",
+        "prism-php/prism": "0.103.0"
+    },
+    "repositories": [
+        {"type": "path", "url": "../../../packages/otel-php", "options": {"symlink": true, "versions": {"ctxflow/otel": "0.6.0-alpha.0"}}},
+        {"type": "path", "url": "../../../packages/otel-prism", "options": {"symlink": true, "versions": {"ctxflow/otel-prism": "0.6.0-alpha.0"}}},
+        {"type": "path", "url": "../../../packages/semconv", "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.6.0-alpha.0"}}}
+    ],
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {"php-http/discovery": true, "tbachert/spi": true},
+        "platform": {"php": "8.3.0"}
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}

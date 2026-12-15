@@ -1,0 +1,12 @@
+{
+  "name": "ctxflow-e2e-ai-sdk-6",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ai-sdk/openai": "3.0.149",
+    "@opentelemetry/api": "1.10.0",
+    "ai": "6.0.347",
+    "zod": "4.1.12"
+  }
+}

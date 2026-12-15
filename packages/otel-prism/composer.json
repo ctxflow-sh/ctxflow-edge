@@ -10,7 +10,9 @@
     "require": {
         "php": ">=8.2",
         "ctxflow/otel": "^0.6.0-alpha.0",
+        "ctxflow/semconv": "^0.6.0-alpha.0",
         "illuminate/support": "^12.61.1 || ^13.12.0",
+        "open-telemetry/api": "^1.3",
         "prism-php/prism": "^0.103"
     },
     "require-dev": {

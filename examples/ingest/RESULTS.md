@@ -76,6 +76,9 @@ exporter, as the SDK produced them).
 - **Span kinds:** the LlamaIndex extra does not emit `ingest.document` or `ingest.delete` (no
   hook; documented in the README). The deleted v3 document (`coche-empresa`) is still removed from
   the index by the docstore strategy, without a span. The reference emitted both by hand.
+  (Note, 2026-12-14: this changed. The extra now emits `ingest.delete` for vector store deletes,
+  including the one a docstore upsert makes; `ingest.document` is still not emitted. The results
+  above were not re-run.)
 - **Unstructured:** md files only (the installed extra is `unstructured[md]`), no embedding
   step, local JSON destination instead of postgres, and every run reprocesses all files (the
   pipeline has no incremental mode). `source_version` is the corpus label (`with source_version`),

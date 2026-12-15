@@ -15,6 +15,7 @@ import {
   init,
   pipeline,
   step,
+  tool,
 } from "@ctxflow/otel";
 
 const OI_KIND = "openinference.span.kind";
@@ -134,6 +135,18 @@ async function runStep(tracer, step) {
       });
     } catch (error) {
       if (!(error instanceof ScenarioError)) throw error; // the turn ended with the error; the scenario goes on
+    }
+    return;
+  }
+  if (step.op === "tool") {
+    await sleep(CLOCK_STEP_MS);
+    try {
+      await tool(step.name, { callId: step.call_id }, async () => {
+        await runSteps(tracer, step.steps ?? []);
+        if (step.error !== undefined) throw new ScenarioError(step.error);
+      });
+    } catch (error) {
+      if (!(error instanceof ScenarioError)) throw error; // the tool ended with the error; the scenario goes on
     }
     return;
   }

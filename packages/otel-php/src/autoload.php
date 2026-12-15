@@ -8,7 +8,6 @@ use Ctxflow\Semconv\Semconv;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
-use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
 
 /**
@@ -142,18 +141,33 @@ function agentTurn(callable $block, string $agent): mixed
         ->setAttribute(Semconv::AGENT_OPERATION, Semconv::AGENT_OPERATION_INVOKE)
         ->setAttribute(Semconv::AGENT_NAME, $agent)
         ->startSpan();
-    $scope = $span->activate();
-    try {
-        return $block(new AgentTurn($span));
-    } catch (\Throwable $e) {
-        $span->setAttribute('error.type', $e::class);
-        $span->recordException($e);
-        $span->setStatus(StatusCode::STATUS_ERROR, $e->getMessage());
-        throw $e;
-    } finally {
-        $scope->detach();
-        $span->end();
+    return SpanBlock::run($span, static fn(): mixed => $block(new AgentTurn($span)));
+}
+
+/**
+ * Run `$block` as one tool call: an `execute_tool <name>` span that is current while the block runs, with
+ * `ctxflow.tool.kind` `tool`, `ctxflow.tool.name` and, if given, `ctxflow.tool.call_id` (the id the model gave to the
+ * call). The status stays unset when the block returns. An exception is recorded (ERROR status, `error.type`) and
+ * rethrown unchanged. Use it when no instrumentation makes a span for the tool calls of your agent. `$name` and
+ * `$callId` are non-empty, trimmed, at most 256 characters (`InvalidArgumentException` otherwise).
+ *
+ * @template T
+ * @param callable(): T $block
+ * @return T
+ */
+function tool(callable $block, string $name, ?string $callId = null): mixed
+{
+    $checkedName = Conversation::text('name', $name);
+    $checkedCallId = $callId === null ? null : Conversation::text('callId', $callId);
+    $builder = Globals::tracerProvider()->getTracer(Ctxflow::DISTRO_NAME)
+        ->spanBuilder(Semconv::OPERATION_EXECUTE_TOOL . " $checkedName")
+        ->setSpanKind(SpanKind::KIND_INTERNAL)
+        ->setAttribute(Semconv::TOOL_KIND, Semconv::TOOL_KIND_TOOL)
+        ->setAttribute(Semconv::CTXFLOW_TOOL_NAME, $checkedName);
+    if ($checkedCallId !== null) {
+        $builder->setAttribute(Semconv::TOOL_CALL_ID, $checkedCallId);
     }
+    return SpanBlock::run($builder->startSpan(), $block);
 }
 
 /**

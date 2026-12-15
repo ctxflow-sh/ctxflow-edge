@@ -1,6 +1,8 @@
 # ctxflow-otel
 
-ctxflow OpenTelemetry distribution for Python: conversation and pipeline identity from baggage and the read-side item identity on top of the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them, with chunk ids as stored and plain sha256 hashes (see [What is sent](https://docs.ctxflow.sh/data-and-privacy/what-is-sent/); if your data must not leave your network, run ctxflow self-hosted). The extras activate the instrumentations they need (`[mcp]`, `[llamaindex]`); any other one (OpenInference, Traceloop...) you install yourself.
+ctxflow OpenTelemetry distribution for Python: conversation and pipeline identity from baggage and the read-side item identity on top of the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them, with chunk ids as stored and plain sha256 hashes (see [What is sent](https://docs.ctxflow.sh/data-and-privacy/what-is-sent/); if your data must not leave your network, run ctxflow self-hosted). The extras activate the instrumentations they need (`[mcp]`, `[llamaindex]`); any other one (OpenInference, Traceloop...) you install yourself (see Haystack below). Pydantic AI and Google ADK emit their own spans and need no extra (see their sections below). The tested frameworks and versions are listed in the [repository README](https://github.com/ctxflow-sh/ctxflow-edge#supported-frameworks).
+
+Streamed OpenAI-compatible chat completions report token usage only when the request asks for it (`stream_options={"include_usage": True}`); see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls) for what each framework does.
 
 ## Quickstart
 
@@ -76,6 +78,22 @@ Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `c
 
 `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup. Hashes in the ingestion sections below are plain sha256.
 
+## Tool calls
+
+When no instrumentation makes a span for the tool calls of your agent (Haystack is one case), mark them yourself with `tool(name, call_id=None)`. It opens the span `execute_tool <name>` with `ctxflow.tool.kind` `tool`, `ctxflow.tool.name` and, if you pass it, `ctxflow.tool.call_id` (the id the model gave to the call). The status stays unset when the tool returns (ctxflow shows a finished span with no error as ok); an exception is recorded (`exception` event, `error.type`, ERROR status) and propagates. It works as a decorator of a plain sync or async function (a generator or an object with an async `__call__` raises `TypeError`; one span per call; the name, signature and docstring of the function stay) and as a context manager (`with` or `async with`, used once):
+
+```python
+import ctxflow_otel
+
+
+@ctxflow_otel.tool("lookup_policy")
+def lookup_policy(query: str) -> str: ...
+
+
+with ctxflow_otel.tool("lookup_policy", call_id=call.id):  # when you run the call yourself
+    result = run_lookup(call.arguments)
+```
+
 ## Record reads
 
 A tool that returns records (rows of a table, resources of an API) declares which ones, by id and version and never by content:
@@ -149,8 +167,85 @@ RequestsInstrumentor().instrument(request_hook=request_hook)
 
 - Text leaves as the app wrote it, retrieved documents and their metadata included. Embeddings are always hidden (`hide_embeddings_text`, `hide_embeddings_vectors`: the embedding span would repeat the query and carry the full vector). To hide more, set the `OPENINFERENCE_HIDE_*` variables (for example `OPENINFERENCE_HIDE_INPUTS=true`). The embedding spans' `input.value` (the text being embedded) is only hidden by `OPENINFERENCE_HIDE_INPUTS`, which hides prompts too.
 - The retriever spans are kept: they feed the read-side item identity. With them, a manual `retrieval` span around a LlamaIndex retriever is not needed. If you keep one inside an agent tool, the two spans are siblings and both carry the same items; outside an agent (a plain retriever call under your own span) the retriever span is a child of yours.
+- **Name the agent and the turn.** OpenInference does not emit the name of a `FunctionAgent`. Open the turn with `with ctxflow_otel.conversation("conv-42", turn="support-bot"): ...`: it makes the `invoke_agent support-bot` span that names the agent.
+- Streaming: `OpenAI(..., additional_kwargs={"stream_options": {"include_usage": True}})` makes a streamed call report tokens (see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls)).
 - Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index`.
 - `init()` and `attach(provider)` do not activate it, so a `LlamaIndexInstrumentor().instrument(config=TraceConfig(...))` of your own (after `init()`) is the one in effect. Under `ctxflow-instrument` such a call has no effect (the instrumentor already runs; OpenTelemetry only logs that it is already instrumented): use the `OPENINFERENCE_HIDE_*` variables, or set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index` and make your own call.
+
+## LangChain and LangGraph
+
+`pip install openinference-instrumentation-langchain` next to your app; `ctxflow-instrument` activates it through its OpenTelemetry entry point, with no code. It instruments the LangChain callbacks, so a LangChain agent (`create_agent`), a hand-built LangGraph graph (`StateGraph` with a `ToolNode`) and any chain export their graph and node, LLM, tool and retriever spans. Tested with `langchain` 1.6.0, `langgraph` 1.3.3 and `openinference-instrumentation-langchain` 0.1.93 (one end-to-end scenario each, in `e2e/scenarios`).
+
+- Text leaves as the app wrote it; to hide it set the `OPENINFERENCE_HIDE_*` variables (for example `OPENINFERENCE_HIDE_INPUTS=true`). The retriever spans get the read-side item identity, so a manual `retrieval` span around a LangChain retriever is not needed.
+- Streaming: `ChatOpenAI` asks for token usage on a streamed call by default only against the default OpenAI endpoint; with another endpoint pass `stream_usage=True` (see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls)).
+- A LangChain run of any type (chain, graph node, tool, model) whose name contains "agent" (case-insensitive) becomes an AGENT span named after the run: `create_agent(name="billing_agent")`, `StateGraph.compile(name="support-agent")`, a LangGraph node called `agent` and a tool called `agent_handoff` each make one. Every other run keeps the kind of its run type (CHAIN, LLM, TOOL, RETRIEVER; a type with no kind of its own becomes CHAIN). To name the agent in ctxflow, open the turn yourself: `with ctxflow_otel.conversation("conv-42", turn="support-bot"): agent.invoke(...)`.
+- Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=langchain`.
+
+## Pydantic AI
+
+No extra: Pydantic AI (`pydantic-ai-slim` 2.x) emits its own OpenTelemetry spans, and `ctxflow-otel` only has to be the SDK that receives them. Turn them on in your code, once, before you run an agent:
+
+```python
+from pydantic_ai import Agent
+
+Agent.instrument_all()  # or Agent(..., instrument=True) for one agent
+```
+
+Under `ctxflow-instrument` or after `init()`, Pydantic AI uses the global tracer provider, so nothing else is needed. With `attach(provider)` pass your provider: `Agent.instrument_all(InstrumentationSettings(tracer_provider=provider))` (`from pydantic_ai.agent import InstrumentationSettings`). Without `instrument_all()` or `instrument=True` the agent exports no spans.
+
+- Spans (instrumentation version 5, the default): `invoke_agent <name>` for the run, `chat <model>` for each model request and `execute_tool <tool>` for each tool call, all with `gen_ai.operation.name`. Name the agent (`Agent(..., name="support-bot")`): `gen_ai.agent.name` comes from it.
+- Attributes: `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.provider.name`, `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` on `chat`; `gen_ai.input.messages`, `gen_ai.output.messages` and `gen_ai.system_instructions` (JSON, `parts` format); `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result` and `gen_ai.tool.call.id` on `execute_tool`. The run span carries the sum of the run in `gen_ai.aggregated_usage.input_tokens` and `gen_ai.aggregated_usage.output_tokens` (a custom namespace, so it is never added to the per-request counts).
+- Conversation: `ctxflow_otel.conversation(...)` sets the conversation and wins. Without it ctxflow takes Pydantic AI's `gen_ai.conversation.id`, which is a new id for every run unless you pass `message_history` or `agent.run(..., conversation_id=...)`, so each run is its own conversation.
+- Text leaves as the app wrote it. To keep prompts, answers and tool text out, pass `InstrumentationSettings(include_content=False)`.
+- Streaming: the OpenAI chat model asks for token usage on streamed requests itself (see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls)).
+- Known gaps: Pydantic AI leaves the span status unset on success (it sets only errors); ctxflow shows a finished span with no error as `ok`. It has no retrieval span: a retriever you call in a tool needs your own `retrieval` span (see Record reads).
+
+## Google ADK
+
+No extra: Google ADK (`google-adk` 2.x) emits its own OpenTelemetry spans through the global tracer provider, so `ctxflow-instrument` or `init()` is enough. With `attach(provider)` make that provider the global one (`opentelemetry.trace.set_tracer_provider(provider)`): ADK has no per-agent provider.
+
+```sh
+export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY   # prompts, answers, tool arguments and results on the spans
+ctxflow-instrument python app.py
+```
+
+- Spans (the default schema, GenAI conventions): `invoke_workflow <root agent>` for the run (the root), `invoke_agent <agent>` under it, `generate_content <model>` for each model request and `execute_tool <tool>` for each tool call. The agent name is `gen_ai.agent.name` on `invoke_agent`, `generate_content` and `execute_tool` (the root carries `gen_ai.workflow.name`); `gen_ai.conversation.id` is ADK's session id.
+- Model and tokens: `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.provider.name`, `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens` on `generate_content`. A model that goes through ADK's LiteLLM model keeps its LiteLLM name (`openai/gpt-4o-mini`) in `gen_ai.request.model`.
+- Conversation: `ctxflow_otel.conversation(...)` sets the conversation and wins. Without it ctxflow takes ADK's `gen_ai.conversation.id`, the session id, which is stable for the session.
+- Text: ADK records no content unless `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` is `SPAN_ONLY` (or `SPAN_AND_EVENT`). Then `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.system_instructions`, `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result` are on the spans. The value `true` maps to `EVENT_ONLY`, which puts the content on log events and not on the spans. A single run can override the variable: `from google.adk.agents.run_config import RunConfig`, `from google.adk.telemetry import TelemetryConfig`, `from google.adk.telemetry.context import ContentCapturingMode`, then `RunConfig(telemetry=TelemetryConfig(capture_message_content=ContentCapturingMode.SPAN_ONLY))`; `ADK_TELEMETRY_IGNORE_RUN_CONFIG=1` disables that per-run override. `ADK_TELEMETRY_SCHEMA_VERSION_OPT_IN=1` selects the older ADK format instead (different span names and attributes); this page describes the default.
+- Streaming: ADK's LiteLLM model asks for token usage on streamed requests itself (see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls)).
+- Known gaps: ADK leaves the span status unset on success; ctxflow shows a finished span with no error as `ok`. It has no retrieval span: a retriever you call in a tool needs your own `retrieval` span (see Record reads). ADK maps the provider's tool-call finish reason to `STOP`, so the `finish_reasons` of a model request that asks for a tool is `stop`.
+
+## OpenLLMetry and Langfuse
+
+Both write to the OpenTelemetry provider that `ctxflow-instrument` (or `init()`) registers, so install them as you would without ctxflow and start the app with `ctxflow-instrument python app.py`. The conversation and the end user of `conversation(...)` are on every span they create. Each has a runnable example that the end-to-end tests exercise: [OpenLLMetry](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/e2e/scenarios/openllmetry-py/openllmetry_app.py) and [Langfuse](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/e2e/scenarios/langfuse/langfuse_app.py).
+
+- **Text leaves as the app wrote it.** Both capture prompts, answers and tool inputs and outputs by default; the `OPENINFERENCE_HIDE_*` variables do not apply to either. For OpenLLMetry set `TRACELOOP_TRACE_CONTENT=false`. For Langfuse, pass `mask=` to `Langfuse(...)`: it masks the input, output and metadata the SDK writes (the OpenAI drop-in included) when it writes them, so ctxflow receives the masked values too. `LANGFUSE_OBSERVE_DECORATOR_IO_CAPTURE_ENABLED=false`, or `@observe(capture_input=False, capture_output=False)` on one function, stops the decorator from capturing arguments and return values. `mask_otel_spans` is different: it acts only on what the Langfuse client sends to Langfuse, not on the spans ctxflow receives.
+- **Streaming tokens.** Neither adds `stream_options` to your request: a streamed OpenAI call has token counts only if you pass `stream_options={"include_usage": True}` (see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls)). Both read the usage from the last chunk.
+- **Many instrumentors start.** `traceloop-sdk` installs about 40 instrumentation packages, and `ctxflow-instrument` activates each one whose library is installed, including non-AI ones (HTTP clients, databases, `threading`) that add spans, and some that overlap with OpenInference instrumentors you also use. Pick what runs with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` (a comma-separated list of entry point names, for example `requests,urllib3,threading`).
+- **OpenLLMetry** (`traceloop-sdk` and `opentelemetry-instrumentation-openai` 0.64): `ctxflow-instrument` finds the OpenAI instrumentation as any other instrumentor. The `@agent`, `@tool`, `@workflow` and `@task` decorators do nothing until `Traceloop.init(...)` has run, and `init` needs an exporter or a processor (without one it asks for a Traceloop API key). `init` adds its processor to the provider that is already registered, so ctxflow stays the destination: give it an exporter that discards the spans (a `SpanExporter` whose `export` returns `SpanExportResult.SUCCESS`), or one that sends to a second backend if you want both. Spans carry `traceloop.*` and `gen_ai.*` attributes, with the agent name in `gen_ai.agent.name`.
+- **Langfuse** (Python SDK 5.x, built on OpenTelemetry): `@observe` and `from langfuse.openai import OpenAI` need no ctxflow code. When a provider is already registered the Langfuse client adds its processor to it, so the spans leave for ctxflow and also for Langfuse. To send only to ctxflow, create the client once with a discarding exporter (the same kind as above): `Langfuse(public_key="unused", secret_key="unused", span_exporter=DiscardExporter())`. No Langfuse server is needed and nothing waits at exit. Without `span_exporter`, the client needs real keys and a reachable `LANGFUSE_BASE_URL`, or its export retries in the background and logs errors. Spans carry `langfuse.observation.*` attributes (type, model name, usage details).
+
+## Haystack agent, LLM and retriever spans
+
+Tested with `haystack-ai` 3.6 and `openinference-instrumentation-haystack` 0.1.59 (`pip install ctxflow-otel haystack-ai openinference-instrumentation-haystack`; ctxflow has no `haystack` extra). Haystack itself exports no OpenTelemetry spans: its own tracing hooks (`haystack.tracing.enable_tracing`) take a tracer you provide, and this release has no OpenTelemetry one. The OpenInference instrumentor wraps `Pipeline.run`, every component `run` and the component step of a pipeline, so an app gets, with no manual span for them: `Agent.run` and the pipelines as chain spans, one LLM span per `OpenAIChatGenerator` call (model, messages, tool calls, token counts) and one retriever span per retriever (the documents, so the read-side item identity works).
+
+```python
+import ctxflow_otel
+from haystack.components.agents import Agent
+from haystack.components.generators.chat import OpenAIChatGenerator
+from openinference.instrumentation.haystack import HaystackInstrumentor
+# ... every Haystack component module your app uses is imported above this line
+
+ctxflow_otel.init()
+HaystackInstrumentor().instrument()
+```
+
+- **Import the components first, and launch with `python app.py`.** The instrumentor wraps the `run` of the component classes that are already imported when `instrument()` runs. `Pipeline.run` is always wrapped, and a component that runs inside a `Pipeline` is wrapped when it runs, but a component you call directly (`Agent.run`, a generator or a retriever outside a `Pipeline`) is wrapped only if it was imported first. `ctxflow-instrument` instruments before your code imports anything, and then your own `instrument()` does nothing (it is already instrumented), so those components export no span, with no warning. Do not launch with `ctxflow-instrument`, or set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=haystack`: call `init()` and `HaystackInstrumentor().instrument()` yourself, after the imports, as above.
+- **A tool call of an `Agent` has no span.** The agent runs its tools itself, not through a component, so the instrumentor makes none. Decorate each tool function with `ctxflow_otel.tool(name)` (see [Tool calls](#tool-calls)): put it under `create_tool_from_function` / `Tool(function=...)`, as in `@ctxflow_otel.tool("lookup_policy")` on `def lookup_policy(query: str) -> str`. ctxflow then lists the call in the turn, and a retriever called inside the tool is its child. Haystack gives the tool function only its arguments, not the id of the call, so the span has no call id.
+- **Name the agent and the turn.** `Agent.run` carries no agent name. `with ctxflow_otel.conversation("conv-42", turn="support-bot"): agent.run(...)` opens the `invoke_agent support-bot` span around it, so the turn has that agent. The turn span ends with status `unset` (the success default of OpenTelemetry) unless you set it; ctxflow shows a finished turn with no error as `ok`.
+- Text leaves as the app wrote it (prompts, answers, tool results, retrieved documents). To hide it set the `OPENINFERENCE_HIDE_*` variables.
+- Streaming: `OpenAIChatGenerator` asks for token usage when you pass a `streaming_callback` (see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls)).
 
 ## Skipped instrumentors
 
@@ -170,7 +265,7 @@ OpenTelemetry skips an instrumentor whose declared dependencies do not match the
 
 - **Level 0 (no code):** `init()` or `ctxflow-instrument` registers one dispatcher span handler when `llama_index.core` is imported (apps that never ingest never load it). It stamps every `NodeParser` output in `IngestionPipeline.run`, `run_transformations`, `VectorStoreIndex.from_documents` (with or without `transformations=`), `index.insert`, chained and hierarchical parsers, custom `NodeParser` subclasses and parsers built before `init()`. `pipeline.transformations` is never changed.
 - **Direct vector store writes (level 0, no code):** if your app builds its own nodes and calls `vector_store.add(nodes)` / `async_add` (any `BasePydanticVectorStore`, also one imported after `init()`), each write emits one `ingest.upsert` span per source: ids and text hashes of the nodes that have an embedding, plus the `ctxflow.source_id`, `source_version`, `source_hash` (and `chunker_version`, `id_mode`, `embed_model`) the nodes already carry in their metadata. `source_id` falls back to `file_path` (relative to `CTXFLOW_SOURCE_ROOT`) or `ref_doc_id`, and the version to `source_version()` / `CTXFLOW_SOURCE_VERSION`; a version or hash the nodes do not have is left out (it is never taken from the batch). No span is added when the run's own `ingest.upsert` is open (`IngestionPipeline.run` with a `vector_store`; `arun`, a cache hit and `num_workers > 1` have none open, so the write is reported) or for a write nested in a reported one (`async_add` calling `add`). Set the C1 keys on your nodes yourself: nothing stamps nodes you do not get from a `NodeParser`.
-- **Level 1 (one line):** `from ctxflow_otel.ingest.llamaindex import ctxflow_transformations`, then `IngestionPipeline(transformations=ctxflow_transformations([...]))`. It adds a picklable stage after each parser, so it also covers `arun` and `num_workers > 1`. Its settings are part of the pipeline cache key. If both levels are on, nothing is stamped twice.
+- **Level 1 (one line):** `from ctxflow_otel.ingest.llamaindex import ctxflow_transformations`, then `IngestionPipeline(transformations=ctxflow_transformations([...]))`. It adds a picklable stage after each parser, so it also covers `arun` and `num_workers > 1`. Its settings are part of the pipeline cache key. With `num_workers > 1` the spans of the stage (`ingest.chunk`, and `ingest.embed` for the stages after it) are made in the worker processes and exported from there, with the run span as their parent; see "Worker processes" below. If both levels are on, nothing is stamped twice.
 
 Each chunk carries `ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version` and `id_mode` in its metadata, hidden from embedding models and LLMs (`excluded_*_metadata_keys` of the chunk; your Documents are not changed). Spans: `ingest.run`, `ingest.parse` (`load_documents`), `ingest.chunk`, `ingest.embed`, `ingest.upsert`; they hold ids, hashes and lengths, never text.
 
@@ -179,13 +274,48 @@ Each chunk carries `ctxflow.source_id`, `source_version`, `source_hash`, `chunke
 - `source_version`: `ctxflow.source_version` metadata, else `with source_version("v2"):`, else `CTXFLOW_SOURCE_VERSION`, else the label `h:<12 hex>` of the content hash with a one-time warning. That fallback is not a corpus version label. Set the version explicitly.
 - `CTXFLOW_DETERMINISTIC_IDS=on`: chunk ids are `uuid5(source_id | source_version | chunker_version | ordinal)`. With a stable document id (`load_documents`, or your own `id_`) the ordinal is `<doc_id>:<i>`, the chunk position inside that document, so inserting page by page, `num_workers > 1` and re-ingesting after one page changed never collide. With a random document id the ordinal is `h:<16 hex>` of the sha256 of the document text plus the page occurrence and position, so the ids follow the content. Chained parsers join their chunker versions with `/`; the chunker version also holds the parameters that change the chunks (chunk size and overlap, `chunk_sizes`, window and buffer sizes, breakpoint threshold, embedding model name). Every relationship is rewritten, so none dangles.
 
+Deletes (level 0). `delete`, `adelete`, `delete_nodes` and `adelete_nodes` of every vector store class (also one imported after `init()`) give `ingest.delete` spans, so the chunks you delete or replace leave the index view. A call nested in another reported delete (`adelete` calling `delete`) adds none; a delete the pipeline makes for a docstore upsert is reported under the run.
+- A store only receives a `ref_doc_id` or chunk ids, and one `ref_doc_id` is one LlamaIndex document while a `ctxflow.source_id` can cover several (for example one per PDF page). So the wrappers only name chunks, never a whole source. The SDK remembers, in the process, the chunk ids (with their `source_id` and `ref_doc_id`) of the chunks with an embedding that went through a vector store write. `delete(ref_doc_id)` emits the chunk ids it remembers for that document in `ctxflow.chunks.ids`; `delete_nodes(node_ids=...)` emits the ids it remembers. Both group by source id and carry `ctxflow.source_id` when it is known. A successful delete forgets those chunks.
+- What it cannot name it does not report: no span, and one warning per kind of call. This covers a `ref_doc_id` or ids this process never wrote (a job that only deletes), `delete_nodes(filters=...)`, ids together with filters, and `clear()`/`aclear()` (the whole index). The `ref_doc_id` is never used as the source id. Report those with `delete_span`.
+- The memory holds the most recent 100,000 chunk ids (and the documents they belong to); older ones count as unknown.
+
+
 Limits:
 - Level 0 does not cover `arun` (the run and embed spans appear, but no C1 and no ids), `num_workers > 1`, or `parser.get_nodes_from_documents(docs)` called directly (call `parser(docs)` instead). Use level 1 for `arun` and workers.
 - Any `IngestionCache`, including the default in-memory one of each pipeline, keeps the chunks and the version of its first run at level 0. Use level 1 if the version changes while a cache lives.
 - If both levels are on, the first one to stamp sets the id mode (a stage never turns deterministic ids back into default ones; it does upgrade default chunks to deterministic). A stage with an explicit version re-stamps chunks of another version, such as a cached output.
 - `ingest.embed` is emitted only inside a run, a pipeline embed stage or an index insert/build.
-- `ingest.parse` is a root span: `load_documents` runs before the pipeline. No `ingest.delete` span (LlamaIndex has no hook).
+- `ingest.parse` is a root span: `load_documents` runs before the pipeline.
 - Only llama-index-core 0.14.x is tested.
+
+### Worker processes
+
+LlamaIndex (`IngestionPipeline.run(num_workers=N)` with level 1, and `arun`) and `unstructured-ingest` (`num_processes=N`) run part of the work in `multiprocessing` workers. Nothing changes in your code: the spans made there are exported by the worker itself.
+
+- `spawn` and `forkserver` workers (LlamaIndex `run` always uses `spawn`; `spawn` is also the default on macOS; `forkserver` is the default on Linux from Python 3.14): the worker starts the SDK with `init()`, so it needs the same environment as the parent (`OTEL_*`, `CTXFLOW_*`; child processes inherit it). It sends each span when the span ends. A worker with `OTEL_SDK_DISABLED=true` or without a usable SDK still does its work, without spans.
+- `fork` workers: they use the exporter of the parent, and flush it at the end of each task and when they exit.
+- The workers join the trace of the run: each span has the run span among its ancestors. This needs the library to run inside `init()` (or `ctxflow-instrument`) of the parent. For LlamaIndex it needs the level 1 stage; level 0 sees only the parent process.
+- A worker never slows the ingestion: a worker rebuilds its OTLP exporter from the environment with a 2 s timeout (and a fresh HTTP session), and after the first failed export (collector down) a worker drops its spans and does not try again. Those spans are lost.
+- Limit: concurrent runs of the same pipeline object (several threads calling `run` on one `IngestionPipeline`) share the trace context held by its stages, so worker spans can attach to the wrong run. Use one pipeline object per concurrent run.
+- A `pipeline()` block (ctxflow pipeline id and name) of the parent does not reach the workers: pass the id in the payload and open `pipeline(id)` there (see the SDK spec).
+- If you build your own `TracerProvider` and call `attach()` instead of `init()`, a `spawn` worker still builds the ctxflow SDK from the environment (it has no access to your provider).
+
+## Reporting deletions
+
+For a store with no LlamaIndex vector store (Unstructured destinations, a database, a job that cleans up), report the deletion yourself with `delete_span(source, chunk_ids)`. It runs the block in an `ingest.delete` span: with chunk ids only those chunks leave the index, with an empty list the whole document named by `source.source_id` leaves it. Use the same `source_id` the upsert used.
+
+```python
+from ctxflow_otel.ingest import delete_span
+from ctxflow_otel.ingest.common import ChunkSource
+
+source = ChunkSource(source_id="docs/guide.md", source_version="v3", source_hash="")
+with delete_span(source, []):  # the whole document
+    index.delete_document("docs/guide.md")
+with delete_span(source, ["a1", "a2"]):  # only these chunks
+    index.delete_chunks(["a1", "a2"])
+```
+
+An error in the block marks the span as an error and propagates.
 
 ## Ingestion (Unstructured)
 
@@ -202,9 +332,10 @@ Limits:
 
 Limits:
 - A chunk call over several documents is split per source (each chunked alone), so its output differs from the library's even with ids off.
-- Run the pipeline with `num_processes=1`: with more, the steps run in forked workers and their spans are lost.
+- `unstructured-ingest` builds its own gRPC OTLP exporter whenever `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set, so `Pipeline(...)` fails with `ModuleNotFoundError` unless `opentelemetry-exporter-otlp-proto-grpc` is installed. Install it next to `ctxflow-otel[unstructured]` when you export with an endpoint.
+- With `num_processes > 1` the spans of the steps (`ingest.parse`, `ingest.chunk`, `ingest.embed`, `ingest.upsert`) are made in the worker processes and exported from there, below the run span, for every start method; see "Worker processes" below.
 - Chunk strategies the pipeline does not run locally (`by_page`, `by_similarity`, API chunking) get no C1 and keep the library's ids; `ingest.upsert` then has no `id_mode`.
-- Not covered: the Unstructured API (`partition_by_api`, `chunk_by_api`) and `ingest.delete` (the pipeline does not propagate deletions).
+- Not covered: the Unstructured API (`partition_by_api`, `chunk_by_api`). The pipeline does not propagate deletions: report them with `delete_span` (see "Reporting deletions").
 - ctxflow does not change the library's own usage telemetry: set `DO_NOT_TRACK` / `SCARF_NO_ANALYTICS` yourself.
 - Elements built by hand have no filename: source id is the label `h:<12 hex>` of the hash of their text (it changes with the content: give a filename).
 

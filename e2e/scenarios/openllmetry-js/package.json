@@ -1,0 +1,12 @@
+{
+  "name": "ctxflow-e2e-openllmetry-js",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/instrumentation": "0.203.0",
+    "@traceloop/instrumentation-openai": "0.27.0",
+    "openai": "6.49.0"
+  }
+}
