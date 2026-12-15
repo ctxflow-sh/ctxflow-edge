@@ -1,0 +1,33 @@
+{
+  "description": "LLPhant (OpenAI chat): one agent turn with one tool round trip.",
+  "setup": [["composer", "install", "--no-interaction", "--no-progress"]],
+  "command": ["php", "app.php"],
+  "env": {
+    "OTEL_SERVICE_NAME": "e2e-llphant"
+  },
+  "stub": {
+    "openai": {
+      "gpt-4o-mini": {
+        "tool_calls": [
+          {
+            "name": "lookup_policy",
+            "arguments": {
+              "query": "warranty of the Aurora kettle"
+            }
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 40,
+          "completion_tokens": 9
+        }
+      },
+      "gpt-4o-mini+tool_result": {
+        "text": "The Aurora kettle has a two year limited warranty.",
+        "usage": {
+          "prompt_tokens": 88,
+          "completion_tokens": 11
+        }
+      }
+    }
+  }
+}

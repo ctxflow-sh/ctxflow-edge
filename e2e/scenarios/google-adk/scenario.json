@@ -1,0 +1,20 @@
+{
+  "description": "A Google ADK agent: one tool, one tool round trip.",
+  "command": ["uv", "run", "--frozen", "ctxflow-instrument", "python", "google_adk_app.py"],
+  "env": {
+    "OTEL_SERVICE_NAME": "e2e-google-adk",
+    "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": "SPAN_ONLY"
+  },
+  "stub": {
+    "openai": {
+      "gpt-4o-mini": {
+        "tool_calls": [{ "name": "lookup_policy", "arguments": { "topic": "warranty" } }],
+        "usage": { "prompt_tokens": 40, "completion_tokens": 9 }
+      },
+      "gpt-4o-mini+tool_result": {
+        "text": "The Aurora kettle has a two year limited warranty.",
+        "usage": { "prompt_tokens": 88, "completion_tokens": 11 }
+      }
+    }
+  }
+}

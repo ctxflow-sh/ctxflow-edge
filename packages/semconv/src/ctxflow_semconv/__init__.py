@@ -1,4 +1,4 @@
-"""ctxflow semantic conventions: C1-C7 constants, JSON Schema and key lists."""
+"""ctxflow semantic conventions: C1-C9 constants, JSON Schema and key lists."""
 
 from importlib.resources import files
 from importlib.resources.abc import Traversable
@@ -22,7 +22,7 @@ def attributes_schema() -> Traversable:
 
 
 def adapter_schema() -> Traversable:
-    """Path to the JSON Schema of a declarative index adapter."""
+    """Deprecated: path to the JSON Schema of a retired index adapter, kept for older adapters."""
     return files(__package__).joinpath("schema", "adapter.schema.json")
 
 

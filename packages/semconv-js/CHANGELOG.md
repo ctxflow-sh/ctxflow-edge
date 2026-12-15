@@ -6,6 +6,10 @@ The constants and the key lists come from the same registry as the Python packag
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+Same constants as `ctxflow-semconv` 0.6.0: no key is added, removed or renamed. The package description says C1-C9.
+
 ## [0.5.0] - 2026-12-12
 
 Same constants as `ctxflow-semconv` 0.5.0: see `packages/semconv/CHANGELOG.md` for the new `ctxflow.*` keys and enums (for example `CONVERSATION_ID`, `END_USER_ID`, `AGENT_OPERATION`, `LLM_*`, `TOOL_*`, `INGEST_OPERATION`, `CALL_*`, `AgentOperation`, `LlmOperation`, `ToolKind`, `IngestOperation`, `CallProtocol`, `CallStatus`).

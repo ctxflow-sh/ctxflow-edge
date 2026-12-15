@@ -53,4 +53,4 @@ were edited by hand.
 
 Cada documento lleva la línea "Versión del documento: vN" con la versión de su **última revisión real**.
 Si un documento no cambia entre versiones, el fichero de la versión nueva es una copia exacta de la anterior (mismo sha256).
-Así el hash de fuente (C1/C6) solo cambia cuando cambia el contenido, y `stale_context` no da falsos positivos.
+Así el hash de fuente (C1) solo cambia cuando cambia el contenido.

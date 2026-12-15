@@ -40,19 +40,49 @@
           "type": "object",
           "additionalProperties": {
             "type": "object",
-            "required": ["status", "body"],
+            "required": ["status"],
+            "anyOf": [{ "required": ["body"] }, { "required": ["stream"] }],
             "additionalProperties": false,
             "properties": {
               "status": { "type": "integer", "minimum": 200, "maximum": 599 },
-              "body": { "type": "object" }
+              "body": { "type": "object" },
+              "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+              "stream": {
+                "description": "The answer to a request with `stream: true`, as server-sent events: each of `events` is sent as one `data:` event, then `usage` (a last event with the token usage) only when the request has `stream_options.include_usage`, then `data: [DONE]`.",
+                "type": "object",
+                "required": ["events"],
+                "additionalProperties": false,
+                "properties": {
+                  "events": { "type": "array", "items": { "type": "object" } },
+                  "usage": { "type": "object" }
+                }
+              }
             }
           }
-        }
+        },
+        "mistral": { "$ref": "#/$defs/stubAnswers" },
+        "gemini": { "$ref": "#/$defs/stubAnswers" },
+        "anthropic": { "$ref": "#/$defs/stubAnswers" },
+        "ollama": { "$ref": "#/$defs/stubAnswers" }
       }
     },
     "steps": { "$ref": "#/$defs/steps", "minItems": 1 }
   },
   "$defs": {
+    "stubAnswers": {
+      "description": "Answers of the stub of a provider (`mistral`, `gemini`, `anthropic`, `ollama`) by `model` of the request, as `stub.openai`. A chat request whose last message is a tool result gets `<model>+tool_result` when it exists, and a request with `?redirected=1` (the target of a redirect: `headers` of the answer, e.g. `Location`) gets `<model>+redirected`. An embeddings request is answered by its `model` too.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["status", "body"],
+        "additionalProperties": false,
+        "properties": {
+          "status": { "type": "integer", "minimum": 200, "maximum": 599 },
+          "body": { "type": "object" },
+          "headers": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      }
+    },
     "steps": {
       "description": "Steps run in order. A step with children (`steps`) runs them inside its scope.",
       "type": "array",
@@ -63,10 +93,13 @@
           { "$ref": "#/$defs/retrieval" },
           { "$ref": "#/$defs/llm" },
           { "$ref": "#/$defs/agent_turn" },
+          { "$ref": "#/$defs/tool" },
           { "$ref": "#/$defs/data_write" },
           { "$ref": "#/$defs/pipeline" },
+          { "$ref": "#/$defs/step" },
           { "$ref": "#/$defs/openai_chat" },
           { "$ref": "#/$defs/llphant_chat" },
+          { "$ref": "#/$defs/llphant_embed" },
           { "$ref": "#/$defs/prism_text" },
           { "$ref": "#/$defs/neuron_agent" }
         ]
@@ -95,7 +128,7 @@
       "additionalProperties": { "$ref": "#/$defs/attributeValue" }
     },
     "conversation": {
-      "description": "`conversation(id, end_user_id, title, propagate)` around the child steps: it opens no span; it marks the spans started in the block with the conversation keys. A field that is absent is not passed. `propagate` (default false) puts the keys in the baggage as well; by default they stay in the process-local context.",
+      "description": "`conversation(id, end_user_id, title, propagate, turn)` around the child steps: without `turn` it opens no span; it marks the spans started in the block with the conversation keys. A field that is absent is not passed. `propagate` (default false) puts the keys in the baggage as well; by default they stay in the process-local context. With `turn` (an agent name) the block also opens that agent's turn, the span `invoke_agent <turn>`, and receives it: `input` and `output` are set on it as in `agent_turn` (they need `turn`). With `error` the block ends with that error (a `ScenarioError` thrown after the child steps, which the driver swallows); with `turn` the error is on the turn span.",
       "type": "object",
       "required": ["op", "id", "steps"],
       "additionalProperties": false,
@@ -105,6 +138,10 @@
         "end_user_id": { "type": "string" },
         "title": { "type": "string" },
         "propagate": { "type": "boolean", "default": false },
+        "turn": { "type": "string", "minLength": 1 },
+        "input": { "type": "string" },
+        "output": { "type": "string" },
+        "error": { "type": "string", "minLength": 1 },
         "steps": { "$ref": "#/$defs/steps" }
       }
     },
@@ -221,6 +258,38 @@
         "steps": { "$ref": "#/$defs/steps" }
       }
     },
+    "step": {
+      "description": "`step(name, inputs, attempt)` around the child steps (sdk-spec 4.8): the span `step <name>` of the pipeline around it, the same one `pipeline(id, step=name)` makes for that id. Outside any pipeline the span has no `ctxflow.pipeline.*` keys and the SDK logs a warning. `inputs`, `outputs`, `attempt`, `propagate`, `async` and `error` are as in `pipeline`; the step does not inherit `propagate` from the pipeline around.",
+      "type": "object",
+      "required": ["op", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "step" },
+        "name": { "type": "string", "minLength": 1 },
+        "inputs": { "type": "array", "items": { "$ref": "#/$defs/stepValue" } },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["value"],
+            "additionalProperties": false,
+            "properties": {
+              "value": { "$ref": "#/$defs/stepValue" },
+              "derived_from": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "$ref": "#/$defs/stepValue" }
+              }
+            }
+          }
+        },
+        "attempt": { "type": "integer", "minimum": 1 },
+        "propagate": { "type": "boolean", "default": false },
+        "async": { "type": "boolean", "default": false },
+        "error": { "type": "string", "minLength": 1 },
+        "steps": { "$ref": "#/$defs/steps" }
+      }
+    },
     "agent_turn": {
       "description": "the agent-turn helper of the SDK (Python `agent_turn(agent)`, JavaScript `agentTurn(agent, fn)`, PHP `agentTurn(block, agent)`): an `invoke_agent <agent>` span, current while the child steps run. With `error` the turn ends with that error (a `ScenarioError` thrown after the child steps, which the driver swallows). `async` is the `async with` form in Python (the other drivers have one form). `input` and `output` are set on the turn with its public API (`set_input`/`set_output`, `setInput`/`setOutput`): `input.value` before the child steps, `output.value` after them.",
       "type": "object",
@@ -236,8 +305,22 @@
         "steps": { "$ref": "#/$defs/steps" }
       }
     },
+    "tool": {
+      "description": "the tool-call helper of the SDK (Python `tool(name, call_id)`, JavaScript `tool(name, { callId }, fn)`, PHP `tool(block, name, callId)`): an `execute_tool <name>` span with `ctxflow.tool.kind`, `ctxflow.tool.name` and, if given, `ctxflow.tool.call_id`, current while the child steps run. With `error` the call ends with that error (a `ScenarioError` thrown after the child steps, which the driver swallows). `async` is the `async with` form in Python (the other drivers have one form).",
+      "type": "object",
+      "required": ["op", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "tool" },
+        "name": { "type": "string", "minLength": 1 },
+        "call_id": { "type": "string", "minLength": 1 },
+        "async": { "type": "boolean", "default": false },
+        "error": { "type": "string", "minLength": 1 },
+        "steps": { "$ref": "#/$defs/steps" }
+      }
+    },
     "openai_chat": {
-      "description": "A call with the real `openai-php/client` (instrumented by the SDK) to the stub of the scenario: `chat()->create()` or `responses()->create()` with `model` and the messages `system` (optional) and `prompt`. The stub answers with `stub.openai[model]`. The span of the call is made by the instrumentation, not by the driver. With `expect_error` the call MUST throw (the stub answers an error status), and the driver swallows the exception after checking it. Needs `drivers` and `stub`. No child steps.",
+      "description": "A call with the real `openai-php/client` (instrumented by the SDK) to the stub of the scenario: `chat()->create()` or `responses()->create()` (`createStreamed()` of both with `stream`) with `model` and the messages `system` (optional) and `prompt`. The stub answers with `stub.openai[model]`. The span of the call is made by the instrumentation, not by the driver. With `expect_error` the call MUST throw (the stub answers an error status), and the driver swallows the exception after checking it. Needs `drivers` and `stub`. No child steps.",
       "type": "object",
       "required": ["op", "model", "prompt"],
       "additionalProperties": false,
@@ -247,7 +330,17 @@
         "model": { "type": "string", "minLength": 1 },
         "system": { "type": "string" },
         "prompt": { "type": "string" },
-        "expect_error": { "type": "boolean", "default": false }
+        "expect_error": { "type": "boolean", "default": false },
+        "stream": {
+          "type": "boolean",
+          "default": false,
+          "description": "Call `createStreamed()` and read the stream to its end; the stub answers with the `stream` of `stub.openai[model]`."
+        },
+        "include_usage": {
+          "type": "boolean",
+          "default": false,
+          "description": "With `stream` on a chat call: ask for the usage chunk (`stream_options.include_usage`)."
+        }
       }
     },
     "prism_text": {
@@ -266,12 +359,16 @@
       }
     },
     "llphant_chat": {
-      "description": "A call with the real LLPhant `OpenAIChat` (instrumented by the SDK) to the stub of the scenario: `generateText(prompt)` with the optional `system` message and `tools`. LLPhant sends the chat completion to the stub (`stub.openai[model]`) and runs the tool calls of the answer itself; a request whose last message is a tool result gets `stub.openai[\"<model>+tool_result\"]` when it exists. A tool answers with its canned `result`. The spans (one `chat` per request, one `execute_tool` per tool call) are made by the instrumentation, not by the driver. With `expect_error` the call MUST throw LLPhant's `HttpException` (the stub answers an error status). Needs `drivers` and `stub`. No child steps.",
+      "description": "A call with a real LLPhant chat (instrumented by the SDK) to the stub of the scenario: the `OpenAIChat` or, with `provider`, `MistralAIChat`, `GeminiAIChat`, `AnthropicChat` or `OllamaChat` (the answers are in `stub.<provider>`, `stub.openai` for the default): `generateText(prompt)` with the optional `system` message and `tools`. LLPhant sends the chat completion to the stub (`stub.openai[model]`) and runs the tool calls of the answer itself; a request whose last message is a tool result gets `stub.openai[\"<model>+tool_result\"]` when it exists. A tool answers with its canned `result`. The spans (one `chat` per request, one `execute_tool` per tool call) are made by the instrumentation, not by the driver. With `expect_error` the call MUST throw the HTTP exception of the library (LLPhant's `HttpException`, or the Guzzle one for Ollama; the stub answers an error status). Needs `drivers` and `stub`. No child steps.",
       "type": "object",
       "required": ["op", "model", "prompt"],
       "additionalProperties": false,
       "properties": {
         "op": { "const": "llphant_chat" },
+        "provider": {
+          "enum": ["openai", "mistral", "gemini", "anthropic", "ollama"],
+          "default": "openai"
+        },
         "model": { "type": "string", "minLength": 1 },
         "system": { "type": "string" },
         "prompt": { "type": "string" },
@@ -304,6 +401,18 @@
         "expect_error": { "type": "boolean", "default": false }
       }
     },
+    "llphant_embed": {
+      "description": "One `embedText(input)` of a real LLPhant embedding generator (instrumented by the SDK) against the stub of the scenario (`stub.<provider>[model]`; the answer is an embeddings body). The generators of `openai` (`OpenAI3SmallEmbeddingGenerator`) and `mistral` fix their model, so `model` is the one the stub is told. The span (`embeddings`) is made by the instrumentation. Needs `drivers` and `stub`. No child steps.",
+      "type": "object",
+      "required": ["op", "provider", "model", "input"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "llphant_embed" },
+        "provider": { "enum": ["openai", "mistral", "ollama"] },
+        "model": { "type": "string", "minLength": 1 },
+        "input": { "type": "string" }
+      }
+    },
     "neuron_agent": {
       "description": "One run (`chat()`) of a real Neuron AI agent (`neuron-core/neuron-ai` 4.x, instrumented by the SDK) whose provider is OpenAI-compatible and points at the stub of the scenario (`stub.openai[model]`; when the run uses the `tool`, the answer to the tool result is `stub.openai[\"<model>+tool_result\"]`). The agent has the `system` instructions (optional) and answers `prompt`. The `tool` (optional) is a tool with one string argument that returns `result`. The spans (`invoke_agent`, `chat`, `execute_tool`) are made by the instrumentation, not by the driver. With `expect_error` the run MUST fail with the library's HTTP exception (the stub answers an error status), and the driver swallows it after checking. Needs `drivers` and `stub`. No child steps.",
       "type": "object",
@@ -324,6 +433,26 @@
             "description": { "type": "string", "minLength": 1 },
             "result": { "type": "string" }
           }
+        },
+        "tools": {
+          "description": "More tools of the agent (added to `tool`, if both are given). A tool with `fail` throws when it runs.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "description", "result"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "description": { "type": "string", "minLength": 1 },
+              "result": { "type": "string" },
+              "fail": { "type": "boolean", "default": false }
+            }
+          }
+        },
+        "parallel": {
+          "description": "The agent runs the tool calls of one model answer in a parallel batch (`parallelToolCalls()`).",
+          "type": "boolean",
+          "default": false
         },
         "expect_error": { "type": "boolean", "default": false }
       }

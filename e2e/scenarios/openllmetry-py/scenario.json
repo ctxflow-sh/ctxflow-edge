@@ -1,0 +1,32 @@
+{
+  "description": "An OpenLLMetry-instrumented agent (Traceloop decorators + OpenAI instrumentation): one tool round trip.",
+  "command": ["uv", "run", "--frozen", "ctxflow-instrument", "python", "openllmetry_app.py"],
+  "env": {
+    "OTEL_SERVICE_NAME": "e2e-openllmetry-py"
+  },
+  "stub": {
+    "openai": {
+      "gpt-4o-mini": {
+        "tool_calls": [
+          {
+            "name": "lookup_policy",
+            "arguments": {
+              "topic": "warranty"
+            }
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 40,
+          "completion_tokens": 9
+        }
+      },
+      "gpt-4o-mini+tool_result": {
+        "text": "The Aurora kettle has a two year limited warranty.",
+        "usage": {
+          "prompt_tokens": 88,
+          "completion_tokens": 11
+        }
+      }
+    }
+  }
+}

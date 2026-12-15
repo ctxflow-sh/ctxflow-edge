@@ -1,0 +1,18 @@
+[project]
+name = "ctxflow-e2e-openllmetry-py"
+version = "0.0.0"
+description = "End-to-end scenario: an OpenLLMetry-instrumented OpenAI agent with one tool round trip."
+requires-python = ">=3.11"
+dependencies = [
+    "ctxflow-otel",
+    "openai==3.69.0",
+    "opentelemetry-instrumentation-openai==0.64.1",
+    "traceloop-sdk==0.64.1",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+ctxflow-otel = { path = "../../../packages/otel", editable = true }
+ctxflow-semconv = { path = "../../../packages/semconv", editable = true }

@@ -6,7 +6,7 @@
           {
             "key": "ctxflow.semconv.version",
             "value": {
-              "stringValue": "0.5.0"
+              "stringValue": "0.6.0"
             }
           },
           {
@@ -32,7 +32,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000001",
-              "parentSpanId": "0000000000000006",
+              "parentSpanId": "0000000000000007",
               "name": "chat gpt-prism-text",
               "kind": 3,
               "attributes": [
@@ -131,7 +131,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000002",
-              "parentSpanId": "0000000000000006",
+              "parentSpanId": "0000000000000007",
               "name": "chat gpt-prism-structured",
               "kind": 3,
               "attributes": [
@@ -230,7 +230,7 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000003",
-              "parentSpanId": "0000000000000006",
+              "parentSpanId": "0000000000000007",
               "name": "chat gpt-prism-tool",
               "kind": 3,
               "attributes": [
@@ -261,7 +261,7 @@
                 {
                   "key": "gen_ai.output.messages",
                   "value": {
-                    "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"fc_prism_1\",\"name\":\"warranty_lookup\",\"arguments\":\"{\\\"sku\\\":\\\"aurora\\\"}\"}],\"finish_reason\":\"tool_calls\"}]"
+                    "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_prism_1\",\"name\":\"warranty_lookup\",\"arguments\":\"{\\\"sku\\\":\\\"aurora\\\"}\"}],\"finish_reason\":\"tool_calls\"}]"
                   }
                 },
                 {
@@ -323,7 +323,70 @@
             {
               "traceId": "00000000000000000000000000000001",
               "spanId": "0000000000000004",
-              "parentSpanId": "0000000000000006",
+              "parentSpanId": "0000000000000007",
+              "name": "execute_tool warranty_lookup",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-prism-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.arguments",
+                  "value": {
+                    "stringValue": "{\"sku\":\"aurora\"}"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
+                  "value": {
+                    "stringValue": "call_prism_1"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.result",
+                  "value": {
+                    "stringValue": "aurora: 24 months"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.description",
+                  "value": {
+                    "stringValue": "The warranty of a product"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "warranty_lookup"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.type",
+                  "value": {
+                    "stringValue": "function"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000005",
+              "parentSpanId": "0000000000000007",
               "name": "chat gpt-prism-tool",
               "kind": 3,
               "attributes": [
@@ -342,7 +405,7 @@
                 {
                   "key": "gen_ai.input.messages",
                   "value": {
-                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"What is the warranty of sku aurora?\"}]},{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"fc_prism_1\",\"name\":\"warranty_lookup\",\"arguments\":\"{\\\"sku\\\":\\\"aurora\\\"}\"}]},{\"role\":\"tool\",\"parts\":[{\"type\":\"tool_call_response\",\"id\":\"fc_prism_1\",\"response\":\"aurora: 24 months\"}]}]"
+                    "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"What is the warranty of sku aurora?\"}]},{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_prism_1\",\"name\":\"warranty_lookup\",\"arguments\":\"{\\\"sku\\\":\\\"aurora\\\"}\"}]},{\"role\":\"tool\",\"parts\":[{\"type\":\"tool_call_response\",\"id\":\"call_prism_1\",\"response\":\"aurora: 24 months\"}]}]"
                   }
                 },
                 {
@@ -415,8 +478,8 @@
             },
             {
               "traceId": "00000000000000000000000000000001",
-              "spanId": "0000000000000005",
-              "parentSpanId": "0000000000000006",
+              "spanId": "0000000000000006",
+              "parentSpanId": "0000000000000007",
               "name": "chat gpt-prism-error",
               "kind": 3,
               "attributes": [
@@ -477,7 +540,7 @@
           "spans": [
             {
               "traceId": "00000000000000000000000000000001",
-              "spanId": "0000000000000006",
+              "spanId": "0000000000000007",
               "parentSpanId": "",
               "name": "invoke_agent support-bot",
               "kind": 1,

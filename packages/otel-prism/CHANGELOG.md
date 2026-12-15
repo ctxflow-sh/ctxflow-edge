@@ -4,6 +4,24 @@ All notable changes to `ctxflow/otel-prism`. Format: [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+Requires `ctxflow/otel` ^0.6.
+
+### Added
+
+- `execute_tool <name>` spans for the tools that Prism calls, with the `ctxflow.tool.*` attributes.
+- The package declares its direct dependencies `ctxflow/semconv` and `open-telemetry/api`.
+
+### Changed
+
+- A structured call gives its answer once.
+
+### Fixed
+
+- The span keeps the real finish reason.
+- Structured output with Anthropic and the tool call ids are recorded correctly.
+
 ## [0.5.0] - 2026-12-12
 
 ### Changed

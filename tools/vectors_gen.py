@@ -6,8 +6,7 @@ implementation produces.
 
 The vectors are language-neutral JSON: the Python SDK passes them in pytest and the JS and PHP
 SDKs run the same files. The cases are written here; the expected
-values are computed by the reference implementation, and were first checked against the retired
-edge worker's original one (same results on every case and on a random fuzz). The files are the
+values are computed by the reference implementation. The files are the
 source of truth: change a case only with a reason, never to make an implementation pass.
 
 Files:

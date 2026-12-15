@@ -1,6 +1,6 @@
 # Release checklist
 
-For the maintainer. Agents prepare a release on a branch; **you** merge and push the tag. `.github/workflows/release.yml` runs on the tag `vX.Y.Z` (and on every push to `staging`, for the dev pre-releases of section 8): it checks the versions, pushes the collector image to GHCR, publishes the packages to PyPI and npm with trusted publishing (no token) and pushes the PHP packages to their read-only mirrors, where Packagist reads them. Example values are for `v0.2.0`; replace them for the next release. npm starts with `v0.2.2`: its steps use that version. The commands are POSIX shell: run them in `bash` (not fish).
+For the maintainer. A release is prepared on a branch; the maintainer merges it and pushes the tag. `.github/workflows/release.yml` runs on the tag `vX.Y.Z` (and on every push to `staging`, for the dev pre-releases of section 8): it checks the versions, pushes the collector image to GHCR, publishes the packages to PyPI and npm with trusted publishing (no token) and pushes the PHP packages to their read-only mirrors, where Packagist reads them. Example values are for `v0.2.0`; replace them for the next release. npm starts with `v0.2.2`: its steps use that version. The commands are POSIX shell: run them in `bash` (not fish).
 
 What one release publishes:
 
@@ -108,9 +108,9 @@ Packagist reads one package per repository, from the `composer.json` at its root
 ## 1. Branches and which one is tagged
 
 - `main`: what is released. Releases are tagged on **`main`**.
-- `staging`: integration. `fix/*` and `feature/*` pull requests target `staging`; `VERSION` there is the next patch with `-dev` (`0.3.1-dev`), and every push publishes a dev pre-release (section 8).
-- A release is one pull request `staging` > `main` that sets `VERSION` to the release (`0.3.1`, then `make gen lock`) and dates the CHANGELOGs (section 2). CI (`ci.yml`) runs on that pull request and again on the push to `main`. Then the tag (section 3). Do not tag `staging` or a feature branch: `verify` fails when the tagged commit is not on `origin/main`.
-- After the tag, merge `main` back into `staging` and move `staging` to the next dev line in the same pull request: `VERSION` = `0.3.2-dev`, `make gen lock`.
+- `staging`: integration. `fix/*` and `feature/*` pull requests target `staging`; `VERSION` there is the next version with `-dev` (`0.5.0-dev`), and every push publishes a dev pre-release (section 8).
+- A release is one pull request `staging` > `main` that sets `VERSION` to the release (`0.5.0`, then `make gen lock`) and dates the CHANGELOGs (section 2). CI (`ci.yml`) runs on that pull request and again on the push to `main`. Then the tag (section 3). Do not tag `staging` or a feature branch: `verify` fails when the tagged commit is not on `origin/main`.
+- After the tag, merge `main` back into `staging` and move `staging` to the next dev line in the same pull request: `VERSION` = `0.5.1-dev`, `make gen lock`.
 - The workflow publishes for tags `vMAJOR.MINOR.PATCH` only (the trigger is `v[0-9]+.[0-9]+.[0-9]+`); the dev tags `vX.Y.Z-alpha.N` live only on the PHP mirrors, never on this repository.
 
 ## 2. Pre-flight (on the release pull request, then on `main`)
@@ -233,7 +233,7 @@ docker inspect ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0 --format '{{json .Conf
 
 - [ ] Section 0.3, step 5 (tokens disallowed, placeholder removed).
 - [ ] Run the [quickstart](https://docs.ctxflow.sh/getting-started/quickstart/) and [Deploy the collector](https://docs.ctxflow.sh/collector/deploy/) as a new user would, with the published package and image.
-- [ ] **Docs site**: on the page *Release status* (`getting-started/release-status.md` of the site), replace `[COLLECTOR IMAGE]` with `ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0` and check the versions in the table; deploy the site; `https://docs.ctxflow.sh/getting-started/release-status/` and `https://docs.ctxflow.sh/reference/changelogs/` answer 200.
+- [ ] **Docs site**: on the page *Release status*, replace `[COLLECTOR IMAGE]` with `ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0` and check the versions in the table; deploy the site; `https://docs.ctxflow.sh/getting-started/release-status/` and `https://docs.ctxflow.sh/reference/changelogs/` answer 200.
 - [ ] Downstream consumers of the semconv (the core and the docs): the maintainer syncs them to this version (not blocking).
 
 ## 7. Rollback
@@ -254,18 +254,18 @@ docker inspect ghcr.io/ctxflow-sh/ctxflow-collector:0.2.0 --format '{{json .Conf
 
 Every push to `staging` runs `release.yml` with the CI jobs of `ci.yml` first (called as a reusable workflow; `ci.yml` itself does not run on that push), then the same jobs as a release, with these differences:
 
-| | Release (tag `v0.3.1` on `main`) | Dev pre-release (push to `staging`, `VERSION` = `0.3.1-dev`) |
+| | Release (tag `v0.5.0` on `main`) | Dev pre-release (push to `staging`, `VERSION` = `0.5.0-dev`) |
 |---|---|---|
-| Version | `0.3.1` | `0.3.1-alpha.N`, N = `github.run_number` of `release.yml` (unique, increasing; a re-run keeps it). PyPI writes it `0.3.1aN` (PEP 440) |
+| Version | `0.5.0` | `0.5.0-alpha.N`, N = `github.run_number` of `release.yml` (unique, increasing; a re-run keeps it). PyPI writes it `0.5.0aN` (PEP 440) |
 | How it gets into the build | committed (`make gen`) | `make stamp DEV=N` in each build job (`.github/actions/stamp`), never committed |
 | `verify` | tag on `main`, versions, CHANGELOG dates | ref is `staging`, `VERSION` ends with `-dev`; no CHANGELOG check |
-| PyPI | `0.3.1` | `0.3.1aN`: `pip install` skips it unless `--pre` or pinned (`ctxflow-otel==0.3.1aN`, which pulls `ctxflow-semconv>=0.3.1aN,<0.4`) |
+| PyPI | `0.5.0` | `0.5.0aN`: `pip install` skips it unless `--pre` or pinned (`ctxflow-otel==0.5.0aN`, which pulls `ctxflow-semconv>=0.5.0aN,<0.6`) |
 | npm | dist-tag `latest` | dist-tag `dev` (`npm i @ctxflow/otel@dev`); `latest` does not move |
-| Packagist | tag `v0.3.1` on the mirror branch `main` | tag `v0.3.1-alpha.N` on the mirror branch `staging`; installs need `"minimum-stability": "alpha"` (with `"prefer-stable": true`) in the root `composer.json`, because `ctxflow/otel` requires `ctxflow/semconv ^0.3.1-alpha.N` |
-| GHCR | `0.3.1` and `0.3` | `0.3.1-alpha.N` and `dev` |
+| Packagist | tag `v0.5.0` on the mirror branch `main` | tag `v0.5.0-alpha.N` on the mirror branch `staging`; installs need `"minimum-stability": "alpha"` (with `"prefer-stable": true`) in the root `composer.json`, because `ctxflow/otel` requires `ctxflow/semconv ^0.5.0-alpha.N` |
+| GHCR | `0.5.0` and `0.5` | `0.5.0-alpha.N` and `dev` |
 
 The same environments and trusted publishers serve both: nothing to add on PyPI or npm. GitHub needs the Branch rule `staging` on the environments `pypi`, `pypi-otel`, `npm` and `packagist` (section 0.2). Before the first push to `staging`, sections 0.1 to 0.5 apply as for a release (for npm, the trusted publisher of each package must allow `npm publish` and expires 48 hours after it is added if nothing is published).
 
-Why `alpha` and not `dev`: Composer refuses a version `0.3.1-dev.N` (`-dev` is reserved for branches), so the one pre-release label that PEP 440, npm semver, Composer and Docker all accept and sort below `0.3.1` is `alpha`. `SEMCONV_VERSION` (TS, PHP) and the `ctxflow.semconv.version` resource attribute carry the PEP 440 form (`0.3.1aN`) on every SDK, so the conformance goldens are the same for every driver.
+Why `alpha` and not `dev`: Composer refuses a version `0.5.0-dev.N` (`-dev` is reserved for branches), so the one pre-release label that PEP 440, npm semver, Composer and Docker all accept and sort below `0.5.0` is `alpha`. `SEMCONV_VERSION` (TS, PHP) and the `ctxflow.semconv.version` resource attribute carry the PEP 440 form (`0.5.0aN`) on every SDK, so the conformance goldens are the same for every driver.
 
 Dev pre-releases pile up on every registry. They are not deleted; yank or deprecate one only if it is harmful.

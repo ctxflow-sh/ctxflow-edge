@@ -117,6 +117,50 @@ $logger = new class extends AbstractLogger {
 };
 LoggerHolder::set($logger);
 
+// A block that marks no span warns once per helper and process; a span active or started inside is a mark.
+++$run;
+$exporter = new InMemoryExporter();
+$provider = new TracerProvider([new IdentityProcessor(), new SimpleSpanProcessor($exporter)]);
+$scope = Context::getCurrent()->with(ContextKeys::tracerProvider(), $provider)->activate();
+\Ctxflow\Otel\ActiveSpan::resetOnceWarnings();
+$logger->drain();
+\Ctxflow\Otel\conversation(static fn(): null => \Ctxflow\Otel\agentTurn(static fn(): null => null, 'a'), 'c-1');
+$request = $provider->getTracer('vectors')->spanBuilder('request')->startSpan();
+$requestScope = $request->activate();
+\Ctxflow\Otel\conversation(static fn(): null => \Ctxflow\Otel\pipeline(static fn(): null => null, 'p-1'), 'c-2');
+$requestScope->detach();
+$request->end();
+// A reopen with the same id shares the mark of the outer block.
+\Ctxflow\Otel\conversation(static fn(): null => \Ctxflow\Otel\conversation(static fn(): null => \Ctxflow\Otel\agentTurn(static fn(): null => null, 'a'), 'c-5'), 'c-5');
+\Ctxflow\Otel\pipeline(static fn(): null => \Ctxflow\Otel\pipeline(static fn(): null => \Ctxflow\Otel\agentTurn(static fn(): null => null, 'a'), 'p-5'), 'p-5');
+// A span is active but sampled out: it is still a span.
+$sampledOut = (new TracerProvider([], new \OpenTelemetry\SDK\Trace\Sampler\AlwaysOffSampler()))->getTracer('vectors')->spanBuilder('request')->startSpan();
+$sampledOutScope = $sampledOut->activate();
+\Ctxflow\Otel\conversation(static fn(): null => \Ctxflow\Otel\pipeline(static fn(): null => null, 'p-6'), 'c-6');
+$sampledOutScope->detach();
+$sampledOut->end();
+$check('marks: no warning when a span is marked', [], $logger->drain());
+\Ctxflow\Otel\conversation(static fn(): null => null, 'c-3');
+\Ctxflow\Otel\conversation(static fn(): null => null, 'c-4');
+$warnings = $logger->drain();
+$check('marks: one conversation warning', 1, count($warnings));
+$check('marks: conversation warning text', true, str_contains($warnings[0] ?? '', 'conversation marked no span'));
+\Ctxflow\Otel\pipeline(static fn(): null => null, 'p-2');
+$warnings = $logger->drain();
+$check('marks: one pipeline warning', 1, count($warnings));
+$check('marks: pipeline warning text', true, str_contains($warnings[0] ?? '', 'pipeline marked no span'));
+// A step with no pipeline around warns once per process; inside a pipeline it does not.
+\Ctxflow\Otel\ActiveSpan::resetOnceWarnings();
+$logger->drain();
+\Ctxflow\Otel\pipeline(static fn(): null => \Ctxflow\Otel\step(static fn(): null => null, 'inside'), 'run-1');
+$check('step: no warning inside a pipeline', [], $logger->drain());
+\Ctxflow\Otel\step(static fn(): null => null, 'outside');
+\Ctxflow\Otel\step(static fn(): null => null, 'outside');
+$warnings = $logger->drain();
+$check('step: one warning outside a pipeline, twice', 1, count($warnings));
+$check('step: the text of the warning', true, str_contains($warnings[0] ?? '', 'belongs to no run'));
+$scope->detach();
+
 $identity = vectors('identity');
 foreach (obj($identity['cases']) as $case) {
     $case = obj($case);
@@ -673,7 +717,7 @@ foreach (['conversation', 'pipeline'] as $kind) {
         if ($kind === 'pipeline') {
             $check('pipeline: the name is on the exception event', 'crm-sync', $events[0]->getAttributes()->get('ctxflow.pipeline.name'));
         }
-        $check("$kind: the span has no mark", null, $spans[0]->getAttributes()->get($markKey));
+        $check("$kind: the span carries the same mark", $kind === 'conversation' ? 'conv-1' : 'run-1', $spans[0]->getAttributes()->get($markKey));
     }
 }
 

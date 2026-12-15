@@ -82,6 +82,11 @@ COPIES = (
         rf'"ctxflow/otel": "\^{_V}"',
         '"ctxflow/otel": "^{floor}"',
     ),
+    Copy(
+        "packages/otel-prism/composer.json",
+        rf'"ctxflow/semconv": "\^{_V}"',
+        '"ctxflow/semconv": "^{version}"',
+    ),
     # ctxflow/otel requires an alpha ctxflow/semconv on a development line: a transitive
     # pre-release needs the minimum-stability of the root (the dev tree of otel-prism).
     Copy(

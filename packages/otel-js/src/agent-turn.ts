@@ -1,7 +1,7 @@
 /** `agentTurn()`: mark one agent turn by hand, as an `invoke_agent <agent>` span. */
 import { SpanKind, trace, type Span } from "@opentelemetry/api";
 import { AGENT_NAME, AGENT_OPERATION, AgentOperation } from "@ctxflow/semconv";
-import { runInSpan } from "./span-block.js";
+import { runInSpan, setErrorType } from "./span-block.js";
 import { VERSION } from "./version.js";
 
 /** OpenInference content keys: the question and the answer of the turn (plain text). */
@@ -21,20 +21,9 @@ function setText(span: Span, key: string, text: string): void {
   span.setAttribute(key, text);
 }
 
-/** The class name of a thrown Error; `_OTHER` for anything else (OpenTelemetry `error.type`). */
-function errorType(error: unknown): string {
-  return error instanceof Error && error.constructor.name !== ""
-    ? error.constructor.name
-    : "_OTHER";
-}
-
-function setErrorType(span: Span, error: unknown): void {
-  span.setAttribute("error.type", errorType(error));
-}
-
 /**
  * Run `block` as one agent turn: an `invoke_agent <agent>` span that is current while it runs, so
- * the LLM calls inside nest under it. A receiver can make the turn of the conversation from this span.
+ * the LLM calls inside nest under it. A receiver identifies the turn from this span.
  * An error is recorded on the span (exception event, ERROR status, `error.type`: the class name of the error) and rethrown unchanged. If `block`
  * returns a promise, the span ends when it settles. Same span as the PHP `agentTurn()`.
  *

@@ -83,7 +83,7 @@ __all__ = [
 
 SOURCE_VERSION_ENV: Final = "CTXFLOW_SOURCE_VERSION"
 SOURCE_ROOT_ENV: Final = "CTXFLOW_SOURCE_ROOT"
-NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_DNS, NAMESPACE_NAME)  # Seed "ctxflow"
+NAMESPACE: Final = uuid.uuid5(uuid.NAMESPACE_DNS, NAMESPACE_NAME)  # seed "ctxflow"
 
 _log = logging.getLogger(__name__)
 _warn_lock = threading.Lock()
@@ -114,7 +114,7 @@ def source_hash(data: bytes | str) -> str:
 
 
 def content_hash(text: str) -> str | None:
-    """Hash of a text for the data and action hashes: sha256 of the normalized text."""
+    """Hash of a text for the data hashes: sha256 of the normalized text."""
     return text_hash(text)
 
 
@@ -382,9 +382,7 @@ def set_parse_chars(span: Span, chars: int) -> None:
 
 @contextmanager
 def delete_span(source: ChunkSource, chunk_ids: Sequence[str]) -> Iterator[Span]:
-    """Run the block in an `ingest.delete` span: only these chunk ids leave the index.
-
-    An empty list deletes the whole document."""
+    """`ingest.delete` span around the block: these chunk ids leave the index, `[]` the document."""
     with ingest_span(INGEST_DELETE_SPAN, source) as span:
         set_chunks(span, chunk_ids)
         yield span

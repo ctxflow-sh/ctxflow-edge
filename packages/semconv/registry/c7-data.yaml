@@ -112,7 +112,7 @@ enums:
         value: delete
         brief: It removes records.
   - name: DataOmissionKind
-    brief: C5 omissions of SQL and API tool results.
+    brief: "Deprecated, kept for older data. Data omissions."
     members:
       - name: EMPTY_RESULT
         value: empty_result

@@ -19,8 +19,8 @@ use Throwable;
  * Instrumentation of `openai-php/client` (an optional package: it is in `suggest`, never in `require`).
  *
  * Hook mechanism: the library takes any PSR-18 client in `Factory::withHttpClient()`, so ctxflow
- * decorates that client (`TracedHttpClient`) and reads the chat completion and Responses API calls
- * from the HTTP layer. It is plain PHP: no `ext-opentelemetry`, no patching, and it works with every
+ * decorates that client (`TracedHttpClient`) and reads the chat completion, Responses API and embeddings
+ * calls from the HTTP layer. It is plain PHP: no `ext-opentelemetry`, no patching, and it works with every
  * version of the library that has `withHttpClient()` (the HTTP bodies are the contract, not the
  * library classes). The cost is that the app builds its client through this class.
  *
@@ -36,7 +36,7 @@ final class OpenAiInstrumentation
 
     /**
      * An `OpenAI\Factory` that sends through the traced client. Chain the usual `with*()` calls and `make()`.
-     * Streamed calls (`createStreamed()`) work as before and are not traced. If the hook cannot be set
+     * Streamed calls (`createStreamed()`) are traced too (see `TracedHttpClient`). If the hook cannot be set
      * (an unsupported version of the library) a warning is logged and the plain factory comes back.
      */
     public static function factory(?ClientInterface $http = null): Factory
@@ -47,7 +47,8 @@ final class OpenAiInstrumentation
     /**
      * Make `$factory` send through the traced client, and keep streaming working: the library builds its
      * stream handler by looking at the class of the client, which it cannot do through the decorator, so
-     * this sets the handler the library would have chosen for the inner client (Guzzle, Symfony `Psr18Client`).
+     * this sets the handler the library would have chosen for the inner client (Guzzle, Symfony `Psr18Client`),
+     * and sends it through the traced client so that a streamed call has its span.
      * Use it on a factory you build yourself. With another client, set your own `withStreamHandler()`.
      * On any failure it logs a warning and returns `$factory` as it was (no span, the app goes on).
      */
@@ -55,8 +56,9 @@ final class OpenAiInstrumentation
     {
         try {
             $http ??= Psr18ClientDiscovery::find();
-            $handler = self::streamHandler($http);
-            $factory->withHttpClient(new TracedHttpClient($http));
+            $traced = new TracedHttpClient($http);
+            $handler = self::streamHandler($http, $traced);
+            $factory->withHttpClient($traced);
             if ($handler !== null) {
                 $factory->withStreamHandler($handler);
             }
@@ -74,13 +76,13 @@ final class OpenAiInstrumentation
     }
 
     /** The handler of `OpenAI\Factory::makeStreamHandler()` for this client, or null when the library has none. */
-    private static function streamHandler(ClientInterface $http): ?Closure
+    private static function streamHandler(ClientInterface $http, TracedHttpClient $traced): ?Closure
     {
         if ($http instanceof GuzzleClient) {
-            return static fn(RequestInterface $request): ResponseInterface => $http->send($request, ['stream' => true]);
+            return static fn(RequestInterface $request): ResponseInterface => $traced->trace($request, static fn(RequestInterface $r): ResponseInterface => $http->send($r, ['stream' => true]));
         }
         if (in_array(self::SYMFONY_PSR18, [$http::class, ...array_values(class_parents($http) ?: [])], true)) { // an optional package: no `instanceof`
-            return static fn(RequestInterface $request): ResponseInterface => $http->sendRequest($request);
+            return static fn(RequestInterface $request): ResponseInterface => $traced->sendRequest($request);
         }
 
         return null;

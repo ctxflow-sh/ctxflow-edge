@@ -27,7 +27,7 @@ $baseUri = getenv('OPENAI_BASE_URI');
 $client = ($baseUri === false || $baseUri === '' ? $factory : $factory->withBaseUri($baseUri))->make();
 
 foreach (['How long is the warranty on the Aurora kettle?', 'And can I return it?'] as $question) {
-    // agentTurn() is one agent turn: the core makes the turn of the conversation from its span.
+    // agentTurn() is one agent turn: its span holds the turn of the conversation.
     conversation(fn() => agentTurn(function () use ($client, $question): void {
         $chat = $client->chat()->create(['model' => 'gpt-4o-mini', 'messages' => [['role' => 'user', 'content' => $question]]]);
         echo $chat->choices[0]->message->content, "\n";

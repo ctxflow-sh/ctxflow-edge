@@ -42,6 +42,45 @@ _CONVERSATION_CONTEXT_KEY: str = context.create_key("ctxflow.conversation")
 _MARK_KEYS = (PIPELINE_ID, PIPELINE_NAME, PIPELINE_PARENT_ID)
 
 
+class MarkUse:
+    """Whether a `conversation()` / `pipeline()` block marked any span."""
+
+    def __init__(self) -> None:
+        self.used = False
+
+
+# Process-local context keys of the `MarkUse` of the innermost block of each kind.
+_CONVERSATION_USE_KEY: str = context.create_key("ctxflow.conversation.use")
+_PIPELINE_USE_KEY: str = context.create_key("ctxflow.pipeline.use")
+
+
+def block_use(key: str, outer_id: str | None, block_id: str, ctx: Context) -> MarkUse:
+    """The `MarkUse` for a block of `block_id` in `ctx`: the one of the enclosing local block when
+    that block has the same id (a reopen), so a span marked inside either counts for both."""
+    outer = context.get_value(key, ctx)
+    return outer if isinstance(outer, MarkUse) and outer_id == block_id else MarkUse()
+
+
+def _touch(key: str, ctx: Context | None) -> None:
+    """Record that the block of `key` in `ctx` marked a span."""
+    use = context.get_value(key, ctx)
+    if isinstance(use, MarkUse):
+        use.used = True
+
+
+def local_conversation_marks(ctx: Context | None = None) -> dict[str, AttributeValue]:
+    """What the local conversation mark of `ctx` puts on a span: the id, the end user and the
+    title (when valid); empty outside a `conversation()` block."""
+    local = context.get_value(_CONVERSATION_CONTEXT_KEY, ctx)
+    if not (isinstance(local, dict) and isinstance(local.get(CONVERSATION_ID), str)):
+        return {}
+    marks: dict[str, AttributeValue] = {k: v for k, v in local.items() if isinstance(v, str)}
+    title = _clean_title(context.get_value(_TITLE_CONTEXT_KEY, ctx))
+    if title is not None:
+        marks[CONVERSATION_TITLE] = title
+    return marks
+
+
 def current_pipeline_mark(parent_context: Context | None = None) -> dict[str, AttributeValue]:
     """Id, name and parent of the enclosing `pipeline()` block (local mark, not baggage)."""
     value = context.get_value(_PIPELINE_CONTEXT_KEY, parent_context)
@@ -94,11 +133,13 @@ class IdentityProcessor(SpanProcessor):
             attributes.pop(CONVERSATION_ID, None)
             attributes.pop(END_USER_ID, None)
             attributes.update({k: v for k, v in local.items() if isinstance(v, str)})
+            _touch(_CONVERSATION_USE_KEY, parent_context)
         pipeline_mark = current_pipeline_mark(parent_context)
         if pipeline_mark:
             for key in _MARK_KEYS:
                 attributes.pop(key, None)
             attributes.update(pipeline_mark)
+            _touch(_PIPELINE_USE_KEY, parent_context)
 
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
         attributes: dict[str, AttributeValue] = {}

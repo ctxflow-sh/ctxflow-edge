@@ -13,6 +13,7 @@ use Ctxflow\Otel\Instrumentation\Neuron\NeuronInstrumentation;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Chat\Messages\UserMessage;
 use NeuronAI\Exceptions\HttpException;
+use NeuronAI\Exceptions\ToolException;
 use NeuronAI\Providers\OpenAILike;
 
 require_once __DIR__ . '/neuron-tool.php';
@@ -34,12 +35,21 @@ return static function (array $step, string $baseUri): void {
         $tool = is_array($step['tool']) ? $step['tool'] : throw new InvalidArgumentException('scenario: expected an object');
         $agent->setTools([new ConformanceNeuronTool($text($tool['name'] ?? null), $text($tool['description'] ?? null), $text($tool['result'] ?? null))]);
     }
+    if (isset($step['tools'])) {
+        foreach (is_array($step['tools']) ? $step['tools'] : throw new InvalidArgumentException('scenario: expected an array') as $extra) {
+            $extra = is_array($extra) ? $extra : throw new InvalidArgumentException('scenario: expected an object');
+            $agent->addTool(new ConformanceNeuronTool($text($extra['name'] ?? null), $text($extra['description'] ?? null), $text($extra['result'] ?? null), ($extra['fail'] ?? false) === true));
+        }
+    }
+    if (($step['parallel'] ?? false) === true) {
+        $agent->parallelToolCalls();
+    }
     NeuronInstrumentation::instrument($agent, isset($step['agent']) ? $text($step['agent']) : null);
     try {
         $agent->chat(new UserMessage($text($step['prompt'] ?? null)));
     } catch (Throwable $e) {
         // The exception the app sees is the library's own, untouched by the instrumentation.
-        if (($step['expect_error'] ?? false) !== true || !$e instanceof HttpException) {
+        if (($step['expect_error'] ?? false) !== true || !($e instanceof HttpException || $e instanceof ToolException)) {
             throw $e;
         }
 

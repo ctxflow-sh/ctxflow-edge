@@ -40,7 +40,7 @@ $baseUri = getenv('OPENAI_BASE_URI');
 $provider = ['api_key' => getenv('OPENAI_API_KEY') ?: 'sk-stub'] + ($baseUri === false || $baseUri === '' ? [] : ['url' => $baseUri]);
 
 foreach (['How long is the warranty on the Aurora kettle?', 'And can I return it?'] as $question) {
-    // agentTurn() is one agent turn: the core makes the turn of the conversation from its span.
+    // agentTurn() is one agent turn: its span holds the turn of the conversation.
     conversation(fn() => agentTurn(function () use ($provider, $question): void {
         $reply = Prism::text()->using('openai', 'gpt-4o-mini', $provider)->withSystemPrompt('You answer in one sentence.')->withPrompt($question)->asText();
         echo $reply->text, "\n";

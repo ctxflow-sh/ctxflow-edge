@@ -8,7 +8,7 @@ declare(strict_types=1);
  * Usage: `php run.php <scenario.json>`. The harness sets the environment (the scenario `env` and
  * `OTEL_EXPORTER_OTLP_ENDPOINT`); this script only reads the scenario. See `docs/sdk-spec.md`,
  * section 7. Needs `composer install` in `packages/otel-php`. A scenario with a `stub` also starts
- * a local stub of the OpenAI API (`openai-stub.php`) for its `openai_chat`, `llphant_chat` and `prism_text` steps (`prism.php` plays the latter).
+ * a local stub of the OpenAI API (`openai-stub.php`) for its `openai_chat`, `llphant_chat` and `prism_text` steps (`prism.php`, `llphant.php` and `neuron.php` play the library steps).
  */
 
 use Ctxflow\Otel\Artifact;
@@ -16,12 +16,7 @@ use Ctxflow\Otel\AgentTurn;
 use Ctxflow\Otel\Bytes;
 use Ctxflow\Otel\Ctxflow;
 use Ctxflow\Otel\Pipeline;
-use Ctxflow\Otel\Instrumentation\LLPhant\LlphantInstrumentation;
 use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
-use LLPhant\Chat\FunctionInfo\FunctionInfo;
-use LLPhant\Chat\FunctionInfo\Parameter;
-use LLPhant\Chat\OpenAIChat;
-use LLPhant\Exception\HttpException;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\TracerInterface;
 
@@ -29,6 +24,8 @@ use function Ctxflow\Otel\agentTurn;
 use function Ctxflow\Otel\conversation;
 use function Ctxflow\Otel\dataWriteSpan;
 use function Ctxflow\Otel\pipeline;
+use function Ctxflow\Otel\step;
+use function Ctxflow\Otel\tool;
 
 require __DIR__ . '/../../../packages/otel-php/vendor/autoload.php';
 
@@ -134,6 +131,26 @@ function startOpenAiStub(string $scenarioPath): array
     throw new RuntimeException('the OpenAI stub did not start');
 }
 
+/** The streams the steps have read: they stay alive until the script ends. */
+final class KeptStreams
+{
+    /** @var list<iterable<mixed>> */
+    public static array $all = [];
+}
+
+/**
+ * Read a streamed response to its end, as an app does, and keep it alive until the script ends (an app often holds
+ * the stream in a variable): the span of the call must be over when the stream is, not when the object is dropped.
+ *
+ * @param iterable<mixed> $stream
+ */
+function drain(iterable $stream): void
+{
+    KeptStreams::$all[] = $stream;
+    foreach ($stream as $_) {
+    }
+}
+
 /**
  * Call the real openai-php/client, built by the instrumentation, against the stub.
  *
@@ -145,12 +162,23 @@ function openAiCall(array $step, ?string $baseUri): void
     $model = text($step['model']);
     $system = optionalText($step, 'system');
     $prompt = text($step['prompt']);
+    $streamed = ($step['stream'] ?? false) === true;
     try {
         if (($step['api'] ?? 'chat') === 'responses') {
-            $client->responses()->create(['model' => $model, 'input' => $prompt] + ($system === null ? [] : ['instructions' => $system]));
+            $parameters = ['model' => $model, 'input' => $prompt] + ($system === null ? [] : ['instructions' => $system]);
+            if ($streamed) {
+                drain($client->responses()->createStreamed($parameters));
+            } else {
+                $client->responses()->create($parameters);
+            }
         } else {
             $messages = $system === null ? [] : [['role' => 'system', 'content' => $system]];
-            $client->chat()->create(['model' => $model, 'messages' => [...$messages, ['role' => 'user', 'content' => $prompt]]]);
+            $parameters = ['model' => $model, 'messages' => [...$messages, ['role' => 'user', 'content' => $prompt]]];
+            if ($streamed) {
+                drain($client->chat()->createStreamed($parameters + (($step['include_usage'] ?? false) === true ? ['stream_options' => ['include_usage' => true]] : [])));
+            } else {
+                $client->chat()->create($parameters);
+            }
         }
     } catch (Throwable $e) {
         // The exception the app sees is the library's own, untouched by the instrumentation.
@@ -203,52 +231,19 @@ function neuronAgentRun(array $step, ?string $baseUri): void
     $run($step, $baseUri ?? throw new InvalidArgumentException('scenario: neuron_agent needs `stub`'));
 }
 
-/** The tools of a `llphant_chat` step: any method name answers with the canned result of that tool. */
-final class ScenarioTools
-{
-    /** @param array<string, string> $results */
-    public function __construct(private readonly array $results) {}
-
-    /** @param array<mixed> $arguments */
-    public function __call(string $name, array $arguments): string
-    {
-        return $this->results[$name] ?? throw new BadMethodCallException("scenario: no tool $name");
-    }
-}
-
 /**
- * Call the real LLPhant OpenAI chat, built by the instrumentation, against the stub. LLPhant runs the tool
- * calls of the model itself; the driver gives it the tools of the step.
+ * Play a `llphant_chat` or `llphant_embed` step (the code is in `llphant.php`, loaded for a scenario that has the step).
  *
  * @param array<mixed> $step
  */
 function llphantCall(array $step, ?string $baseUri): void
 {
-    $config = LlphantInstrumentation::openAiConfig('sk-conformance', $baseUri ?? throw new InvalidArgumentException('scenario: llphant_chat needs `stub`'), text($step['model']));
-    $chat = new OpenAIChat($config);
-    $system = optionalText($step, 'system');
-    if ($system !== null) {
-        $chat->setSystemMessage($system);
+    static $run = null;
+    $run ??= require __DIR__ . '/llphant.php';
+    if (!is_callable($run)) {
+        throw new RuntimeException('llphant.php must return a callable');
     }
-    $tools = array_map(arr(...), arr($step['tools'] ?? []));
-    $instance = new ScenarioTools(array_combine(array_map(static fn(array $t): string => text($t['name']), $tools), array_map(static fn(array $t): string => text($t['result']), $tools)));
-    foreach ($tools as $tool) {
-        $parameters = array_map(static fn(mixed $p): Parameter => new Parameter(text(arr($p)['name']), text(arr($p)['type']), text(arr($p)['description'])), arr($tool['parameters'] ?? []));
-        $chat->addTool(LlphantInstrumentation::tool(new FunctionInfo(text($tool['name']), $instance, text($tool['description']), $parameters, $parameters)));
-    }
-    try {
-        $chat->generateText(text($step['prompt']));
-    } catch (Throwable $e) {
-        // The exception the app sees is LLPhant's own, untouched by the instrumentation.
-        if (($step['expect_error'] ?? false) !== true || !$e instanceof HttpException) {
-            throw $e;
-        }
-
-        return;
-    }
-    if (($step['expect_error'] ?? false) === true) {
-        throw new RuntimeException('scenario: the call had to fail');
-    }
+    $run($step, $baseUri ?? throw new InvalidArgumentException('scenario: an llphant step needs `stub`'));
 }
 
 /** A value of a scenario as the SDK takes it: bytes and artifacts are wrapped in the file. */
@@ -283,26 +278,31 @@ function runPipeline(TracerInterface $tracer, array $spec, ?string $openAiUri): 
     usleep(CLOCK_STEP_US);
     $inputs = array_map(stepValue(...), arr($spec['inputs'] ?? []));
     $attempt = $spec['attempt'] ?? null;
+    $block = static function (Pipeline $running) use ($tracer, $spec, $openAiUri): void {
+        runSteps($tracer, arr($spec['steps'] ?? []), $openAiUri);
+        foreach (arr($spec['outputs'] ?? []) as $output) {
+            $output = arr($output);
+            $running->output(stepValue($output['value']), isset($output['derived_from']) ? array_map(stepValue(...), arr($output['derived_from'])) : null);
+        }
+        if (isset($spec['error'])) {
+            throw new ScenarioError(text($spec['error']));
+        }
+    };
     try {
-        pipeline(
-            static function (Pipeline $running) use ($tracer, $spec, $openAiUri): void {
-                runSteps($tracer, arr($spec['steps'] ?? []), $openAiUri);
-                foreach (arr($spec['outputs'] ?? []) as $output) {
-                    $output = arr($output);
-                    $running->output(stepValue($output['value']), isset($output['derived_from']) ? array_map(stepValue(...), arr($output['derived_from'])) : null);
-                }
-                if (isset($spec['error'])) {
-                    throw new ScenarioError(text($spec['error']));
-                }
-            },
-            text($spec['id']),
-            optionalText($spec, 'name'),
-            optionalText($spec, 'parent'),
-            optionalText($spec, 'step'),
-            $inputs,
-            is_int($attempt) ? $attempt : null,
-            ($spec['propagate'] ?? false) === true,
-        );
+        if ($spec['op'] === 'step') {
+            step($block, text($spec['name']), $inputs, is_int($attempt) ? $attempt : null, ($spec['propagate'] ?? false) === true);
+        } else {
+            pipeline(
+                $block,
+                text($spec['id']),
+                optionalText($spec, 'name'),
+                optionalText($spec, 'parent'),
+                optionalText($spec, 'step'),
+                $inputs,
+                is_int($attempt) ? $attempt : null,
+                ($spec['propagate'] ?? false) === true,
+            );
+        }
     } catch (ScenarioError) {
         // the span ended with the error; the scenario goes on
     }
@@ -322,17 +322,33 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     $op = text($step['op']);
     if ($op === 'conversation') {
         usleep(CLOCK_STEP_US);
-        conversation(
-            static fn() => runSteps($tracer, arr($step['steps']), $openAiUri),
-            text($step['id']),
-            optionalText($step, 'end_user_id'),
-            optionalText($step, 'title'),
-            ($step['propagate'] ?? false) === true,
-        );
+        try {
+            conversation(
+                static function (?AgentTurn $turn = null) use ($tracer, $step, $openAiUri): void {
+                    if ($turn !== null && isset($step['input'])) {
+                        $turn->setInput(text($step['input']));
+                    }
+                    runSteps($tracer, arr($step['steps']), $openAiUri);
+                    if ($turn !== null && isset($step['output'])) {
+                        $turn->setOutput(text($step['output']));
+                    }
+                    if (isset($step['error'])) {
+                        throw new ScenarioError(text($step['error']));
+                    }
+                },
+                text($step['id']),
+                optionalText($step, 'end_user_id'),
+                optionalText($step, 'title'),
+                ($step['propagate'] ?? false) === true,
+                optionalText($step, 'turn'),
+            );
+        } catch (ScenarioError) {
+            // the block ended with the error; the scenario goes on
+        }
 
         return;
     }
-    if ($op === 'pipeline') {
+    if ($op === 'pipeline' || $op === 'step') {
         runPipeline($tracer, $step, $openAiUri);
 
         return;
@@ -368,6 +384,21 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
 
         return;
     }
+    if ($op === 'tool') {
+        usleep(CLOCK_STEP_US);
+        try {
+            tool(static function () use ($tracer, $step, $openAiUri): void {
+                runSteps($tracer, isset($step['steps']) ? arr($step['steps']) : [], $openAiUri);
+                if (isset($step['error'])) {
+                    throw new ScenarioError(text($step['error']));
+                }
+            }, text($step['name']), optionalText($step, 'call_id'));
+        } catch (ScenarioError) {
+            // the tool ended with the error; the scenario goes on
+        }
+
+        return;
+    }
     if ($op === 'openai_chat') {
         usleep(CLOCK_STEP_US);
         openAiCall($step, $openAiUri); // the span is made by the instrumentation
@@ -389,6 +420,12 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     if ($op === 'llphant_chat') {
         usleep(CLOCK_STEP_US);
         llphantCall($step, $openAiUri); // the spans are made by the instrumentation
+
+        return;
+    }
+    if ($op === 'llphant_embed') {
+        usleep(CLOCK_STEP_US);
+        llphantCall($step, $openAiUri); // the span is made by the instrumentation
 
         return;
     }

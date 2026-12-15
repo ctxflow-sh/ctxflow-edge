@@ -8,7 +8,7 @@ use Ctxflow\Semconv\Semconv;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
-use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\Context\Context;
 
 /**
  * Run `$block` with the spans started inside marked with the conversation (see `Conversation::start()`). No span is
@@ -18,9 +18,12 @@ use OpenTelemetry\API\Trace\StatusCode;
  * called, third parties too.
  * Returns what `$block` returns and restores the context on exit. An exception is recorded on the active span, if any
  * (ERROR status), and propagates unchanged.
+ * With `$turn` (an agent name) the block also opens that agent's turn, the span `invoke_agent <turn>`, as `agentTurn()`
+ * does inside this conversation, and receives it (`AgentTurn`); an exception is recorded on the turn span too. The turn
+ * span is the mark, so the block never warns.
  *
  * @template T
- * @param callable(): T $block
+ * @param callable(AgentTurn): T|callable(): T $block
  * @return T
  */
 function conversation(
@@ -29,17 +32,23 @@ function conversation(
     ?string $endUserId = null,
     ?string $title = null,
     bool $propagate = false,
+    ?string $turn = null,
 ): mixed {
+    $checkedTurn = $turn === null ? null : Conversation::text('turn', $turn);
     $outer = Span::getCurrent();
     $scope = Conversation::start($conversationId, $endUserId, $title, $propagate);
+    $use = Context::getCurrent()->get(IdentityProcessor::useKey(false));
     try {
-        return $block();
+        return $checkedTurn === null ? $block() : agentTurn($block, $checkedTurn);
     } catch (\Throwable $e) {
         // The span that was active at entry gets the error; the scope is detached after (finally).
         ActiveSpan::recordError($e, $outer, [Semconv::CONVERSATION_ID => $conversationId]);
         throw $e;
     } finally {
         $scope->detach();
+        if ($use instanceof MarkUse && !$use->used) {
+            ActiveSpan::warnUnmarked('conversation');
+        }
     }
 }
 
@@ -115,7 +124,7 @@ function dataWriteSpan(callable $block, mixed $source, mixed $ids, mixed $versio
 
 /**
  * Run `$block` as one agent turn: an `invoke_agent <agent>` span (GenAI semconv) that is current while
- * the block runs, so the LLM calls inside nest under it. A receiver can make the turn of the conversation
+ * the block runs, so the LLM calls inside nest under it. A receiver identifies the turn
  * from this span. An exception is recorded (ERROR status, `error.type`) and rethrown unchanged. The block
  * receives the turn: `$turn->setInput($question)` and `$turn->setOutput($answer)` set `input.value` and
  * `output.value` on the span, as plain text. A block without parameter works.
@@ -132,18 +141,33 @@ function agentTurn(callable $block, string $agent): mixed
         ->setAttribute(Semconv::AGENT_OPERATION, Semconv::AGENT_OPERATION_INVOKE)
         ->setAttribute(Semconv::AGENT_NAME, $agent)
         ->startSpan();
-    $scope = $span->activate();
-    try {
-        return $block(new AgentTurn($span));
-    } catch (\Throwable $e) {
-        $span->setAttribute('error.type', $e::class);
-        $span->recordException($e);
-        $span->setStatus(StatusCode::STATUS_ERROR, $e->getMessage());
-        throw $e;
-    } finally {
-        $scope->detach();
-        $span->end();
+    return SpanBlock::run($span, static fn(): mixed => $block(new AgentTurn($span)));
+}
+
+/**
+ * Run `$block` as one tool call: an `execute_tool <name>` span that is current while the block runs, with
+ * `ctxflow.tool.kind` `tool`, `ctxflow.tool.name` and, if given, `ctxflow.tool.call_id` (the id the model gave to the
+ * call). The status stays unset when the block returns. An exception is recorded (ERROR status, `error.type`) and
+ * rethrown unchanged. Use it when no instrumentation makes a span for the tool calls of your agent. `$name` and
+ * `$callId` are non-empty, trimmed, at most 256 characters (`InvalidArgumentException` otherwise).
+ *
+ * @template T
+ * @param callable(): T $block
+ * @return T
+ */
+function tool(callable $block, string $name, ?string $callId = null): mixed
+{
+    $checkedName = Conversation::text('name', $name);
+    $checkedCallId = $callId === null ? null : Conversation::text('callId', $callId);
+    $builder = Globals::tracerProvider()->getTracer(Ctxflow::DISTRO_NAME)
+        ->spanBuilder(Semconv::OPERATION_EXECUTE_TOOL . " $checkedName")
+        ->setSpanKind(SpanKind::KIND_INTERNAL)
+        ->setAttribute(Semconv::TOOL_KIND, Semconv::TOOL_KIND_TOOL)
+        ->setAttribute(Semconv::CTXFLOW_TOOL_NAME, $checkedName);
+    if ($checkedCallId !== null) {
+        $builder->setAttribute(Semconv::TOOL_CALL_ID, $checkedCallId);
     }
+    return SpanBlock::run($builder->startSpan(), $block);
 }
 
 /**
@@ -171,6 +195,33 @@ function pipeline(
     bool $propagate = false,
 ): mixed {
     $run = Pipeline::start($pipelineId, $name, $parent, $step, $inputs, $attempt, $propagate);
+    try {
+        return $block($run);
+    } catch (\Throwable $e) {
+        $run->end($e);
+        throw $e;
+    } finally {
+        $run->end();
+    }
+}
+
+/**
+ * Run `$block(Pipeline $run)` as a step of the pipeline around it: the same span as `pipeline($block, <that id>, step:
+ * $name, inputs: $inputs, attempt: $attempt)` (`step <name>`, the step attributes, `$run->output()`). The pipeline is
+ * the enclosing `pipeline()` block of this process, else the one in the baggage. Outside any pipeline the span is made
+ * anyway, with no `ctxflow.pipeline.*` keys, and one warning is logged: the step belongs to no run. An exception marks
+ * the span as an error and is rethrown.
+ * The step does not inherit `$propagate` from the pipeline around: pass `propagate: true` to put the pipeline keys in
+ * the baggage for the step.
+ *
+ * @template T
+ * @param callable(Pipeline): T $block
+ * @param iterable<mixed> $inputs
+ * @return T
+ */
+function step(callable $block, string $name, iterable $inputs = [], ?int $attempt = null, bool $propagate = false): mixed
+{
+    $run = Pipeline::step($name, $inputs, $attempt, $propagate);
     try {
         return $block($run);
     } catch (\Throwable $e) {

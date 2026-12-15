@@ -12,13 +12,13 @@ Only `ctxflow-instrument` activates it (the zero-code path); `init()` does not, 
 that it is already instrumented): configure what is hidden with the `OPENINFERENCE_HIDE_*`
 variables, or set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index` and make your own call.
 
-Text is not hidden: prompts, answers, tool results and retrieved documents (with their metadata,
+Text: prompts, answers, tool results and retrieved documents (with their metadata,
 so the C1 keys survive) leave as the app wrote them. Only embeddings are hidden: the embedding span
-repeats the query text and carries the full vector, and no ctxflow signal reads either. The
+repeats the query text and carries the full vector, and no ctxflow read uses either. The
 instrumentor's retriever spans are kept: they give the read-side item identity. They make a manual
 `retrieval` span around a LlamaIndex retriever unnecessary. If you keep one inside an agent tool,
-the two spans are siblings and the core counts two retrievals with the same items until it
-merges them (outside an agent, the retriever span is a child of yours and counts once).
+the two spans are siblings and both carry the same items (outside an agent, the retriever span
+is a child of yours).
 """
 
 from __future__ import annotations

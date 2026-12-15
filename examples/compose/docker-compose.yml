@@ -1,16 +1,17 @@
 # The ctxflow collector on its own. No checkout needed: it uses the image.
-#   CTXFLOW_CORE_ENDPOINT=https://core.example.com CTXFLOW_API_KEY=... \
+#   CTXFLOW_CORE_ENDPOINT=https://core.example.com CTXFLOW_API_KEY=... CTXFLOW_COLLECTOR_TOKEN=... \
 #     docker compose -f examples/compose/docker-compose.yml up -d
-# The collector passes the text to the core, no key.
-# Image tag: CTXFLOW_TAG (default `0.5.0`). The image is ghcr.io/ctxflow-sh/ctxflow-collector.
+# The collector passes the text to the core. Apps must send the token:
+# OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<CTXFLOW_COLLECTOR_TOKEN>".
+# Image tag: CTXFLOW_TAG (default `0.6.0`). The image is ghcr.io/ctxflow-sh/ctxflow-collector.
 # Building from a repository checkout instead: uncomment the `build:` block and run
 #   docker compose -f examples/compose/docker-compose.yml up --build
-# Apps send to http://localhost:4318. The 13133 health check only says the process is up: to check
+# Apps send to http://localhost:4318 (loopback only; for TLS see collector/config.tls.yaml). The 13133 health check only says the process is up: to check
 # that the core answers and accepts the key, run `ctxflow-otel check` with the same
 # CTXFLOW_CORE_ENDPOINT and CTXFLOW_API_KEY (https://docs.ctxflow.sh/collector/deploy/#check-it).
 services:
   collector:
-    image: ghcr.io/ctxflow-sh/ctxflow-collector:${CTXFLOW_TAG:-0.5.0}
+    image: ghcr.io/ctxflow-sh/ctxflow-collector:${CTXFLOW_TAG:-0.6.0}
     # build:                              # repo checkouts only (context: the repository root)
     #   context: ../..
     #   dockerfile: collector/Dockerfile
@@ -19,6 +20,7 @@ services:
     environment:
       CTXFLOW_CORE_ENDPOINT: ${CTXFLOW_CORE_ENDPOINT:?set the core URL}
       CTXFLOW_API_KEY: ${CTXFLOW_API_KEY:?set the project key}
+      CTXFLOW_COLLECTOR_TOKEN: ${CTXFLOW_COLLECTOR_TOKEN:?set the shared token apps send to the collector}
     ports:
       - "127.0.0.1:4317:4317"
       - "127.0.0.1:4318:4318"

@@ -15,11 +15,12 @@ final class GenAi
 {
     public const API_CHAT = 'chat/completions';
     public const API_RESPONSES = 'responses';
+    public const API_EMBEDDINGS = 'embeddings';
 
-    /** Which instrumented API a request path calls (`.../chat/completions`, `.../responses`), or null. */
+    /** Which instrumented API a request path calls (`.../chat/completions`, `.../responses`, `.../embeddings`), or null. */
     public static function apiOf(string $path): ?string
     {
-        foreach ([self::API_CHAT, self::API_RESPONSES] as $api) {
+        foreach ([self::API_CHAT, self::API_RESPONSES, self::API_EMBEDDINGS] as $api) {
             if (str_ends_with(rtrim($path, '/'), '/' . $api)) {
                 return $api;
             }
@@ -28,16 +29,33 @@ final class GenAi
         return null;
     }
 
+    /** `azure.ai.openai` for an Azure OpenAI host, else `openai` (the GenAI semconv provider names). */
+    public static function providerOf(string $host): string
+    {
+        $host = strtolower($host);
+        foreach (['.openai.azure.com', '.cognitiveservices.azure.com'] as $suffix) {
+            if (str_ends_with($host, $suffix)) {
+                return 'azure.ai.openai';
+            }
+        }
+
+        return 'openai';
+    }
+
     /**
      * @param array<mixed> $body request body
+     * @param string $provider `gen_ai.provider.name`, see `providerOf()`
      * @return array<non-empty-string, bool|int|string|list<string>>
      */
-    public static function requestAttributes(string $api, array $body): array
+    public static function requestAttributes(string $api, array $body, string $provider = 'openai'): array
     {
-        $attributes = ['gen_ai.operation.name' => 'chat', 'gen_ai.provider.name' => 'openai'];
+        $attributes = ['gen_ai.operation.name' => self::operationOf($api), 'gen_ai.provider.name' => $provider];
         $model = Json::str($body['model'] ?? null);
         if ($model !== null) {
             $attributes['gen_ai.request.model'] = $model;
+        }
+        if ($api === self::API_EMBEDDINGS) { // the texts to embed are not copied
+            return $attributes;
         }
         $messages = $api === self::API_CHAT ? self::chatMessages($body['messages'] ?? null) : self::responsesInput($body['input'] ?? null);
         if ($messages !== []) {
@@ -51,6 +69,12 @@ final class GenAi
         return $attributes;
     }
 
+    /** The GenAI operation of an API: `chat`, or `embeddings`. */
+    public static function operationOf(string $api): string
+    {
+        return $api === self::API_EMBEDDINGS ? 'embeddings' : 'chat';
+    }
+
     /**
      * @param array<mixed> $body response body
      * @return array<non-empty-string, bool|int|string|list<string>>
@@ -58,6 +82,7 @@ final class GenAi
     public static function responseAttributes(string $api, array $body): array
     {
         $chat = $api === self::API_CHAT;
+        $embeddings = $api === self::API_EMBEDDINGS;
         $attributes = [];
         foreach (['gen_ai.response.model' => 'model', 'gen_ai.response.id' => 'id'] as $key => $field) {
             $value = Json::str($body[$field] ?? null);
@@ -66,12 +91,15 @@ final class GenAi
             }
         }
         $usage = Json::arr($body['usage'] ?? null);
-        $tokens = ['gen_ai.usage.input_tokens' => $chat ? 'prompt_tokens' : 'input_tokens', 'gen_ai.usage.output_tokens' => $chat ? 'completion_tokens' : 'output_tokens'];
+        $tokens = ['gen_ai.usage.input_tokens' => $chat || $embeddings ? 'prompt_tokens' : 'input_tokens', 'gen_ai.usage.output_tokens' => $chat ? 'completion_tokens' : 'output_tokens'];
         foreach ($tokens as $key => $field) {
             $count = Json::int($usage[$field] ?? null);
             if ($count !== null) {
                 $attributes[$key] = $count;
             }
+        }
+        if ($embeddings) { // the vectors in `data` are never copied
+            return $attributes;
         }
         [$messages, $reasons] = $chat ? self::chatOutput($body['choices'] ?? null) : self::responsesOutput($body);
         if ($messages !== []) {
@@ -116,7 +144,7 @@ final class GenAi
             if ($role === 'tool') {
                 $parts = [['type' => 'tool_call_response', 'id' => Json::str($message['tool_call_id'] ?? null), 'response' => self::contentText($message['content'] ?? null)]];
             } else {
-                $parts = [...self::textParts($message['content'] ?? null), ...self::toolCallParts($message['tool_calls'] ?? null)];
+                $parts = [...self::textParts($message['content'] ?? null), ...self::textParts($message['refusal'] ?? null), ...self::toolCallParts($message['tool_calls'] ?? null)];
             }
             $out[] = ['role' => $role, 'parts' => $parts];
         }
@@ -155,11 +183,11 @@ final class GenAi
             $choice = Json::arr($choice);
             $message = Json::arr($choice['message'] ?? null);
             $reason = Json::str($choice['finish_reason'] ?? null) ?? '';
-            $messages[] = [
-                'role' => Json::str($message['role'] ?? null) ?? 'assistant',
-                'parts' => [...self::textParts($message['content'] ?? null), ...self::toolCallParts($message['tool_calls'] ?? null)],
-                'finish_reason' => $reason,
-            ];
+            $parts = [...self::textParts($message['content'] ?? null), ...self::textParts($message['refusal'] ?? null), ...self::toolCallParts($message['tool_calls'] ?? null)];
+            if ($parts === [] && $reason === '') { // a stream closed before any content
+                continue;
+            }
+            $messages[] = ['role' => Json::str($message['role'] ?? null) ?? 'assistant', 'parts' => $parts, 'finish_reason' => $reason];
             if ($reason !== '') {
                 $reasons[] = $reason;
             }
@@ -175,7 +203,7 @@ final class GenAi
     private static function responsesOutput(array $body): array
     {
         $status = Json::str($body['status'] ?? null);
-        $reason = $status === null || $status === 'completed' ? 'stop' : (Json::str(Json::arr($body['incomplete_details'] ?? null)['reason'] ?? null) ?? $status);
+        $reason = $status === 'completed' ? 'stop' : (Json::str(Json::arr($body['incomplete_details'] ?? null)['reason'] ?? null) ?? $status ?? ''); // no status (a stream closed early): no reason
         $parts = [];
         foreach (Json::arr($body['output'] ?? null) as $item) {
             $item = Json::arr($item);
@@ -186,11 +214,12 @@ final class GenAi
             }
         }
 
-        return $parts === [] ? [[], []] : [[['role' => 'assistant', 'parts' => $parts, 'finish_reason' => $reason]], [$reason]];
+        return $parts === [] ? [[], []] : [[['role' => 'assistant', 'parts' => $parts, 'finish_reason' => $reason]], $reason === '' ? [] : [$reason]];
     }
 
     /**
-     * A string, or a list of parts (`{type: text|input_text|output_text, text}`), as text parts.
+     * A string, or a list of parts (`{type: text|input_text|output_text, text}` or `{type: refusal, refusal}`), as text parts.
+     * A refusal is the text the model said to refuse.
      *
      * @return list<array<string, mixed>>
      */
@@ -201,7 +230,8 @@ final class GenAi
         }
         $parts = [];
         foreach (Json::arr($content) as $part) {
-            $text = Json::str(Json::arr($part)['text'] ?? null);
+            $part = Json::arr($part);
+            $text = Json::str($part['text'] ?? null) ?? Json::str($part['refusal'] ?? null);
             if ($text !== null) { // images, audio and files are not copied
                 $parts[] = ['type' => 'text', 'content' => $text];
             }

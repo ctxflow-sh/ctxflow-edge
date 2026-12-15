@@ -1,0 +1,17 @@
+# Optional second --config file: serves both OTLP receivers (gRPC :4317, HTTP :4318) over TLS.
+# Use it when app traffic crosses a network you do not trust; the bearer token is then encrypted
+# in transit. Server TLS only: clients are not asked for a certificate (no mTLS).
+#
+# Env: CTXFLOW_COLLECTOR_TLS_CERT_FILE and CTXFLOW_COLLECTOR_TLS_KEY_FILE: paths to the PEM
+# certificate chain and private key, readable inside the container (mount them).
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        tls:
+          cert_file: ${env:CTXFLOW_COLLECTOR_TLS_CERT_FILE}
+          key_file: ${env:CTXFLOW_COLLECTOR_TLS_KEY_FILE}
+      http:
+        tls:
+          cert_file: ${env:CTXFLOW_COLLECTOR_TLS_CERT_FILE}
+          key_file: ${env:CTXFLOW_COLLECTOR_TLS_KEY_FILE}

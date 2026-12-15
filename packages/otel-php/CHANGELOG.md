@@ -4,6 +4,28 @@ All notable changes to `ctxflow/otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+Requires `ctxflow/semconv` ^0.6.0. No breaking changes.
+
+### Added
+
+- `Ctxflow\Otel\tool($block, $name, $callId = null)`: opens an `execute_tool <name>` span with the `ctxflow.tool.*` attributes around `$block`. A failure is recorded on the span and thrown again.
+- `conversation(..., turn: 'agent')`: opens the `invoke_agent <agent>` turn span.
+- `step($block, $name, $inputs, $attempt, $propagate)` and `Pipeline::step()`: open the same span as `pipeline(..., step: $name)` inside a pipeline. Outside a pipeline they open the span with no pipeline keys and log a warning.
+- openai-php: the Azure provider; a refusal is recorded as text.
+- LLPhant: chats of OpenAI-compatible providers (Mistral, Gemini), Anthropic and Ollama, embeddings, `cache_write` tokens and Ollama timeouts.
+
+### Changed
+
+- `conversation()` and `pipeline()` without a step also mark the span that is active when they are called. The first mark wins. A block that marks no span logs one warning per helper and per process.
+
+### Fixed
+
+- openai-php: a streamed response ends its span at the end of the stream, also for Responses API events and errors.
+- LLPhant: the OpenAI-compatible clients do not follow redirects; one span per call.
+- Neuron AI: a failed tool is marked as an error only when its name is unique in the step.
+
 ## [0.5.0] - 2026-12-12
 
 Requires `ctxflow/semconv` ^0.5.0. Breaking changes: `step()` and `Step` are removed, `conversation()` arguments change, and the SDK no longer writes the old attribute names. See the [migration note](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.5.0/docs/migration-span-wrappers.md).

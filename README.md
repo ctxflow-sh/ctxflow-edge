@@ -46,11 +46,13 @@ Everything of ctxflow that runs in your environment. All of it is Apache-2.0.
 
 | Component | What it does |
 |---|---|
-| **[`ctxflow-otel`](packages/otel)** (Python 3.11+) | OpenTelemetry distribution: conversation and pipeline identity, `pipeline` (with steps) and `artifact`, retrieval identity, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
+| **[`ctxflow-otel`](packages/otel)** (Python 3.11+) | OpenTelemetry distribution: conversation and pipeline identity, `pipeline`, `step` and `artifact`, retrieval identity, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
 | **[`@ctxflow/otel`](packages/otel-js)** (Node.js 22.15+) | The same SDK specification for Node.js and TypeScript. |
 | **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-prism`](packages/otel-prism)** (PHP 8.2+) | The same SDK specification for PHP, plus GenAI spans for Laravel Prism. |
-| **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions and the `gated` and `baggage` key lists, generated from one registry. |
+| **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions with the JSON Schema of span attributes and the `gated` and `baggage` key lists, generated from one registry. |
 | **[Collector](collector)** (optional) | An OpenTelemetry Collector distribution built from upstream components. It keeps the API key in one place in your network. |
+
+The frameworks tested end to end are listed in [Supported frameworks](#supported-frameworks).
 
 ## Quickstart
 
@@ -60,11 +62,13 @@ Point the SDK at ctxflow (or at your collector) and run your agent. No code chan
 # Python
 pip install ctxflow-otel
 OTEL_SERVICE_NAME=my-agent OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 \
+  OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<collector token>" \
   ctxflow-instrument python agent.py
 
 # Node.js
 npm install @ctxflow/otel
 OTEL_SERVICE_NAME=my-agent OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 \
+  OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<collector token>" \
   node --import @ctxflow/otel/register agent.js
 ```
 
@@ -86,19 +90,61 @@ Then check the setup on the host: `ctxflow-otel check`. The full guide (API key,
 - **Keep your tracing stack.** Instrumentation that emits OpenInference, OTel GenAI or OpenLLMetry works as it is. The collector exports OTLP, so it can also send the same traces to any other OTLP backend.
 - **No rewrite of your retrieval.** Zero code with the launcher, one line with `init()`, or processors only if you own the `TracerProvider`.
 
+## Supported frameworks
+
+Each of these has an end-to-end scenario in [`e2e/`](e2e): a real app of that framework, at the pinned version, runs against a model stub and sends its spans to a real ctxflow core, and the test checks what the core shows (conversation, turn, tool calls, model, tokens, status). Other versions and libraries probably work if they emit OpenTelemetry GenAI or OpenInference spans, but they are not tested.
+
+| Framework | Tested version | How it reaches ctxflow | Section |
+|---|---|---|---|
+| LlamaIndex | `llama-index-core` 0.14.26 | `ctxflow-otel[llamaindex]` (OpenInference) | [Python](packages/otel/README.md#llamaindex-agent-llm-and-tool-spans) |
+| LangChain | `langchain` 1.6.0 | `openinference-instrumentation-langchain` 0.1.93 | [Python](packages/otel/README.md#langchain-and-langgraph) |
+| LangGraph | `langgraph` 1.3.3 | `openinference-instrumentation-langchain` 0.1.93 | [Python](packages/otel/README.md#langchain-and-langgraph) |
+| Haystack | `haystack-ai` 3.6.0 | `openinference-instrumentation-haystack` 0.1.59, started by your code | [Python](packages/otel/README.md#haystack-agent-llm-and-retriever-spans) |
+| Pydantic AI | `pydantic-ai-slim` 2.81.0 | Its own spans (`Agent.instrument_all()`) | [Python](packages/otel/README.md#pydantic-ai) |
+| Google ADK | `google-adk` 2.16.1 | Its own spans | [Python](packages/otel/README.md#google-adk) |
+| OpenLLMetry (Python) | `traceloop-sdk` 0.64.1 | `opentelemetry-instrumentation-openai` 0.64.1 | [Python](packages/otel/README.md#openllmetry-and-langfuse) |
+| Langfuse (Python) | `langfuse` 5.3.0 | Its OpenTelemetry spans, with the OpenAI drop-in | [Python](packages/otel/README.md#openllmetry-and-langfuse) |
+| OpenLLMetry (Node.js) | `@traceloop/instrumentation-openai` 0.27.0 | The instrumentation package, after `init()` | [Node.js](packages/otel-js/README.md#wire-your-llm-library) |
+| Vercel AI SDK 7 | `ai` 7.1.5 | `@ai-sdk/otel` | [Node.js](packages/otel-js/README.md#wire-your-llm-library) |
+| Vercel AI SDK 6 and earlier | `ai` 6.0.347 (5 and earlier: not tested) | `experimental_telemetry` | [Node.js](packages/otel-js/README.md#wire-your-llm-library) |
+| openai-php | `openai-php/client` 0.22.0 (0.19.2 is the minimum) | `OpenAiInstrumentation::factory()` | [PHP](packages/otel-php/README.md#library-instrumentation) |
+| LLPhant | `theodo-group/llphant` 1.10.12 | `LlphantInstrumentation` builders | [PHP](packages/otel-php/README.md#library-instrumentation) |
+| Neuron AI | `neuron-core/neuron-ai` 4.1.33 | `NeuronInstrumentation::instrument($agent)` | [PHP](packages/otel-php/README.md#library-instrumentation) |
+| Laravel Prism | `prism-php/prism` 0.103.0 | `ctxflow/otel-prism` | [PHP](packages/otel-prism/README.md) |
+
+The Python and Node.js MCP propagation (`ctxflow-otel[mcp]`, OpenInference MCP instrumentation) and the ingestion extras (LlamaIndex, Unstructured, Docling) are described in their own sections of the package pages.
+
+## Token usage of streamed calls
+
+A streamed OpenAI-compatible chat completion reports its token usage only when the request sets `stream_options={"include_usage": True}` (`'stream_options' => ['include_usage' => true]` in PHP, `stream_options: { include_usage: true }` in Node.js). The ctxflow SDKs never add it to a request, and ctxflow does not estimate usage: it shows the figures that the instrumentation puts on the span. Without it, ctxflow shows no tokens for those streamed calls (the figure is *not measured*, not zero). Calls that are not streamed are not affected. Some frameworks set the option themselves; for the tested versions:
+
+| Library | Streamed usage |
+|---|---|
+| `openai` (Python, Node.js), `openai-php/client` | Not added: pass `stream_options` in the call. |
+| LlamaIndex (`llama-index-llms-openai` 0.9.1) | Not added: `OpenAI(..., additional_kwargs={"stream_options": {"include_usage": True}})`. |
+| LangChain and LangGraph (`langchain-openai` 1.8.10) | `ChatOpenAI` adds it by default only when it talks to the default OpenAI endpoint (no `base_url`, `OPENAI_API_BASE` or `OPENAI_BASE_URL`, and no `openai_proxy` or custom HTTP client). With another endpoint (an OpenAI-compatible server) set `ChatOpenAI(..., stream_usage=True)`. |
+| Haystack (`OpenAIChatGenerator`, 3.6.0) | Added when you pass a `streaming_callback` (unless you set `stream_options` yourself). |
+| Pydantic AI (`OpenAIChatModel`, 2.81.0) | Added to streamed requests. |
+| Google ADK through LiteLLM (2.16.1) | Added to streamed requests. |
+| OpenLLMetry (Python, `opentelemetry-instrumentation-openai` 0.64.1), Langfuse OpenAI drop-in (5.3.0) | Not added: pass `stream_options` in the call. Both read the usage from the last chunk. |
+| OpenLLMetry (Node.js, `@traceloop/instrumentation-openai` 0.27.0) | Not read: the instrumentation does not read the usage of a streamed chat from the chunks, so `include_usage` does not give tokens. With the instrumentation option `enrichTokens: true` it sets an estimate it counts itself (a local tokenizer, not what the provider billed). |
+| Vercel AI SDK 6 and 7 (`@ai-sdk/openai` chat models) | Added to streamed requests. |
+| LLPhant, Laravel Prism | Streamed chats are not traced by ctxflow, so there is nothing to configure. |
+| Neuron AI (OpenAI and Mistral providers) | Added by Neuron to streamed requests. |
+
 ---
 
 ## Start here
 
-Customer? Go to **[docs.ctxflow.sh](https://docs.ctxflow.sh)** and its [quickstart](https://docs.ctxflow.sh/getting-started/quickstart/). It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector (binary or Docker, compose example included), networking, `ctxflow-otel check`, and troubleshooting. The deployment is the SDK in the agent and in the ingestion, plus an optional collector (third-party instrumentation). Content, ids and hashes leave as they are: ctxflow has no custody; if your data must not leave your network, use self-hosted ctxflow. Coming from a pre-release build with the edge worker: see [the FAQ](https://docs.ctxflow.sh/help/faq/#i-run-the-edge-worker-or-the-observers-what-now). The sections below are reference (collector, conventions, SDK); the last one, **Development**, is for contributors.
+Customer? Go to **[docs.ctxflow.sh](https://docs.ctxflow.sh)** and its [quickstart](https://docs.ctxflow.sh/getting-started/quickstart/). It covers everything you need, no checkout required: install the SDK, instrument retrieval, tools and answers (RAG example), run the collector (binary or Docker, compose example included), networking, `ctxflow-otel check`, and troubleshooting. The deployment is the SDK in the agent and in the ingestion, plus an optional collector (third-party instrumentation). Content, ids and hashes leave as they are: ctxflow has no custody; if your data must not leave your network, use self-hosted ctxflow. The sections below are reference (collector, conventions, SDK); the last one, **Development**, is for contributors.
 
 ## Collector (reference)
 
 The ctxflow OpenTelemetry Collector distribution (built from upstream components only; no own code, no fork; manifest `collector/builder-config.yaml`). How to run it: [Deploy the collector](https://docs.ctxflow.sh/collector/deploy/).
 
-One config, `collector/config.gateway.yaml` (the Dockerfile `CMD`). Health check on `:13133`.
+One config, `collector/config.gateway.yaml` (the Dockerfile `CMD`), and one optional overlay, `collector/config.tls.yaml`, for TLS on the receivers. Health check on `:13133` (no token needed).
 
-- OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `batch` → OTLP/HTTP to ctxflow-core. Text passes through, chunk ids leave as stored, no key is needed. The upstream `transform`, `attributes` and `filter` processors are built into the distribution for your own rules; the config does not use them.
+- OTLP (gRPC `:4317`, HTTP `:4318`) → `memory_limiter` → `batch` → OTLP/HTTP to ctxflow-core. Both receivers require the shared token (`Authorization: Bearer <token>`). Text passes through, chunk ids leave as stored. The upstream `transform`, `attributes` and `filter` processors are built into the distribution for your own rules; the config does not use them.
 
 The collector has no usage processor since 0.2.2: ctxflow no longer judges whether the answer used a chunk (the core states that a chunk was delivered to the model). A config that still lists `usage` under `processors` and in the pipeline is rejected by the collector ("unknown type: usage"): remove both.
 
@@ -106,10 +152,30 @@ The collector has no usage processor since 0.2.2: ctxflow no longer judges wheth
 |---|---|
 | `CTXFLOW_CORE_ENDPOINT` | Base URL of ctxflow-core (OTLP/HTTP), e.g. `https://core.example.com`. `https://` is mandatory outside dev (`tls.insecure: false`) |
 | `CTXFLOW_API_KEY` | Project key, sent as `Authorization: Bearer <key>` |
+| `CTXFLOW_COLLECTOR_TOKEN` | Shared secret between your apps and the collector. Both OTLP receivers (`:4317`, `:4318`) reject a request without `Authorization: Bearer <token>` (HTTP `401`, gRPC `Unauthenticated`). Choose a long random value, for example `openssl rand -hex 32` |
+| `CTXFLOW_COLLECTOR_TLS_CERT_FILE`, `CTXFLOW_COLLECTOR_TLS_KEY_FILE` | Only with the TLS overlay: paths to the PEM certificate chain and private key, readable inside the container |
 
 Operational notes:
-- All variables the config reads must be non-empty. `make collector-run` checks this; the distroless image has no shell, so there you must check it yourself before `docker run`.
-- Run the gateway in a private network only: the OTLP receivers have no auth or TLS yet.
+- All variables the config reads must be non-empty. `make collector-run` checks this; the distroless image has no shell, so there you must check it yourself before `docker run`. The collector fails closed on the token: with `CTXFLOW_COLLECTOR_TOKEN` unset or empty it refuses to start (`no bearer token provided`), it never accepts unauthenticated traffic.
+- The token is always required. Without TLS it crosses the network in clear text: when app traffic leaves a network you trust, enable TLS (below). Rotate the token by restarting the collector with the new value and updating the apps.
+- Apps send the token with the standard variable. The space after `Bearer` is written `%20`, as the OpenTelemetry exporter specification requires for header values:
+
+  ```sh
+  OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 \
+  OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<token>"
+  ```
+
+- TLS (server side only, no client certificates): add the overlay as a second `--config` and mount the certificate and key. Apps then use `https://` endpoints and must trust the certificate (`OTEL_EXPORTER_OTLP_CERTIFICATE` for a private CA).
+
+  ```sh
+  docker run --rm -p 4317:4317 -p 4318:4318 -v "$PWD/certs:/certs:ro" \
+    -e CTXFLOW_CORE_ENDPOINT -e CTXFLOW_API_KEY -e CTXFLOW_COLLECTOR_TOKEN \
+    -e CTXFLOW_COLLECTOR_TLS_CERT_FILE=/certs/tls.crt -e CTXFLOW_COLLECTOR_TLS_KEY_FILE=/certs/tls.key \
+    ghcr.io/ctxflow-sh/ctxflow-collector:<tag> \
+    --config=/etc/ctxflow/config.yaml --config=/etc/ctxflow/config.tls.yaml
+  ```
+
+  The key file must be readable by the image user (non-root).
 - The `:13133` health check only says the process is up, not that the core accepts the key: run `ctxflow-otel check` with the same `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` ([ctxflow-otel check](#ctxflow-otel-check)).
 - Give the container a memory limit (`docker run --memory ...`): `memory_limiter` uses `limit_percentage`, which needs a limit to be meaningful.
 - Collector version changes in three places together: every `gomod` line of `collector/builder-config.yaml`, `OCB_VERSION` in the `Makefile` and the `OCB_VERSION` ARG in `collector/Dockerfile`. The distribution version (`dist.version`, image tag) is separate and follows the release.
@@ -143,13 +209,15 @@ The step-by-step guide with a copy-paste agent is the [quickstart](https://docs.
 pip install ctxflow-otel         # or ctxflow-otel[mcp] to propagate identity through MCP (mcp 1.x and 2.x)
 export OTEL_SERVICE_NAME=my-agent
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318   # a ctxflow collector, or ctxflow-core's OTLP endpoint
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<token>"   # the collector token, or the project key for the core
 ```
 
 Pick one of three integration levels, from least to most control:
 
 ```sh
 # 0 lines of code: opentelemetry-instrument with the ctxflow distro and configurator
-OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 ctxflow-instrument python app.py
+OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<token>" \
+  ctxflow-instrument python app.py
 ```
 
 ```python
@@ -186,7 +254,7 @@ Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `
 | `ctxflow.conversation.id`, `ctxflow.end_user.id` | string |
 | `ctxflow.pipeline.id`, `ctxflow.pipeline.name`, `ctxflow.pipeline.parent_id` | string |
 
-`CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (no custody; use self-hosting). `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` have no effect since 0.2.2 (the usage judgement was removed), with one warning at startup.
+`CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (there is no custody; use self-hosting). `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` have no effect since 0.2.2 (the usage judgement was removed), with one warning at startup.
 
 String values longer than 256 characters are skipped with one warning. Trust boundary: identity comes from incoming baggage, so it is as trustworthy as the caller that sent it. Do not use it for authorization.
 
@@ -213,7 +281,7 @@ with conversation("conv-42", end_user_id="u1", propagate=True):
     ...  # also in the baggage: MCP and HTTP calls carry it to the service they call
 ```
 
-`conversation()` and `pipeline()` mark the spans in their block; they open no span. A turn (`agent_turn`) and a step (`pipeline(id, step=...)`) each open a span, and without an active span they start a trace: two turns in a conversation are two traces that share `ctxflow.conversation.id`. Inside an active span (for example an HTTP request) the turn is its child. `conversation()` validates its values (non-empty, trimmed, at most 256 characters) and can be shared between concurrent tasks. By default the marks are process-local: this process's spans carry them and they reach the backend with the spans, which resolves them per trace. `propagate=True` also puts the conversation id and the end user in the baggage, so they travel to the services you call. The baggage travels in plain HTTP headers to every service the process calls, third parties too; the backend resolves the marks per trace from the spans, so downstream spans do not need them. Code outside a step or a turn is observed only through the active span: an exception in `conversation()` or `pipeline()` without a step is recorded on it, if there is one, and the `exception` event carries the id (`ctxflow.conversation.id`, or `ctxflow.pipeline.id` and the name for a pipeline run, which the backend counts as failed). See the package READMEs.
+`conversation()` and `pipeline()` mark the active span and the spans started in their block; they open no span. The first mark wins: a span that already belongs to another conversation or pipeline keeps its own. A block that marks no span logs one warning per process. A turn (`agent_turn`, or `conversation(id, turn=...)`) and a step (`step(name)`, or `pipeline(id, step=...)`) each open a span, and without an active span they start a trace: two turns in a conversation are two traces that share `ctxflow.conversation.id`. Inside an active span (for example an HTTP request) the turn is its child. `conversation()` validates its values (non-empty, trimmed, at most 256 characters) and can be shared between concurrent tasks. By default the marks are process-local: this process's spans carry them and they reach the backend with the spans, which resolves them per trace. `propagate=True` also puts the conversation id and the end user in the baggage, so they travel to the services you call. The baggage travels in plain HTTP headers to every service the process calls, third parties too; the backend resolves the marks per trace from the spans, so downstream spans do not need them. Code outside a step or a turn is observed only through the active span: an exception in `conversation()` or `pipeline()` without a step is recorded on it, if there is one, and the `exception` event carries the id (`ctxflow.conversation.id`, or `ctxflow.pipeline.id` and the name for a pipeline run, which the backend counts as failed). See the package READMEs.
 
 Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `params._meta` (stdio and streamable HTTP), with the MCP Python SDK 1.24 or later, 1.x or 2.x (`mcp>=1.24,<3`). `ctxflow-instrument` and `init()` enable it (`ctxflow_otel.mcp.instrument_mcp()`); `attach()` does not, so call `instrument_mcp()` yourself if you own the provider. Needs `baggage` in `OTEL_PROPAGATORS` (the default; the configurator warns otherwise). Trace context and baggage travel exactly once with either major version:
 
@@ -233,7 +301,7 @@ The notes about transports below are for mcp 1.x. With mcp 1.24-1.30 use `stream
 - It uses the public instrumentation dispatcher of LlamaIndex (a span handler, no patching). The embedding spans (`ingest.embed`) find their scope by the names of LlamaIndex functions on the call stack (`embed_nodes`, `BaseEmbedding.__call__`), so they depend on those names: that is why the extra is pinned `<0.15`. Level 1 (`ctxflow_transformations`) is the explicit alternative for `arun` and `num_workers > 1`.
 - Every node gets `ctxflow.source_id`, `source_version`, `source_hash`, `chunker_version` and `id_mode` (and `embed_model`) in its metadata, hidden from the embedding and LLM text. The source comes from the input documents: set `ctxflow.source_id`/`source_version`/`source_hash` in their metadata, or use `ctxflow_otel.ingest.llamaindex.load_documents(root, version)`, which hashes the original file. `source_hash` is the sha256 of the original bytes. Without them: `file_path` or the document id, `source_version()` / `CTXFLOW_SOURCE_VERSION`, and the sha256 of the text.
 - `CTXFLOW_DETERMINISTIC_IDS=on` gives each node `uuid5("ctxflow", source id | version | chunker version | ordinal)`, so re-ingesting the same version keeps the ids. The ordinal is `<document id>:<position>` for stable document ids and, for random (uuid4) ones, `h:<sha256 of the text>:<k>:<position>`. The chunker version is `llamaindex-<kind>-<hash of the parser config>`, so any setting that moves chunk boundaries changes the ids. `source_id` and `load_documents` document ids keep the file extension (`a.md`, `a.txt`).
-- Spans: `ingest.run`, `ingest.document`, `ingest.parse` (`load_documents`), `ingest.chunk`, `ingest.embed` and `ingest.upsert`, with ids, hashes and lengths only. `ingest.upsert` runs from the last transformation to the end of the run (vector store write and docstore update; only if the pipeline has a `vector_store`); a write made directly with `vector_store.add/async_add` outside a run emits its own `ingest.upsert` per source. `ingest.delete` is not emitted. A transformation served from the `IngestionPipeline` cache emits no span.
+- Spans: `ingest.run`, `ingest.parse` (`load_documents`), `ingest.chunk`, `ingest.embed` and `ingest.upsert`, with ids, hashes and lengths only. `ingest.upsert` runs from the last transformation to the end of the run (vector store write and docstore update; only if the pipeline has a `vector_store`); a write made directly with `vector_store.add/async_add` outside a run emits its own `ingest.upsert` per source. `delete`, `adelete`, `delete_nodes` and `adelete_nodes` of a vector store emit `ingest.delete` with the chunk ids this process wrote (nothing is emitted for ids it did not write, filters or `clear`; see `packages/otel/README.md`). A transformation served from the `IngestionPipeline` cache emits no span.
 
 `pip install ctxflow-otel[docling]` (`docling>=2.150,<3`) adds `ingest.parse` for `DocumentConverter.convert`/`convert_all` with the `source_hash` (sha256) of the original file, and gives `DoclingReader` documents (`llama-index-readers-docling`) the same C1 so the LlamaIndex extra stamps `DoclingNodeParser` chunks. See `packages/otel/README.md` for limits.
 
@@ -247,7 +315,7 @@ ctxflow does not change what other exporters of the same provider receive. If yo
 
 ## `ctxflow-otel check`
 
-A command of the SDK (`ctxflow-otel check`, or `python -m ctxflow_otel check`) that checks one host with the variables its app or collector uses. One line per check (`ok:`, `warn:` or `FAIL:`); exit code `0` if no check failed, `1` otherwise. It replaces `ctxflow-edge-worker check` of the pre-release builds.
+A command of the SDK (`ctxflow-otel check`, or `python -m ctxflow_otel check`) that checks one host with the variables its app or collector uses. One line per check (`ok:`, `warn:` or `FAIL:`); exit code `0` if no check failed, `1` otherwise.
 
 | Check | Reads | Fails when |
 |---|---|---|
@@ -255,7 +323,7 @@ A command of the SDK (`ctxflow-otel check`, or `python -m ctxflow_otel check`) t
 | Exporter | `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_[TRACES_]ENDPOINT`, `..._HEADERS`, `..._CERTIFICATE`, `..._CLIENT_CERTIFICATE`, `..._CLIENT_KEY` | The traces endpoint is unreachable, answers `401` or `403`, or redirects. Passes when it is the core and accepts the key, or when another endpoint (your collector) accepts an empty OTLP request (`2xx`). Another status is a warning. Another `OTEL_TRACES_EXPORTER` is a warning, not probed |
 | Core | `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` (the collector's), only when set | The core is unreachable, answers `401` or `403`, redirects, or the endpoint is not the core |
 
-The probe is the request an OTLP exporter sends (same URL and headers) with a `text/plain` body: the core checks the key before the content type, so a good key gets `415` with the core's OTLP error body (`{"code":3,...}`) and nothing is ingested. Redirects are never followed (the key must not reach another host) and fail the check. Each probe has a 10 s deadline in total (DNS and slow servers included). A `user:password@` in a URL is sent as Basic auth, as the exporter's HTTP client does, and is never printed. The output never shows header values, credentials or URL query strings: errors are fixed reasons (`connection refused`, `TLS certificate not trusted`, ...), and a malformed header entry is reported by its position or name only. Like the exporter, the probe honours `HTTP_PROXY` / `HTTPS_PROXY`: an HTTP (non-TLS) proxy sees the headers, the API key included, the same as with the exporter. Use it where the collector runs (the collector reports healthy while its exporter drops every batch with a `401`, and its image has no shell) and on each app host. Treat it as readiness (an alert), not liveness: a restart does not fix a key or the network.
+The probe is the request an OTLP exporter sends (same URL and headers) with a `text/plain` body: the core checks the key before the content type, so a good key gets `415` with the core's OTLP error body (`{"code":3,...}`) and nothing is ingested. Redirects are never followed (the key must not reach another host) and fail the check. Each probe has a 10 s deadline in total (DNS and slow servers included). A `user:password@` in a URL is sent as Basic auth, as the exporter's HTTP client does, and is never printed. The output never shows header values, credentials or URL query strings: errors are fixed reasons (`connection refused`, `TLS certificate not trusted`, ...), and a malformed header entry is reported by its position or name only. Like the exporter, the probe honours `HTTP_PROXY` / `HTTPS_PROXY`: an HTTP (non-TLS) proxy sees the headers, the API key included, the same as with the exporter. Use it where the collector runs (the collector reports healthy while its exporter drops every batch with a `401`, and its image has no shell) and on each app host. When the probe targets a collector that requires the collector token, put the token in `OTEL_EXPORTER_OTLP_HEADERS` (`Authorization=Bearer <token>`, URL-encoded as the exporter reads it); without it the probe reports a `401` FAIL. Treat it as readiness (an alert), not liveness: a restart does not fix a key or the network.
 
 ## Development
 
@@ -265,23 +333,24 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 
 | Path | Package | What it is |
 |---|---|---|
-| `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C7), JSON Schema and key lists |
+| `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C9), JSON Schema and key lists |
 | `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
 | `packages/otel-js/` | `@ctxflow/otel` | OpenTelemetry distribution for Node.js (`make test-js`, `make conformance-compare`; `examples/js`) |
 | `packages/semconv-js/` | `@ctxflow/semconv` | npm package built from the generated TS constants (`package.json`, `tsconfig`; no sources of its own) |
 | `packages/semconv/composer.json` | `ctxflow/semconv` | Composer package of the generated PHP constants (`generated/php/`; no sources of its own; `README.php.md` is its README on Packagist). The PHP SDK takes it through a path repository |
 | `packages/otel-php/` | `ctxflow/otel` | OpenTelemetry distribution for PHP (own Composer project; see its README). `make check-php` and `make test-php` cover it |
 
-The edge worker (`packages/worker/`, `ctxflow-edge-worker`) was removed before 0.2.0; its code stays in the git history. `tools/` holds dev-only scripts, not shipped in any package. `deploy/` (compose and Helm) are added with their milestones.
+`tools/` holds dev-only scripts, not shipped in any package.
 
 ### Build the collector
 `collector/` is the ctxflow OpenTelemetry Collector distribution, built with [OCB](https://opentelemetry.io/docs/collector/custom-collector/) from upstream core and contrib components only (no fork). Manifest: `collector/builder-config.yaml`, pinned to collector v0.165.0. Customers do not need this: run the image or the binary as in [Deploy the collector](https://docs.ctxflow.sh/collector/deploy/). Building from source requires Go.
 
 ```sh
 make collector       # installs OCB into collector/bin and builds collector/build/ctxflow-collector
-make collector-run   # runs the default config (text passes)
+make collector-run   # runs the default config (text passes; needs CTXFLOW_CORE_ENDPOINT, CTXFLOW_API_KEY, CTXFLOW_COLLECTOR_TOKEN)
 make collector-validate  # validates the default config
-docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.5.0 .   # optional, distroless
+collector/smoke-test.sh [image]  # e2e: receiver token auth and TLS overlay against a built image (needs docker, curl, openssl)
+docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.6.0 .   # optional, distroless
 ```
 
 ### Compatibility and releases
@@ -320,9 +389,9 @@ Ingestion extras, tested on 2026-11-22 (Python 3.12 and 3.13) the same way (buil
 | `[docling]` | 3.13 | not tested | not tested |
 | `[docling]` | any | docling older than 2.151.1 | not tested |
 
-The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once on Python 3.12 and once on Python 3.11, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.5.0,<0.6`; all packages share one version, written by hand only in `VERSION` (repository root). `make gen` writes it into the manifests, the ranges between the packages, the collector build, the examples and the generated files (`SEMCONV_VERSION` in TS and PHP, schema `$id`, `content-keys.json`, goldens); `make gen-check` (CI) fails when a copy differs. To change it, edit `VERSION`, run `make gen lock` and commit the result.
+The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once on Python 3.12 and once on Python 3.11, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). Other combinations are not tested. `ctxflow-otel` requires `ctxflow-semconv>=0.6.0,<0.7`; all packages share one version, written by hand only in `VERSION` (repository root). `make gen` writes it into the manifests, the ranges between the packages, the collector build, the examples and the generated files (`SEMCONV_VERSION` in TS and PHP, schema `$id`, `content-keys.json`, goldens); `make gen-check` (CI) fails when a copy differs. To change it, edit `VERSION`, run `make gen lock` and commit the result.
 
-Branches: `main` is what is released; `staging` is the integration branch. Open `fix/*` and `feature/*` pull requests against `staging`. On `staging`, `VERSION` holds the next patch with `-dev` (`0.3.1-dev`), and every push to `staging` publishes a dev pre-release of every artifact (same workflow, after the CI jobs): `ctxflow-semconv` and `ctxflow-otel` `0.3.1aN` on PyPI (`pip install --pre`, or pin the version), `@ctxflow/semconv` and `@ctxflow/otel` `0.3.1-alpha.N` on npm under the dist-tag `dev` (`npm i @ctxflow/otel@dev`), `ctxflow/*` `0.3.1-alpha.N` on Packagist (stability `alpha`: the root `composer.json` needs `"minimum-stability": "alpha"` with `"prefer-stable": true`), and the collector image `0.3.1-alpha.N` and `dev` on GHCR. N is the run number of the workflow, written into the build (`make stamp`) and never committed. A release is a pull request `staging` > `main` that sets `VERSION` to the release, then the tag (below); `main` is then merged back into `staging`, which moves to the next `-dev` version. Details: [docs/release-checklist.md](docs/release-checklist.md).
+Branches: `main` is what is released; `staging` is the integration branch. Open `fix/*` and `feature/*` pull requests against `staging`. On `staging`, `VERSION` holds the next version with `-dev` (`0.5.0-dev`), and every push to `staging` publishes a dev pre-release of every artifact (same workflow, after the CI jobs): `ctxflow-semconv` and `ctxflow-otel` `0.5.0aN` on PyPI (`pip install --pre`, or pin the version), `@ctxflow/semconv` and `@ctxflow/otel` `0.5.0-alpha.N` on npm under the dist-tag `dev` (`npm i @ctxflow/otel@dev`), `ctxflow/*` `0.5.0-alpha.N` on Packagist (stability `alpha`: the root `composer.json` needs `"minimum-stability": "alpha"` with `"prefer-stable": true`), and the collector image `0.5.0-alpha.N` and `dev` on GHCR. N is the run number of the workflow, written into the build (`make stamp`) and never committed. A release is a pull request `staging` > `main` that sets `VERSION` to the release, then the tag (below); `main` is then merged back into `staging`, which moves to the next `-dev` version. Details: [docs/release-checklist.md](docs/release-checklist.md).
 
 Release: push a tag `vX.Y.Z` on `main`; `.github/workflows/release.yml` checks it against the versions and the CHANGELOG dates, pushes the collector image to GHCR, then publishes the wheels and sdists to PyPI with trusted publishing (OIDC): `ctxflow-semconv` from the environment `pypi`, then `ctxflow-otel` from `pypi-otel`. From `v0.2.2` it also publishes `@ctxflow/semconv` and `@ctxflow/otel` to npm with trusted publishing and provenance (environment `npm`; provenance needs the repository to be public). The one-time setup, the steps, what to do when a job fails and the rollback are in [docs/release-checklist.md](docs/release-checklist.md). Optional rehearsal on TestPyPI:
 
