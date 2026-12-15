@@ -93,6 +93,21 @@ def mark_error(span: Span, exc: BaseException, event_attributes: Attributes | No
     span.record_exception(exc, attributes=event_attributes)
 
 
+def error_type(exc: BaseException) -> str:
+    """The class of `exc` as `module.Name` (bare name for built-ins and classes of a script)."""
+    cls = type(exc)
+    if cls.__module__ in ("builtins", "__main__"):
+        return cls.__qualname__
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
+def record_failure(span: Span, exc: BaseException) -> None:
+    """Mark `span` as failed by `exc`: `error.type`, the exception event and the ERROR status."""
+    span.set_attribute("error.type", error_type(exc))
+    span.record_exception(exc)
+    span.set_status(Status(StatusCode.ERROR, str(exc)))
+
+
 _owners: dict[str, WeakKeyDictionary[Span, str]] = {}
 _warned: set[str] = set()
 _lock = threading.Lock()

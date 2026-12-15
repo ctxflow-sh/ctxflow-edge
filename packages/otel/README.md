@@ -80,7 +80,7 @@ Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `c
 
 ## Tool calls
 
-When no instrumentation makes a span for the tool calls of your agent (Haystack is one case), mark them yourself with `tool(name, call_id=None)`. It opens the span `execute_tool <name>` with `ctxflow.tool.kind` `tool`, `ctxflow.tool.name` and, if you pass it, `ctxflow.tool.call_id` (the id the model gave to the call). The status is OK when the tool returns; an exception is recorded (`exception` event, `error.type`, ERROR status) and propagates. It works as a decorator of a sync or async function (one span per call; the name, signature and docstring of the function stay) and as a context manager (`with` or `async with`, used once):
+When no instrumentation makes a span for the tool calls of your agent (Haystack is one case), mark them yourself with `tool(name, call_id=None)`. It opens the span `execute_tool <name>` with `ctxflow.tool.kind` `tool`, `ctxflow.tool.name` and, if you pass it, `ctxflow.tool.call_id` (the id the model gave to the call). The status stays unset when the tool returns (ctxflow shows a finished span with no error as ok); an exception is recorded (`exception` event, `error.type`, ERROR status) and propagates. It works as a decorator of a plain sync or async function (a generator or an object with an async `__call__` raises `TypeError`; one span per call; the name, signature and docstring of the function stay) and as a context manager (`with` or `async with`, used once):
 
 ```python
 import ctxflow_otel

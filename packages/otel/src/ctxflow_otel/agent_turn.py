@@ -11,23 +11,15 @@ from typing import Self
 
 from ctxflow_semconv import AGENT_NAME, AGENT_OPERATION, AgentOperation
 from opentelemetry.context import Context
-from opentelemetry.trace import Span, Status, StatusCode
+from opentelemetry.trace import Span
 
-from ctxflow_otel._scope import AsyncScope, end_current_span, start_current_span
+from ctxflow_otel._scope import AsyncScope, end_current_span, record_failure, start_current_span
 
 __all__ = ["agent_turn"]
 
 # OpenInference content keys: the question and the answer of the turn (plain text).
 _INPUT_VALUE = "input.value"
 _OUTPUT_VALUE = "output.value"
-
-
-def _error_type(exc: BaseException) -> str:
-    """The class of `exc` as `module.Name` (bare name for built-ins and classes of a script)."""
-    cls = type(exc)
-    if cls.__module__ in ("builtins", "__main__"):
-        return cls.__qualname__
-    return f"{cls.__module__}.{cls.__qualname__}"
 
 
 class agent_turn(AsyncScope):
@@ -90,9 +82,7 @@ class agent_turn(AsyncScope):
         if span is None:
             raise RuntimeError("the agent turn has not started")
         if exc is not None:
-            span.set_attribute("error.type", _error_type(exc))
-            span.record_exception(exc)
-            span.set_status(Status(StatusCode.ERROR, str(exc)))
+            record_failure(span, exc)
         self._ended = True
         if self._token is not None:
             end_current_span(span, self._token)

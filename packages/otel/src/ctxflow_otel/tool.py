@@ -19,11 +19,11 @@ from ctxflow_semconv import (
     ToolKind,
 )
 from opentelemetry.context import Context
-from opentelemetry.trace import Span, Status, StatusCode
+from opentelemetry.trace import Span
 from opentelemetry.util.types import AttributeValue
 
-from ctxflow_otel._scope import end_current_span, start_current_span
-from ctxflow_otel.agent_turn import _error_type
+from ctxflow_otel._scope import AsyncScope, end_current_span, record_failure, start_current_span
+from ctxflow_otel.pipeline import _check
 
 __all__ = ["tool"]
 
@@ -31,26 +31,24 @@ _P = ParamSpec("_P")
 _R = TypeVar("_R")
 
 
-class tool:
+class tool(AsyncScope):
     """The span `execute_tool <name>` is current inside a block, or around each call of a function.
 
     The span carries `ctxflow.tool.kind` (`tool`), `ctxflow.tool.name` and, when you pass it,
-    `ctxflow.tool.call_id` (the id the model gave to the call). On success its status is OK. An
-    exception is recorded (exception event, ERROR status, `error.type`) and propagates unchanged.
+    `ctxflow.tool.call_id` (the id the model gave to the call). On success the status stays
+    unset.
+    An exception is recorded (exception event, ERROR status, `error.type`) and propagates unchanged.
 
     As a decorator it opens one span per call, and the function keeps its name, signature and
     docstring: `@tool("lookup")` on `def lookup(query: str) -> str` works for sync and async
-    functions. As a context manager use it once.
+    functions (a generator, an async generator or an object with an async `__call__` raises
+    `TypeError`: its span would end before the work does). As a context manager use it once.
     """
 
     def __init__(self, name: str, call_id: str | None = None) -> None:
         """Check the arguments here, where the call is written."""
-        if not isinstance(name, str) or not name:
-            raise ValueError("name must be a non-empty string")
-        if call_id is not None and (not isinstance(call_id, str) or not call_id):
-            raise ValueError("call_id must be a non-empty string or None")
-        self._name = name
-        self._call_id = call_id
+        self._name = _check("name", name)
+        self._call_id = None if call_id is None else _check("call_id", call_id)
         self._span: Span | None = None
         self._token: Token[Context] | None = None
 
@@ -75,31 +73,14 @@ class tool:
         exc: BaseException | None,
         trace_back: TracebackType | None,
     ) -> None:
-        """Set OK or mark the error, end the span and restore the context."""
+        """Mark the error (if any), end the span and restore the context."""
         span = self._span
         if span is None:
             raise RuntimeError("the tool span has not started")
-        if exc is None:
-            span.set_status(Status(StatusCode.OK))
-        else:
-            span.set_attribute("error.type", _error_type(exc))
-            span.record_exception(exc)
-            span.set_status(Status(StatusCode.ERROR, str(exc)))
+        if exc is not None:
+            record_failure(span, exc)
         if self._token is not None:
             end_current_span(span, self._token)
-
-    async def __aenter__(self) -> Self:
-        """Open the span (it never blocks)."""
-        return self.__enter__()
-
-    async def __aexit__(
-        self,
-        kind: type[BaseException] | None,
-        exc: BaseException | None,
-        trace_back: TracebackType | None,
-    ) -> None:
-        """Close the span (it never blocks)."""
-        self.__exit__(kind, exc, trace_back)
 
     @overload
     def __call__(self, fn: Callable[_P, Awaitable[_R]]) -> Callable[_P, Awaitable[_R]]: ...
@@ -110,6 +91,13 @@ class tool:
     def __call__(self, fn: Callable[_P, object]) -> Callable[_P, object]:
         """Decorate `fn`: each call runs inside its own `tool(name, call_id)` span."""
         name, call_id = self._name, self._call_id
+        call = fn if inspect.isroutine(fn) else type(fn).__call__
+        if (
+            inspect.isgeneratorfunction(call)
+            or inspect.isasyncgenfunction(call)
+            or (call is not fn and inspect.iscoroutinefunction(call))
+        ):
+            raise TypeError("tool() decorates plain sync or async functions only")
         if inspect.iscoroutinefunction(fn):
 
             @functools.wraps(fn)
