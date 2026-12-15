@@ -104,8 +104,13 @@ COPIES = (
         rf'"versions": \{{"ctxflow/semconv": "{_V}"\}}',
         '"versions": {{"ctxflow/semconv": "{version}"}}',
     ),
-    # PHP e2e scenarios (not published): they install the SDK from the path repositories at this version.
-    Copy("e2e/scenarios/*/composer.json", rf'^        "ctxflow/otel": "{_V}",', '        "ctxflow/otel": "{version}",'),
+    # PHP e2e scenarios (not published): they install the SDK from the path repositories
+    # at this version.
+    Copy(
+        "e2e/scenarios/*/composer.json",
+        rf'^        "ctxflow/otel": "{_V}",',
+        '        "ctxflow/otel": "{version}",',
+    ),
     Copy(
         "e2e/scenarios/*/composer.json",
         rf'"versions": \{{"ctxflow/otel": "{_V}"\}}',
@@ -116,7 +121,11 @@ COPIES = (
         rf'"versions": \{{"ctxflow/semconv": "{_V}"\}}',
         '"versions": {{"ctxflow/semconv": "{version}"}}',
     ),
-    Copy("e2e/scenarios/prism/composer.json", rf'^        "ctxflow/otel-prism": "{_V}",', '        "ctxflow/otel-prism": "{version}",'),
+    Copy(
+        "e2e/scenarios/prism/composer.json",
+        rf'^        "ctxflow/otel-prism": "{_V}",',
+        '        "ctxflow/otel-prism": "{version}",',
+    ),
     Copy(
         "e2e/scenarios/prism/composer.json",
         rf'"versions": \{{"ctxflow/otel-prism": "{_V}"\}}',
