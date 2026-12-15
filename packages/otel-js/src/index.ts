@@ -1,4 +1,5 @@
 export { agentTurn, type AgentTurn } from "./agent-turn.js";
+export { tool, type ToolOptions } from "./tool.js";
 export { Config, ConfigError, OTEL_ENV_DEFAULTS, pyTrim, type Env } from "./config.js";
 export {
   conversation,

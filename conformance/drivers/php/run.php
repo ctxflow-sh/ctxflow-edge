@@ -25,6 +25,7 @@ use function Ctxflow\Otel\conversation;
 use function Ctxflow\Otel\dataWriteSpan;
 use function Ctxflow\Otel\pipeline;
 use function Ctxflow\Otel\step;
+use function Ctxflow\Otel\tool;
 
 require __DIR__ . '/../../../packages/otel-php/vendor/autoload.php';
 
@@ -379,6 +380,21 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
             }, text($step['agent']));
         } catch (ScenarioError) {
             // the turn ended with the error; the scenario goes on
+        }
+
+        return;
+    }
+    if ($op === 'tool') {
+        usleep(CLOCK_STEP_US);
+        try {
+            tool(static function () use ($tracer, $step, $openAiUri): void {
+                runSteps($tracer, isset($step['steps']) ? arr($step['steps']) : [], $openAiUri);
+                if (isset($step['error'])) {
+                    throw new ScenarioError(text($step['error']));
+                }
+            }, text($step['name']), optionalText($step, 'call_id'));
+        } catch (ScenarioError) {
+            // the tool ended with the error; the scenario goes on
         }
 
         return;

@@ -28,7 +28,7 @@ function errorType(error: unknown): string {
     : "_OTHER";
 }
 
-function setErrorType(span: Span, error: unknown): void {
+export function setErrorType(span: Span, error: unknown): void {
   span.setAttribute("error.type", errorType(error));
 }
 

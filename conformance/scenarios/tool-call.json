@@ -1,0 +1,36 @@
+{
+  "$schema": "schema.json",
+  "name": "tool-call",
+  "description": "tool(): the span `execute_tool <name>` with the tool kind, name and call id. A tool that succeeds (status unset, a span inside it nests under it), one with no call id, one in the async form, and one that fails (ERROR status, the exception message and `error.type`, the class of the exception, `ScenarioError` in every driver); the error propagates and the driver swallows it.",
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-tool-call"
+  },
+  "steps": [
+    {
+      "op": "agent_turn",
+      "agent": "support-bot",
+      "steps": [
+        {
+          "op": "tool",
+          "name": "lookup_policy",
+          "call_id": "call_1",
+          "steps": [
+            {
+              "op": "retrieval",
+              "query": "warranty",
+              "documents": [{ "id": "doc-1", "text": "Two year limited warranty." }]
+            }
+          ]
+        },
+        { "op": "tool", "name": "list_orders" },
+        { "op": "tool", "name": "refund", "call_id": "call_3", "async": true },
+        {
+          "op": "tool",
+          "name": "send_email",
+          "call_id": "call_4",
+          "error": "the tool failed"
+        }
+      ]
+    }
+  ]
+}

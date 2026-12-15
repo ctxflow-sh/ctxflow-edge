@@ -157,6 +157,44 @@ function agentTurn(callable $block, string $agent): mixed
 }
 
 /**
+ * Run `$block` as one tool call: an `execute_tool <name>` span that is current while the block runs, with
+ * `ctxflow.tool.kind` `tool`, `ctxflow.tool.name` and, if given, `ctxflow.tool.call_id` (the id the model gave to the
+ * call). The status stays unset when the block returns. An exception is recorded (ERROR status, `error.type`) and
+ * rethrown unchanged. Use it when no instrumentation makes a span for the tool calls of your agent. `$name` and
+ * `$callId` are non-empty, trimmed, at most 256 characters (`InvalidArgumentException` otherwise).
+ *
+ * @template T
+ * @param callable(): T $block
+ * @return T
+ */
+function tool(callable $block, string $name, ?string $callId = null): mixed
+{
+    $checkedName = Conversation::text('name', $name);
+    $checkedCallId = $callId === null ? null : Conversation::text('callId', $callId);
+    $builder = Globals::tracerProvider()->getTracer(Ctxflow::DISTRO_NAME)
+        ->spanBuilder(Semconv::OPERATION_EXECUTE_TOOL . " $checkedName")
+        ->setSpanKind(SpanKind::KIND_INTERNAL)
+        ->setAttribute(Semconv::TOOL_KIND, Semconv::TOOL_KIND_TOOL)
+        ->setAttribute(Semconv::CTXFLOW_TOOL_NAME, $checkedName);
+    if ($checkedCallId !== null) {
+        $builder->setAttribute(Semconv::TOOL_CALL_ID, $checkedCallId);
+    }
+    $span = $builder->startSpan();
+    $scope = $span->activate();
+    try {
+        return $block();
+    } catch (\Throwable $e) {
+        $span->setAttribute('error.type', $e::class);
+        $span->recordException($e);
+        $span->setStatus(StatusCode::STATUS_ERROR, $e->getMessage());
+        throw $e;
+    } finally {
+        $scope->detach();
+        $span->end();
+    }
+}
+
+/**
  * Run `$block(Pipeline $run)` with the spans started inside marked with the pipeline (see `Pipeline::start()`).
  * Without `$step` no span is opened. With `$step` the span `step <step>` is opened, with the inputs; the outputs
  * declared with `$run->output()` go on it when the block ends, and an exception marks it as an error (the message is
