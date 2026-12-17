@@ -440,3 +440,11 @@ Scope: `packages/*/src`, `tools/`, `examples/`. Generated files (`_generated.py`
 - CI (`make quality-ci`) also fails if the baseline is higher than the actual numbers: lower it in the same PR.
 
 Rule for agents (boy scout): in every task, do not raise any number. Fix the findings in the files you touch and lower the baseline in the same PR (`make quality-update`). When a metric reaches its goal, the goal becomes a hard limit.
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Report vulnerabilities as described in [SECURITY.md](SECURITY.md), never in a public issue. Everyone who takes part follows the [Code of Conduct](https://github.com/ctxflow-sh/.github/blob/main/CODE_OF_CONDUCT.md).
+
+## License
+
+[Apache License 2.0](LICENSE).
