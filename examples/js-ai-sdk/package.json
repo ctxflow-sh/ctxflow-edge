@@ -1,0 +1,19 @@
+{
+  "name": "ctxflow-example-js-ai-sdk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A Node.js agent turn with the Vercel AI SDK 7 and @ctxflow/otel.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node app.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "4.0.134",
+    "@ai-sdk/otel": "1.0.196",
+    "@ctxflow/otel": "0.6.0",
+    "@opentelemetry/api": "1.10.0",
+    "ai": "7.1.5",
+    "zod": "4.6.7"
+  }
+}

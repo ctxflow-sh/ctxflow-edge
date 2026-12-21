@@ -172,12 +172,12 @@ def provision(stack: Stack) -> Stack:
     suffix = secrets.token_hex(4)
     api.call(
         "POST",
-        "/api/auth/sign-in/magic-link",
+        "/api/v1/auth/sign-in/magic-link",
         {"email": f"e2e-{suffix}@example.test", "callbackURL": "/"},
     )
     link = _wait_for_link(stack)
     api.call("GET", link.removeprefix(stack.base_url))
-    api.call("POST", "/api/auth/organization/create", {"name": "E2E", "slug": f"e2e-{suffix}"})
+    api.call("POST", "/api/v1/auth/organization/create", {"name": "E2E", "slug": f"e2e-{suffix}"})
     key = obj(
         api.call("POST", "/api/v1/organization/service-keys", {"name": "e2e", "role": "admin"})
     )

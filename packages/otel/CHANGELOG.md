@@ -4,6 +4,14 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
+Requires `ctxflow-semconv>=0.7.0,<0.8`. No breaking changes.
+
+### Fixed
+
+- The source distribution is built with `uv_build` 0.13, which writes the pax tar format that PyPI requires for new uploads (0.6.0 used GNU tar headers).
+
 ## [0.6.0] - 2026-12-15
 
 Requires `ctxflow-semconv>=0.6.0,<0.7`. No breaking changes.

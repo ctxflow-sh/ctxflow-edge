@@ -104,6 +104,33 @@ COPIES = (
         rf'"versions": \{{"ctxflow/semconv": "{_V}"\}}',
         '"versions": {{"ctxflow/semconv": "{version}"}}',
     ),
+    # PHP e2e scenarios (not published): they install the SDK from the path repositories
+    # at this version.
+    Copy(
+        "e2e/scenarios/*/composer.json",
+        rf'^        "ctxflow/otel": "{_V}",',
+        '        "ctxflow/otel": "{version}",',
+    ),
+    Copy(
+        "e2e/scenarios/*/composer.json",
+        rf'"versions": \{{"ctxflow/otel": "{_V}"\}}',
+        '"versions": {{"ctxflow/otel": "{version}"}}',
+    ),
+    Copy(
+        "e2e/scenarios/*/composer.json",
+        rf'"versions": \{{"ctxflow/semconv": "{_V}"\}}',
+        '"versions": {{"ctxflow/semconv": "{version}"}}',
+    ),
+    Copy(
+        "e2e/scenarios/prism/composer.json",
+        rf'^        "ctxflow/otel-prism": "{_V}",',
+        '        "ctxflow/otel-prism": "{version}",',
+    ),
+    Copy(
+        "e2e/scenarios/prism/composer.json",
+        rf'"versions": \{{"ctxflow/otel-prism": "{_V}"\}}',
+        '"versions": {{"ctxflow/otel-prism": "{version}"}}',
+    ),
     # The collector distribution and its image.
     Copy("collector/builder-config.yaml", rf"^  version: {_V}", "  version: {version}"),
     Copy("collector/Dockerfile", rf"^ARG VERSION={_V}$", "ARG VERSION={version}"),

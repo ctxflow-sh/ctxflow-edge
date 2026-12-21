@@ -55,8 +55,10 @@ services:
       - "127.0.0.1:${E2E_CORE_PORT:?}:3000"
     environment:
       CTXFLOW_DATABASE_URL: postgres://ctxflow_app:${E2E_DB_APP_PASSWORD:?}@postgres:5432/ctxflow?sslmode=disable
-      BETTER_AUTH_SECRET: ${E2E_AUTH_SECRET:?}
-      BETTER_AUTH_URL: http://localhost:${E2E_CORE_PORT:?}
+      # The migrate service above applies the migrations: the server must not try again.
+      CTXFLOW_UPGRADE_MODE: schema-manual
+      CTXFLOW_AUTH_SECRET: ${E2E_AUTH_SECRET:?}
+      CTXFLOW_BASE_URL: http://localhost:${E2E_CORE_PORT:?}
       CTXFLOW_MAIL_TRANSPORT: log
       # A closed port: the core never reaches a license server from the test stack.
       CTXFLOW_LICENSE_SERVER_URL: http://127.0.0.1:9
