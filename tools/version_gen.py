@@ -142,7 +142,11 @@ COPIES = (
         "ctxflow-collector:${{CTXFLOW_TAG:-{version}}}",
     ),
     Copy("examples/js/package.json", rf'"@ctxflow/otel": "{_V}"', '"@ctxflow/otel": "{version}"'),
-    Copy("examples/js-ai-sdk/package.json", rf'"@ctxflow/otel": "{_V}"', '"@ctxflow/otel": "{version}"'),
+    Copy(
+        "examples/js-ai-sdk/package.json",
+        rf'"@ctxflow/otel": "{_V}"',
+        '"@ctxflow/otel": "{version}"',
+    ),
     Copy(
         "examples/php/composer.json",
         rf'"versions": \{{"ctxflow/otel": "{_V}"\}}',
