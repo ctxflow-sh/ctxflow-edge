@@ -1,9 +1,9 @@
 # The ctxflow core with its database, for the end-to-end scenarios. Started by `up`, which
 # generates every secret and the host port: nothing here is a real credential.
-# The core image comes from CTXFLOW_CORE_E2E_IMAGE (required).
+# The core image comes from CTXFLOW_CORE_E2E_IMAGE (default: the public staging image).
 
 x-core: &core
-  image: ${CTXFLOW_CORE_E2E_IMAGE:?set CTXFLOW_CORE_E2E_IMAGE to the core image}
+  image: ${CTXFLOW_CORE_E2E_IMAGE:-ghcr.io/ctxflow-sh/ctxflow-core:staging}
   restart: "no"
 
 services:

@@ -8,11 +8,12 @@ checks what the core makes of them. The frameworks that have a scenario, with th
 
 ## Run
 
-Needs Docker with Compose, `uv` and `uv sync --all-packages`. The core image comes from the
-environment variable `CTXFLOW_CORE_E2E_IMAGE` (there is no default):
+Needs Docker with Compose, `uv` and `uv sync --all-packages`. The core image is the public
+`ghcr.io/ctxflow-sh/ctxflow-core:staging` (no login and no secret needed). To test another image, set the
+environment variable `CTXFLOW_CORE_E2E_IMAGE`:
 
 ```sh
-export CTXFLOW_CORE_E2E_IMAGE=<core image>
+export CTXFLOW_CORE_E2E_IMAGE=ghcr.io/ctxflow-sh/ctxflow-core:<tag>   # optional
 make e2e                          # every scenario: start the stack, provision, run, remove the stack
 make e2e-scenario S=llamaindex    # one scenario
 make e2e-up                       # keep a stack up between runs; `make e2e-down` removes it
@@ -90,10 +91,10 @@ implements `Provider` and one line in `PROVIDERS` in `server.py`.
 
 ## CI
 
-The `e2e` job of `.github/workflows/ci.yml` logs in to GHCR with the workflow token, reads the image
-from the repository secret `CTXFLOW_CORE_E2E_IMAGE` (a secret, so GitHub masks the name in the logs)
-and fails with a message when it is empty. It does not run for pull requests from forks or from
-Dependabot, which get no secrets. The job has Python (uv), Node.js 22 and PHP 8.4 (with `sockets`), so
+The `e2e` job of `.github/workflows/ci.yml` pulls the public core image of the same branch:
+`ghcr.io/ctxflow-sh/ctxflow-core:main` for `main` and release tags, `:staging` otherwise; the repository
+variable `CTXFLOW_CORE_E2E_IMAGE` overrides it
+(optional). It does not run for Dependabot pull requests. The job has Python (uv), Node.js 22 and PHP 8.4 (with `sockets`), so
 scenarios of the three languages run there. The lock file of every Python scenario (each
 `e2e/scenarios/*/pyproject.toml`) is checked with `uv lock --check`; `make lock` refreshes the lock
 files of all the Python, Node.js and PHP scenarios.

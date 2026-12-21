@@ -21,12 +21,13 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ctxflow_e2e.jsonutil import JsonObject, JsonValue, arr, obj, parse, text
-from ctxflow_e2e.secrets_mask import mask, mask_image
+from ctxflow_e2e.secrets_mask import mask
 
 HERE = Path(__file__).resolve().parent.parent
 COMPOSE = HERE / "compose.yaml"
 STATE = HERE / ".state" / "stack.json"
 IMAGE_VARIABLE = "CTXFLOW_CORE_E2E_IMAGE"
+DEFAULT_IMAGE = "ghcr.io/ctxflow-sh/ctxflow-core:staging"
 _MAGIC_LINK = re.compile(r"http://localhost:\d+/api/auth/magic-link/verify\?[^\s\"\\]+")
 
 
@@ -103,12 +104,10 @@ def compose(stack: Stack, *args: str, capture: bool = False) -> subprocess.Compl
 
 def up() -> Stack:
     """Start postgres, the roles, the migrations and the core; wait until the core is healthy."""
-    image = os.environ.get(IMAGE_VARIABLE, "")
-    if not image:
-        raise SystemExit(f"{IMAGE_VARIABLE} is empty: set it to the core image to test")
+    image = os.environ.get(IMAGE_VARIABLE) or DEFAULT_IMAGE
     port = free_port()
     env = {
-        IMAGE_VARIABLE: mask_image(image),
+        IMAGE_VARIABLE: image,
         "E2E_CORE_PORT": str(port),
         "E2E_DB_ADMIN_PASSWORD": mask(secrets.token_hex(16)),
         "E2E_DB_OWNER_PASSWORD": mask(secrets.token_hex(16)),
