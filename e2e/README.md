@@ -91,8 +91,9 @@ implements `Provider` and one line in `PROVIDERS` in `server.py`.
 
 ## CI
 
-The `e2e` job of `.github/workflows/ci.yml` pulls the public core image
-`ghcr.io/ctxflow-sh/ctxflow-core:staging`; the repository variable `CTXFLOW_CORE_E2E_IMAGE` overrides it
+The `e2e` job of `.github/workflows/ci.yml` pulls the public core image of the same branch:
+`ghcr.io/ctxflow-sh/ctxflow-core:main` for `main` and release tags, `:staging` otherwise; the repository
+variable `CTXFLOW_CORE_E2E_IMAGE` overrides it
 (optional). It does not run for Dependabot pull requests. The job has Python (uv), Node.js 22 and PHP 8.4 (with `sockets`), so
 scenarios of the three languages run there. The lock file of every Python scenario (each
 `e2e/scenarios/*/pyproject.toml`) is checked with `uv lock --check`; `make lock` refreshes the lock

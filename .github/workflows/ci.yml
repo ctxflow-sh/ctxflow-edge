@@ -78,8 +78,9 @@ jobs:
       - run: make test-php-latest
 
   # End to end: real framework apps (e2e/scenarios) against a model stub, exporting to a real ctxflow core in
-  # Docker. The core image is the public ghcr.io/ctxflow-sh/ctxflow-core:staging (no login needed); the repository
-  # variable CTXFLOW_CORE_E2E_IMAGE overrides it. The job does not run for Dependabot pull requests. The log shows
+  # Docker. The core image is the public ghcr.io/ctxflow-sh/ctxflow-core of the same branch (no login needed): `main`
+  # for pushes and pull requests to main and for release tags, `staging` otherwise. The repository variable
+  # CTXFLOW_CORE_E2E_IMAGE overrides it. The job does not run for Dependabot pull requests. The log shows
   # only failed checks, never the core's log or keys.
   e2e:
     if: github.actor != 'dependabot[bot]'
@@ -89,7 +90,7 @@ jobs:
       contents: read
     env:
       UV_LINK_MODE: copy
-      CTXFLOW_CORE_E2E_IMAGE: ${{ vars.CTXFLOW_CORE_E2E_IMAGE }}
+      CTXFLOW_CORE_E2E_IMAGE: ${{ vars.CTXFLOW_CORE_E2E_IMAGE || format('ghcr.io/ctxflow-sh/ctxflow-core:{0}', ((github.base_ref || github.ref_name) == 'main' || startsWith(github.ref, 'refs/tags/')) && 'main' || 'staging') }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
