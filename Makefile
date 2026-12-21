@@ -183,7 +183,7 @@ quality-update:
 	uv run python tools/quality.py update
 
 # End-to-end: real framework apps against a model stub, exporting to a real ctxflow core in Docker.
-# Needs CTXFLOW_CORE_E2E_IMAGE (the core image). See e2e/README.md.
+# Pulls the public core image ghcr.io/ctxflow-sh/ctxflow-core:staging; set CTXFLOW_CORE_E2E_IMAGE to use another. See e2e/README.md.
 #   make e2e                       every scenario
 #   make e2e-scenario S=llamaindex one scenario
 e2e:
