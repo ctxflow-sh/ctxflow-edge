@@ -6,6 +6,10 @@ The constants and the key lists come from the same registry as the Python packag
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
+Version aligned with the 0.7.0 release; no changes.
+
 ## [0.6.0] - 2026-12-15
 
 Same constants as `ctxflow-semconv` 0.6.0: no key is added, removed or renamed. The package description says C1-C9.

@@ -109,7 +109,7 @@ Each of these has an end-to-end scenario in [`e2e/`](e2e): a real app of that fr
 | Vercel AI SDK 6 | `ai` 6.0.347 | `experimental_telemetry` | [Node.js](packages/otel-js/README.md#wire-your-llm-library) |
 | openai-php | `openai-php/client` 0.22.0 (0.19.2 is the minimum) | `OpenAiInstrumentation::factory()` | [PHP](packages/otel-php/README.md#library-instrumentation) |
 | LLPhant | `theodo-group/llphant` 1.10.12 | `LlphantInstrumentation` builders | [PHP](packages/otel-php/README.md#library-instrumentation) |
-| Neuron AI | `neuron-core/neuron-ai` 4.1.33 | `NeuronInstrumentation::instrument($agent)` | [PHP](packages/otel-php/README.md#library-instrumentation) |
+| Neuron AI | `neuron-core/neuron-ai` 4.1.39 | `NeuronInstrumentation::instrument($agent)` | [PHP](packages/otel-php/README.md#library-instrumentation) |
 | Laravel Prism | `prism-php/prism` 0.103.0 | `ctxflow/otel-prism` | [PHP](packages/otel-prism/README.md) |
 
 The Python and Node.js MCP propagation (`ctxflow-otel[mcp]`, OpenInference MCP instrumentation) and the ingestion extras (LlamaIndex, Unstructured, Docling) are described in their own sections of the package pages.
@@ -350,7 +350,7 @@ make collector       # installs OCB into collector/bin and builds collector/buil
 make collector-run   # runs the default config (text passes; needs CTXFLOW_CORE_ENDPOINT, CTXFLOW_API_KEY, CTXFLOW_COLLECTOR_TOKEN)
 make collector-validate  # validates the default config
 collector/smoke-test.sh [image]  # e2e: receiver token auth and TLS overlay against a built image (needs docker, curl, openssl)
-docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.7.0-alpha.0 .   # optional, distroless
+docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.7.0 .   # optional, distroless
 ```
 
 ### Compatibility and releases
@@ -387,7 +387,7 @@ Ingestion extras, tested on 2026-11-22 (Python 3.12 and 3.13) the same way (buil
 | `[docling]` | 3.11 | docling 2.156.0, llama-index-core 0.14.26, llama-index-readers-docling 0.6.0, llama-index-node-parser-docling 0.6.0 (latest) | pass |
 | `[docling]` | 3.12 | docling 2.151.1, llama-index-core 0.14.26, llama-index-readers-docling 0.6.0, llama-index-node-parser-docling 0.6.0 (latest) | pass |
 
-The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once on Python 3.12 and once on Python 3.11, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). `ctxflow-otel` requires `ctxflow-semconv>=0.7.0a0,<0.8`; all packages share one version, written by hand only in `VERSION` (repository root). `make gen` writes it into the manifests, the ranges between the packages, the collector build, the examples and the generated files (`SEMCONV_VERSION` in TS and PHP, schema `$id`, `content-keys.json`, goldens); `make gen-check` (CI) fails when a copy differs. To change it, edit `VERSION`, run `make gen lock` and commit the result.
+The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once on Python 3.12 and once on Python 3.11, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). `ctxflow-otel` requires `ctxflow-semconv>=0.7.0,<0.8`; all packages share one version, written by hand only in `VERSION` (repository root). `make gen` writes it into the manifests, the ranges between the packages, the collector build, the examples and the generated files (`SEMCONV_VERSION` in TS and PHP, schema `$id`, `content-keys.json`, goldens); `make gen-check` (CI) fails when a copy differs. To change it, edit `VERSION`, run `make gen lock` and commit the result.
 
 Branches: `main` is what is released; `staging` is the integration branch. Open `fix/*` and `feature/*` pull requests against `staging`. On `staging`, `VERSION` holds the next version with `-dev` (`0.5.0-dev`), and every push to `staging` publishes a dev pre-release of every artifact (same workflow, after the CI jobs): `ctxflow-semconv` and `ctxflow-otel` `0.5.0aN` on PyPI (`pip install --pre`, or pin the version), `@ctxflow/semconv` and `@ctxflow/otel` `0.5.0-alpha.N` on npm under the dist-tag `dev` (`npm i @ctxflow/otel@dev`), `ctxflow/*` `0.5.0-alpha.N` on Packagist (stability `alpha`: the root `composer.json` needs `"minimum-stability": "alpha"` with `"prefer-stable": true`), and the collector image `0.5.0-alpha.N` and `dev` on GHCR. N is the run number of the workflow, written into the build (`make stamp`) and never committed. A release is a pull request `staging` > `main` that sets `VERSION` to the release, then the tag (below); `main` is then merged back into `staging`, which moves to the next `-dev` version. Details: [docs/release-checklist.md](docs/release-checklist.md).
 

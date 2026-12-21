@@ -4,6 +4,14 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
+No changes to the conventions.
+
+### Fixed
+
+- The source distribution is built with `uv_build` 0.13, which writes the pax tar format that PyPI requires for new uploads (0.6.0 used GNU tar headers).
+
 ## [0.6.0] - 2026-12-15
 
 No key is added, removed or renamed.

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "733a3119b46ae3abe93e8d2c2cabbab4",
+    "content-hash": "adb5fc4578d563df8c2f81092218b06a",
     "packages": [
         {
             "name": "brick/math",
@@ -219,14 +219,14 @@
         },
         {
             "name": "ctxflow/otel",
-            "version": "0.7.0-alpha.0",
+            "version": "0.7.0",
             "dist": {
                 "type": "path",
                 "url": "../otel-php",
-                "reference": "f961d535c1ea5e7030c39e567977f8b2760a0fb7"
+                "reference": "ae1238efb04cc491ef6b148afec7b790c0e2dd5c"
             },
             "require": {
-                "ctxflow/semconv": "^0.7.0-alpha.0",
+                "ctxflow/semconv": "^0.7.0",
                 "ext-mbstring": "*",
                 "guzzlehttp/guzzle": "^7.15.2 || ^8.0.1",
                 "open-telemetry/api": "^1.3",
@@ -300,11 +300,11 @@
         },
         {
             "name": "ctxflow/semconv",
-            "version": "0.7.0-alpha.0",
+            "version": "0.7.0",
             "dist": {
                 "type": "path",
                 "url": "../semconv",
-                "reference": "756452cafcf7dc4d0fda0e80303a113d34097b27"
+                "reference": "c33cfefd90a4cfd8fd1a9af6dc2ed3a7f776fcf2"
             },
             "require": {
                 "php": ">=8.2"
@@ -8292,11 +8292,8 @@
         }
     ],
     "aliases": [],
-    "minimum-stability": "alpha",
-    "stability-flags": {
-        "ctxflow/otel": 15,
-        "ctxflow/semconv": 15
-    },
+    "minimum-stability": "stable",
+    "stability-flags": {},
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
