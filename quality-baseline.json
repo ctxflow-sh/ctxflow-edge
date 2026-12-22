@@ -25,7 +25,5 @@
     "ruff.RUF100": 5,
     "vulture.findings": 1
   },
-  "vulnerabilities": [
-    "CVE-2026-137940"
-  ]
+  "vulnerabilities": ["CVE-2026-137940"]
 }
