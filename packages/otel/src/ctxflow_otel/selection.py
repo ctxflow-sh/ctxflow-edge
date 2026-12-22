@@ -12,9 +12,9 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import Token
 from dataclasses import dataclass
-from numbers import Real
+from numbers import Integral, Real
 from types import TracebackType
-from typing import Final, ParamSpec, Self, TypeGuard
+from typing import Final, ParamSpec, Self
 
 from ctxflow_semconv import (
     CHUNKER_VERSION,
@@ -39,7 +39,7 @@ from ctxflow_semconv import (
     ToolKind,
 )
 from opentelemetry.context import Context
-from opentelemetry.trace import Span
+from opentelemetry.trace import Span, Status, StatusCode
 from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel._scope import (
@@ -52,7 +52,7 @@ from ctxflow_otel._scope import (
     wrap_calls,
 )
 from ctxflow_otel.identity import MAX_VALUE_LENGTH
-from ctxflow_otel.text import as_id, text_hash
+from ctxflow_otel.text import normalize_text, text_hash
 
 __all__ = ["selection"]
 
@@ -62,8 +62,6 @@ _ID_NAMES: Final = ("node_id", "id_", "id")
 _TEXT_NAMES: Final = ("text", "content", "page_content")
 _SOURCE_KEYS: Final = (SOURCE_ID, SOURCE_VERSION, SOURCE_HASH, CHUNKER_VERSION, EMBED_MODEL)
 _METHOD_OWNERS: Final = ("self", "cls")
-
-_MISSING: Final = object()
 
 _Key = Callable[[object], object]
 
@@ -78,6 +76,10 @@ class _Item:
     metadata: dict[str, str]
 
 
+# An entry that cannot be read keeps its place in the lists.
+_UNREADABLE: Final = _Item("", "", None, {})
+
+
 def _field(item: object, name: str) -> object:
     """The key `name` of a mapping or the attribute `name` of an object; None if it cannot be
     read (some libraries raise from a property, for example the text of an image node)."""
@@ -89,76 +91,97 @@ def _field(item: object, name: str) -> object:
         return None
 
 
-def _has_field(item: object, name: str) -> bool:
-    if isinstance(item, Mapping):
-        return name in item
-    if inspect.getattr_static(item, name, _MISSING) is not _MISSING:
-        return True
-    return _field(item, name) is not None
+def _bare_value(value: object) -> str | int | float | None:
+    """A string or a number on its own (not a boolean) as a plain `str`, `int` or `float`, so
+    that a subclass of the application cannot change how it compares or hashes; else None."""
+    if isinstance(value, str):
+        return str.__str__(value)
+    if isinstance(value, bool) or not isinstance(value, Real):
+        return None
+    try:
+        return int(value) if isinstance(value, Integral) else float(value)
+    except Exception:
+        return None
 
 
-def _is_bare(item: object) -> TypeGuard[str | int]:
-    """A string or an integer on its own (not a boolean)."""
-    return isinstance(item, str | int) and not isinstance(item, bool)
-
-
-def _is_item(item: object) -> bool:
-    """A plain id, or something with an id or a text."""
-    if _is_bare(item):
-        return True
-    return any(_has_field(item, name) for name in (*_ID_NAMES, *_TEXT_NAMES))
+def _as_id(value: object) -> str:
+    """A string as it is, a whole number (also `2.0`) as its digits; anything else is no id."""
+    bare = _bare_value(value)
+    if bare is None or (isinstance(bare, float) and not bare.is_integer()):
+        return ""
+    return bare if isinstance(bare, str) else str(int(bare))
 
 
 def _node(item: object) -> object:
-    """The node of a `{node, score}` wrapper (a LlamaIndex `NodeWithScore`), else `item`."""
-    if _has_field(item, "node") and _has_field(item, "score"):
-        node = _field(item, "node")
-        if node is not None and not _is_bare(node) and _is_item(node):
-            return node
-    return item
+    """The node of a wrapper (`{node, score}`, a LlamaIndex `NodeWithScore`), else `item`."""
+    node = _field(item, "node")
+    if node is None or isinstance(node, bool | list) or inspect.isroutine(node):
+        return item
+    return item if _bare_value(node) is not None else node
 
 
-def _is_text(value: object) -> bool:
+def _is_text(value: str) -> bool:
     """A string that cannot be an id: it has a line break or is longer than an id can be."""
-    if not isinstance(value, str) or not value:
-        return False
-    return len(value) > MAX_VALUE_LENGTH or value.splitlines() != [value]
+    return bool(value) and (len(value) > MAX_VALUE_LENGTH or value.splitlines() != [value])
 
 
 def _score(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, Real):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except Exception:  # for example an integer too large for a float
+        return None
     return number if math.isfinite(number) else None
+
+
+def _metadata_value(value: object) -> str:
+    """The value of a source key as text (a number is sent as a string); `""` for none."""
+    bare = _bare_value(value)
+    if isinstance(bare, float) and math.isfinite(bare) and not bare.is_integer():
+        return repr(bare)
+    return _as_id(bare)
 
 
 def _source_keys(metadata: object) -> dict[str, str]:
     if not isinstance(metadata, Mapping):
         return {}
-    values = ((key, metadata.get(key)) for key in _SOURCE_KEYS)
-    return {key: value for key, value in values if isinstance(value, str) and value}
+    values = ((key, _metadata_value(_field(metadata, key))) for key in _SOURCE_KEYS)
+    return {key: value for key, value in values if value}
 
 
-def _describe(item: object, key: _Key | None) -> _Item:
-    """The `_Item` of one item; `TypeError` if it is not an item."""
-    node = _node(item)
-    if item is None or (key is None and not _is_item(node)):
-        raise TypeError("not an item")
+def _describe_bare(value: str | int | float, item: object, key: _Key | None) -> _Item:
+    """A string or a number on its own. With `key` a string is the text of the item; without it,
+    an id, unless it can only be a text."""
+    text = value if isinstance(value, str) and (key is not None or _is_text(value)) else ""
     if key is not None:
-        item_id = as_id(key(item))
-    elif _is_text(item):
+        item_id = _as_id(key(item))
+    elif text:
         warn_once(
             "selection:text",
             "ctxflow: selection got a text where an id goes: only its hash is sent. Pass key= to "
             "give each text its id.",
         )
         item_id = ""
-    elif _is_bare(item):
-        item_id = as_id(item)
     else:
-        item_id = next(filter(None, (as_id(_field(node, n)) for n in _ID_NAMES)), "")
-    texts = (item if _is_text(item) else None, *(_field(node, n) for n in _TEXT_NAMES))
-    text = next((t for t in texts if isinstance(t, str) and t.strip()), "")
+        item_id = _as_id(value)
+    return _Item(item_id, text_hash(text) or "", None, {})
+
+
+def _describe(item: object, key: _Key | None) -> _Item:
+    """The `_Item` of one entry. It fails only if `key` does."""
+    if item is None or isinstance(item, bool | list):
+        return _UNREADABLE
+    value = _bare_value(item)
+    if value is not None:
+        return _describe_bare(value, item, key)
+    node = _node(item)
+    if key is None:
+        item_id = next(filter(None, (_as_id(_field(node, n)) for n in _ID_NAMES)), "")
+    else:
+        item_id = _as_id(key(item))
+    texts = (_bare_value(_field(node, n)) for n in _TEXT_NAMES)
+    text = next((t for t in texts if isinstance(t, str) and normalize_text(t)), "")
     return _Item(
         item_id,
         text_hash(text) or "",
@@ -167,14 +190,14 @@ def _describe(item: object, key: _Key | None) -> _Item:
     )
 
 
-def _describe_all(items: object, describe: Callable[[object], _Item]) -> list[_Item] | None:
-    """The items of a list or a tuple; None if `items` is not one, or an entry is not an item."""
-    if not isinstance(items, list | tuple):
-        return None
-    try:
-        return [describe(item) for item in items]
-    except Exception:  # also a `key` of the user that fails: it must not break the user's code
-        return None
+def _snapshot(items: object) -> list[object] | None:
+    """A copy of a list or a tuple, else None. It reads the storage itself: it runs no code of a
+    subclass, so it cannot use up what the application is going to read."""
+    if isinstance(items, list):
+        return list.__getitem__(items, slice(None))
+    if isinstance(items, tuple):
+        return list(tuple.__getitem__(items, slice(None)))
+    return None
 
 
 def _lists(
@@ -280,7 +303,8 @@ class selection(CallScope):
         # What was received, to complete an id that `keep()` gets on its own: by id, and by the
         # value itself for a bare string or number (with `key` it is not the id).
         self._by_id: dict[str, _Item] = {}
-        self._by_value: dict[object, _Item] = {}
+        self._by_value: dict[str | int | float, _Item] = {}
+        self._objects_only = False  # received something, and no bare string or number
         self._declared = False
         self._unknown = False
         self._span: Span | None = None
@@ -299,18 +323,25 @@ class selection(CallScope):
                 f"ctxflow: selection {self._name!r}: keep() outside the block was ignored",
             )
             return
-        described = _describe_all(items, self._describe_kept)
-        if described is None:
-            self._unknown = True
-            return
-        self._declared = True
-        self._kept += described
+        try:
+            snapshot = _snapshot(items)
+            if snapshot is not None:
+                described = [self._describe_kept(item) for item in snapshot]
+                self._declared = True
+                self._kept += described
+                return
+        except Exception:  # also a `key` of the user that fails: it must not break its code
+            pass
+        self._unknown = True
 
     def _describe_kept(self, item: object) -> _Item:
-        if not _is_bare(item):
+        value = _bare_value(item)
+        if value is None:
             return _describe(item, self._key)
-        received = self._by_id.get(as_id(item)) or self._by_value.get(item)
-        return received or _describe(item, None)  # as it is: `key` is for items, not for ids
+        received = self._by_value.get(value) or self._by_id.get(_as_id(value))
+        # One that was not received is an id only if what was received had no bare values: else
+        # it may be a text that the step changed, so it is an item and goes through `key`.
+        return received or _describe(item, None if self._objects_only else self._key)
 
     def __enter__(self) -> Self:
         """Start the span, with what the step received, and make it the current one."""
@@ -353,33 +384,44 @@ class selection(CallScope):
                     f"ctxflow: selection {self._name!r} does not say what it kept: call keep() "
                     "with a list of items or ids, or return one from the decorated function",
                 )
+        except Exception:  # for example an exception of the user whose text cannot be read
+            if exc is not None:
+                span.set_status(Status(StatusCode.ERROR))
         finally:
             end_current_span(span, token)
 
     def _received_attributes(self, items: object) -> dict[str, AttributeValue]:
-        described = _describe_all(items, lambda item: _describe(item, self._key))
-        if described is None:
-            warn_once(
-                "selection:input",
-                f"ctxflow: selection {self._name!r}: could not read its input as a list of items",
-            )
-            return {}
-        if isinstance(items, list | tuple):
-            self._remember(items, described)
-        return _lists(
-            described,
-            SELECTION_INPUT_IDS,
-            SELECTION_INPUT_HASHES,
-            SELECTION_INPUT_SCORES,
-            SELECTION_INPUT_METADATA,
+        """The `input_*` attributes, and what `keep()` needs to know about them."""
+        try:
+            snapshot = _snapshot(items)
+            if snapshot is not None:
+                self._objects_only = bool(snapshot) and all(
+                    _bare_value(item) is None for item in snapshot
+                )
+                described = [_describe(item, self._key) for item in snapshot]
+                self._remember(snapshot, described)
+                return _lists(
+                    described,
+                    SELECTION_INPUT_IDS,
+                    SELECTION_INPUT_HASHES,
+                    SELECTION_INPUT_SCORES,
+                    SELECTION_INPUT_METADATA,
+                )
+        except Exception:  # also a `key` of the user that fails: it must not break its code
+            pass
+        warn_once(
+            "selection:input",
+            f"ctxflow: selection {self._name!r}: could not read its input as a list of items",
         )
+        return {}
 
-    def _remember(self, items: Sequence[object], described: list[_Item]) -> None:
+    def _remember(self, items: list[object], described: list[_Item]) -> None:
         for raw, item in zip(items, described, strict=True):
             if item.id:
-                self._by_id.setdefault(item.id, item)
-            if _is_bare(raw):
-                self._by_value.setdefault(raw, item)
+                self._by_id[item.id] = item  # the same id twice: the last one
+            value = _bare_value(raw)
+            if value is not None:
+                self._by_value[value] = item
 
     def _decorate(self, fn: Callable[_P, object]) -> Callable[_P, object]:
         """Each call runs inside its own `selection` span."""
@@ -390,7 +432,10 @@ class selection(CallScope):
 
         def start(args: tuple[object, ...], kwargs: Mapping[str, object]) -> selection:
             step = selection(self._name, self._reason, source=self._source, key=self._key)
-            received = read(args, kwargs)
+            try:
+                received = read(args, kwargs)
+            except Exception:  # reading the arguments must not break the call
+                received = None
             if isinstance(received, list | tuple):
                 step._items = received
             else:
