@@ -94,6 +94,33 @@ with ctxflow_otel.tool("lookup_policy", call_id=call.id):  # when you run the ca
     result = run_lookup(call.arguments)
 ```
 
+## Selection steps
+
+When a step of your application receives retrieved items and passes on only some of them (a reranker, a decision model, a filter, a cut to a token budget), mark it with `selection`. It opens the span `retrieval.select` and records what the step received and what it kept, so you declare nothing twice:
+
+```python
+import ctxflow_otel
+
+
+@ctxflow_otel.selection("decision_model")
+def decide(chunks, question): ...  # received: the first argument; kept: what it returns
+
+
+with ctxflow_otel.selection("fit_prompt", items=chunks, reason="token budget") as step:
+    chunks = chunks[:5]
+    step.keep(chunks)
+```
+
+`selection(name, reason=None, *, items=None, source=None, key=None)` is a context manager (`with` or `async with`, used once) and a decorator of a plain sync or async function (a generator raises `TypeError`, as in `tool()`).
+
+- As a decorator, the step received the first argument (`self` and `cls` do not count) and kept what the function returns. `items="name"` names another parameter. The function gets and returns the same objects.
+- As a context manager, pass what the step received in `items` and call `keep()` with what it kept, as objects or ids. Calls add up. `keep([])` says that it kept nothing. An id that the step received takes the hash, score and metadata of that item.
+- An item is a LlamaIndex node, a LangChain document, a mapping or any object with `node_id`, `id_` or `id`, or a plain string or integer id. A `{node, score}` wrapper (`NodeWithScore`) is one item. `key=lambda item: ...` gives the id instead, also of a plain string or number.
+- A plain string with a line break or more than 256 characters is a text, not an id: only its hash is sent, and one warning points to `key`.
+- Only ids, the `score` of each item (when all of them have one), the sha256 of its text and the source keys of its metadata (`ctxflow.source_id`, `ctxflow.source_version`, `ctxflow.source_hash`, `ctxflow.chunker_version`, `ctxflow.embed_model`) are written on this span. The text and the other metadata are not.
+- `source="crm"` says that the items are records of that data source (`ctxflow.data.source`). The ids leave as you give them: if a key is personal data, pass a surrogate id.
+- Without `keep()`, or when the function does not return a list or a tuple of items, the span does not say what was kept and one warning is logged. An exception marks the span as an error and propagates unchanged.
+
 ## Record reads
 
 A tool that returns records (rows of a table, resources of an API) declares which ones, by id and version and never by content:
