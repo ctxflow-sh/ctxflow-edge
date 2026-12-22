@@ -145,9 +145,11 @@ await selectionSpan("trim", { items: chunks, reason: "token budget" }, async (st
 
 Each run is a `retrieval.select` span with `ctxflow.tool.kind` `select`, `ctxflow.selection.name`, the received items in `ctxflow.selection.input_*` and the kept ones in `ctxflow.retrieval.item_*`, with the marks of the conversation and pipeline around it.
 
-- An item is an object with `nodeId`, `node_id`, `id_` or `id`, or a string or integer that is the id. `key` gives the id instead. A kept id that matches a received item carries that item's hash, score and metadata.
+- An item is an object with `nodeId`, `node_id`, `id_` or `id`, or a string or integer that is the id. `key` gives the id instead. A kept id that matches a received item carries that item's hash, score and metadata; when two received items share an id, it takes the last one.
+- A bare value passed on that matches no received item is an id when the step received objects. When it received strings or numbers, or nothing, it is an item like them, so it goes through `key`.
+- With `key`, a bare string is the text of the item: `key` gives only the id, and the hash of the string is always sent. A number has no text.
 - A `{ node, score }` wrapper with no id of its own (the LlamaIndex `NodeWithScore`) is an item too: id, text and metadata come from the node, the score from the wrapper. `key` receives the wrapper.
-- Text never leaves as an id: a bare string with a line break or more than 256 characters, received or kept, is taken as text. Its id is empty, only its hash is sent, and one `diag.warn` per process says to pass `key`. An id returned by `key` or read from an id field is sent as it is.
+- Text never leaves as an id: without `key`, a bare string with a line break or more than 256 characters, received or kept, is taken as text. Its id is empty, only its hash is sent, and one `diag.warn` per process says to pass `key`. An id returned by `key` or read from an id field is sent as it is.
 - The score is `score`; the scores of a list are sent only when every item has one.
 - Text (`text`, `content`, `pageContent`, `page_content`) is only hashed, never sent. From `metadata`, only the source keys leave: `ctxflow.source_id`, `ctxflow.source_version`, `ctxflow.source_hash`, `ctxflow.chunker_version`, `ctxflow.embed_model`.
 - `source: "crm"` says that the items are records of that data source (`ctxflow.data.source`). `reason` is a short label, never content.

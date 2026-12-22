@@ -17,12 +17,17 @@ use InvalidArgumentException;
  */
 final class Selection
 {
+    /** @var array<string, bool> whether a file declares `strict_types=1` */
+    private static array $strictFiles = [];
+
     private function __construct() {}
 
     /**
      * Wrap a step that receives a list as its first argument and returns the items it passes on: each call of the
      * returned closure is one span. It takes the arguments of `$block` (by value) and returns what `$block` returns
      * (PHP cannot state the signature of `$block` on the closure, so static analysis sees `mixed`).
+     * The arguments are passed as in a direct call: coerced or not by the `strict_types` of the file that calls the
+     * closure.
      *
      * @param string $name name of the step, non-empty, trimmed, at most 256 characters
      * @param string|null $reason short label of why the step leaves items out: `ctxflow.selection.reason`
@@ -41,10 +46,11 @@ final class Selection
         self::check($name, $reason, $source);
 
         return static function (mixed ...$args) use ($block, $name, $reason, $source, $key): mixed {
+            $caller = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 1)[0]['file'] ?? null;
             $step = SelectionStep::open($name, self::firstArgument($block, $args), $reason, $source, $key);
 
-            return SpanBlock::run($step->span(), static function () use ($block, $args, $step): mixed {
-                $result = $block(...$args);
+            return SpanBlock::run($step->span(), static function () use ($block, $args, $step, $caller): mixed {
+                $result = self::call($block, $args, $caller);
                 $step->keep($result);
                 $step->finish();
 
@@ -95,7 +101,36 @@ final class Selection
     }
 
     /**
-     * The first argument of the call, also when it was passed by name.
+     * Call `$block` as the file `$caller` would. PHP coerces scalar arguments by the `strict_types` of the calling
+     * file, and this file is strict. A call made by an internal function (no `$caller`) is never strict.
+     *
+     * @param array<mixed> $args
+     */
+    private static function call(callable $block, array $args, ?string $caller): mixed
+    {
+        if ($caller !== null && self::isStrict($caller)) {
+            return $block(...$args);
+        }
+        // By reference, so that a block with a by-reference parameter binds as it does when spread.
+        $references = [];
+        foreach (array_keys($args) as $position) {
+            $references[$position] = &$args[$position];
+        }
+
+        return (new \ReflectionFunction($block(...)))->invokeArgs($references);
+    }
+
+    private static function isStrict(string $file): bool
+    {
+        // Code of `eval()` has no file to read and is not strict unless it says so.
+        return self::$strictFiles[$file] ??= is_file($file) && preg_match(
+            '/<\?php\s+(?:declare\s*\([^)]*\)\s*;\s*)*?declare\s*\([^)]*\bstrict_types\s*=\s*1\b/Ai',
+            (string) preg_replace('/^#![^\n]*\n/', '', php_strip_whitespace($file)),
+        ) === 1;
+    }
+
+    /**
+     * The first argument of the call, also when it was passed by name or left to its default.
      *
      * @param array<mixed> $args
      */
@@ -106,6 +141,13 @@ final class Selection
         }
         $first = (new \ReflectionFunction($block(...)))->getParameters()[0] ?? null;
 
-        return $first === null ? null : ($args[$first->getName()] ?? null);
+        if ($first === null) {
+            return null;
+        }
+        if (array_key_exists($first->getName(), $args)) {
+            return $args[$first->getName()];
+        }
+
+        return $first->isDefaultValueAvailable() ? $first->getDefaultValue() : null;
     }
 }

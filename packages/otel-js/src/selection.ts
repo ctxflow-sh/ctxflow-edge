@@ -117,7 +117,11 @@ function describe<T>(item: T, key: SelectionOptions<T>["key"]): Item {
     if (id !== "") break;
     id = asId(field(source, name));
   }
-  const text = TEXT_FIELDS.map((name) => field(source, name)).find((v) => typeof v === "string");
+  // With `key` a bare string is the text of the item: `key` replaces only the id.
+  const text =
+    typeof item === "string"
+      ? item
+      : TEXT_FIELDS.map((name) => field(source, name)).find((v) => typeof v === "string");
   const score = field(item, "score");
   const metadata = field(source, "metadata");
   const sourceKeys: Record<string, string> = {};
@@ -137,10 +141,13 @@ function describe<T>(item: T, key: SelectionOptions<T>["key"]): Item {
 class Reader<T> {
   private readonly byScalar = new Map<unknown, Item>();
   private readonly byId = new Map<string, Item>();
+  /** Whether what the step received are objects: then a bare value it passes on is an id. */
+  private receivedObjects = false;
 
   constructor(private readonly key: SelectionOptions<T>["key"]) {}
 
   receive(items: readonly T[]): Item[] {
+    this.receivedObjects = items.length > 0 && !items.some(isScalar);
     return items.map((item) => {
       const described = describe(item, this.key);
       if (isScalar(item)) this.byScalar.set(item, described);
@@ -149,10 +156,15 @@ class Reader<T> {
     });
   }
 
-  /** A received scalar or the id of a received item stands for that item. */
-  kept(entry: T | IdLike): Item {
+  /**
+   * A received scalar or the id of a received item stands for that item. Another bare value is an
+   * id when the step received objects, else an item like the received ones.
+   */
+  kept(entry: T): Item {
     if (!isScalar(entry)) return describe(entry, this.key);
-    return this.byScalar.get(entry) ?? this.byId.get(asId(entry)) ?? bare(entry);
+    const match = this.byScalar.get(entry) ?? this.byId.get(asId(entry));
+    if (match !== undefined) return match;
+    return this.receivedObjects ? bare(entry) : describe(entry, this.key);
   }
 }
 
@@ -205,7 +217,9 @@ class Run<T> {
   private readonly reader: Reader<T>;
   private readonly kept: Item[] = [];
   private declared = false;
-  private broken = false;
+  private notList = false;
+  /** An item could not be read; `safely` has warned. */
+  private unreadable = false;
 
   constructor(
     private readonly name: string,
@@ -252,17 +266,19 @@ class Run<T> {
 
   keep(kept: unknown): void {
     this.declared = true;
-    const added = safely(this.name, () => {
-      if (!Array.isArray(kept)) return undefined;
-      const entries: readonly (T | IdLike)[] = kept;
-      return entries.map((entry) => this.reader.kept(entry));
-    });
-    if (added === undefined) this.broken = true;
+    if (!Array.isArray(kept)) {
+      this.notList = true;
+      return;
+    }
+    const entries: readonly T[] = kept;
+    const added = safely(this.name, () => entries.map((entry) => this.reader.kept(entry)));
+    if (added === undefined) this.unreadable = true;
     else for (const item of added) this.kept.push(item);
   }
 
   private finish(span: Span): void {
-    if (!this.declared || this.broken) {
+    if (this.unreadable) return;
+    if (!this.declared || this.notList) {
       warnOnce(
         "selection:kept",
         `ctxflow: selection ${this.name} did not say what it kept (no list was returned or passed to keep()), so no item ids are sent`,

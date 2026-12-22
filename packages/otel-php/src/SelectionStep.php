@@ -55,8 +55,14 @@ final class SelectionStep
     /** @var list<array{id: string, hash: string, score: float|null, metadata: string}> */
     private array $kept = [];
 
+    /** Whether what the step received are objects or arrays: then a bare value it passes on is an id. */
+    private bool $receivedObjects = false;
+
     private bool $declared = false;
-    private bool $broken = false;
+    private bool $notList = false;
+
+    /** An item could not be read; `safely()` has warned. */
+    private bool $unreadable = false;
 
     private function __construct(
         private readonly string $name,
@@ -105,9 +111,14 @@ final class SelectionStep
     public function keep(mixed $kept): void
     {
         $this->declared = true;
-        $added = $this->safely(fn(): ?array => self::isList($kept) ? array_map($this->passed(...), array_values($kept)) : null);
+        if (!self::isList($kept)) {
+            $this->notList = true;
+
+            return;
+        }
+        $added = $this->safely(fn(): array => array_map($this->passed(...), array_values($kept)));
         if ($added === null) {
-            $this->broken = true;
+            $this->unreadable = true;
 
             return;
         }
@@ -121,7 +132,10 @@ final class SelectionStep
      */
     public function finish(): void
     {
-        if (!$this->declared || $this->broken) {
+        if ($this->unreadable) {
+            return;
+        }
+        if (!$this->declared || $this->notList) {
             ActiveSpan::warnOnce('selection:kept', sprintf(
                 'ctxflow: selection %s did not say what it kept (no list was returned or passed to keep()), so no item ids are sent',
                 $this->name,
@@ -150,6 +164,8 @@ final class SelectionStep
             return [];
         }
 
+        $this->receivedObjects = $items !== [] && array_filter($items, self::isScalarId(...)) === [];
+
         return $this->safely(function () use ($items): array {
             $described = [];
             foreach ($items as $item) {
@@ -168,7 +184,8 @@ final class SelectionStep
     }
 
     /**
-     * A received scalar or the id of a received item stands for that item.
+     * A received scalar or the id of a received item stands for that item. Another bare value is an id when the step
+     * received objects, else an item like the received ones.
      *
      * @return array{id: string, hash: string, score: float|null, metadata: string}
      */
@@ -180,7 +197,7 @@ final class SelectionStep
 
         return $this->byScalar[get_debug_type($entry) . ':' . $entry]
             ?? $this->byId[Hash::asId($entry)]
-            ?? self::bare($entry);
+            ?? ($this->receivedObjects ? self::bare($entry) : $this->describe($entry));
     }
 
     /**
@@ -230,21 +247,24 @@ final class SelectionStep
             return self::bare($item);
         }
         $source = self::content($item);
-        $id = Hash::asId($this->key === null ? $item : ($this->key)($item));
+        // Called from an internal function, as `array_map()` does: scalar arguments are coerced, whatever this file is.
+        $id = Hash::asId($this->key === null ? $item : (new \ReflectionFunction($this->key))->invoke($item));
         foreach ($this->key === null ? self::ID_FIELDS : [] as $field) {
             if ($id !== '') {
                 break;
             }
             $id = Hash::asId(self::field($source, $field));
         }
-        $hash = '';
+        // With `key` a bare string is the text of the item: `key` replaces only the id.
+        $text = is_string($item) ? $item : null;
         foreach (self::TEXT_FIELDS as $field) {
-            $text = self::field($source, $field);
-            if (is_string($text)) {
-                $hash = Hash::textHash($text) ?? '';
+            if ($text !== null) {
                 break;
             }
+            $value = self::field($source, $field);
+            $text = is_string($value) ? $value : null;
         }
+        $hash = $text === null ? '' : (Hash::textHash($text) ?? '');
         $score = self::field($item, 'score');
         $metadata = self::field($source, 'metadata');
         $sourceKeys = [];
@@ -266,10 +286,10 @@ final class SelectionStep
         ];
     }
 
-    /** An array key or a property of an item, `null` if it has none. */
+    /** An array key (also of an `ArrayAccess` object) or a property of an item, `null` if it has none. */
     private static function field(mixed $item, string $name): mixed
     {
-        if (is_array($item)) {
+        if (is_array($item) || ($item instanceof \ArrayAccess && isset($item[$name]))) {
             return $item[$name] ?? null;
         }
         if (!is_object($item)) {
