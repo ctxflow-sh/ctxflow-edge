@@ -121,7 +121,12 @@ def _as_id(value: object) -> str:
 def _node(item: object) -> object:
     """The node of a wrapper (`{node, score}`, a LlamaIndex `NodeWithScore`), else `item`."""
     node = _field(item, "node")
-    if node is None or isinstance(node, bool | list) or inspect.isroutine(node):
+    if (
+        node is None
+        or isinstance(node, bool)
+        or _storage(node) is not None
+        or inspect.isroutine(node)
+    ):
         return item
     return item if _bare_value(node) is not None else node
 
@@ -249,17 +254,22 @@ def _pair(value: object) -> tuple[object, object] | None:
     return item, score
 
 
+def _is_object(value: object) -> bool:
+    """Not a string, a number, a boolean or None."""
+    return not (value is None or isinstance(value, bool) or _bare_value(value) is not None)
+
+
 def _snapshot(items: object) -> list[object] | None:
     """A copy of a list or a tuple of items, else None. Not one: a named tuple, a value with a list
-    or a tuple inside that is not a pair, such as `(items, reason)`, and a pair on its own."""
+    or a tuple inside that is not a pair, such as `(items, reason)`, and an object with its score
+    on its own."""
     entries = _storage(items)
     if entries is None:
         return None
-    # `(chunk, 0.5)` as the whole value is one scored item; `[7, 9]` or `("a", 2)` are two ids.
+    # `(chunk, 0.5)` as the whole value is one scored item. With a string, a number or None first
+    # it is a list of two entries, such as `[7, 9]` or `("a", 2.5)`.
     pair = _pair(entries)
-    if pair is not None and not (
-        _bare_value(pair[0]) is not None and isinstance(pair[1], Integral)
-    ):
+    if pair is not None and _is_object(pair[0]):
         return None
     nested = any(_storage(e) is not None and _pair(e) is None for e in entries)
     return None if nested else entries
