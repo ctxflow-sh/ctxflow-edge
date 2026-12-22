@@ -148,13 +148,14 @@ Each run is a `retrieval.select` span with `ctxflow.tool.kind` `select`, `ctxflo
 - An item is an object with `nodeId`, `node_id`, `id_` or `id`, or a string or integer that is the id. `key` gives the id instead. A kept id that matches a received item carries that item's hash, score and metadata; when two received items share an id, it takes the last one.
 - A bare value passed on that matches no received item is an id when the step received objects. When it received strings or numbers, or nothing, it is an item like them, so it goes through `key`.
 - With `key`, a bare string is the text of the item: `key` gives only the id, and the hash of the string is always sent. A number has no text.
-- A `{ node, score }` wrapper with no id of its own (the LlamaIndex `NodeWithScore`) is an item too: id, text and metadata come from the node, the score from the wrapper. `key` receives the wrapper.
-- Text never leaves as an id: without `key`, a bare string with a line break or more than 256 characters, received or kept, is taken as text. Its id is empty, only its hash is sent, and one `diag.warn` per process says to pass `key`. An id returned by `key` or read from an id field is sent as it is.
+- A `{ node, score }` wrapper is an item too (the LlamaIndex `NodeWithScore`): when `node` is an object or array, id, text and metadata always come from it, also if the wrapper has an id of its own; the score, if any, comes from the wrapper. `key` receives the wrapper.
+- A whole number is the id as its digits (`2` give `"2"`); any other number with a fraction is not an id. Of the text fields, the first that is not empty or blank is hashed. A numeric source key is sent as a string.
+- Text never leaves as an id: without `key`, a bare string with a line break (LF, CR, VT, FF, FS, GS, RS, NEL, U+2028, U+2029) or more than 256 characters, received or kept, is taken as text. Its id is empty, only its hash is sent, and one `diag.warn` per process says to pass `key`. An id returned by `key` or read from an id field is sent as it is.
 - The score is `score`; the scores of a list are sent only when every item has one.
 - Text (`text`, `content`, `pageContent`, `page_content`) is only hashed, never sent. From `metadata`, only the source keys leave: `ctxflow.source_id`, `ctxflow.source_version`, `ctxflow.source_hash`, `ctxflow.chunker_version`, `ctxflow.embed_model`.
 - `source: "crm"` says that the items are records of that data source (`ctxflow.data.source`). `reason` is a short label, never content.
 - `keep([])`, or returning an empty array, sends an empty list: nothing was kept. Without `keep()`, or when the result is not an array, no item ids are sent and one `diag.warn` says so.
-- An error of your code propagates unchanged and marks the span, with no item ids. An item that cannot be read never breaks the step: its list is not sent and one `diag.warn` says so.
+- An error of your code propagates unchanged and marks the span, with no item ids. An item that cannot be read never breaks the step: it keeps its place with an empty id and hash (not verifiable), and one `diag.warn` says so.
 
 ## Hashes
 

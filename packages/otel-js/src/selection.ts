@@ -78,13 +78,28 @@ function isScalar(value: unknown): value is IdLike {
   return typeof value === "string" || typeof value === "number" || typeof value === "bigint";
 }
 
-const LINE_BREAK = /[\n\r\u2028\u2029]/;
+/** LF, CR, VT, FF, FS, GS, RS, NEL, U+2028 and U+2029. */
+const LINE_BREAKS = [
+  "\n",
+  "\r",
+  "\v",
+  "\f",
+  "\u001c",
+  "\u001d",
+  "\u001e",
+  "\u0085",
+  "\u2028",
+  "\u2029",
+];
+
+/** An entry that cannot be read keeps its place in the lists. */
+const UNREADABLE: Item = { id: "", hash: "", score: undefined, metadata: "{}" };
 
 /** A bare string or number is an id, unless it reads as text: then only its hash leaves. */
 function bare(value: IdLike): Item {
   const isText =
     typeof value === "string" &&
-    (LINE_BREAK.test(value) || codePointLength(value) > MAX_VALUE_LENGTH);
+    (LINE_BREAKS.some((c) => value.includes(c)) || codePointLength(value) > MAX_VALUE_LENGTH);
   if (isText) {
     warnOnce(
       "selection:text",
@@ -99,14 +114,15 @@ function bare(value: IdLike): Item {
   };
 }
 
-/** The node of a `{ node, score }` wrapper (an item with a `node` and no id of its own), else the item. */
+/** A source key as text: a string, or a number. */
+function sourceKey(value: unknown): string {
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : asId(value);
+}
+
+/** The node of a `{ node, score }` wrapper, else the item. */
 function content(item: unknown): unknown {
   const node = field(item, "node");
-  const wraps =
-    typeof node === "object" &&
-    node !== null &&
-    ID_FIELDS.every((name) => asId(field(item, name)) === "");
-  return wraps ? node : item;
+  return typeof node === "object" && node !== null ? node : item;
 }
 
 function describe<T>(item: T, key: SelectionOptions<T>["key"]): Item {
@@ -117,21 +133,22 @@ function describe<T>(item: T, key: SelectionOptions<T>["key"]): Item {
     if (id !== "") break;
     id = asId(field(source, name));
   }
-  // With `key` a bare string is the text of the item: `key` replaces only the id.
-  const text =
-    typeof item === "string"
-      ? item
-      : TEXT_FIELDS.map((name) => field(source, name)).find((v) => typeof v === "string");
+  // With `key` a bare string is the text of the item: `key` replaces only the id. A blank field is no text.
+  const texts = [item, ...TEXT_FIELDS.map((name) => field(source, name))];
+  const hash = texts.reduce<string | null>(
+    (found, text) => found ?? (typeof text === "string" ? textHash(text) : null),
+    null,
+  );
   const score = field(item, "score");
   const metadata = field(source, "metadata");
   const sourceKeys: Record<string, string> = {};
   for (const name of SOURCE_KEYS) {
-    const value = asId(field(metadata, name));
+    const value = sourceKey(field(metadata, name));
     if (value !== "") sourceKeys[name] = value;
   }
   return {
     id,
-    hash: typeof text === "string" ? (textHash(text) ?? "") : "",
+    hash: hash ?? "",
     score: typeof score === "number" && Number.isFinite(score) ? score : undefined,
     metadata: JSON.stringify(sourceKeys),
   };
@@ -144,23 +161,31 @@ class Reader<T> {
   /** Whether what the step received are objects: then a bare value it passes on is an id. */
   private receivedObjects = false;
 
-  constructor(private readonly key: SelectionOptions<T>["key"]) {}
+  constructor(
+    private readonly name: string,
+    private readonly key: SelectionOptions<T>["key"],
+  ) {}
 
   receive(items: readonly T[]): Item[] {
     this.receivedObjects = items.length > 0 && !items.some(isScalar);
-    return items.map((item) => {
-      const described = describe(item, this.key);
+    // `Array.from`, not `map`: a hole of a sparse array keeps its place too.
+    return Array.from(items, (item) => {
+      const described = safely(this.name, () => describe(item, this.key));
       if (isScalar(item)) this.byScalar.set(item, described);
       if (described.id !== "") this.byId.set(described.id, described);
       return described;
     });
   }
 
+  passed(entries: readonly T[]): Item[] {
+    return Array.from(entries, (entry) => safely(this.name, () => this.kept(entry)));
+  }
+
   /**
    * A received scalar or the id of a received item stands for that item. Another bare value is an
    * id when the step received objects, else an item like the received ones.
    */
-  kept(entry: T): Item {
+  private kept(entry: T): Item {
     if (!isScalar(entry)) return describe(entry, this.key);
     const match = this.byScalar.get(entry) ?? this.byId.get(asId(entry));
     if (match !== undefined) return match;
@@ -199,16 +224,16 @@ function lists(keys: ListKeys, items: readonly Item[]): Attributes {
   };
 }
 
-/** Run `fn` and warn instead of throwing: a failure of ours never breaks the step of the app. */
-function safely<T>(name: string, fn: () => T): T | undefined {
+/** Read one entry, and warn instead of throwing: a failure of ours never breaks the step of the app. */
+function safely(name: string, read: () => Item): Item {
   try {
-    return fn();
+    return read();
   } catch (error) {
     warnOnce(
       "selection:failed",
-      `ctxflow: selection ${name} could not read its items, so they are not sent: ${error instanceof Error ? error.message : typeof error}`,
+      `ctxflow: selection ${name} could not read an item, so it is sent with no id and no hash: ${error instanceof Error ? error.message : typeof error}`,
     );
-    return undefined;
+    return UNREADABLE;
   }
 }
 
@@ -218,14 +243,12 @@ class Run<T> {
   private readonly kept: Item[] = [];
   private declared = false;
   private notList = false;
-  /** An item could not be read; `safely` has warned. */
-  private unreadable = false;
 
   constructor(
     private readonly name: string,
     private readonly options: SelectionOptions<T>,
   ) {
-    this.reader = new Reader<T>(options.key);
+    this.reader = new Reader<T>(name, options.key);
   }
 
   /** Run `block` in the span; what was kept goes on it when the block is done without an error. */
@@ -261,7 +284,7 @@ class Run<T> {
       return {};
     }
     const items: readonly T[] = received;
-    return safely(this.name, () => lists(INPUT_KEYS, this.reader.receive(items))) ?? {};
+    return lists(INPUT_KEYS, this.reader.receive(items));
   }
 
   keep(kept: unknown): void {
@@ -271,13 +294,10 @@ class Run<T> {
       return;
     }
     const entries: readonly T[] = kept;
-    const added = safely(this.name, () => entries.map((entry) => this.reader.kept(entry)));
-    if (added === undefined) this.unreadable = true;
-    else for (const item of added) this.kept.push(item);
+    for (const item of this.reader.passed(entries)) this.kept.push(item);
   }
 
   private finish(span: Span): void {
-    if (this.unreadable) return;
     if (!this.declared || this.notList) {
       warnOnce(
         "selection:kept",

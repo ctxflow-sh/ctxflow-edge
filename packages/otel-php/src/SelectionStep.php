@@ -18,8 +18,14 @@ final class SelectionStep
 {
     private const ID_FIELDS = ['node_id', 'nodeId', 'id_', 'id'];
     private const TEXT_FIELDS = ['text', 'content', 'pageContent', 'page_content'];
-    /** LF, CR, U+2028 and U+2029, as bytes so that invalid UTF-8 is still read. */
-    private const LINE_BREAK = '/[\n\r]|\xE2\x80[\xA8\xA9]/';
+    /** LF, CR, VT, FF, FS, GS, RS, NEL, U+2028 and U+2029, as bytes so that invalid UTF-8 is still read. */
+    private const LINE_BREAK = '/[\n\r\x0B\x0C\x1C-\x1E]|\xC2\x85|\xE2\x80[\xA8\xA9]/';
+
+    /** The largest whole number that every SDK holds exactly. */
+    private const MAX_WHOLE = 9007199254740991;
+
+    /** An entry that cannot be read keeps its place in the lists. */
+    private const UNREADABLE = ['id' => '', 'hash' => '', 'score' => null, 'metadata' => '{}'];
 
     /** The source keys: the only metadata of an item that leaves. */
     private const SOURCE_KEYS = [
@@ -60,9 +66,6 @@ final class SelectionStep
 
     private bool $declared = false;
     private bool $notList = false;
-
-    /** An item could not be read; `safely()` has warned. */
-    private bool $unreadable = false;
 
     private function __construct(
         private readonly string $name,
@@ -116,13 +119,9 @@ final class SelectionStep
 
             return;
         }
-        $added = $this->safely(fn(): array => array_map($this->passed(...), array_values($kept)));
-        if ($added === null) {
-            $this->unreadable = true;
-
-            return;
+        foreach ($kept as $entry) {
+            $this->kept[] = $this->safely(fn(): array => $this->passed($entry));
         }
-        array_push($this->kept, ...$added);
     }
 
     /**
@@ -132,9 +131,6 @@ final class SelectionStep
      */
     public function finish(): void
     {
-        if ($this->unreadable) {
-            return;
-        }
         if (!$this->declared || $this->notList) {
             ActiveSpan::warnOnce('selection:kept', sprintf(
                 'ctxflow: selection %s did not say what it kept (no list was returned or passed to keep()), so no item ids are sent',
@@ -166,21 +162,19 @@ final class SelectionStep
 
         $this->receivedObjects = $items !== [] && array_filter($items, self::isScalarId(...)) === [];
 
-        return $this->safely(function () use ($items): array {
-            $described = [];
-            foreach ($items as $item) {
-                $entry = $this->describe($item);
-                if (self::isScalarId($item)) {
-                    $this->byScalar[get_debug_type($item) . ':' . $item] = $entry;
-                }
-                if ($entry['id'] !== '') {
-                    $this->byId[$entry['id']] = $entry;
-                }
-                $described[] = $entry;
+        $described = [];
+        foreach ($items as $item) {
+            $entry = $this->safely(fn(): array => $this->describe($item));
+            if (self::isScalarId($item)) {
+                $this->byScalar[get_debug_type($item) . ':' . $item] = $entry;
             }
+            if ($entry['id'] !== '') {
+                $this->byId[$entry['id']] = $entry;
+            }
+            $described[] = $entry;
+        }
 
-            return self::lists(self::INPUT_KEYS, $described);
-        }) ?? [];
+        return self::lists(self::INPUT_KEYS, $described);
     }
 
     /**
@@ -196,7 +190,7 @@ final class SelectionStep
         }
 
         return $this->byScalar[get_debug_type($entry) . ':' . $entry]
-            ?? $this->byId[Hash::asId($entry)]
+            ?? $this->byId[self::id($entry)]
             ?? ($this->receivedObjects ? self::bare($entry) : $this->describe($entry));
     }
 
@@ -217,27 +211,37 @@ final class SelectionStep
         }
 
         return [
-            'id' => $isText ? '' : Hash::asId($value),
+            'id' => $isText ? '' : self::id($value),
             'hash' => $isText ? (Hash::textHash($value) ?? '') : '',
             'score' => null,
             'metadata' => '{}',
         ];
     }
 
-    /** The node of a `{node, score}` wrapper (an item with a `node` and no id of its own), else the item. */
+    /** An id as `Hash::asId()` gives it, and a whole float as its integer: `2.0` is `'2'`. */
+    private static function id(mixed $value): string
+    {
+        if (is_float($value) && floor($value) === $value && abs($value) <= self::MAX_WHOLE) {
+            return (string) (int) $value;
+        }
+
+        return Hash::asId($value);
+    }
+
+    /** A source key as text: a string, or a number. */
+    private static function text(mixed $value): string
+    {
+        $id = self::id($value);
+
+        return $id === '' && is_float($value) && is_finite($value) ? json_encode($value, JSON_THROW_ON_ERROR) : $id;
+    }
+
+    /** The node of a `{node, score}` wrapper, else the item. */
     private static function content(mixed $item): mixed
     {
         $node = self::field($item, 'node');
-        if (!is_array($node) && !is_object($node)) {
-            return $item;
-        }
-        foreach (self::ID_FIELDS as $field) {
-            if (Hash::asId(self::field($item, $field)) !== '') {
-                return $item;
-            }
-        }
 
-        return $node;
+        return is_array($node) || is_object($node) ? $node : $item;
     }
 
     /** @return array{id: string, hash: string, score: float|null, metadata: string} */
@@ -248,28 +252,27 @@ final class SelectionStep
         }
         $source = self::content($item);
         // Called from an internal function, as `array_map()` does: scalar arguments are coerced, whatever this file is.
-        $id = Hash::asId($this->key === null ? $item : (new \ReflectionFunction($this->key))->invoke($item));
+        $id = self::id($this->key === null ? $item : (new \ReflectionFunction($this->key))->invoke($item));
         foreach ($this->key === null ? self::ID_FIELDS : [] as $field) {
             if ($id !== '') {
                 break;
             }
-            $id = Hash::asId(self::field($source, $field));
+            $id = self::id(self::field($source, $field));
         }
-        // With `key` a bare string is the text of the item: `key` replaces only the id.
-        $text = is_string($item) ? $item : null;
+        // With `key` a bare string is the text of the item: `key` replaces only the id. A blank field is no text.
+        $hash = is_string($item) ? Hash::textHash($item) : null;
         foreach (self::TEXT_FIELDS as $field) {
-            if ($text !== null) {
+            if ($hash !== null) {
                 break;
             }
             $value = self::field($source, $field);
-            $text = is_string($value) ? $value : null;
+            $hash = is_string($value) ? Hash::textHash($value) : null;
         }
-        $hash = $text === null ? '' : (Hash::textHash($text) ?? '');
         $score = self::field($item, 'score');
         $metadata = self::field($source, 'metadata');
         $sourceKeys = [];
         foreach (self::SOURCE_KEYS as $key) {
-            $value = Hash::asId(self::field($metadata, $key));
+            $value = self::text(self::field($metadata, $key));
             if ($value !== '') {
                 $sourceKeys[$key] = $value;
             }
@@ -277,7 +280,7 @@ final class SelectionStep
 
         return [
             'id' => $id,
-            'hash' => $hash,
+            'hash' => $hash ?? '',
             'score' => (is_int($score) || is_float($score)) && is_finite($score) ? (float) $score : null,
             'metadata' => json_encode(
                 (object) $sourceKeys,
@@ -313,24 +316,23 @@ final class SelectionStep
     }
 
     /**
-     * Run `$read` and warn instead of throwing: a failure of ours never breaks the step of the app.
+     * Read one entry, and warn instead of throwing: a failure of ours never breaks the step of the app.
      *
-     * @template T
-     * @param \Closure(): T $read
-     * @return T|null
+     * @param \Closure(): array{id: string, hash: string, score: float|null, metadata: string} $read
+     * @return array{id: string, hash: string, score: float|null, metadata: string}
      */
-    private function safely(\Closure $read): mixed
+    private function safely(\Closure $read): array
     {
         try {
             return $read();
         } catch (Throwable $e) {
             ActiveSpan::warnOnce('selection:failed', sprintf(
-                'ctxflow: selection %s could not read its items, so they are not sent: %s',
+                'ctxflow: selection %s could not read an item, so it is sent with no id and no hash: %s',
                 $this->name,
                 $e->getMessage(),
             ));
 
-            return null;
+            return self::UNREADABLE;
         }
     }
 
