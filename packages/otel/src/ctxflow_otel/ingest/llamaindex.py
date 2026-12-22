@@ -148,6 +148,7 @@ from ctxflow_semconv import (
     INGEST_UPSERT_SPAN,
     SOURCE_HASH,
     SOURCE_ID,
+    SOURCE_MODIFIED_AT,
     SOURCE_TITLE,
     SOURCE_VERSION,
     IdMode,
@@ -178,6 +179,7 @@ from ctxflow_otel.ingest.common import (
     chunk_metadata,
     chunk_text_hashes,
     current_source_version,
+    declared_modified_at,
     declared_title,
     ingest_operation,
     ingest_span,
@@ -189,6 +191,7 @@ from ctxflow_otel.ingest.common import (
     set_parse_chars,
     sha256_hex,
     source_hash,
+    source_modified_at,
     source_read_attributes,
     source_version,
     unversioned_label,
@@ -202,6 +205,7 @@ __all__ = [
     "CtxflowChunkMetadata",
     "ctxflow_transformations",
     "load_documents",
+    "source_modified_at",
     "source_version",
     "stamp_chunks",
 ]
@@ -1391,6 +1395,7 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
     Hidden files are skipped. One `ingest.parse` span per file records the parsed text length
     (never the text). Extra keyword arguments go to the reader; a `file_metadata` callable among
     them is still called and merged (the ctxflow keys win).
+    `ctxflow.source_modified_at` from `file_metadata` goes on the parse span, not on documents.
     """
     base = Path(root)
     user_metadata = reader_kwargs.pop("file_metadata", None)
@@ -1419,6 +1424,9 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
                     *document.excluded_llm_metadata_keys,
                     *meta,
                 ]
+            given = [d.metadata.pop(SOURCE_MODIFIED_AT, None) for d in loaded]
+            if moment := declared_modified_at(*given):
+                span.set_attribute(SOURCE_MODIFIED_AT, moment)
             set_parse_chars(span, sum(len(d.text) for d in loaded))
             # The read of the original: its version in force now, changed or not. The
             # unversioned label is the one `stamp_chunks` gives the pages of this file.
