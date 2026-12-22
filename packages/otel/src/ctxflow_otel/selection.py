@@ -6,6 +6,7 @@ function. The span is `retrieval.select`: what the step received and what it kep
 hashes, scores and source keys. The text of an item is read to hash it and is never written.
 """
 
+import contextlib
 import inspect
 import json
 import math
@@ -65,6 +66,9 @@ _METHOD_OWNERS: Final = ("self", "cls")
 _MAX_FLOAT_ID: Final = 2**53 - 1  # above it a float no longer holds every whole number
 
 _Key = Callable[[object], object]
+
+# Told of every selection step that starts, with its span and the attributes it starts with.
+start_listeners: list[Callable[[Span, Mapping[str, AttributeValue]], None]] = []
 
 
 @dataclass(frozen=True, slots=True)
@@ -443,6 +447,9 @@ class selection(CallScope):
         if self._items is not None:
             attributes.update(self._received_attributes(self._items))
         self._span, self._token = start_current_span(RETRIEVAL_SELECT_SPAN, attributes)
+        for listener in start_listeners:
+            with contextlib.suppress(Exception):  # it must not break the step
+                listener(self._span, attributes)
         return self
 
     def __exit__(

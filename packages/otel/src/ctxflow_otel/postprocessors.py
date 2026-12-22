@@ -4,19 +4,26 @@
 `BaseNodePostprocessor`, so every filter and reranker reports what it received and what it kept,
 with the attributes and item rules of `selection()`. Nothing is imported until the app imports
 LlamaIndex. A span is never the current one, so the spans made inside the call keep their parent.
-The step of a postprocessor called inside another one is a child of the outer step. Spans are made
-when the outermost call returns, with the times of each call: only then is it known which calls get
-a step, so no step ever hangs from a span that was not made.
+The step of a postprocessor called inside another one is a child of the outer step, if the outer
+call is still running and both are in the same trace. Spans are made when the outermost call
+returns, with the times of each call: only then is it known which calls get a step, so no step ever
+hangs from a span that was not made.
 
-No step is made for a call that another span already describes: a reranker whose rerank event
-OpenInference records (it has the input documents), or a call inside a `selection` of the
-application that received the same items. A failure here never changes what the call returns or
-raises. Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=ctxflow_llamaindex_select` (or `*`);
-`llama_index`, which is about OpenInference, leaves these steps on.
+A call gets no step only when another span is known to hold what it received: a reranker span of
+OpenInference with exactly those nodes as input documents, on a recording span of this provider,
+or a `selection` of the application, around the call or inside it, that received the same items
+(the same text hashes or the same ids, in the same order). In doubt the step is written. A failure
+here never changes what the call returns or raises. Opt out with
+`OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=ctxflow_llamaindex_select` (or `*`); `llama_index`, which
+is about OpenInference, leaves these steps on.
+
+Limits: inside a `selection` over the same nodes, the first filter is not reported apart; a span
+of the application between a `selection` and the call gives a repeated step; the text of every
+node is hashed, which costs time with thousands of nodes.
 """
 
+import contextlib
 import logging
-import sys
 import threading
 import time
 from collections.abc import Awaitable, Callable, Collection, Mapping
@@ -36,10 +43,10 @@ from ctxflow_semconv import (
     ToolKind,
 )
 from opentelemetry import context, trace
-from opentelemetry.context import _SUPPRESS_INSTRUMENTATION_KEY, Context
+from opentelemetry.context import Context
 from opentelemetry.instrumentation.dependencies import get_dependency_conflicts
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
-from opentelemetry.instrumentation.utils import unwrap
+from opentelemetry.instrumentation.utils import is_instrumentation_enabled, unwrap
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.trace import NonRecordingSpan, Span, SpanKind
 from opentelemetry.util.types import AttributeValue
@@ -48,7 +55,14 @@ from ctxflow_otel._scope import record_failure, warn_once
 from ctxflow_otel._version import dist_version
 from ctxflow_otel.identity import MAX_VALUE_LENGTH
 from ctxflow_otel.instrumentors import is_disabled, library_installed
-from ctxflow_otel.selection import _describe, _kept_attributes, _lists, _snapshot
+from ctxflow_otel.selection import (
+    _describe,
+    _kept_attributes,
+    _lists,
+    _snapshot,
+    start_listeners,
+)
+from ctxflow_otel.text import text_hash
 
 __all__ = ["LlamaIndexPostprocessorInstrumentor", "instrument_postprocessors"]
 
@@ -57,6 +71,8 @@ _NAME: Final = "ctxflow_llamaindex_select"  # the entry point name
 _MODULE: Final = "llama_index.core.postprocessor.types"
 _SYNC: Final = "postprocess_nodes"
 _ASYNC: Final = "apostprocess_nodes"
+_OPENINFERENCE: Final = "openinference.instrumentation.llama_index"
+_RERANKER_INPUT: Final = "reranker.input_documents."  # OpenInference
 
 
 @dataclass(slots=True)
@@ -69,14 +85,14 @@ class _Call:
     received: dict[str, AttributeValue]
     start: int
     outer: "_Call | None"  # the call this one was made inside
+    nests: bool  # its step can be a child of the step of `outer`
     token: "Token[_Call | None] | None" = None
-    reported: bool = False  # OpenInference records it as a reranker: it gets no step
-    end: int = 0
+    reranker: ReadableSpan | None = None  # the span current at its last rerank event
+    covered: bool = False  # another span holds what it received: it gets no step
+    end: int = 0  # 0 while it runs
     kept: dict[str, AttributeValue] = field(default_factory=dict)
     error: BaseException | None = None
     inner: "list[_Call]" = field(default_factory=list)  # finished calls waiting for this one
-    done: bool = False
-    span: Span | None = None
 
 
 # The innermost postprocessor call of this context.
@@ -98,18 +114,79 @@ def _received(nodes: object) -> dict[str, AttributeValue]:
     )
 
 
+def _same_input(
+    received: Mapping[str, AttributeValue], attributes: Mapping[str, AttributeValue]
+) -> bool:
+    """True if a selection step with these `attributes` received the items of `received`: as many
+    text hashes, all present and in the same order, or the same ids."""
+    for key in (SELECTION_INPUT_HASHES, SELECTION_INPUT_IDS):
+        mine, theirs = received.get(key), attributes.get(key)
+        if not isinstance(mine, list) or not isinstance(theirs, list | tuple):
+            continue
+        if mine == list(theirs) and all(mine):
+            return True
+    return False
+
+
 def _in_selection_of(received: Mapping[str, AttributeValue]) -> bool:
-    """True if the current span is a selection step that received the same items."""
+    """True if the current span is an open selection step that received the same items."""
     span = trace.get_current_span()
-    if not isinstance(span, ReadableSpan) or span.name != RETRIEVAL_SELECT_SPAN:
+    return (
+        isinstance(span, ReadableSpan)
+        and span.is_recording()
+        and span.name == RETRIEVAL_SELECT_SPAN
+        and _same_input(received, span.attributes or {})
+    )
+
+
+def _selection_started(span: Span, attributes: Mapping[str, AttributeValue]) -> None:
+    """A selection of the application that opens inside a call, with the same input, is the step
+    of that call."""
+    call = _current.get()
+    if call is not None and not call.end and span.is_recording():
+        call.covered = call.covered or _same_input(call.received, attributes)
+
+
+def _nests(outer: _Call) -> bool:
+    """True if a call made here can hang from the step of `outer`: it is in the same trace."""
+    span = trace.get_current_span()
+    here = span.get_span_context()
+    there = trace.get_current_span(outer.context).get_span_context()
+    if there.is_valid:
+        return here.trace_id == there.trace_id
+    # `outer` started with no span: what is current now was started inside it. A root span that is
+    # not the one OpenInference makes for a call is a new trace of the application.
+    scope = getattr(span, "instrumentation_scope", None)
+    return (
+        not here.is_valid
+        or getattr(scope, "name", None) == _OPENINFERENCE
+        or getattr(span, "parent", None) is not None
+    )
+
+
+def _holds(span: ReadableSpan, received: Mapping[str, AttributeValue]) -> bool:
+    """True if `span` is an exported reranker span whose input documents are exactly the items of
+    `received`. False when that cannot be seen: a span that has not ended (no attributes yet),
+    hidden or cut content, another provider."""
+    processor = getattr(trace.get_tracer_provider(), "_active_span_processor", None)
+    if processor is None or getattr(span, "_span_processor", None) is not processor:
+        return False
+    context_ = span.get_span_context()
+    ids, hashes = received.get(SELECTION_INPUT_IDS), received.get(SELECTION_INPUT_HASHES)
+    if context_ is None or not context_.trace_flags.sampled:
+        return False
+    if not isinstance(ids, list) or not isinstance(hashes, list) or not ids:
         return False
     attributes = span.attributes or {}
-    keys = (SELECTION_INPUT_IDS, SELECTION_INPUT_HASHES)
-    values = (received.get(key) for key in keys)
-    return all(
-        isinstance(value, list) and attributes.get(key) == tuple(value)
-        for key, value in zip(keys, values, strict=True)
-    )
+    if f"{_RERANKER_INPUT}{len(ids)}.document.id" in attributes:
+        return False
+    for index, (item_id, digest) in enumerate(zip(ids, hashes, strict=True)):
+        prefix = f"{_RERANKER_INPUT}{index}.document."
+        content = attributes.get(f"{prefix}content")
+        written = text_hash(content) if isinstance(content, str) else None
+        if attributes.get(f"{prefix}id") != item_id or (written or "") != digest:
+            return False
+    return True
 
 
 def _here() -> Context:
@@ -125,12 +202,16 @@ def _here() -> Context:
 def _begin(instance: object, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> _Call | None:
     """The call to report, or None. It never raises."""
     try:
+        if not is_instrumentation_enabled():
+            return None
+        current = trace.get_current_span().get_span_context()
+        if current.is_valid and not current.trace_flags.sampled:
+            return None  # nothing would be exported: do not hash for it
         outer = _current.get()
+        running = outer is not None and not outer.end
         # The same object again: the call is already being reported (a subclass that goes from
         # the async method to the sync one, or that splits its input).
-        if context.get_value(_SUPPRESS_INSTRUMENTATION_KEY) or (
-            outer is not None and outer.instance is instance and not outer.done
-        ):
+        if outer is not None and running and outer.instance is instance:
             return None
         received = _received(args[0] if args else kwargs.get("nodes"))
         if _in_selection_of(received):
@@ -142,6 +223,7 @@ def _begin(instance: object, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -
             received,
             time.time_ns(),
             outer,
+            outer is not None and running and _nests(outer),
         )
         call.token = _current.set(call)
         return call
@@ -155,19 +237,22 @@ def _finish(call: _Call, result: object, error: BaseException | None) -> None:
     never raises."""
     try:
         if call.token is not None:
-            _current.reset(call.token)
-        call.end = time.time_ns()
+            with contextlib.suppress(ValueError):  # the call ended in another context
+                _current.reset(call.token)
         call.error = error
         try:
             _read_kept(call, result)
+            if call.reranker is not None and _holds(call.reranker, call.received):
+                call.covered = True
         finally:
             outer = call.outer
             with _lock:
-                waits = outer is not None and not outer.done
+                call.end = time.time_ns()
+                waits = outer is not None and call.nests and not outer.end
                 if outer is not None and waits:
                     outer.inner.append(call)
             if not waits:
-                _export(call, None if outer is None else outer.span)
+                _export(call, None)
     except Exception:  # our failure must not break the code of the application
         _log.debug("could not report a postprocessor call", exc_info=True)
 
@@ -189,16 +274,16 @@ def _read_kept(call: _Call, result: object) -> None:
 def _export(call: _Call, outer: Span | None) -> None:
     """Make the span of a call, a child of the step `outer` if there is one, then those of the
     calls made inside it. A call without a step leaves its inner ones where they ran."""
+    span = None
     try:
-        if not call.reported:
-            call.span = _span(call, outer)
+        if not call.covered:
+            span = _span(call, outer)
     except Exception:  # for example an exception of the user whose text cannot be read
         _log.debug("could not report a postprocessor call", exc_info=True)
-    with _lock:
-        call.done = True
-        inner, call.inner = call.inner, []
+    call.error = None  # its traceback holds the frames that hold this call
+    inner, call.inner = call.inner, []  # none is added once the call has ended
     for child in inner:
-        _export(child, call.span)
+        _export(child, span)
 
 
 def _span(call: _Call, outer: Span | None) -> Span:
@@ -261,20 +346,9 @@ async def _wrap_async(
     return result
 
 
-def _openinference_active() -> bool:
-    """True if the OpenInference LlamaIndex instrumentor is running."""
-    module = sys.modules.get("openinference.instrumentation.llama_index")
-    if module is None:
-        return False
-    return bool(module.LlamaIndexInstrumentor().is_instrumented_by_opentelemetry)
-
-
 def _rerank_watch() -> Any:
-    """An event handler that marks the calls OpenInference records as a reranker.
-
-    It writes the input documents of a `ReRankStartEvent` on the span the event belongs to; an
-    event with no span (an async reranker called on its own) is recorded nowhere.
-    """
+    """An event handler that keeps, for each call, the span of its rerank event: the one
+    OpenInference writes the input documents on."""
     from llama_index.core.instrumentation.event_handlers import BaseEventHandler  # noqa: PLC0415
     from llama_index.core.instrumentation.events.rerank import ReRankStartEvent  # noqa: PLC0415
 
@@ -285,10 +359,12 @@ def _rerank_watch() -> Any:
 
         def handle(self, event: Any, **kwargs: Any) -> None:
             call = _current.get()
-            if call is None or not isinstance(event, ReRankStartEvent) or not event.span_id:
+            if call is None or not isinstance(event, ReRankStartEvent):
                 return
-            if _openinference_active():
-                call.reported = True
+            span = trace.get_current_span()
+            # The stand-in of OpenInference points elsewhere once its span ends: keep the span.
+            span = getattr(span, "__wrapped__", span)
+            call.reranker = span if isinstance(span, ReadableSpan) else None
 
     return CtxflowRerankWatch()
 
@@ -318,6 +394,8 @@ class LlamaIndexPostprocessorInstrumentor(BaseInstrumentor):
 
                 self._handler = _rerank_watch()
                 get_dispatcher().add_event_handler(self._handler)
+                if _selection_started not in start_listeners:
+                    start_listeners.append(_selection_started)
                 self._owner = module.BaseNodePostprocessor
                 wrapt.wrap_function_wrapper(self._owner, _SYNC, _wrap_sync)
                 wrapt.wrap_function_wrapper(self._owner, _ASYNC, _wrap_async)
@@ -328,6 +406,8 @@ class LlamaIndexPostprocessorInstrumentor(BaseInstrumentor):
 
     def _uninstrument(self, **kwargs: Any) -> None:
         self._active = False
+        if _selection_started in start_listeners:
+            start_listeners.remove(_selection_started)
         if self._owner is not None:
             for name in (_SYNC, _ASYNC):
                 unwrap(self._owner, name)

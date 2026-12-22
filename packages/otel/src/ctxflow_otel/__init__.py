@@ -29,6 +29,7 @@ from ctxflow_otel.distro import (
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
 from ctxflow_otel.ingest.common import chunk_id, content_hash, source_hash
+from ctxflow_otel.instrumentors import library_installed
 from ctxflow_otel.mcp import instrument_mcp
 from ctxflow_otel.pipeline import (
     Artifact,
@@ -39,7 +40,6 @@ from ctxflow_otel.pipeline import (
     step,
     step_attributes,
 )
-from ctxflow_otel.postprocessors import instrument_postprocessors
 from ctxflow_otel.selection import selection
 from ctxflow_otel.tool import tool
 
@@ -144,5 +144,8 @@ def init(config: Config | None = None) -> TracerProvider:
         _provider, _config = provider, cfg
         instrument_mcp()
         instrument_ingest(cfg)
-        instrument_postprocessors()
+        if library_installed("llama_index.core"):
+            from ctxflow_otel.postprocessors import instrument_postprocessors  # noqa: PLC0415
+
+            instrument_postprocessors()
         return provider
