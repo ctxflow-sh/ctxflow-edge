@@ -235,28 +235,48 @@ class Reader<T> {
    * is an item like the received ones.
    */
   private kept(entry: T): Item {
-    if (!isScalar(entry)) return describe(entry, this.key);
-    const match = this.byScalar.get(entry) ?? this.byId.get(asId(entry));
+    // A pair is its first member plus a score.
+    if (!isPair(entry)) return this.matched(entry, entry);
+    return { ...this.matched(entry[0], entry), score: finite(entry[1]) };
+  }
+
+  /** `data` is what `entry` is read from; `key` receives `entry`, as the app gave it. */
+  private matched(data: unknown, entry: T): Item {
+    const keyed = this.key;
+    const id = keyed === undefined ? undefined : () => keyed(entry);
+    if (!isScalar(data)) return readItem(data, id);
+    const match = this.byScalar.get(data) ?? this.byId.get(asId(data));
     if (match !== undefined) return match;
     const mayBeText =
-      this.receivedObjects || (this.unread && this.key === undefined && typeof entry === "string");
-    if (!mayBeText) return describe(entry, this.key);
-    if (typeof entry !== "string") return bare(entry);
-    const hash = textHash(entry) ?? "";
+      this.receivedObjects || (this.unread && keyed === undefined && typeof data === "string");
+    if (!mayBeText) return readItem(data, id);
+    if (typeof data !== "string") return bare(data);
+    const hash = textHash(data) ?? "";
     return this.byHash.get(hash) ?? { id: "", hash, score: undefined, metadata: "{}" };
   }
 }
 
-/** Whether an entry of `list` is a list other than a pair: then the value holds more than items. */
-function hasList(list: readonly unknown[]): boolean {
-  return Array.from({ length: list.length }, (_, index) => index).some((index) => {
+/**
+ * Whether `list` holds more than items: it has a list other than a pair among its entries, or it is
+ * itself one pair of an object and its score.
+ */
+function holdsMore(list: readonly unknown[]): boolean {
+  const holds = (test: () => boolean): boolean => {
     try {
-      const entry = list[index];
-      return Array.isArray(entry) && !isPair(entry);
+      return test();
     } catch {
       return false; // read again as an entry, which warns and keeps its place
     }
-  });
+  };
+  return (
+    holds(() => isPair(list) && typeof list[0] === "object" && list[0] !== null) ||
+    Array.from({ length: list.length }, (_, index) => index).some((index) =>
+      holds(() => {
+        const entry = list[index];
+        return Array.isArray(entry) && !isPair(entry);
+      }),
+    )
+  );
 }
 
 interface ListKeys {
@@ -348,7 +368,7 @@ class Run<T> {
       this.name,
       () => {
         this.reader.unread = received !== undefined && received !== null;
-        if (!Array.isArray(received) || hasList(received)) {
+        if (!Array.isArray(received) || holdsMore(received)) {
           warnOnce(
             "selection:input",
             `ctxflow: selection ${this.name} did not receive a list of items, so no input items are sent. A step that returns more than its items: use selectionSpan() and keep().`,
@@ -369,7 +389,7 @@ class Run<T> {
     const added = safely(
       this.name,
       () => {
-        if (!Array.isArray(kept) || hasList(kept)) {
+        if (!Array.isArray(kept) || holdsMore(kept)) {
           this.notList = true;
           return [];
         }

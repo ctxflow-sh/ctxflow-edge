@@ -202,21 +202,38 @@ final class SelectionStep
      */
     private function passed(mixed $entry): array
     {
-        if (!self::isScalarId($entry)) {
-            return $this->describe($entry);
+        // A pair is its first member plus a score.
+        if (!self::isPair($entry)) {
+            return $this->matched($entry, $entry);
         }
-        $match = $this->byScalar[self::scalarKey($entry)] ?? $this->byId[self::id($entry)] ?? null;
+        $matched = $this->matched($entry[0], $entry);
+        $matched['score'] = self::score($entry[1]);
+
+        return $matched;
+    }
+
+    /**
+     * `$item` is what `$entry` is read from; `$key` receives `$entry`, as the app gave it.
+     *
+     * @return array{id: string, hash: string, score: float|null, metadata: string}
+     */
+    private function matched(mixed $item, mixed $entry): array
+    {
+        if (!self::isScalarId($item)) {
+            return $this->read($item, $entry);
+        }
+        $match = $this->byScalar[self::scalarKey($item)] ?? $this->byId[self::id($item)] ?? null;
         if ($match !== null) {
             return $match;
         }
-        $mayBeText = $this->receivedObjects || ($this->unread && $this->key === null && is_string($entry));
+        $mayBeText = $this->receivedObjects || ($this->unread && $this->key === null && is_string($item));
         if (!$mayBeText) {
-            return $this->describe($entry);
+            return $this->read($item, $entry);
         }
-        if (!is_string($entry)) {
-            return self::bare($entry);
+        if (!is_string($item)) {
+            return self::bare($item);
         }
-        $hash = Hash::textHash($entry) ?? '';
+        $hash = Hash::textHash($item) ?? '';
 
         return $this->byHash[$hash] ?? ['id' => '', 'hash' => $hash, 'score' => null, 'metadata' => '{}'];
     }
@@ -370,7 +387,7 @@ final class SelectionStep
     private static function isPair(mixed $entry): bool
     {
         return is_array($entry) && count($entry) === 2 && array_is_list($entry)
-            && (is_int($entry[1]) || is_float($entry[1])) && !self::isFullList($entry[0]);
+            && (is_int($entry[1]) || is_float($entry[1])) && !self::isPlainList($entry[0]);
     }
 
     /** What an entry is read from: the document of a pair, else the entry. */
@@ -379,10 +396,10 @@ final class SelectionStep
         return self::isPair($entry) ? $entry[0] : $entry;
     }
 
-    /** A non-empty array with keys 0, 1, ...: in PHP an array with other keys is an item. */
-    private static function isFullList(mixed $value): bool
+    /** An empty array or one with keys 0, 1, ...: in PHP an array with other keys is an item. */
+    private static function isPlainList(mixed $value): bool
     {
-        return is_array($value) && $value !== [] && array_is_list($value);
+        return is_array($value) && array_is_list($value);
     }
 
     /** @phpstan-assert-if-true string|int|float $value */
@@ -396,8 +413,10 @@ final class SelectionStep
     {
         return is_array($value)
             && array_filter(array_keys($value), is_string(...)) === []
+            // One pair of an object and its score is not a list of items.
+            && !(self::isPair($value) && (is_array($value[0]) || is_object($value[0])))
             // A list among the entries, other than a pair: the value holds more than items.
-            && array_filter($value, static fn(mixed $e): bool => self::isFullList($e) && !self::isPair($e)) === [];
+            && array_filter($value, static fn(mixed $e): bool => self::isPlainList($e) && !self::isPair($e)) === [];
     }
 
     /**
