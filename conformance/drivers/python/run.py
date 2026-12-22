@@ -20,6 +20,7 @@ from ctxflow_otel import (
     data_write_span,
     init,
     pipeline,
+    selection,
     step,
     tool,
 )
@@ -167,6 +168,28 @@ async def _run_tool_body(tracer: Tracer, spec: Step) -> None:
     _fail_with(spec)
 
 
+def _run_selection(spec: Step) -> None:
+    """A `selection` step: the wrapped function, or with `block` the context manager."""
+    items = cast(list[object], spec["items"])
+    kept = [items[i] for i in cast(list[int], spec["keep"])]
+    options = {"reason": spec.get("reason"), "source": spec.get("source")}
+    try:
+        if spec.get("block"):
+            with selection(spec["name"], items=items, **options) as running:
+                running.keep(kept)
+                _fail_with(spec)
+        else:
+
+            @selection(spec["name"], **options)
+            def select(received: list[object]) -> list[object]:
+                _fail_with(spec)
+                return kept
+
+            select(items)
+    except ScenarioError:
+        pass  # the step ended with the error; the scenario goes on
+
+
 async def _run_step(tracer: Tracer, step: Step) -> None:
     op = step["op"]
     if op == "conversation":
@@ -214,6 +237,10 @@ async def _run_step(tracer: Tracer, step: Step) -> None:
         await asyncio.sleep(_CLOCK_STEP_S)
         with data_write_span(step["source"], step["ids"]):
             await _run_steps(tracer, step.get("steps", []))
+        return
+    if op == "selection":
+        await asyncio.sleep(_CLOCK_STEP_S)
+        _run_selection(step)
         return
     attributes: dict[str, AttributeValue]
     if op == "span":

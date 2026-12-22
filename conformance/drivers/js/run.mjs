@@ -14,6 +14,8 @@ import {
   dataWriteSpan,
   init,
   pipeline,
+  selection,
+  selectionSpan,
   step,
   tool,
 } from "@ctxflow/otel";
@@ -95,6 +97,33 @@ async function runPipeline(tracer, spec) {
   }
 }
 
+/** A `selection` step: the wrapped function, or with `block` `selectionSpan`. */
+async function runSelection(spec) {
+  const { items } = spec;
+  const kept = spec.keep.map((i) => items[i]);
+  const options = { reason: spec.reason, source: spec.source };
+  const fail = () => {
+    if (spec.error !== undefined) throw new ScenarioError(spec.error);
+  };
+  try {
+    if (spec.block) {
+      await selectionSpan(spec.name, { items, ...options }, async (running) => {
+        running.keep(kept);
+        fail();
+      });
+    } else {
+      // The step receives the items as its first argument, which it does not read here.
+      const select = selection(spec.name, options, () => {
+        fail();
+        return kept;
+      });
+      await select.call(undefined, items);
+    }
+  } catch (error) {
+    if (!(error instanceof ScenarioError)) throw error; // the step ended with the error; the scenario goes on
+  }
+}
+
 async function runSteps(tracer, steps) {
   for (const step of steps) await runStep(tracer, step);
 }
@@ -155,6 +184,11 @@ async function runStep(tracer, step) {
     await dataWriteSpan(step.source, step.ids, undefined, async () => {
       await runSteps(tracer, step.steps ?? []);
     });
+    return;
+  }
+  if (step.op === "selection") {
+    await sleep(CLOCK_STEP_MS);
+    await runSelection(step);
     return;
   }
   let attributes;
