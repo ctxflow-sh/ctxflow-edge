@@ -48,7 +48,7 @@ REFERENCE_DRIVER: Final = "python"
 DRIVER_TIMEOUT_S: Final = 60
 
 # What an SDK other than Python does not produce (sdk-spec section 1): the read-side item identity
-# of retrieval spans.
+# of retrieval spans. Every SDK writes it on the spans of its `selection` helper, so it stays there.
 PYTHON_ONLY_ATTRIBUTES: Final = frozenset(
     {
         "ctxflow.retrieval.item_ids",
@@ -286,7 +286,8 @@ def _finish(span: Json, profile: str, span_ids: _Ids, traces: _Ids) -> None:
     for link in span.get("links", []):
         link["traceId"] = traces(_hex(link["traceId"]))
         link["spanId"] = span_ids(_hex(link["spanId"]))
-    if profile == "common":
+    selection = any(a["key"] == "ctxflow.selection.name" for a in span.get("attributes", []))
+    if profile == "common" and not selection:
         span["attributes"] = [
             a for a in span.get("attributes", []) if a["key"] not in PYTHON_ONLY_ATTRIBUTES
         ]

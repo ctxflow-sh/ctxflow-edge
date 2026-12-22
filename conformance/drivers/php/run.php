@@ -16,6 +16,7 @@ use Ctxflow\Otel\AgentTurn;
 use Ctxflow\Otel\Bytes;
 use Ctxflow\Otel\Ctxflow;
 use Ctxflow\Otel\Pipeline;
+use Ctxflow\Otel\SelectionStep;
 use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\TracerInterface;
@@ -24,6 +25,8 @@ use function Ctxflow\Otel\agentTurn;
 use function Ctxflow\Otel\conversation;
 use function Ctxflow\Otel\dataWriteSpan;
 use function Ctxflow\Otel\pipeline;
+use function Ctxflow\Otel\selection;
+use function Ctxflow\Otel\selectionSpan;
 use function Ctxflow\Otel\step;
 use function Ctxflow\Otel\tool;
 
@@ -308,6 +311,41 @@ function runPipeline(TracerInterface $tracer, array $spec, ?string $openAiUri): 
     }
 }
 
+/**
+ * A `selection` step: the wrapped function, or with `block` `selectionSpan`.
+ *
+ * @param array<mixed> $spec
+ */
+function runSelection(array $spec): void
+{
+    $items = arr($spec['items']);
+    $kept = array_map(static fn(mixed $i): mixed => $items[is_int($i) ? $i : throw new InvalidArgumentException('scenario: `keep` has positions')], array_values(arr($spec['keep'])));
+    $fail = static function () use ($spec): void {
+        if (isset($spec['error'])) {
+            throw new ScenarioError(text($spec['error']));
+        }
+    };
+    $name = text($spec['name']);
+    $reason = optionalText($spec, 'reason');
+    $source = optionalText($spec, 'source');
+    try {
+        if (($spec['block'] ?? false) === true) {
+            selectionSpan(static function (SelectionStep $step) use ($kept, $fail): void {
+                $step->keep($kept);
+                $fail();
+            }, $name, $items, $reason, $source);
+        } else {
+            selection(static function (array $received) use ($kept, $fail): array {
+                $fail();
+
+                return $kept;
+            }, $name, $reason, $source)($items);
+        }
+    } catch (ScenarioError) {
+        // the step ended with the error; the scenario goes on
+    }
+}
+
 /** @param array<mixed> $steps */
 function runSteps(TracerInterface $tracer, array $steps, ?string $openAiUri = null): void
 {
@@ -426,6 +464,12 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     if ($op === 'llphant_embed') {
         usleep(CLOCK_STEP_US);
         llphantCall($step, $openAiUri); // the span is made by the instrumentation
+
+        return;
+    }
+    if ($op === 'selection') {
+        usleep(CLOCK_STEP_US);
+        runSelection($step);
 
         return;
     }

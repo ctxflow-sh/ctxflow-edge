@@ -101,7 +101,8 @@
           { "$ref": "#/$defs/llphant_chat" },
           { "$ref": "#/$defs/llphant_embed" },
           { "$ref": "#/$defs/prism_text" },
-          { "$ref": "#/$defs/neuron_agent" }
+          { "$ref": "#/$defs/neuron_agent" },
+          { "$ref": "#/$defs/selection" }
         ]
       }
     },
@@ -455,6 +456,38 @@
           "default": false
         },
         "expect_error": { "type": "boolean", "default": false }
+      }
+    },
+    "selection": {
+      "description": "`selection` of the SDK (sdk-spec 4.10) over `items`, which the driver passes as they are (objects or mappings). The kept items are the ones at the positions of `keep`, the same objects. Without `block` the helper wraps a function that receives `items` and returns the kept ones; with `block` it is the block form (Python `with selection(..., items=)`, JavaScript `selectionSpan`, PHP `selectionSpan`), which calls `keep()` with them. With `error` the code of the step throws that error (in the block form after `keep()`), which the driver swallows. No child steps.",
+      "type": "object",
+      "required": ["op", "name", "items", "keep"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "selection" },
+        "name": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1 },
+        "source": { "type": "string", "minLength": 1 },
+        "block": { "type": "boolean", "default": false },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": ["string", "integer"] },
+              "text": { "type": "string" },
+              "score": { "$ref": "#/$defs/double" },
+              "metadata": {
+                "type": "object",
+                "additionalProperties": { "type": ["string", "integer"] }
+              }
+            }
+          }
+        },
+        "keep": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "error": { "type": "string", "minLength": 1 }
       }
     },
     "llm": {

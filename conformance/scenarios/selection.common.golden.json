@@ -1,0 +1,883 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "ctxflow.semconv.version",
+            "value": {
+              "stringValue": "0.7.1a0"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "conformance-selection"
+            }
+          },
+          {
+            "key": "telemetry.distro.name",
+            "value": {
+              "stringValue": "<distro>"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "ctxflow-conformance"
+          },
+          "spans": [
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000001",
+              "parentSpanId": "",
+              "name": "agent.turn",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-select-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                },
+                {
+                  "key": "openinference.span.kind",
+                  "value": {
+                    "stringValue": "AGENT"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000002",
+              "parentSpanId": "0000000000000001",
+              "name": "retrieve",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-select-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                },
+                {
+                  "key": "input.value",
+                  "value": {
+                    "stringValue": "How long is the warranty on the Aurora kettle?"
+                  }
+                },
+                {
+                  "key": "openinference.span.kind",
+                  "value": {
+                    "stringValue": "RETRIEVER"
+                  }
+                },
+                {
+                  "key": "retrieval.documents.0.document.content",
+                  "value": {
+                    "stringValue": "The Aurora kettle comes with a two year limited warranty that covers the heating element and the base."
+                  }
+                },
+                {
+                  "key": "retrieval.documents.0.document.id",
+                  "value": {
+                    "stringValue": "doc-warranty"
+                  }
+                },
+                {
+                  "key": "retrieval.documents.0.document.score",
+                  "value": {
+                    "doubleValue": 0.91
+                  }
+                },
+                {
+                  "key": "retrieval.documents.1.document.content",
+                  "value": {
+                    "stringValue": "To descale the kettle fill it with water and white vinegar, boil it once and rinse it twice."
+                  }
+                },
+                {
+                  "key": "retrieval.documents.1.document.id",
+                  "value": {
+                    "stringValue": "doc-descale"
+                  }
+                },
+                {
+                  "key": "retrieval.documents.1.document.score",
+                  "value": {
+                    "doubleValue": 0.62
+                  }
+                },
+                {
+                  "key": "retrieval.documents.2.document.content",
+                  "value": {
+                    "stringValue": "Unused products can be returned within thirty days with the original receipt for a full refund."
+                  }
+                },
+                {
+                  "key": "retrieval.documents.2.document.id",
+                  "value": {
+                    "stringValue": "doc-returns"
+                  }
+                },
+                {
+                  "key": "retrieval.documents.2.document.score",
+                  "value": {
+                    "doubleValue": 0.44
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "scope": {
+            "name": "ctxflow/otel"
+          },
+          "spans": [
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000003",
+              "parentSpanId": "0000000000000001",
+              "name": "retrieval.select",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-select-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "3b5d2153a352f374ee249a6f4c7cc77c5c087e1c2ae037851dd4300383534050"
+                        },
+                        {
+                          "stringValue": "8a4b888aa63eff25b89e83b84f7a316297dab6f88555ffeb263d52fbbbcbc951"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "doc-warranty"
+                        },
+                        {
+                          "stringValue": "doc-returns"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_metadata",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/warranty\",\"ctxflow.source_version\":\"3\",\"ctxflow.chunker_version\":\"splitter-512\"}"
+                        },
+                        {
+                          "stringValue": "{}"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_scores",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "doubleValue": 0.91
+                        },
+                        {
+                          "doubleValue": 0.44
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_verifiable",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "boolValue": true
+                        },
+                        {
+                          "boolValue": true
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "3b5d2153a352f374ee249a6f4c7cc77c5c087e1c2ae037851dd4300383534050"
+                        },
+                        {
+                          "stringValue": "cb9c309d68940e8b16cfb1ccec981891b751b1fdbec907f38c215c63cad35ecf"
+                        },
+                        {
+                          "stringValue": "8a4b888aa63eff25b89e83b84f7a316297dab6f88555ffeb263d52fbbbcbc951"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "doc-warranty"
+                        },
+                        {
+                          "stringValue": "doc-descale"
+                        },
+                        {
+                          "stringValue": "doc-returns"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_metadata",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/warranty\",\"ctxflow.source_version\":\"3\",\"ctxflow.chunker_version\":\"splitter-512\"}"
+                        },
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/care\"}"
+                        },
+                        {
+                          "stringValue": "{}"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_scores",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "doubleValue": 0.91
+                        },
+                        {
+                          "doubleValue": 0.62
+                        },
+                        {
+                          "doubleValue": 0.44
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.name",
+                  "value": {
+                    "stringValue": "rerank"
+                  }
+                },
+                {
+                  "key": "ctxflow.tool.kind",
+                  "value": {
+                    "stringValue": "select"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000004",
+              "parentSpanId": "0000000000000001",
+              "name": "retrieval.select",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-select-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "3b5d2153a352f374ee249a6f4c7cc77c5c087e1c2ae037851dd4300383534050"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "doc-warranty"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_metadata",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/warranty\",\"ctxflow.source_version\":\"3\",\"ctxflow.chunker_version\":\"splitter-512\"}"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_scores",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "doubleValue": 0.91
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_verifiable",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "boolValue": true
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "3b5d2153a352f374ee249a6f4c7cc77c5c087e1c2ae037851dd4300383534050"
+                        },
+                        {
+                          "stringValue": "8a4b888aa63eff25b89e83b84f7a316297dab6f88555ffeb263d52fbbbcbc951"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "doc-warranty"
+                        },
+                        {
+                          "stringValue": "doc-returns"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_metadata",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/warranty\",\"ctxflow.source_version\":\"3\",\"ctxflow.chunker_version\":\"splitter-512\"}"
+                        },
+                        {
+                          "stringValue": "{}"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_scores",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "doubleValue": 0.91
+                        },
+                        {
+                          "doubleValue": 0.44
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.name",
+                  "value": {
+                    "stringValue": "fit_prompt"
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.reason",
+                  "value": {
+                    "stringValue": "token budget"
+                  }
+                },
+                {
+                  "key": "ctxflow.tool.kind",
+                  "value": {
+                    "stringValue": "select"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000005",
+              "parentSpanId": "0000000000000001",
+              "name": "retrieval.select",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-select-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_hashes",
+                  "value": {
+                    "arrayValue": {}
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_ids",
+                  "value": {
+                    "arrayValue": {}
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_metadata",
+                  "value": {
+                    "arrayValue": {}
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_verifiable",
+                  "value": {
+                    "arrayValue": {}
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "cb9c309d68940e8b16cfb1ccec981891b751b1fdbec907f38c215c63cad35ecf"
+                        },
+                        {
+                          "stringValue": "8a4b888aa63eff25b89e83b84f7a316297dab6f88555ffeb263d52fbbbcbc951"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "doc-descale"
+                        },
+                        {
+                          "stringValue": "doc-returns"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_metadata",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/care\"}"
+                        },
+                        {
+                          "stringValue": "{}"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_scores",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "doubleValue": 0.62
+                        },
+                        {
+                          "doubleValue": 0.44
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.name",
+                  "value": {
+                    "stringValue": "relevance_filter"
+                  }
+                },
+                {
+                  "key": "ctxflow.tool.kind",
+                  "value": {
+                    "stringValue": "select"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000006",
+              "parentSpanId": "0000000000000001",
+              "name": "retrieval.select",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-select-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "3b5d2153a352f374ee249a6f4c7cc77c5c087e1c2ae037851dd4300383534050"
+                        },
+                        {
+                          "stringValue": "cb9c309d68940e8b16cfb1ccec981891b751b1fdbec907f38c215c63cad35ecf"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "doc-warranty"
+                        },
+                        {
+                          "stringValue": "doc-descale"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_metadata",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/warranty\",\"ctxflow.source_version\":\"3\",\"ctxflow.chunker_version\":\"splitter-512\"}"
+                        },
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/care\"}"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_scores",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "doubleValue": 0.91
+                        },
+                        {
+                          "doubleValue": 0.62
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.name",
+                  "value": {
+                    "stringValue": "decision_model"
+                  }
+                },
+                {
+                  "key": "ctxflow.tool.kind",
+                  "value": {
+                    "stringValue": "select"
+                  }
+                },
+                {
+                  "key": "error.type",
+                  "value": {
+                    "stringValue": "ScenarioError"
+                  }
+                }
+              ],
+              "events": [
+                {
+                  "name": "exception",
+                  "attributes": [
+                    {
+                      "key": "exception.message",
+                      "value": {
+                        "stringValue": "the decision model timed out"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "status": {
+                "message": "the decision model timed out",
+                "code": 2
+              }
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000007",
+              "parentSpanId": "0000000000000001",
+              "name": "retrieval.select",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.conversation.id",
+                  "value": {
+                    "stringValue": "conv-select-1"
+                  }
+                },
+                {
+                  "key": "ctxflow.data.source",
+                  "value": {
+                    "stringValue": "crm"
+                  }
+                },
+                {
+                  "key": "ctxflow.end_user.id",
+                  "value": {
+                    "stringValue": "user-42"
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": ""
+                        },
+                        {
+                          "stringValue": ""
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "977"
+                        },
+                        {
+                          "stringValue": "1043"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_metadata",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "{}"
+                        },
+                        {
+                          "stringValue": "{}"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_verifiable",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "boolValue": true
+                        },
+                        {
+                          "boolValue": true
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": ""
+                        },
+                        {
+                          "stringValue": ""
+                        },
+                        {
+                          "stringValue": ""
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "ticket-812"
+                        },
+                        {
+                          "stringValue": "977"
+                        },
+                        {
+                          "stringValue": "1043"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_metadata",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "{}"
+                        },
+                        {
+                          "stringValue": "{}"
+                        },
+                        {
+                          "stringValue": "{}"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.name",
+                  "value": {
+                    "stringValue": "pick_records"
+                  }
+                },
+                {
+                  "key": "ctxflow.tool.kind",
+                  "value": {
+                    "stringValue": "select"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
