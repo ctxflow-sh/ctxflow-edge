@@ -160,18 +160,23 @@ final class SelectionStep
             return [];
         }
 
-        $this->receivedObjects = $items !== [] && array_filter($items, self::isScalarId(...)) === [];
+        $this->receivedObjects = $items !== []
+            && array_filter($items, static fn(mixed $item): bool => !is_array($item) && !is_object($item)) === [];
 
         $described = [];
         foreach ($items as $item) {
-            $entry = $this->safely(fn(): array => $this->describe($item));
-            if (self::isScalarId($item)) {
-                $this->byScalar[get_debug_type($item) . ':' . $item] = $entry;
-            }
-            if ($entry['id'] !== '') {
-                $this->byId[$entry['id']] = $entry;
-            }
-            $described[] = $entry;
+            $described[] = $this->safely(function () use ($item): array {
+                // Read on its own: an item that cannot be read is still found by `keep()`, as an empty entry.
+                $entry = $this->safely(fn(): array => $this->describe($item));
+                if (self::isScalarId($item)) {
+                    $this->byScalar[self::scalarKey($item)] = $entry;
+                }
+                if ($entry['id'] !== '') {
+                    $this->byId[$entry['id']] = $entry;
+                }
+
+                return $entry;
+            });
         }
 
         return self::lists(self::INPUT_KEYS, $described);
@@ -189,7 +194,7 @@ final class SelectionStep
             return $this->describe($entry);
         }
 
-        return $this->byScalar[get_debug_type($entry) . ':' . $entry]
+        return $this->byScalar[self::scalarKey($entry)]
             ?? $this->byId[self::id($entry)]
             ?? ($this->receivedObjects ? self::bare($entry) : $this->describe($entry));
     }
@@ -216,6 +221,15 @@ final class SelectionStep
             'score' => null,
             'metadata' => '{}',
         ];
+    }
+
+    /**
+     * The exact key of a received bare value. A float goes by its bytes: its text depends on the `precision`
+     * setting, and casting `NAN` to text warns.
+     */
+    private static function scalarKey(string|int|float $value): string
+    {
+        return get_debug_type($value) . ':' . (is_float($value) ? bin2hex(pack('E', $value)) : $value);
     }
 
     /** An id as `Hash::asId()` gives it, and a whole float as its integer: `2.0` is `'2'`. */

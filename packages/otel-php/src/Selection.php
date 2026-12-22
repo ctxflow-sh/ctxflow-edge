@@ -122,15 +122,19 @@ final class Selection
         if (array_key_exists(0, $args)) {
             return $args[0];
         }
-        $first = (new \ReflectionFunction($block(...)))->getParameters()[0] ?? null;
+        try {
+            $first = (new \ReflectionFunction($block(...)))->getParameters()[0] ?? null;
+            if ($first === null) {
+                return null;
+            }
+            if (array_key_exists($first->getName(), $args)) {
+                return $args[$first->getName()];
+            }
 
-        if ($first === null) {
+            // Evaluates the default, which can run code of the app and fail.
+            return $first->isDefaultValueAvailable() ? $first->getDefaultValue() : null;
+        } catch (\Throwable) {
             return null;
         }
-        if (array_key_exists($first->getName(), $args)) {
-            return $args[$first->getName()];
-        }
-
-        return $first->isDefaultValueAvailable() ? $first->getDefaultValue() : null;
     }
 }

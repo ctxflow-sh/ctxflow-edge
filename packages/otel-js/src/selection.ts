@@ -134,11 +134,13 @@ function describe<T>(item: T, key: SelectionOptions<T>["key"]): Item {
     id = asId(field(source, name));
   }
   // With `key` a bare string is the text of the item: `key` replaces only the id. A blank field is no text.
-  const texts = [item, ...TEXT_FIELDS.map((name) => field(source, name))];
-  const hash = texts.reduce<string | null>(
-    (found, text) => found ?? (typeof text === "string" ? textHash(text) : null),
-    null,
-  );
+  // The fields are read one by one, up to the first with content.
+  let hash = typeof item === "string" ? textHash(item) : null;
+  for (const name of TEXT_FIELDS) {
+    if (hash !== null) break;
+    const text = field(source, name);
+    if (typeof text === "string") hash = textHash(text);
+  }
   const score = field(item, "score");
   const metadata = field(source, "metadata");
   const sourceKeys: Record<string, string> = {};
@@ -167,18 +169,36 @@ class Reader<T> {
   ) {}
 
   receive(items: readonly T[]): Item[] {
-    this.receivedObjects = items.length > 0 && !items.some(isScalar);
-    // `Array.from`, not `map`: a hole of a sparse array keeps its place too.
-    return Array.from(items, (item) => {
-      const described = safely(this.name, () => describe(item, this.key));
-      if (isScalar(item)) this.byScalar.set(item, described);
-      if (described.id !== "") this.byId.set(described.id, described);
-      return described;
+    this.receivedObjects = items.length > 0;
+    return this.each(items, (read) => {
+      let isObject = false;
+      try {
+        const item = read();
+        isObject = typeof item === "object" && item !== null;
+        if (item === undefined) return UNREADABLE;
+        // Read on its own: an item that cannot be read is still found by `keep()`, as an empty entry.
+        const described = safely(this.name, () => describe(item, this.key), UNREADABLE);
+        if (isScalar(item)) this.byScalar.set(item, described);
+        if (described.id !== "") this.byId.set(described.id, described);
+        return described;
+      } finally {
+        this.receivedObjects &&= isObject;
+      }
     });
   }
 
   passed(entries: readonly T[]): Item[] {
-    return Array.from(entries, (entry) => safely(this.name, () => this.kept(entry)));
+    return this.each(entries, (read) => {
+      const entry = read();
+      return entry === undefined ? UNREADABLE : this.kept(entry);
+    });
+  }
+
+  /** One entry per position, holes too. The element itself is read inside the guard. */
+  private each(list: readonly T[], entry: (read: () => T | undefined) => Item): Item[] {
+    return Array.from({ length: list.length }, (_, index) =>
+      safely(this.name, () => entry(() => list[index]), UNREADABLE),
+    );
   }
 
   /**
@@ -224,8 +244,8 @@ function lists(keys: ListKeys, items: readonly Item[]): Attributes {
   };
 }
 
-/** Read one entry, and warn instead of throwing: a failure of ours never breaks the step of the app. */
-function safely(name: string, read: () => Item): Item {
+/** Run `read`, and warn instead of throwing: a failure of ours never breaks the step of the app. */
+function safely<R>(name: string, read: () => R, fallback: R): R {
   try {
     return read();
   } catch (error) {
@@ -233,7 +253,7 @@ function safely(name: string, read: () => Item): Item {
       "selection:failed",
       `ctxflow: selection ${name} could not read an item, so it is sent with no id and no hash: ${error instanceof Error ? error.message : typeof error}`,
     );
-    return UNREADABLE;
+    return fallback;
   }
 }
 
@@ -243,6 +263,8 @@ class Run<T> {
   private readonly kept: Item[] = [];
   private declared = false;
   private notList = false;
+  /** The kept list itself could not be read; `safely` has warned. */
+  private unreadable = false;
 
   constructor(
     private readonly name: string,
@@ -284,7 +306,7 @@ class Run<T> {
       return {};
     }
     const items: readonly T[] = received;
-    return lists(INPUT_KEYS, this.reader.receive(items));
+    return safely(this.name, () => lists(INPUT_KEYS, this.reader.receive(items)), {});
   }
 
   keep(kept: unknown): void {
@@ -294,10 +316,13 @@ class Run<T> {
       return;
     }
     const entries: readonly T[] = kept;
-    for (const item of this.reader.passed(entries)) this.kept.push(item);
+    const added = safely(this.name, () => this.reader.passed(entries), undefined);
+    if (added === undefined) this.unreadable = true;
+    else for (const item of added) this.kept.push(item);
   }
 
   private finish(span: Span): void {
+    if (this.unreadable) return;
     if (!this.declared || this.notList) {
       warnOnce(
         "selection:kept",
