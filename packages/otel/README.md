@@ -272,7 +272,6 @@ Each chunk carries `ctxflow.source_id`, `source_version`, `source_hash`, `chunke
 - `source_title` (optional): set `ctxflow.source_title` in the metadata of your Document (for example `"Política de vacaciones"` for `politicas/vacaciones.md`) to give the document a readable name. Text of 1 to 256 characters; anything else is ignored with a warning. It is hidden from embedding models and LLMs like the other keys, and it never changes an id, a hash or the chunker version. No title, no key.
 - `source_id`: `ctxflow.source_id` metadata, else `file_path` relative to `CTXFLOW_SOURCE_ROOT`, else the document id (warning if it is random and ids are deterministic). Never an absolute path. `load_documents(root)` sets it (and `source_hash`, the sha256 of the file) for you.
 - `source_version`: `ctxflow.source_version` metadata, else `with source_version("v2"):`, else `CTXFLOW_SOURCE_VERSION`, else the label `h:<12 hex>` of the content hash with a one-time warning. That fallback is not a corpus version label. Set the version explicitly.
-- `source_modified_at` (optional): when the document changed in its source system; see "When the source changed" below.
 - `CTXFLOW_DETERMINISTIC_IDS=on`: chunk ids are `uuid5(source_id | source_version | chunker_version | ordinal)`. With a stable document id (`load_documents`, or your own `id_`) the ordinal is `<doc_id>:<i>`, the chunk position inside that document, so inserting page by page, `num_workers > 1` and re-ingesting after one page changed never collide. With a random document id the ordinal is `h:<16 hex>` of the sha256 of the document text plus the page occurrence and position, so the ids follow the content. Chained parsers join their chunker versions with `/`; the chunker version also holds the parameters that change the chunks (chunk size and overlap, `chunk_sizes`, window and buffer sizes, breakpoint threshold, embedding model name). Every relationship is rewritten, so none dangles.
 
 Deletes (level 0). `delete`, `adelete`, `delete_nodes` and `adelete_nodes` of every vector store class (also one imported after `init()`) give `ingest.delete` spans, so the chunks you delete or replace leave the index view. A call nested in another reported delete (`adelete` calling `delete`) adds none; a delete the pipeline makes for a docstore upsert is reported under the run.
@@ -303,9 +302,9 @@ LlamaIndex (`IngestionPipeline.run(num_workers=N)` with level 1, and `arun`) and
 
 ## When the source changed
 
-An `ingest.parse` span carries `ctxflow.source_modified_at` when you say when the document changed in its source system, and only then. Give a timezone-aware `datetime` or an RFC 3339 string with offset (`Z` included). A naive `datetime` or any other value sends nothing and logs one warning; the ingestion goes on. The value is never part of a chunk id, a source version or a hash.
+An `ingest.parse` span carries `ctxflow.source_modified_at` when you say when the document changed in its source system, and only then. Give a timezone-aware `datetime` or an RFC 3339 string with offset (`Z` included). A leap second (`:60`) cannot be used. A naive `datetime` or any other value sends nothing and logs one warning; the ingestion goes on. The value is never part of a chunk id, a source version or a hash.
 
-- `load_documents`: return the key from `file_metadata`, per file. It goes on the span and is not kept in the document metadata.
+- `load_documents`: return the key from `file_metadata`, per file. It goes on the span and is not kept in the document metadata, whatever the reader of the file does with it.
 
 ```python
 load_documents(root, file_metadata=lambda path: {"ctxflow.source_modified_at": updated_at[path]})
@@ -320,6 +319,8 @@ from ctxflow_otel.ingest.common import source_modified_at
 with source_modified_at(record.updated_at):
     elements = partition(filename=path)
 ```
+
+Do not put `ctxflow.source_modified_at` in the metadata of a `Document` you build yourself: no span reads it there, and it goes into the embedded text and the vector store.
 
 The block labels every document read inside it, so do not put it around a whole `convert_all`, `Pipeline.run` or directory unless they all changed at that moment. The `unstructured-ingest` pipeline has no per-file way to give it.
 

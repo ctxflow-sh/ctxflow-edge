@@ -98,7 +98,7 @@ _source_modified_at: ContextVar[datetime | str | None] = ContextVar(
     "ctxflow_source_modified_at", default=None
 )
 _RFC3339: Final = re.compile(
-    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:[0-5]\d)", re.ASCII
+    r"\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:[0-5]\d)", re.ASCII
 )
 
 
@@ -229,7 +229,8 @@ def declared_modified_at(*candidates: object) -> str | None:
             return moment
         warn_once(
             SOURCE_MODIFIED_AT,
-            "Ignoring %s (%s): not a timezone-aware datetime or an RFC 3339 string with offset",
+            "Ignoring %s (%s): the value cannot be used (expected a timezone-aware datetime or "
+            "a string like 2026-01-02T03:04:05Z)",
             SOURCE_MODIFIED_AT,
             type(value).__name__,
         )

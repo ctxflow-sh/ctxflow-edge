@@ -130,6 +130,7 @@ import threading
 import time
 from collections import OrderedDict, defaultdict
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -1406,14 +1407,25 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
         file_hash = source_hash(file.read_bytes())
         meta = {SOURCE_ID: source_id, SOURCE_HASH: file_hash}
 
-        def file_metadata(path: str, extra: dict[str, str] = meta) -> dict[str, Any]:
-            return {**(user_metadata(path) if user_metadata else {}), **extra}
-
         with ingest_span(INGEST_PARSE_SPAN, attributes={SOURCE_ID: source_id}) as span:
+            # The user's callable is called here, not by the reader: the source time goes on the
+            # span whatever the reader does with the metadata (drops it, returns nothing, raises).
+            given = {**user_metadata(str(file))} if user_metadata else {}
+            moment = declared_modified_at(given.pop(SOURCE_MODIFIED_AT, None))
+            if moment:
+                span.set_attribute(SOURCE_MODIFIED_AT, moment)
+
+            merged = {**given, **meta}
+
+            def file_metadata(_: str, metadata: dict[str, Any] = merged) -> dict[str, Any]:
+                return dict(metadata)
+
             reader = SimpleDirectoryReader(
                 input_files=[str(file)], file_metadata=file_metadata, **reader_kwargs
             )
-            loaded = reader.load_data()
+            # a reader can open `ingest.parse` spans of its own (Docling): same time on them
+            with source_modified_at(moment) if moment else nullcontext():
+                loaded = reader.load_data()
             for i, document in enumerate(loaded):
                 document.id_ = relative if len(loaded) == 1 else f"{relative}#{i}"
                 document.excluded_embed_metadata_keys = [
@@ -1424,9 +1436,6 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
                     *document.excluded_llm_metadata_keys,
                     *meta,
                 ]
-            given = [d.metadata.pop(SOURCE_MODIFIED_AT, None) for d in loaded]
-            if moment := declared_modified_at(*given):
-                span.set_attribute(SOURCE_MODIFIED_AT, moment)
             set_parse_chars(span, sum(len(d.text) for d in loaded))
             # The read of the original: its version in force now, changed or not. The
             # unversioned label is the one `stamp_chunks` gives the pages of this file.
