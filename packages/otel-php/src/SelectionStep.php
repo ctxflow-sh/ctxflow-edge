@@ -18,6 +18,8 @@ final class SelectionStep
 {
     private const ID_FIELDS = ['node_id', 'nodeId', 'id_', 'id'];
     private const TEXT_FIELDS = ['text', 'content', 'pageContent', 'page_content'];
+    /** LF, CR, U+2028 and U+2029, as bytes so that invalid UTF-8 is still read. */
+    private const LINE_BREAK = '/[\n\r]|\xE2\x80[\xA8\xA9]/';
 
     /** The source keys: the only metadata of an item that leaves. */
     private const SOURCE_KEYS = [
@@ -175,33 +177,76 @@ final class SelectionStep
         if (!self::isScalarId($entry)) {
             return $this->describe($entry);
         }
-        $id = Hash::asId($entry);
 
         return $this->byScalar[get_debug_type($entry) . ':' . $entry]
-            ?? $this->byId[$id]
-            ?? ['id' => $id, 'hash' => '', 'score' => null, 'metadata' => '{}'];
+            ?? $this->byId[Hash::asId($entry)]
+            ?? self::bare($entry);
+    }
+
+    /**
+     * A bare string or int is an id, unless it reads as text: then only its hash leaves.
+     *
+     * @return array{id: string, hash: string, score: float|null, metadata: string}
+     */
+    private static function bare(string|int|float $value): array
+    {
+        $isText = is_string($value)
+            && (preg_match(self::LINE_BREAK, $value) === 1 || mb_strlen($value, 'UTF-8') > IdentityProcessor::MAX_LENGTH);
+        if ($isText) {
+            ActiveSpan::warnOnce('selection:text', sprintf(
+                'ctxflow: selection got a string that has a line break or more than %d characters: it is taken as text, so only its hash is sent. Pass key to give these items an id.',
+                IdentityProcessor::MAX_LENGTH,
+            ));
+        }
+
+        return [
+            'id' => $isText ? '' : Hash::asId($value),
+            'hash' => $isText ? (Hash::textHash($value) ?? '') : '',
+            'score' => null,
+            'metadata' => '{}',
+        ];
+    }
+
+    /** The node of a `{node, score}` wrapper (an item with a `node` and no id of its own), else the item. */
+    private static function content(mixed $item): mixed
+    {
+        $node = self::field($item, 'node');
+        if (!is_array($node) && !is_object($node)) {
+            return $item;
+        }
+        foreach (self::ID_FIELDS as $field) {
+            if (Hash::asId(self::field($item, $field)) !== '') {
+                return $item;
+            }
+        }
+
+        return $node;
     }
 
     /** @return array{id: string, hash: string, score: float|null, metadata: string} */
     private function describe(mixed $item): array
     {
+        if ($this->key === null && self::isScalarId($item)) {
+            return self::bare($item);
+        }
+        $source = self::content($item);
         $id = Hash::asId($this->key === null ? $item : ($this->key)($item));
         foreach ($this->key === null ? self::ID_FIELDS : [] as $field) {
             if ($id !== '') {
                 break;
             }
-            $id = Hash::asId(self::field($item, $field));
+            $id = Hash::asId(self::field($source, $field));
         }
         $hash = '';
         foreach (self::TEXT_FIELDS as $field) {
-            $text = self::field($item, $field);
+            $text = self::field($source, $field);
             if (is_string($text)) {
                 $hash = Hash::textHash($text) ?? '';
                 break;
             }
         }
         $score = self::field($item, 'score');
-        $metadata = self::field($item, 'metadata');
+        $metadata = self::field($source, 'metadata');
         $sourceKeys = [];
         foreach (self::SOURCE_KEYS as $key) {
             $value = Hash::asId(self::field($metadata, $key));

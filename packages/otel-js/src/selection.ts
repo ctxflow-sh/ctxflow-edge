@@ -26,6 +26,7 @@ import { warnOnce } from "./active-span.js";
 import { checked } from "./conversation.js";
 import type { IdLike } from "./data-read.js";
 import { asId, textHash } from "./hash.js";
+import { MAX_VALUE_LENGTH, codePointLength } from "./identity.js";
 import { runInSpan, setErrorType } from "./span-block.js";
 import { VERSION } from "./version.js";
 
@@ -77,15 +78,48 @@ function isScalar(value: unknown): value is IdLike {
   return typeof value === "string" || typeof value === "number" || typeof value === "bigint";
 }
 
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+
+/** A bare string or number is an id, unless it reads as text: then only its hash leaves. */
+function bare(value: IdLike): Item {
+  const isText =
+    typeof value === "string" &&
+    (LINE_BREAK.test(value) || codePointLength(value) > MAX_VALUE_LENGTH);
+  if (isText) {
+    warnOnce(
+      "selection:text",
+      `ctxflow: selection got a string that has a line break or more than ${String(MAX_VALUE_LENGTH)} characters: it is taken as text, so only its hash is sent. Pass key to give these items an id.`,
+    );
+  }
+  return {
+    id: isText ? "" : asId(value),
+    hash: isText ? (textHash(value) ?? "") : "",
+    score: undefined,
+    metadata: "{}",
+  };
+}
+
+/** The node of a `{ node, score }` wrapper (an item with a `node` and no id of its own), else the item. */
+function content(item: unknown): unknown {
+  const node = field(item, "node");
+  const wraps =
+    typeof node === "object" &&
+    node !== null &&
+    ID_FIELDS.every((name) => asId(field(item, name)) === "");
+  return wraps ? node : item;
+}
+
 function describe<T>(item: T, key: SelectionOptions<T>["key"]): Item {
+  if (key === undefined && isScalar(item)) return bare(item);
+  const source = content(item);
   let id = asId(key === undefined ? item : key(item));
   for (const name of key === undefined ? ID_FIELDS : []) {
     if (id !== "") break;
-    id = asId(field(item, name));
+    id = asId(field(source, name));
   }
-  const text = TEXT_FIELDS.map((name) => field(item, name)).find((v) => typeof v === "string");
+  const text = TEXT_FIELDS.map((name) => field(source, name)).find((v) => typeof v === "string");
   const score = field(item, "score");
-  const metadata = field(item, "metadata");
+  const metadata = field(source, "metadata");
   const sourceKeys: Record<string, string> = {};
   for (const name of SOURCE_KEYS) {
     const value = asId(field(metadata, name));
@@ -118,11 +152,7 @@ class Reader<T> {
   /** A received scalar or the id of a received item stands for that item. */
   kept(entry: T | IdLike): Item {
     if (!isScalar(entry)) return describe(entry, this.key);
-    const id = asId(entry);
-    return (
-      this.byScalar.get(entry) ??
-      this.byId.get(id) ?? { id, hash: "", score: undefined, metadata: "{}" }
-    );
+    return this.byScalar.get(entry) ?? this.byId.get(asId(entry)) ?? bare(entry);
   }
 }
 
