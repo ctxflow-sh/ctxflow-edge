@@ -125,11 +125,37 @@ function content(item: unknown): unknown {
   return typeof node === "object" && node !== null ? node : item;
 }
 
+/** A `[document, score]` pair, as LangChain's `similaritySearchWithScore` returns: an item. */
+function isPair(entry: unknown): entry is readonly [unknown, number] {
+  return (
+    Array.isArray(entry) &&
+    entry.length === 2 &&
+    typeof entry[1] === "number" &&
+    !Array.isArray(entry[0])
+  );
+}
+
+/** What an entry is read from: the document of a pair, else the entry. */
+function member(entry: unknown): unknown {
+  return isPair(entry) ? entry[0] : entry;
+}
+
+function finite(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/** `key` receives the entry as the app gave it; a pair takes its score from its second member. */
 function describe<T>(item: T, key: SelectionOptions<T>["key"]): Item {
-  if (key === undefined && isScalar(item)) return bare(item);
+  const described = readItem(member(item), key === undefined ? undefined : () => key(item));
+  return isPair(item) ? { ...described, score: finite(item[1]) } : described;
+}
+
+function readItem(item: unknown, keyed: (() => unknown) | undefined): Item {
+  if (item === null || item === undefined || typeof item === "boolean") return UNREADABLE;
+  if (keyed === undefined && isScalar(item)) return bare(item);
   const source = content(item);
-  let id = asId(key === undefined ? item : key(item));
-  for (const name of key === undefined ? ID_FIELDS : []) {
+  let id = asId(keyed === undefined ? item : keyed());
+  for (const name of keyed === undefined ? ID_FIELDS : []) {
     if (id !== "") break;
     id = asId(field(source, name));
   }
@@ -151,7 +177,7 @@ function describe<T>(item: T, key: SelectionOptions<T>["key"]): Item {
   return {
     id,
     hash: hash ?? "",
-    score: typeof score === "number" && Number.isFinite(score) ? score : undefined,
+    score: finite(score),
     metadata: JSON.stringify(sourceKeys),
   };
 }
@@ -160,8 +186,12 @@ function describe<T>(item: T, key: SelectionOptions<T>["key"]): Item {
 class Reader<T> {
   private readonly byScalar = new Map<unknown, Item>();
   private readonly byId = new Map<string, Item>();
-  /** Whether what the step received are objects: then a bare value it passes on is an id. */
+  /** To find an object that is passed on as its text. */
+  private readonly byHash = new Map<string, Item>();
+  /** Whether the step received items and no bare string or number among them. */
   private receivedObjects = false;
+  /** A value was received and is not a list of items: an unmatched string may be its text. */
+  unread = false;
 
   constructor(
     private readonly name: string,
@@ -171,19 +201,16 @@ class Reader<T> {
   receive(items: readonly T[]): Item[] {
     this.receivedObjects = items.length > 0;
     return this.each(items, (read) => {
-      let isObject = false;
-      try {
-        const item = read();
-        isObject = typeof item === "object" && item !== null;
-        if (item === undefined) return UNREADABLE;
-        // Read on its own: an item that cannot be read is still found by `keep()`, as an empty entry.
-        const described = safely(this.name, () => describe(item, this.key), UNREADABLE);
-        if (isScalar(item)) this.byScalar.set(item, described);
-        if (described.id !== "") this.byId.set(described.id, described);
-        return described;
-      } finally {
-        this.receivedObjects &&= isObject;
-      }
+      const item = read();
+      if (item === undefined) return UNREADABLE;
+      const data = member(item);
+      if (isScalar(data)) this.receivedObjects = false;
+      // Read on its own: an item that cannot be read is still found by `keep()`, as an empty entry.
+      const described = safely(this.name, () => describe(item, this.key), UNREADABLE);
+      if (isScalar(data)) this.byScalar.set(data, described);
+      if (described.id !== "") this.byId.set(described.id, described);
+      if (described.hash !== "") this.byHash.set(described.hash, described);
+      return described;
     });
   }
 
@@ -202,15 +229,34 @@ class Reader<T> {
   }
 
   /**
-   * A received scalar or the id of a received item stands for that item. Another bare value is an
-   * id when the step received objects, else an item like the received ones.
+   * A received scalar or the id of a received item stands for that item. After receiving objects,
+   * another string stands for the item with that text and never leaves as an id, and a number is an
+   * id. The same for a string, without `key`, when what was received could not be read. Otherwise it
+   * is an item like the received ones.
    */
   private kept(entry: T): Item {
     if (!isScalar(entry)) return describe(entry, this.key);
     const match = this.byScalar.get(entry) ?? this.byId.get(asId(entry));
     if (match !== undefined) return match;
-    return this.receivedObjects ? bare(entry) : describe(entry, this.key);
+    const mayBeText =
+      this.receivedObjects || (this.unread && this.key === undefined && typeof entry === "string");
+    if (!mayBeText) return describe(entry, this.key);
+    if (typeof entry !== "string") return bare(entry);
+    const hash = textHash(entry) ?? "";
+    return this.byHash.get(hash) ?? { id: "", hash, score: undefined, metadata: "{}" };
   }
+}
+
+/** Whether an entry of `list` is a list other than a pair: then the value holds more than items. */
+function hasList(list: readonly unknown[]): boolean {
+  return Array.from({ length: list.length }, (_, index) => index).some((index) => {
+    try {
+      const entry = list[index];
+      return Array.isArray(entry) && !isPair(entry);
+    } catch {
+      return false; // read again as an entry, which warns and keeps its place
+    }
+  });
 }
 
 interface ListKeys {
@@ -298,25 +344,40 @@ class Run<T> {
   }
 
   private inputAttributes(received: unknown): Attributes {
-    if (!Array.isArray(received)) {
-      warnOnce(
-        "selection:input",
-        `ctxflow: selection ${this.name} received ${typeof received}, not a list, so no input items are sent`,
-      );
-      return {};
-    }
-    const items: readonly T[] = received;
-    return safely(this.name, () => lists(INPUT_KEYS, this.reader.receive(items)), {});
+    return safely(
+      this.name,
+      () => {
+        this.reader.unread = received !== undefined && received !== null;
+        if (!Array.isArray(received) || hasList(received)) {
+          warnOnce(
+            "selection:input",
+            `ctxflow: selection ${this.name} did not receive a list of items, so no input items are sent. A step that returns more than its items: use selectionSpan() and keep().`,
+          );
+          return {};
+        }
+        const items: readonly T[] = received;
+        const described = this.reader.receive(items);
+        this.reader.unread = false;
+        return lists(INPUT_KEYS, described);
+      },
+      {},
+    );
   }
 
   keep(kept: unknown): void {
     this.declared = true;
-    if (!Array.isArray(kept)) {
-      this.notList = true;
-      return;
-    }
-    const entries: readonly T[] = kept;
-    const added = safely(this.name, () => this.reader.passed(entries), undefined);
+    const added = safely(
+      this.name,
+      () => {
+        if (!Array.isArray(kept) || hasList(kept)) {
+          this.notList = true;
+          return [];
+        }
+        const entries: readonly T[] = kept;
+        return this.reader.passed(entries);
+      },
+      undefined,
+    );
     if (added === undefined) this.unreadable = true;
     else for (const item of added) this.kept.push(item);
   }
@@ -326,7 +387,7 @@ class Run<T> {
     if (!this.declared || this.notList) {
       warnOnce(
         "selection:kept",
-        `ctxflow: selection ${this.name} did not say what it kept (no list was returned or passed to keep()), so no item ids are sent`,
+        `ctxflow: selection ${this.name} did not say what it kept (no list was returned or passed to keep()), so no item ids are sent. A step that returns more than its items: use selectionSpan() and keep().`,
       );
       return;
     }
