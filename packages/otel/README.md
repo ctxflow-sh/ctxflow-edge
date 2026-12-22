@@ -120,6 +120,7 @@ with ctxflow_otel.selection("fit_prompt", items=chunks, reason="token budget") a
 - Only ids, the `score` of each item (when all of them have one), the sha256 of its text and the source keys of its metadata (`ctxflow.source_id`, `ctxflow.source_version`, `ctxflow.source_hash`, `ctxflow.chunker_version`, `ctxflow.embed_model`) are written on this span. The text and the other metadata are not.
 - `source="crm"` says that the items are records of that data source (`ctxflow.data.source`). The ids leave as you give them: if a key is personal data, pass a surrogate id.
 - Without `keep()`, or when the function does not return a list or a tuple of items, the span does not say what was kept and one warning is logged. An exception marks the span as an error and propagates unchanged.
+- A value with a list or a tuple inside, such as `(chunks, scores)`, is not a list of items: a function that returns one needs the `with` form, `with ctxflow_otel.selection("rerank", items=chunks) as step:` and `step.keep(kept)`.
 
 ## Record reads
 

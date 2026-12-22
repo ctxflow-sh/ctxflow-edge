@@ -188,7 +188,7 @@ def _describe(item: object, key: _Key | None) -> _Item:
 
 
 def _read_item(item: object, key: _Key | None) -> _Item:
-    if item is None or isinstance(item, bool | list):
+    if item is None or isinstance(item, bool):
         return _UNREADABLE
     value = _bare_value(item)
     if value is not None:
@@ -209,13 +209,16 @@ def _read_item(item: object, key: _Key | None) -> _Item:
 
 
 def _snapshot(items: object) -> list[object] | None:
-    """A copy of a list or a tuple, else None. It reads the storage itself: it runs no code of a
-    subclass, so it cannot use up what the application is going to read."""
+    """A copy of a list or a tuple of items, else None; one with a list or a tuple inside, such as
+    `(items, reason)`, is not one. It reads the storage itself: it runs no code of a subclass, so
+    it cannot use up what the application is going to read."""
     if isinstance(items, list):
-        return list.__getitem__(items, slice(None))
-    if isinstance(items, tuple):
-        return list(tuple.__getitem__(items, slice(None)))
-    return None
+        entries = list.__getitem__(items, slice(None))
+    elif isinstance(items, tuple):
+        entries = list(tuple.__getitem__(items, slice(None)))
+    else:
+        return None
+    return None if any(isinstance(entry, list | tuple) for entry in entries) else entries
 
 
 def _lists(
@@ -400,7 +403,8 @@ class selection(CallScope):
                 warn_once(
                     "selection:kept",
                     f"ctxflow: selection {self._name!r} does not say what it kept: call keep() "
-                    "with a list of items or ids, or return one from the decorated function",
+                    "with a list of items or ids, or return one from the decorated function (one "
+                    "that returns more than the items needs the `with` form and keep())",
                 )
         except Exception:  # for example an exception of the user whose text cannot be read
             if exc is not None:
