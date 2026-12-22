@@ -131,13 +131,21 @@ Any step that receives retrieved items and passes on only some of them (a rerank
 ```ts
 import { selection, selectionSpan } from "@ctxflow/otel";
 
-const decide = selection("decision_model", (chunks: Chunk[], question: string) =>
-  chunks.filter((chunk) => isRelevant(chunk, question)),
+type Chunk = { ref: string; text: string };
+const chunks: Chunk[] = [
+  { ref: "a", text: "Refunds take 5 days." },
+  { ref: "b", text: "Orders ship on Monday." },
+];
+const cut = (items: Chunk[]) => items.slice(0, 1);
+
+const decide = selection("decision_model", (items: Chunk[], word: string) =>
+  items.filter((chunk) => chunk.text.includes(word)),
 );
 const fit = selection("fit_prompt", { reason: "token budget", key: (chunk) => chunk.ref }, cut);
+fit(decide(chunks, "Refunds"));
 
 await selectionSpan("trim", { items: chunks, reason: "token budget" }, async (step) => {
-  step.keep(await trim(chunks));
+  step.keep(cut(chunks));
 });
 ```
 
@@ -152,7 +160,7 @@ Each run is a `retrieval.select` span with `ctxflow.tool.kind` `select`, `ctxflo
 - A `null`, `undefined` or boolean entry has an empty id and hash, also with `key`.
 - When the step received a value that is not a list of items (an iterator, a list of lists), a string passed on may be a text: without `key` it is sent with an empty id and only its hash.
 - With `key`, a bare string is the text of the item: `key` gives only the id, and the hash of the string is always sent. A number has no text.
-- A `{ node, score }` wrapper is an item too (the LlamaIndex `NodeWithScore`): when `node` is an object or array, id, text and metadata always come from it, also if the wrapper has an id of its own; the score, if any, comes from the wrapper. `key` receives the wrapper.
+- A `{ node, score }` wrapper is an item too (the LlamaIndex `NodeWithScore`): when `node` is an object (not an array), id, text and metadata always come from it, also if the wrapper has an id of its own; the score, if any, comes from the wrapper. `key` receives the wrapper.
 - A whole number is the id as its digits (`2` give `"2"`); any other number with a fraction is not an id. A `number` above 2^53−1 gives no id either, as it has lost digits: pass a string or a `bigint`. Of the text fields, the first that is not empty or blank is hashed. A numeric source key is sent as a string.
 - Text never leaves as an id: without `key`, a bare string with a line break (LF, CR, VT, FF, FS, GS, RS, NEL, U+2028, U+2029) or more than 256 characters is taken as text. Its id is empty, only its hash is sent, and one `diag.warn` per process says to pass `key`. An id returned by `key` or read from an id field is sent as it is.
 - The score is `score`; the scores of a list are sent only when every item has one.

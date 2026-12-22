@@ -183,7 +183,7 @@ final class Semconv
     /** Same order as ctxflow.retrieval.item_ids (what the span returned). False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale. */
     public const RETRIEVAL_ITEM_VERIFIABLE = 'ctxflow.retrieval.item_verifiable';
 
-    /** Score of each item the span returned, as the step that returned it scored it (the vector store on a retrieval, the step on a rerank or select span), same order as ctxflow.retrieval.item_ids. No content. */
+    /** Score of each item the span returned, same order as ctxflow.retrieval.item_ids. On a retrieval, the score of the vector store. On a rerank or select span, the score the item has as the step returns it: a new one if the step sets it, else the one the item already had (also when the step passes on only the id of an item it received). The selection helpers of the ctxflow SDKs write it only when every returned item has a score. No content. */
     public const RETRIEVAL_ITEM_SCORES = 'ctxflow.retrieval.item_scores';
 
     /** One JSON object per returned item, same order as the ids, with the metadata the application declares for it (source keys only, such as `ctxflow.source_id`, no content). An empty object where the item had none. */
@@ -601,10 +601,10 @@ final class Semconv
     /** ToolKind: A call that returns retrieved items. */
     public const TOOL_KIND_RETRIEVAL = 'retrieval';
 
-    /** ToolKind: A call that reorders retrieved items. */
+    /** ToolKind: A call that only reorders retrieved items, marked by the instrumentation of that call. The selection helpers of the ctxflow SDKs do not send it. */
     public const TOOL_KIND_RERANK = 'rerank';
 
-    /** ToolKind: A step of the application that receives items and passes on some of them. */
+    /** ToolKind: A step of the application that receives items and passes on some of them. The selection helpers of the ctxflow SDKs send it for every step, also for a reranker. */
     public const TOOL_KIND_SELECT = 'select';
 
     /** IngestOperation: One ingestion run over a corpus version. */

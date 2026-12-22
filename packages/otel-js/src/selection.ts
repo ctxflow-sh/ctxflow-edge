@@ -122,7 +122,7 @@ function sourceKey(value: unknown): string {
 /** The node of a `{ node, score }` wrapper, else the item. */
 function content(item: unknown): unknown {
   const node = field(item, "node");
-  return typeof node === "object" && node !== null ? node : item;
+  return typeof node === "object" && node !== null && !Array.isArray(node) ? node : item;
 }
 
 /** A `[document, score]` pair, as LangChain's `similaritySearchWithScore` returns: an item. */
@@ -144,10 +144,15 @@ function finite(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-/** `key` receives the entry as the app gave it; a pair takes its score from its second member. */
+/** A pair takes its score from its second member. */
+function withPairScore(described: Item, entry: unknown): Item {
+  return isPair(entry) ? { ...described, score: finite(entry[1]) } : described;
+}
+
+/** `key` receives the entry as the app gave it. */
 function describe<T>(item: T, key: SelectionOptions<T>["key"]): Item {
-  const described = readItem(member(item), key === undefined ? undefined : () => key(item));
-  return isPair(item) ? { ...described, score: finite(item[1]) } : described;
+  const keyed = key === undefined ? undefined : () => key(item);
+  return withPairScore(readItem(member(item), keyed), item);
 }
 
 function readItem(item: unknown, keyed: (() => unknown) | undefined): Item {
@@ -160,14 +165,12 @@ function readItem(item: unknown, keyed: (() => unknown) | undefined): Item {
     id = asId(field(source, name));
   }
   // With `key` a bare string is the text of the item: `key` replaces only the id. A blank field is no text.
-  // The fields are read one by one, up to the first with content.
   let hash = typeof item === "string" ? textHash(item) : null;
   for (const name of TEXT_FIELDS) {
     if (hash !== null) break;
     const text = field(source, name);
     if (typeof text === "string") hash = textHash(text);
   }
-  const score = field(item, "score");
   const metadata = field(source, "metadata");
   const sourceKeys: Record<string, string> = {};
   for (const name of SOURCE_KEYS) {
@@ -177,7 +180,7 @@ function readItem(item: unknown, keyed: (() => unknown) | undefined): Item {
   return {
     id,
     hash: hash ?? "",
-    score: finite(score),
+    score: finite(field(item, "score")),
     metadata: JSON.stringify(sourceKeys),
   };
 }
@@ -236,8 +239,7 @@ class Reader<T> {
    */
   private kept(entry: T): Item {
     // A pair is its first member plus a score.
-    if (!isPair(entry)) return this.matched(entry, entry);
-    return { ...this.matched(entry[0], entry), score: finite(entry[1]) };
+    return withPairScore(this.matched(member(entry), entry), entry);
   }
 
   /** `data` is what `entry` is read from; `key` receives `entry`, as the app gave it. */

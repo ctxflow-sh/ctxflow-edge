@@ -203,7 +203,7 @@
       }
     },
     "ctxflow.retrieval.item_scores": {
-      "description": "Score of each item the span returned, as the step that returned it scored it (the vector store on a retrieval, the step on a rerank or select span), same order as ctxflow.retrieval.item_ids. No content.",
+      "description": "Score of each item the span returned, same order as ctxflow.retrieval.item_ids. On a retrieval, the score of the vector store. On a rerank or select span, the score the item has as the step returns it: a new one if the step sets it, else the one the item already had (also when the step passes on only the id of an item it received). The selection helpers of the ctxflow SDKs write it only when every returned item has a score. No content.",
       "type": "array",
       "items": {
         "type": "number"

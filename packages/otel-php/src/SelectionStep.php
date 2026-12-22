@@ -203,13 +203,7 @@ final class SelectionStep
     private function passed(mixed $entry): array
     {
         // A pair is its first member plus a score.
-        if (!self::isPair($entry)) {
-            return $this->matched($entry, $entry);
-        }
-        $matched = $this->matched($entry[0], $entry);
-        $matched['score'] = self::score($entry[1]);
-
-        return $matched;
+        return self::withPairScore($this->matched(self::member($entry), $entry), $entry);
     }
 
     /**
@@ -294,15 +288,25 @@ final class SelectionStep
     {
         $node = self::field($item, 'node');
 
-        return is_array($node) || is_object($node) ? $node : $item;
+        return is_object($node) || (is_array($node) && !self::isPlainList($node)) ? $node : $item;
     }
 
     /** @return array{id: string, hash: string, score: float|null, metadata: string} */
     private function describe(mixed $item): array
     {
-        $described = $this->read(self::member($item), $item);
-        if (self::isPair($item)) {
-            $described['score'] = self::score($item[1]);
+        return self::withPairScore($this->read(self::member($item), $item), $item);
+    }
+
+    /**
+     * A pair takes its score from its second member.
+     *
+     * @param array{id: string, hash: string, score: float|null, metadata: string} $described
+     * @return array{id: string, hash: string, score: float|null, metadata: string}
+     */
+    private static function withPairScore(array $described, mixed $entry): array
+    {
+        if (self::isPair($entry)) {
+            $described['score'] = self::score($entry[1]);
         }
 
         return $described;
@@ -339,7 +343,6 @@ final class SelectionStep
             $value = self::field($source, $field);
             $hash = is_string($value) ? Hash::textHash($value) : null;
         }
-        $score = self::field($item, 'score');
         $metadata = self::field($source, 'metadata');
         $sourceKeys = [];
         foreach (self::SOURCE_KEYS as $key) {
@@ -352,7 +355,7 @@ final class SelectionStep
         return [
             'id' => $id,
             'hash' => $hash ?? '',
-            'score' => self::score($score),
+            'score' => self::score(self::field($item, 'score')),
             'metadata' => json_encode(
                 (object) $sourceKeys,
                 JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE,

@@ -101,10 +101,18 @@ LlamaIndex node postprocessors need no code (see [LlamaIndex node postprocessors
 ```python
 import ctxflow_otel
 
+chunks = [
+    {"id": "a", "text": "Refunds take 5 days."},
+    {"id": "b", "text": "Orders ship on Monday."},
+]
+
 
 @ctxflow_otel.selection("decision_model")
-def decide(chunks, question): ...  # received: the first argument; kept: what it returns
+def decide(chunks, word):  # received: the first argument; kept: what it returns
+    return [chunk for chunk in chunks if word in chunk["text"]]
 
+
+decide(chunks, "Refunds")
 
 with ctxflow_otel.selection("fit_prompt", items=chunks, reason="token budget") as step:
     chunks = chunks[:5]
@@ -348,17 +356,26 @@ An `ingest.parse` span carries `ctxflow.source_modified_at` when you say when th
 - `load_documents`: return the key from `file_metadata`, per file. It goes on the span and is not kept in the document metadata, whatever the reader of the file does with it.
 
 ```python
-load_documents(root, file_metadata=lambda path: {"ctxflow.source_modified_at": updated_at[path]})
+from pathlib import Path
+
+from ctxflow_otel.ingest.llamaindex import load_documents
+
+updated_at = {"handbook.md": "2026-01-02T03:04:05Z"}  # from your source system
+load_documents(
+    "docs",
+    file_metadata=lambda path: {"ctxflow.source_modified_at": updated_at.get(Path(path).name)},
+)
 ```
 
 - `DoclingReader`: put the key in `extra_info`. It applies to every file of that call and is not kept in the document metadata.
-- `partition*`, `DocumentConverter.convert` and any other read (those two included): wrap the read of one document. `None` means unknown. A value from the metadata wins over the block.
+- `partition*`, `DocumentConverter.convert` and any other read, the two above included: wrap the read of one document. `None` means unknown. A value from the metadata wins over the block.
 
 ```python
 from ctxflow_otel.ingest.common import source_modified_at
+from unstructured.partition.auto import partition
 
-with source_modified_at(record.updated_at):
-    elements = partition(filename=path)
+with source_modified_at("2026-01-02T03:04:05Z"):  # from your source system
+    elements = partition(filename="docs/handbook.md")
 ```
 
 Do not put `ctxflow.source_modified_at` in the metadata of a `Document` you build yourself: no span reads it there, and it goes into the embedded text and the vector store.

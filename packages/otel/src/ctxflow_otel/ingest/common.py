@@ -217,23 +217,22 @@ def _rfc3339(value: object) -> str | None:
     return None
 
 
-def declared_modified_at(*candidates: object) -> str | None:
-    """The first valid `ctxflow.source_modified_at` among `candidates` (`None` = not given).
+def declared_modified_at(value: object) -> str | None:
+    """`value` as `ctxflow.source_modified_at`, or None if it is not given (`None`) or not valid.
 
-    A value that is present but not valid is skipped, with a warning logged once.
+    A value that is present but not valid is reported with a warning logged once.
     """
-    for value in candidates:
-        if value is None:
-            continue
-        if moment := _rfc3339(value):
-            return moment
-        warn_once(
-            SOURCE_MODIFIED_AT,
-            "Ignoring %s (%s): the value cannot be used (expected a timezone-aware datetime or "
-            "a string like 2026-01-02T03:04:05Z)",
-            SOURCE_MODIFIED_AT,
-            type(value).__name__,
-        )
+    if value is None:
+        return None
+    if moment := _rfc3339(value):
+        return moment
+    warn_once(
+        SOURCE_MODIFIED_AT,
+        "Ignoring %s (%s): the value cannot be used (expected a timezone-aware datetime or "
+        "a string like 2026-01-02T03:04:05Z)",
+        SOURCE_MODIFIED_AT,
+        type(value).__name__,
+    )
     return None
 
 

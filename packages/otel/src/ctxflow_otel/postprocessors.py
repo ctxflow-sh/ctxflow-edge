@@ -42,8 +42,6 @@ from ctxflow_semconv import (
     RETRIEVAL_SELECT_SPAN,
     SELECTION_INPUT_HASHES,
     SELECTION_INPUT_IDS,
-    SELECTION_INPUT_METADATA,
-    SELECTION_INPUT_SCORES,
     SELECTION_NAME,
     TOOL_KIND,
     ToolKind,
@@ -61,13 +59,7 @@ from ctxflow_otel._scope import record_failure, warn_once
 from ctxflow_otel._version import dist_version
 from ctxflow_otel.identity import MAX_VALUE_LENGTH
 from ctxflow_otel.instrumentors import is_disabled, library_installed
-from ctxflow_otel.selection import (
-    _describe,
-    _kept_attributes,
-    _lists,
-    _snapshot,
-    start_listeners,
-)
+from ctxflow_otel.selection import input_attributes, kept_attributes, read_items, start_listeners
 from ctxflow_otel.text import text_hash
 
 __all__ = ["LlamaIndexPostprocessorInstrumentor", "instrument_postprocessors"]
@@ -113,16 +105,8 @@ _lock = threading.Lock()  # a call hands itself to the outer one, or finds that 
 
 def _received(nodes: object) -> dict[str, AttributeValue]:
     """The `input_*` attributes of `nodes`, read before the call can change them."""
-    snapshot = _snapshot(nodes)
-    if snapshot is None:
-        return {}
-    return _lists(
-        [_describe(node, None) for node in snapshot],
-        SELECTION_INPUT_IDS,
-        SELECTION_INPUT_HASHES,
-        SELECTION_INPUT_SCORES,
-        SELECTION_INPUT_METADATA,
-    )
+    items = read_items(nodes)
+    return {} if items is None else input_attributes(items)
 
 
 def _same_items(
@@ -296,9 +280,9 @@ def _read_kept(call: _Call, result: object) -> None:
     """What the call returned, read now: an outer call can change the nodes afterwards."""
     if call.error is not None:
         return
-    kept = _snapshot(result)
-    if kept is not None:
-        call.kept = _kept_attributes([_describe(node, None) for node in kept])
+    items = read_items(result)
+    if items is not None:
+        call.kept = kept_attributes(items)
     else:
         warn_once(
             "postprocessor:kept",

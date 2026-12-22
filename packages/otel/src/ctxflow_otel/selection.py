@@ -279,6 +279,13 @@ def _snapshot(items: object) -> list[object] | None:
     return None if nested else entries
 
 
+def read_items(value: object) -> list[_Item] | None:
+    """The items of `value` by the rules of `selection()`, without a key; None if it is not a list
+    of items. For the steps this package marks by itself."""
+    snapshot = _snapshot(value)
+    return None if snapshot is None else [_describe(item, None) for item in snapshot]
+
+
 def _lists(
     items: list[_Item], ids: str, hashes: str, scores: str, metadata: str
 ) -> dict[str, AttributeValue]:
@@ -297,7 +304,19 @@ def _lists(
     return attrs
 
 
-def _kept_attributes(items: list[_Item]) -> dict[str, AttributeValue]:
+def input_attributes(items: list[_Item]) -> dict[str, AttributeValue]:
+    """The `ctxflow.selection.input_*` attributes of what a step received."""
+    return _lists(
+        items,
+        SELECTION_INPUT_IDS,
+        SELECTION_INPUT_HASHES,
+        SELECTION_INPUT_SCORES,
+        SELECTION_INPUT_METADATA,
+    )
+
+
+def kept_attributes(items: list[_Item]) -> dict[str, AttributeValue]:
+    """The `ctxflow.retrieval.item_*` attributes of what a step kept."""
     attrs = _lists(
         items,
         RETRIEVAL_ITEM_IDS,
@@ -467,7 +486,7 @@ class selection(CallScope):
             if exc is not None:
                 record_failure(span, exc)
             elif self._declared and not self._unknown:
-                span.set_attributes(_kept_attributes(self._kept))
+                span.set_attributes(kept_attributes(self._kept))
             else:
                 warn_once(
                     "selection:kept",
@@ -491,13 +510,7 @@ class selection(CallScope):
                 )
                 described = [_describe(item, self._key) for item in snapshot]
                 self._remember(snapshot, described)
-                return _lists(
-                    described,
-                    SELECTION_INPUT_IDS,
-                    SELECTION_INPUT_HASHES,
-                    SELECTION_INPUT_SCORES,
-                    SELECTION_INPUT_METADATA,
-                )
+                return input_attributes(described)
         except Exception:  # our failure must not break the code of the application
             pass
         self._input_unreadable = True
@@ -529,7 +542,7 @@ class selection(CallScope):
             try:
                 received = read(args, kwargs)
             except Exception:  # reading the arguments must not break the call
-                received = read  # not a list of items: it is reported as unreadable
+                received = object()  # not a list of items: it is reported as unreadable
             if isinstance(received, list | tuple):
                 step._items = received
             elif received is not None:  # None: no items were given

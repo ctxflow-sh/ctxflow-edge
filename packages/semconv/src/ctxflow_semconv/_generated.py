@@ -364,9 +364,11 @@ RETRIEVAL_ITEM_HASHES: Final[str] = "ctxflow.retrieval.item_hashes"
 # neither an id nor a text (for example a summary): it cannot be checked against the index and
 # counts as neither up to date nor stale.
 RETRIEVAL_ITEM_VERIFIABLE: Final[str] = "ctxflow.retrieval.item_verifiable"
-# Score of each item the span returned, as the step that returned it scored it (the vector store
-# on a retrieval, the step on a rerank or select span), same order as
-# ctxflow.retrieval.item_ids. No content.
+# Score of each item the span returned, same order as ctxflow.retrieval.item_ids. On a
+# retrieval, the score of the vector store. On a rerank or select span, the score the item has
+# as the step returns it: a new one if the step sets it, else the one the item already had (also
+# when the step passes on only the id of an item it received). The selection helpers of the
+# ctxflow SDKs write it only when every returned item has a score. No content.
 RETRIEVAL_ITEM_SCORES: Final[str] = "ctxflow.retrieval.item_scores"
 # One JSON object per returned item, same order as the ids, with the metadata the application
 # declares for it (source keys only, such as `ctxflow.source_id`, no content). An empty object
@@ -833,9 +835,11 @@ class ToolKind(StrEnum):
     TOOL = "tool"
     # A call that returns retrieved items.
     RETRIEVAL = "retrieval"
-    # A call that reorders retrieved items.
+    # A call that only reorders retrieved items, marked by the instrumentation of that call. The
+    # selection helpers of the ctxflow SDKs do not send it.
     RERANK = "rerank"
-    # A step of the application that receives items and passes on some of them.
+    # A step of the application that receives items and passes on some of them. The selection
+    # helpers of the ctxflow SDKs send it for every step, also for a reranker.
     SELECT = "select"
 
 

@@ -206,7 +206,6 @@ __all__ = [
     "CtxflowChunkMetadata",
     "ctxflow_transformations",
     "load_documents",
-    "source_modified_at",
     "source_version",
     "stamp_chunks",
 ]
