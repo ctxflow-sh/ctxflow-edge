@@ -124,6 +124,34 @@ new UndiciInstrumentation({
 
 `dataOperation(operation)` is the pure function that returns `{ "ctxflow.data.operation": operation }`; `declareDataOperation(operation)` writes it on the active span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
 
+## Selection steps
+
+Any step that receives retrieved items and passes on only some of them (a reranker, a decision model, a filter, a cut to a token budget) is wrapped once:
+
+```ts
+import { selection, selectionSpan } from "@ctxflow/otel";
+
+const decide = selection("decision_model", (chunks: Chunk[], question: string) =>
+  chunks.filter((chunk) => isRelevant(chunk, question)),
+);
+const fit = selection("fit_prompt", { reason: "token budget", key: (chunk) => chunk.ref }, cut);
+
+await selectionSpan("trim", { items: chunks, reason: "token budget" }, async (step) => {
+  step.keep(await trim(chunks));
+});
+```
+
+`selection(name, options?, fn)` returns `fn` with the same type, `this`, arguments and result; it stays synchronous if `fn` is. What the step received is its first argument, what it kept is what it returns or resolves to. `selectionSpan(name, { items, ...options }, block)` is for a step that is not one call: `step.keep(...)` takes items or ids and adds up.
+
+Each run is a `retrieval.select` span with `ctxflow.tool.kind` `select`, `ctxflow.selection.name`, the received items in `ctxflow.selection.input_*` and the kept ones in `ctxflow.retrieval.item_*`, with the marks of the conversation and pipeline around it.
+
+- An item is an object with `nodeId`, `node_id`, `id_` or `id`, or a string or integer that is the id. `key` gives the id instead. A kept id that matches a received item carries that item's hash, score and metadata.
+- The score is `score`; the scores of a list are sent only when every item has one.
+- Text (`text`, `content`, `pageContent`, `page_content`) is only hashed, never sent. From `metadata`, only the source keys leave: `ctxflow.source_id`, `ctxflow.source_version`, `ctxflow.source_hash`, `ctxflow.chunker_version`, `ctxflow.embed_model`.
+- `source: "crm"` says that the items are records of that data source (`ctxflow.data.source`). `reason` is a short label, never content.
+- `keep([])`, or returning an empty array, sends an empty list: nothing was kept. Without `keep()`, or when the result is not an array, no item ids are sent and one `diag.warn` says so.
+- An error of your code propagates unchanged and marks the span, with no item ids. An item that cannot be read never breaks the step: its list is not sent and one `diag.warn` says so.
+
 ## Hashes
 
 The SDK hashes nothing by itself. These helpers give you the same hashes as the Python SDK and the core, to set on your own spans. Plain sha256 (hex), no key.

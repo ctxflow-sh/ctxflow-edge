@@ -171,6 +171,30 @@ function tool(callable $block, string $name, ?string $callId = null): mixed
 }
 
 /**
+ * Wrap a step that receives a list and returns the items it passes on (see `Selection::wrap()`).
+ *
+ * @param (callable(mixed): mixed)|null $key
+ * @return \Closure(mixed...): mixed
+ */
+function selection(callable $block, string $name, ?string $reason = null, ?string $source = null, ?callable $key = null): \Closure
+{
+    return Selection::wrap($block, $name, $reason, $source, $key);
+}
+
+/**
+ * Run `$block(SelectionStep $step)` as a selection step over `$items` (see `Selection::span()`).
+ *
+ * @template T
+ * @param callable(SelectionStep): T $block
+ * @param (callable(mixed): mixed)|null $key
+ * @return T
+ */
+function selectionSpan(callable $block, string $name, mixed $items, ?string $reason = null, ?string $source = null, ?callable $key = null): mixed
+{
+    return Selection::span($block, $name, $items, $reason, $source, $key);
+}
+
+/**
  * Run `$block(Pipeline $run)` with the spans started inside marked with the pipeline (see `Pipeline::start()`).
  * Without `$step` no span is opened. With `$step` the span `step <step>` is opened, with the inputs; the outputs
  * declared with `$run->output()` go on it when the block ends, and an exception marks it as an error (the message is
