@@ -208,17 +208,23 @@ def _read_item(item: object, key: _Key | None) -> _Item:
     )
 
 
+def _is_row(value: object) -> bool:
+    """A named tuple, such as a database row: an object with fields, not a list."""
+    return isinstance(value, tuple) and isinstance(getattr(type(value), "_fields", None), tuple)
+
+
 def _snapshot(items: object) -> list[object] | None:
-    """A copy of a list or a tuple of items, else None; one with a list or a tuple inside, such as
-    `(items, reason)`, is not one. It reads the storage itself: it runs no code of a subclass, so
-    it cannot use up what the application is going to read."""
+    """A copy of a list or a tuple of items, else None: a named tuple is not one, nor is a value
+    with a list or a tuple inside, such as `(items, reason)`. It reads the storage itself: it runs
+    no code of a subclass, so it cannot use up what the application is going to read."""
     if isinstance(items, list):
         entries = list.__getitem__(items, slice(None))
-    elif isinstance(items, tuple):
+    elif isinstance(items, tuple) and not _is_row(items):
         entries = list(tuple.__getitem__(items, slice(None)))
     else:
         return None
-    return None if any(isinstance(entry, list | tuple) for entry in entries) else entries
+    nested = any(isinstance(e, list | tuple) and not _is_row(e) for e in entries)
+    return None if nested else entries
 
 
 def _lists(
@@ -325,6 +331,7 @@ class selection(CallScope):
         # value itself for a bare string or number (with `key` it is not the id).
         self._by_id: dict[str, _Item] = {}
         self._by_value: dict[str | int | float, _Item] = {}
+        self._by_hash: dict[str, _Item] = {}  # to find an object that comes back as its text
         self._objects_only = False  # received something, and no bare string or number
         self._declared = False
         self._unknown = False
@@ -360,9 +367,14 @@ class selection(CallScope):
         if value is None:
             return _describe(item, self._key)
         received = self._by_value.get(value) or self._by_id.get(_as_id(value))
-        # One that was not received is an id only if what was received had no bare values: else
-        # it may be a text that the step changed, so it is an item and goes through `key`.
-        return received or _describe(item, None if self._objects_only else self._key)
+        if received:
+            return received
+        # After receiving objects, a string that is not one of their ids may be the text of one:
+        # it never leaves as an id. A number is an id; with bare values received it goes to `key`.
+        if self._objects_only and isinstance(value, str):
+            digest = text_hash(value) or ""
+            return self._by_hash.get(digest) or _Item("", digest, None, {})
+        return _describe(item, None if self._objects_only else self._key)
 
     def __enter__(self) -> Self:
         """Start the span, with what the step received, and make it the current one."""
@@ -441,6 +453,8 @@ class selection(CallScope):
         for raw, item in zip(items, described, strict=True):
             if item.id:
                 self._by_id[item.id] = item  # the same id twice: the last one
+            if item.hash:
+                self._by_hash[item.hash] = item
             value = _bare_value(raw)
             if value is not None:
                 self._by_value[value] = item
