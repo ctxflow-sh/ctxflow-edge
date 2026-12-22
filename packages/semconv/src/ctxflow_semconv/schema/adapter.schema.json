@@ -125,7 +125,7 @@
           "pattern": "^[a-z][a-z0-9_]{0,62}$"
         },
         "level": {
-          "description": "Observation level. `N1` is metadata only: it reads the id, the version and the source keys (`ctxflow.source_id`, `ctxflow.source_version`, ...). `N2` also reads a hash of the chunk text, computed by a view in the observed database.",
+          "description": "Observation level. `N1` is metadata only: it reads the id, the version and the source keys (`ctxflow.source_id`, `ctxflow.source_version`, `ctxflow.source_hash`, `ctxflow.chunker_version`, `ctxflow.embed_model`). `N2` also reads a hash of the chunk text, computed by a view in the observed database.",
           "enum": [
             "N1",
             "N2"
@@ -143,7 +143,7 @@
           "$ref": "#/$defs/identifier"
         },
         "version_from": {
-          "description": "Where the version of a chunk comes from. A chunk that changes must change this value, because the metadata-only level does not see the text.",
+          "description": "Where the version of a chunk comes from. A chunk that changes must change this value, because at `N1` the observer does not see the text.",
           "$ref": "#/$defs/column_mapping"
         },
         "text_column": {
