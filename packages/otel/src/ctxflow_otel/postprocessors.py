@@ -9,17 +9,21 @@ call is still running and both are in the same trace. Spans are made when the ou
 returns, with the times of each call: only then is it known which calls get a step, so no step ever
 hangs from a span that was not made.
 
-A call gets no step only when another span is known to hold what it received: a reranker span of
-OpenInference with exactly those nodes as input documents, on a recording span of this provider,
-or a `selection` of the application, around the call or inside it, that received the same items
-(the same text hashes or the same ids, in the same order). In doubt the step is written. A failure
+A call gets no step only when another span is known to hold it. A reranker span of OpenInference
+of this provider: exactly the received nodes as input documents and the returned ones as output
+documents. A `selection` of the application opened inside the call: the same items received and
+the returned ones kept. A `selection` around the call, whose result is not known yet: the same
+items received. Items are the same with the same text hashes or the same ids, in the same order.
+In doubt the step is written. A failure
 here never changes what the call returns or raises. Opt out with
 `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=ctxflow_llamaindex_select` (or `*`); `llama_index`, which
 is about OpenInference, leaves these steps on.
 
 Limits: inside a `selection` over the same nodes, the first filter is not reported apart; a span
 of the application between a `selection` and the call gives a repeated step; the text of every
-node is hashed, which costs time with thousands of nodes.
+node is hashed, which costs time with thousands of nodes; under an unsampled parent no step is
+made, also with a sampler that would keep it (`ALWAYS_ON`); a span of the application around the
+rerank event gives a repeated step.
 """
 
 import contextlib
@@ -33,6 +37,8 @@ from typing import Any, Final
 
 import wrapt
 from ctxflow_semconv import (
+    RETRIEVAL_ITEM_HASHES,
+    RETRIEVAL_ITEM_IDS,
     RETRIEVAL_SELECT_SPAN,
     SELECTION_INPUT_HASHES,
     SELECTION_INPUT_IDS,
@@ -48,7 +54,7 @@ from opentelemetry.instrumentation.dependencies import get_dependency_conflicts
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
 from opentelemetry.instrumentation.utils import is_instrumentation_enabled, unwrap
 from opentelemetry.sdk.trace import ReadableSpan
-from opentelemetry.trace import NonRecordingSpan, Span, SpanKind
+from opentelemetry.trace import NonRecordingSpan, Span, SpanKind, StatusCode
 from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel._scope import record_failure, warn_once
@@ -72,7 +78,9 @@ _MODULE: Final = "llama_index.core.postprocessor.types"
 _SYNC: Final = "postprocess_nodes"
 _ASYNC: Final = "apostprocess_nodes"
 _OPENINFERENCE: Final = "openinference.instrumentation.llama_index"
+_INPUT: Final = (SELECTION_INPUT_HASHES, SELECTION_INPUT_IDS)
 _RERANKER_INPUT: Final = "reranker.input_documents."  # OpenInference
+_RERANKER_OUTPUT: Final = "reranker.output_documents."
 
 
 @dataclass(slots=True)
@@ -88,8 +96,11 @@ class _Call:
     nests: bool  # its step can be a child of the step of `outer`
     token: "Token[_Call | None] | None" = None
     reranker: ReadableSpan | None = None  # the span current at its last rerank event
-    covered: bool = False  # another span holds what it received: it gets no step
-    end: int = 0  # 0 while it runs
+    # Selection steps opened inside the call with the same input.
+    selections: list[ReadableSpan] = field(default_factory=list)
+    covered: bool = False  # another span holds it: it gets no step
+    end: int = 0  # when it returned or raised
+    ended: bool = False  # it waits for no more inner calls
     kept: dict[str, AttributeValue] = field(default_factory=dict)
     error: BaseException | None = None
     inner: "list[_Call]" = field(default_factory=list)  # finished calls waiting for this one
@@ -114,13 +125,15 @@ def _received(nodes: object) -> dict[str, AttributeValue]:
     )
 
 
-def _same_input(
-    received: Mapping[str, AttributeValue], attributes: Mapping[str, AttributeValue]
+def _same_items(
+    ours: Mapping[str, AttributeValue],
+    theirs_attributes: Mapping[str, AttributeValue],
+    keys: tuple[str, str],
 ) -> bool:
-    """True if a selection step with these `attributes` received the items of `received`: as many
-    text hashes, all present and in the same order, or the same ids."""
-    for key in (SELECTION_INPUT_HASHES, SELECTION_INPUT_IDS):
-        mine, theirs = received.get(key), attributes.get(key)
+    """True if both have the same items under these `keys` (hashes, ids): as many text hashes, all
+    present and in the same order, or the same ids."""
+    for key in keys:
+        mine, theirs = ours.get(key), theirs_attributes.get(key)
         if not isinstance(mine, list) or not isinstance(theirs, list | tuple):
             continue
         if mine == list(theirs) and all(mine):
@@ -135,16 +148,18 @@ def _in_selection_of(received: Mapping[str, AttributeValue]) -> bool:
         isinstance(span, ReadableSpan)
         and span.is_recording()
         and span.name == RETRIEVAL_SELECT_SPAN
-        and _same_input(received, span.attributes or {})
+        and _same_items(received, span.attributes or {}, _INPUT)
     )
 
 
 def _selection_started(span: Span, attributes: Mapping[str, AttributeValue]) -> None:
-    """A selection of the application that opens inside a call, with the same input, is the step
-    of that call."""
+    """Keep a selection of the application that opens inside a call with the same input: it may
+    be the step of that call."""
     call = _current.get()
-    if call is not None and not call.end and span.is_recording():
-        call.covered = call.covered or _same_input(call.received, attributes)
+    if call is None or call.ended or not isinstance(span, ReadableSpan) or not span.is_recording():
+        return
+    if _same_items(call.received, attributes, _INPUT):
+        call.selections.append(span)
 
 
 def _nests(outer: _Call) -> bool:
@@ -154,39 +169,57 @@ def _nests(outer: _Call) -> bool:
     there = trace.get_current_span(outer.context).get_span_context()
     if there.is_valid:
         return here.trace_id == there.trace_id
-    # `outer` started with no span: what is current now was started inside it. A root span that is
-    # not the one OpenInference makes for a call is a new trace of the application.
+    # `outer` started with no span: only the one OpenInference makes for a call is known to be of
+    # it. Any other can be of a new trace of the application.
     scope = getattr(span, "instrumentation_scope", None)
-    return (
-        not here.is_valid
-        or getattr(scope, "name", None) == _OPENINFERENCE
-        or getattr(span, "parent", None) is not None
-    )
+    return not here.is_valid or getattr(scope, "name", None) == _OPENINFERENCE
 
 
-def _holds(span: ReadableSpan, received: Mapping[str, AttributeValue]) -> bool:
-    """True if `span` is an exported reranker span whose input documents are exactly the items of
-    `received`. False when that cannot be seen: a span that has not ended (no attributes yet),
+def _documents_are(
+    attributes: Mapping[str, AttributeValue], prefix: str, ids: object, hashes: object
+) -> bool:
+    """True if the documents written under `prefix` are exactly the items with these `ids` and
+    text `hashes`. False with none: nothing shows that they were recorded."""
+    if not isinstance(ids, list) or not isinstance(hashes, list) or not ids:
+        return False
+    if f"{prefix}{len(ids)}.document.id" in attributes:
+        return False
+    for index, (item_id, digest) in enumerate(zip(ids, hashes, strict=True)):
+        document = f"{prefix}{index}.document."
+        content = attributes.get(f"{document}content")
+        written = text_hash(content) if isinstance(content, str) else None
+        if attributes.get(f"{document}id") != item_id or (written or "") != digest:
+            return False
+    return True
+
+
+def _reranker_holds(span: ReadableSpan, call: _Call) -> bool:
+    """True if `span` is an exported reranker span that says what `call` received and what it
+    returned. False when that cannot be seen: a span that has not ended (no attributes yet),
     hidden or cut content, another provider."""
     processor = getattr(trace.get_tracer_provider(), "_active_span_processor", None)
     if processor is None or getattr(span, "_span_processor", None) is not processor:
         return False
     context_ = span.get_span_context()
-    ids, hashes = received.get(SELECTION_INPUT_IDS), received.get(SELECTION_INPUT_HASHES)
     if context_ is None or not context_.trace_flags.sampled:
         return False
-    if not isinstance(ids, list) or not isinstance(hashes, list) or not ids:
-        return False
     attributes = span.attributes or {}
-    if f"{_RERANKER_INPUT}{len(ids)}.document.id" in attributes:
+    received = (call.received.get(key) for key in (SELECTION_INPUT_IDS, SELECTION_INPUT_HASHES))
+    if not _documents_are(attributes, _RERANKER_INPUT, *received):
         return False
-    for index, (item_id, digest) in enumerate(zip(ids, hashes, strict=True)):
-        prefix = f"{_RERANKER_INPUT}{index}.document."
-        content = attributes.get(f"{prefix}content")
-        written = text_hash(content) if isinstance(content, str) else None
-        if attributes.get(f"{prefix}id") != item_id or (written or "") != digest:
-            return False
-    return True
+    if call.error is not None:  # nothing was returned: the span must say that it failed
+        return span.status.status_code is StatusCode.ERROR
+    kept = (call.kept.get(key) for key in (RETRIEVAL_ITEM_IDS, RETRIEVAL_ITEM_HASHES))
+    return _documents_are(attributes, _RERANKER_OUTPUT, *kept)
+
+
+def _selection_holds(span: ReadableSpan, call: _Call) -> bool:
+    """True if the selection step `span`, opened inside `call` with its input, also kept what the
+    call returned (or failed as the call did)."""
+    if call.error is not None:
+        return span.status.status_code is StatusCode.ERROR
+    keys = (RETRIEVAL_ITEM_HASHES, RETRIEVAL_ITEM_IDS)
+    return _same_items(call.kept, span.attributes or {}, keys)
 
 
 def _here() -> Context:
@@ -208,7 +241,7 @@ def _begin(instance: object, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -
         if current.is_valid and not current.trace_flags.sampled:
             return None  # nothing would be exported: do not hash for it
         outer = _current.get()
-        running = outer is not None and not outer.end
+        running = outer is not None and not outer.ended
         # The same object again: the call is already being reported (a subclass that goes from
         # the async method to the sync one, or that splits its input).
         if outer is not None and running and outer.instance is instance:
@@ -235,6 +268,7 @@ def _begin(instance: object, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -
 def _finish(call: _Call, result: object, error: BaseException | None) -> None:
     """Read how the call ended and, unless an outer call is still running, make the spans. It
     never raises."""
+    call.end = time.time_ns()  # before the work below: it is not the time of the call
     try:
         if call.token is not None:
             with contextlib.suppress(ValueError):  # the call ended in another context
@@ -242,13 +276,14 @@ def _finish(call: _Call, result: object, error: BaseException | None) -> None:
         call.error = error
         try:
             _read_kept(call, result)
-            if call.reranker is not None and _holds(call.reranker, call.received):
-                call.covered = True
+            call.covered = any(_selection_holds(step, call) for step in call.selections) or (
+                call.reranker is not None and _reranker_holds(call.reranker, call)
+            )
         finally:
             outer = call.outer
             with _lock:
-                call.end = time.time_ns()
-                waits = outer is not None and call.nests and not outer.end
+                call.ended = True
+                waits = outer is not None and call.nests and not outer.ended
                 if outer is not None and waits:
                     outer.inner.append(call)
             if not waits:
