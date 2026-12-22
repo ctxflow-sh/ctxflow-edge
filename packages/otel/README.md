@@ -96,7 +96,7 @@ with ctxflow_otel.tool("lookup_policy", call_id=call.id):  # when you run the ca
 
 ## Selection steps
 
-When a step of your application receives retrieved items and passes on only some of them (a reranker, a decision model, a filter, a cut to a token budget), mark it with `selection`. It opens the span `retrieval.select` and records what the step received and what it kept, so you declare nothing twice:
+LlamaIndex node postprocessors need no code (see [LlamaIndex node postprocessors](#llamaindex-node-postprocessors)). For any other step of your application that receives retrieved items and passes on only some of them (a reranker, a decision model, a filter, a cut to a token budget), mark it with `selection`. It opens the span `retrieval.select` and records what the step received and what it kept, so you declare nothing twice:
 
 ```python
 import ctxflow_otel
@@ -122,6 +122,10 @@ with ctxflow_otel.selection("fit_prompt", items=chunks, reason="token budget") a
 - Without `keep()`, or when the function does not return a list or a tuple of items, the span does not say what was kept and one warning is logged. An exception marks the span as an error and propagates unchanged.
 - A pair `(item, score)` in a list, as LangChain's `similarity_search_with_score` returns, is one item with that score.
 - A value with any other list or tuple inside, such as `(chunks, scores)`, is not a list of items (a named tuple row is an object, not a list): a function that returns one needs the `with` form, `with ctxflow_otel.selection("rerank", items=chunks) as step:` and `step.keep(kept)`.
+
+## LlamaIndex node postprocessors
+
+With `llama-index-core` 0.14.x installed, `init()` or `ctxflow-instrument` makes one `retrieval.select` span for every call of `postprocess_nodes` or `apostprocess_nodes`, with no code: a `SimilarityPostprocessor`, your own `BaseNodePostprocessor` or a reranker, alone or inside a query engine. It is named after the class and has the attributes of `selection`: ids, scores, text hashes and source keys, never the text. A reranker that already has an OpenInference reranker span with its input documents gets no second step, and neither does a call inside a `selection` of yours that received the same nodes. The span is added when the call returns and is never the current span. Not covered: a class that overrides `postprocess_nodes` or `apostprocess_nodes` itself without calling the base method. `attach()` does not enable it: call `ctxflow_otel.postprocessors.instrument_postprocessors()`. Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=ctxflow_llamaindex_select` (`llama_index` turns it off too).
 
 ## Record reads
 
@@ -198,7 +202,7 @@ RequestsInstrumentor().instrument(request_hook=request_hook)
 - The retriever spans are kept: they feed the read-side item identity. With them, a manual `retrieval` span around a LlamaIndex retriever is not needed. If you keep one inside an agent tool, the two spans are siblings and both carry the same items; outside an agent (a plain retriever call under your own span) the retriever span is a child of yours.
 - **Name the agent and the turn.** OpenInference does not emit the name of a `FunctionAgent`. Open the turn with `with ctxflow_otel.conversation("conv-42", turn="support-bot"): ...`: it makes the `invoke_agent support-bot` span that names the agent.
 - Streaming: `OpenAI(..., additional_kwargs={"stream_options": {"include_usage": True}})` makes a streamed call report tokens (see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls)).
-- Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index`.
+- Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index` (it also turns off the steps of the [node postprocessors](#llamaindex-node-postprocessors)).
 - `init()` and `attach(provider)` do not activate it, so a `LlamaIndexInstrumentor().instrument(config=TraceConfig(...))` of your own (after `init()`) is the one in effect. Under `ctxflow-instrument` such a call has no effect (the instrumentor already runs; OpenTelemetry only logs that it is already instrumented): use the `OPENINFERENCE_HIDE_*` variables, or set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index` and make your own call.
 
 ## LangChain and LangGraph

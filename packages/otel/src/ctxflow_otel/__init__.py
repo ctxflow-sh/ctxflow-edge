@@ -39,6 +39,7 @@ from ctxflow_otel.pipeline import (
     step,
     step_attributes,
 )
+from ctxflow_otel.postprocessors import instrument_postprocessors
 from ctxflow_otel.selection import selection
 from ctxflow_otel.tool import tool
 
@@ -103,8 +104,9 @@ def init(config: Config | None = None) -> TracerProvider:
     SDK provider is already the global one, ctxflow is attached to it instead of creating a new
     provider; any other provider type is an error. If the `[mcp]` extra is installed, the MCP SDK
     is instrumented so trace context and baggage travel in `params._meta`. The ingestion extras
-    installed (`[llamaindex]`) are enabled too (`instrument_ingest()`). LlamaIndex agent spans are
-    not: instrument `LlamaIndexInstrumentor` yourself, with your own `TraceConfig`.
+    installed (`[llamaindex]`) are enabled too (`instrument_ingest()`), and so is the capture of
+    LlamaIndex node postprocessors. LlamaIndex agent spans are not: instrument
+    `LlamaIndexInstrumentor` yourself, with your own `TraceConfig`.
     """
     global _provider, _config
     cfg = config or Config.from_env()
@@ -142,4 +144,5 @@ def init(config: Config | None = None) -> TracerProvider:
         _provider, _config = provider, cfg
         instrument_mcp()
         instrument_ingest(cfg)
+        instrument_postprocessors()
         return provider
