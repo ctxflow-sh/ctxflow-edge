@@ -131,17 +131,18 @@ Any step that receives retrieved items and passes on only some of them (a rerank
 ```ts
 import { selection, selectionSpan } from "@ctxflow/otel";
 
-type Chunk = { ref: string; text: string };
+type Chunk = { id: string; text: string };
 const chunks: Chunk[] = [
-  { ref: "a", text: "Refunds take 5 days." },
-  { ref: "b", text: "Orders ship on Monday." },
+  { id: "a", text: "Refunds take 5 days." },
+  { id: "b", text: "Orders ship on Monday." },
 ];
 const cut = (items: Chunk[]) => items.slice(0, 1);
 
 const decide = selection("decision_model", (items: Chunk[], word: string) =>
   items.filter((chunk) => chunk.text.includes(word)),
 );
-const fit = selection("fit_prompt", { reason: "token budget", key: (chunk) => chunk.ref }, cut);
+// For items whose id has another name, add `key: (chunk) => chunk.ref` to the options.
+const fit = selection("fit_prompt", { reason: "token budget" }, cut);
 fit(decide(chunks, "Refunds"));
 
 await selectionSpan("trim", { items: chunks, reason: "token budget" }, async (step) => {

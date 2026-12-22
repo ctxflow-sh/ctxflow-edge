@@ -835,8 +835,8 @@ class ToolKind(StrEnum):
     TOOL = "tool"
     # A call that returns retrieved items.
     RETRIEVAL = "retrieval"
-    # A call that only reorders retrieved items, marked by the instrumentation of that call. The
-    # selection helpers of the ctxflow SDKs do not send it.
+    # A call that only reorders retrieved items, for an instrumentation that marks that call.
+    # The selection helpers of the ctxflow SDKs do not send it.
     RERANK = "rerank"
     # A step of the application that receives items and passes on some of them. The selection
     # helpers of the ctxflow SDKs send it for every step, also for a reranker.

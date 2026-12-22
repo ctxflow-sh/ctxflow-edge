@@ -601,7 +601,7 @@ final class Semconv
     /** ToolKind: A call that returns retrieved items. */
     public const TOOL_KIND_RETRIEVAL = 'retrieval';
 
-    /** ToolKind: A call that only reorders retrieved items, marked by the instrumentation of that call. The selection helpers of the ctxflow SDKs do not send it. */
+    /** ToolKind: A call that only reorders retrieved items, for an instrumentation that marks that call. The selection helpers of the ctxflow SDKs do not send it. */
     public const TOOL_KIND_RERANK = 'rerank';
 
     /** ToolKind: A step of the application that receives items and passes on some of them. The selection helpers of the ctxflow SDKs send it for every step, also for a reranker. */

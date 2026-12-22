@@ -121,8 +121,8 @@ use function Ctxflow\Otel\selection;
 use function Ctxflow\Otel\selectionSpan;
 
 $chunks = [
-    (object) ['ref' => 'a', 'text' => 'Refunds take 5 days.'],
-    (object) ['ref' => 'b', 'text' => 'Orders ship on Monday.'],
+    (object) ['id' => 'a', 'text' => 'Refunds take 5 days.'],
+    (object) ['id' => 'b', 'text' => 'Orders ship on Monday.'],
 ];
 $cut = fn(array $items): array => array_slice($items, 0, 1);
 
@@ -130,7 +130,8 @@ $decide = selection(
     fn(array $items, string $word): array => array_filter($items, fn($chunk) => str_contains($chunk->text, $word)),
     'decision_model',
 );
-$fit = selection($cut, 'fit_prompt', reason: 'token budget', key: fn($chunk) => $chunk->ref);
+// For items whose id has another name, pass `key: fn($chunk) => $chunk->ref`.
+$fit = selection($cut, 'fit_prompt', reason: 'token budget');
 $fit($decide($chunks, 'Refunds'));
 
 $kept = selectionSpan(function (SelectionStep $step) use ($chunks, $cut) {
