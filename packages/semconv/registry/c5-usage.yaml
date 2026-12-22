@@ -56,7 +56,7 @@ enums:
         brief: Action span with status ERROR.
       - name: STALE_CONTEXT
         value: stale_context
-        brief: Retrieved chunk whose source changed before the turn (C6).
+        brief: Retrieved chunk whose source changed before the turn.
       - name: UNATTRIBUTED
         value: unattributed
         brief: Retrieval or action span without session or user.
@@ -65,7 +65,7 @@ enums:
     members:
       - name: VERIFIED
         value: verified
-        brief: Ids match the C1 metadata of a chunk valid at t (DB log, traceparent).
+        brief: Ids match the identity metadata of a chunk valid at t (DB log, traceparent).
       - name: OBSERVED
         value: observed
         brief: Ids only match the observer history (DB log, time window).

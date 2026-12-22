@@ -206,7 +206,7 @@
       }
     },
     "ctxflow.retrieval.item_metadata": {
-      "description": "One JSON object per returned item, same order as the ids, with the metadata the application declares for it (C1 keys only, no content). An empty object where the item had none.",
+      "description": "One JSON object per returned item, same order as the ids, with the metadata the application declares for it (chunk identity keys only, no content). An empty object where the item had none.",
       "type": "array",
       "items": {
         "type": "string"
@@ -225,7 +225,7 @@
       "type": "string"
     },
     "ctxflow.observe.op": {
-      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Change seen (C4).",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Change seen in an index or source.",
       "type": "string",
       "enum": [
         "insert",
@@ -238,7 +238,7 @@
       "type": "string"
     },
     "ctxflow.observe.text_hash": {
-      "description": "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (level N2 only).",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (only when the observer also reads the text hash).",
       "type": "string"
     },
     "ctxflow.observe.level": {
@@ -254,7 +254,7 @@
       "type": "string"
     },
     "ctxflow.observe.poll_interval_s": {
-      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity).",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Configured seconds between polls. A change that lasts less than this can be missed (poll granularity).",
       "type": "number"
     },
     "ctxflow.observe.config_version": {
@@ -315,19 +315,19 @@
       "type": "integer"
     },
     "ctxflow.observe.source": {
-      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1).",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id`.",
       "type": "string"
     },
     "ctxflow.observe.etag": {
-      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Native checksum of the original as the store reports it (S3 ETag). Level N1.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Native checksum of the original as the store reports it (S3 ETag). Read from the store metadata, without reading the file.",
       "type": "string"
     },
     "ctxflow.observe.last_modified": {
-      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Last-modified time of the original as the store reports it (RFC 3339 UTC). Read from the store metadata, without reading the file.",
       "type": "string"
     },
     "ctxflow.observe.size": {
-      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Size of the original in bytes. Level N1.",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. Size of the original in bytes. Read from the store metadata, without reading the file.",
       "type": "integer"
     },
     "ctxflow.data.kind": {
@@ -668,7 +668,7 @@
       "type": "number"
     },
     "^retrieval\\.documents\\.[0-9]+\\.document\\.metadata$": {
-      "description": "JSON metadata of the i-th retrieved document (C1 attributes, no content).",
+      "description": "JSON metadata of the i-th retrieved document (the chunk identity attributes, such as `ctxflow.source_id`, no content).",
       "type": "string"
     }
   },

@@ -18,10 +18,10 @@ enums:
     members:
       - name: N1
         value: N1
-        brief: Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source).
+        brief: Metadata only (observation level N1) - ids, versions and chunk identity keys (index) or ETag/lastModified/size (source).
       - name: N2
         value: N2
-        brief: Adds a hash computed inside the observed system (text_hash of a chunk, sha256 of an original).
+        brief: Metadata plus a hash (observation level N2), computed inside the observed system (text_hash of a chunk, sha256 of an original).
 attributes:
   - name: RETRIEVAL_ITEM_IDS
     key: ctxflow.retrieval.item_ids
@@ -42,7 +42,7 @@ attributes:
   - name: RETRIEVAL_ITEM_METADATA
     key: ctxflow.retrieval.item_metadata
     type: string[]
-    brief: "One JSON object per returned item, same order as the ids, with the metadata the application declares for it (C1 keys only, no content). An empty object where the item had none."
+    brief: "One JSON object per returned item, same order as the ids, with the metadata the application declares for it (chunk identity keys only, no content). An empty object where the item had none."
   - name: RETRIEVAL_TOOL
     key: ctxflow.retrieval.tool
     type: bool
@@ -59,7 +59,7 @@ attributes:
     key: ctxflow.observe.op
     type: string
     enum: IndexOp
-    brief: "Deprecated: no SDK writes it; kept so that older data can be read. Change seen (C4)."
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. Change seen in an index or source."
   - name: OBSERVE_VERSION
     key: ctxflow.observe.version
     type: string
@@ -67,7 +67,7 @@ attributes:
   - name: OBSERVE_TEXT_HASH
     key: ctxflow.observe.text_hash
     type: string
-    brief: "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (level N2 only)."
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (only when the observer also reads the text hash)."
   - name: OBSERVE_LEVEL
     key: ctxflow.observe.level
     type: string
@@ -80,7 +80,7 @@ attributes:
   - name: OBSERVE_POLL_INTERVAL_S
     key: ctxflow.observe.poll_interval_s
     type: double
-    brief: "Deprecated: no SDK writes it; kept so that older data can be read. Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity)."
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. Configured seconds between polls. A change that lasts less than this can be missed (poll granularity)."
   - name: OBSERVE_CONFIG_VERSION
     key: ctxflow.observe.config_version
     type: string
