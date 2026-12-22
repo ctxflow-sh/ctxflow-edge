@@ -62,6 +62,7 @@ _ID_NAMES: Final = ("node_id", "id_", "id")
 _TEXT_NAMES: Final = ("text", "content", "page_content")
 _SOURCE_KEYS: Final = (SOURCE_ID, SOURCE_VERSION, SOURCE_HASH, CHUNKER_VERSION, EMBED_MODEL)
 _METHOD_OWNERS: Final = ("self", "cls")
+_MAX_FLOAT_ID: Final = 2**53 - 1  # above it a float no longer holds every whole number
 
 _Key = Callable[[object], object]
 
@@ -104,10 +105,15 @@ def _bare_value(value: object) -> str | int | float | None:
         return None
 
 
+def _is_whole(value: float) -> bool:
+    """A float that is a whole number and still exact."""
+    return value.is_integer() and abs(value) <= _MAX_FLOAT_ID
+
+
 def _as_id(value: object) -> str:
-    """A string as it is, a whole number (also `2.0`) as its digits; anything else is no id."""
+    """A string as it is, an integer or a whole float (`2.0`) as its digits; else no id."""
     bare = _bare_value(value)
-    if bare is None or (isinstance(bare, float) and not bare.is_integer()):
+    if bare is None or (isinstance(bare, float) and not _is_whole(bare)):
         return ""
     return bare if isinstance(bare, str) else str(int(bare))
 
@@ -138,7 +144,7 @@ def _score(value: object) -> float | None:
 def _metadata_value(value: object) -> str:
     """The value of a source key as text (a number is sent as a string); `""` for none."""
     bare = _bare_value(value)
-    if isinstance(bare, float) and math.isfinite(bare) and not bare.is_integer():
+    if isinstance(bare, float) and math.isfinite(bare) and not _is_whole(bare):
         return repr(bare)
     return _as_id(bare)
 
@@ -169,7 +175,19 @@ def _describe_bare(value: str | int | float, item: object, key: _Key | None) -> 
 
 
 def _describe(item: object, key: _Key | None) -> _Item:
-    """The `_Item` of one entry. It fails only if `key` does."""
+    """The `_Item` of one entry. It never fails: an entry it cannot read, also one `key` raises
+    on, is empty and keeps its place."""
+    try:
+        return _read_item(item, key)
+    except Exception:  # also the `key` of the application: it must not break its code
+        warn_once(
+            "selection:entry",
+            "ctxflow: selection could not read an item (did key raise?): it is sent empty",
+        )
+        return _UNREADABLE
+
+
+def _read_item(item: object, key: _Key | None) -> _Item:
     if item is None or isinstance(item, bool | list):
         return _UNREADABLE
     value = _bare_value(item)
@@ -330,7 +348,7 @@ class selection(CallScope):
                 self._declared = True
                 self._kept += described
                 return
-        except Exception:  # also a `key` of the user that fails: it must not break its code
+        except Exception:  # our failure must not break the code of the application
             pass
         self._unknown = True
 
@@ -407,7 +425,7 @@ class selection(CallScope):
                     SELECTION_INPUT_SCORES,
                     SELECTION_INPUT_METADATA,
                 )
-        except Exception:  # also a `key` of the user that fails: it must not break its code
+        except Exception:  # our failure must not break the code of the application
             pass
         warn_once(
             "selection:input",
