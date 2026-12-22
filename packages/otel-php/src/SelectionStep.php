@@ -64,8 +64,11 @@ final class SelectionStep
     /** @var list<array{id: string, hash: string, score: float|null, metadata: string}> */
     private array $kept = [];
 
-    /** Whether what the step received are objects or arrays: then a bare value it passes on is an id. */
+    /** Whether the step received items and no bare string or number among them. */
     private bool $receivedObjects = false;
+
+    /** A value was received and is not a list of items: an unmatched string may be its text. */
+    private bool $unread = false;
 
     private bool $declared = false;
     private bool $notList = false;
@@ -154,6 +157,7 @@ final class SelectionStep
     private function received(mixed $items): array
     {
         if (!self::isList($items)) {
+            $this->unread = $items !== null;
             ActiveSpan::warnOnce('selection:input', sprintf(
                 'ctxflow: selection %s received %s, not a list of items, so no input items are sent. A step that returns more than its items: use Selection::span() and keep().',
                 $this->name,
@@ -164,15 +168,16 @@ final class SelectionStep
         }
 
         $this->receivedObjects = $items !== []
-            && array_filter($items, static fn(mixed $item): bool => !is_array($item) && !is_object($item)) === [];
+            && array_filter($items, static fn(mixed $item): bool => self::isScalarId(self::member($item))) === [];
 
         $described = [];
         foreach ($items as $item) {
             $described[] = $this->safely(function () use ($item): array {
                 // Read on its own: an item that cannot be read is still found by `keep()`, as an empty entry.
                 $entry = $this->safely(fn(): array => $this->describe($item));
-                if (self::isScalarId($item)) {
-                    $this->byScalar[self::scalarKey($item)] = $entry;
+                $member = self::member($item);
+                if (self::isScalarId($member)) {
+                    $this->byScalar[self::scalarKey($member)] = $entry;
                 }
                 if ($entry['id'] !== '') {
                     $this->byId[$entry['id']] = $entry;
@@ -190,8 +195,8 @@ final class SelectionStep
 
     /**
      * A received scalar or the id of a received item stands for that item. After receiving objects, another string
-     * stands for the item with that text and never leaves as an id, and a number is an id. Otherwise it is an item
-     * like the received ones.
+     * stands for the item with that text and never leaves as an id, and a number is an id. The same for a string, without
+     * `$key`, when what was received could not be read. Otherwise it is an item like the received ones.
      *
      * @return array{id: string, hash: string, score: float|null, metadata: string}
      */
@@ -204,7 +209,8 @@ final class SelectionStep
         if ($match !== null) {
             return $match;
         }
-        if (!$this->receivedObjects) {
+        $mayBeText = $this->receivedObjects || ($this->unread && $this->key === null && is_string($entry));
+        if (!$mayBeText) {
             return $this->describe($entry);
         }
         if (!is_string($entry)) {
@@ -277,6 +283,21 @@ final class SelectionStep
     /** @return array{id: string, hash: string, score: float|null, metadata: string} */
     private function describe(mixed $item): array
     {
+        $described = $this->read(self::member($item), $item);
+        if (self::isPair($item)) {
+            $described['score'] = self::score($item[1]);
+        }
+
+        return $described;
+    }
+
+    /**
+     * Read `$item`; `$key` receives `$entry`, the entry as the app gave it.
+     *
+     * @return array{id: string, hash: string, score: float|null, metadata: string}
+     */
+    private function read(mixed $item, mixed $entry): array
+    {
         if ($item === null || is_bool($item)) {
             return self::UNREADABLE;
         }
@@ -285,7 +306,7 @@ final class SelectionStep
         }
         $source = self::content($item);
         // Called from an internal function, as `array_map()` does: scalar arguments are coerced, whatever this file is.
-        $id = self::id($this->key === null ? $item : (new \ReflectionFunction($this->key))->invoke($item));
+        $id = self::id($this->key === null ? $item : (new \ReflectionFunction($this->key))->invoke($entry));
         foreach ($this->key === null ? self::ID_FIELDS : [] as $field) {
             if ($id !== '') {
                 break;
@@ -314,7 +335,7 @@ final class SelectionStep
         return [
             'id' => $id,
             'hash' => $hash ?? '',
-            'score' => (is_int($score) || is_float($score)) && is_finite($score) ? (float) $score : null,
+            'score' => self::score($score),
             'metadata' => json_encode(
                 (object) $sourceKeys,
                 JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE,
@@ -336,6 +357,34 @@ final class SelectionStep
         return get_object_vars($item)[$name] ?? (isset($item->{$name}) ? $item->{$name} : null);
     }
 
+    private static function score(mixed $value): ?float
+    {
+        return (is_int($value) || is_float($value)) && is_finite($value) ? (float) $value : null;
+    }
+
+    /**
+     * A `[document, score]` pair, as LangChain's `similaritySearchWithScore` returns: an item.
+     *
+     * @phpstan-assert-if-true array{mixed, int|float} $entry
+     */
+    private static function isPair(mixed $entry): bool
+    {
+        return is_array($entry) && count($entry) === 2 && array_is_list($entry)
+            && (is_int($entry[1]) || is_float($entry[1])) && !self::isFullList($entry[0]);
+    }
+
+    /** What an entry is read from: the document of a pair, else the entry. */
+    private static function member(mixed $entry): mixed
+    {
+        return self::isPair($entry) ? $entry[0] : $entry;
+    }
+
+    /** A non-empty array with keys 0, 1, ...: in PHP an array with other keys is an item. */
+    private static function isFullList(mixed $value): bool
+    {
+        return is_array($value) && $value !== [] && array_is_list($value);
+    }
+
     /** @phpstan-assert-if-true string|int|float $value */
     private static function isScalarId(mixed $value): bool
     {
@@ -347,8 +396,8 @@ final class SelectionStep
     {
         return is_array($value)
             && array_filter(array_keys($value), is_string(...)) === []
-            // A list among the entries: the value holds more than items.
-            && array_filter($value, static fn(mixed $e): bool => is_array($e) && $e !== [] && array_is_list($e)) === [];
+            // A list among the entries, other than a pair: the value holds more than items.
+            && array_filter($value, static fn(mixed $e): bool => self::isFullList($e) && !self::isPair($e)) === [];
     }
 
     /**
