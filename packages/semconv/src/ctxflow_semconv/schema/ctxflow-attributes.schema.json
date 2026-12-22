@@ -22,6 +22,10 @@
       "description": "sha256 (64 hex) of the original document bytes as they are (no normalization).",
       "type": "string"
     },
+    "ctxflow.source_modified_at": {
+      "description": "When the document changed in its source system: RFC 3339 with offset, given by the application on `ingest.parse`. Never the time of the run and never guessed; absent when unknown.",
+      "type": "string"
+    },
     "ctxflow.chunker_version": {
       "description": "Parser and splitter with their settings, e.g. docling-<ver>/llamaindex-<splitter>-<size>-<overlap>.",
       "type": "string"
@@ -178,28 +182,28 @@
       "type": "string"
     },
     "ctxflow.retrieval.item_ids": {
-      "description": "Read-side item identity: the id of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same id as ctxflow.chunks.ids, as the vector store holds it. An empty string where the item had no id.",
+      "description": "Read-side item identity: the id of each item the span returned, in order. On a retrieval, what the vector store returned; on a rerank or select span, what the step passed on, in its output order. The same id as ctxflow.chunks.ids, as the vector store holds it. An empty string where the item had no id. On a select span, an absent attribute means that the step did not say what it kept, and an empty list that it kept nothing.",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
     "ctxflow.retrieval.item_hashes": {
-      "description": "sha256 (64 hex) of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes. An empty string where the item had no text.",
+      "description": "sha256 (64 hex) of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as ctxflow.retrieval.item_ids (what the span returned); the same hash the write side computes. An empty string where the item had no text.",
       "type": "array",
       "items": {
         "type": "string"
       }
     },
     "ctxflow.retrieval.item_verifiable": {
-      "description": "Same order as the ids. False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale.",
+      "description": "Same order as ctxflow.retrieval.item_ids (what the span returned). False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale.",
       "type": "array",
       "items": {
         "type": "boolean"
       }
     },
     "ctxflow.retrieval.item_scores": {
-      "description": "Retrieval score of each returned item, same order as the ids. No content.",
+      "description": "Score of each item the span returned, as the step that returned it scored it (the vector store on a retrieval, the step on a rerank or select span), same order as ctxflow.retrieval.item_ids. No content.",
       "type": "array",
       "items": {
         "type": "number"
@@ -207,6 +211,42 @@
     },
     "ctxflow.retrieval.item_metadata": {
       "description": "One JSON object per returned item, same order as the ids, with the metadata the application declares for it (source keys only, such as `ctxflow.source_id`, no content). An empty object where the item had none.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "ctxflow.selection.name": {
+      "description": "Name of a selection step (a step that receives retrieved items and passes on only some of them), chosen by the application, for example `decision_model`.",
+      "type": "string"
+    },
+    "ctxflow.selection.reason": {
+      "description": "Optional short label of why the step leaves items out, for example `token budget`. A label, never content.",
+      "type": "string"
+    },
+    "ctxflow.selection.input_ids": {
+      "description": "Id of each item a selection step received, in order; the same rules as ctxflow.retrieval.item_ids. An empty string where the item had no id. What the step kept is in ctxflow.retrieval.item_*.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "ctxflow.selection.input_hashes": {
+      "description": "sha256 (64 hex) of the normalized text of each received item, same order as ctxflow.selection.input_ids; the same hash as ctxflow.retrieval.item_hashes. An empty string where the item had no text.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "ctxflow.selection.input_scores": {
+      "description": "Score each item had when the step received it, same order as ctxflow.selection.input_ids. No content.",
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "ctxflow.selection.input_metadata": {
+      "description": "One JSON object per received item, same order as ctxflow.selection.input_ids; the same rules as ctxflow.retrieval.item_metadata (source keys only, no content). An empty object where the item had none.",
       "type": "array",
       "items": {
         "type": "string"
@@ -572,7 +612,8 @@
       "enum": [
         "tool",
         "retrieval",
-        "rerank"
+        "rerank",
+        "select"
       ]
     },
     "ctxflow.tool.name": {
@@ -762,9 +803,16 @@
           "ctxflow.retrieval.item_scores",
           "ctxflow.retrieval.item_verifiable",
           "ctxflow.retrieval.tool",
+          "ctxflow.selection.input_hashes",
+          "ctxflow.selection.input_ids",
+          "ctxflow.selection.input_metadata",
+          "ctxflow.selection.input_scores",
+          "ctxflow.selection.name",
+          "ctxflow.selection.reason",
           "ctxflow.semconv.version",
           "ctxflow.source_hash",
           "ctxflow.source_id",
+          "ctxflow.source_modified_at",
           "ctxflow.source_title",
           "ctxflow.source_version",
           "ctxflow.step.attempt",

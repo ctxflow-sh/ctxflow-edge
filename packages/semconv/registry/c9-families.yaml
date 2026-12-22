@@ -28,6 +28,9 @@ enums:
       - name: RERANK
         value: rerank
         brief: A call that reorders retrieved items.
+      - name: SELECT
+        value: select
+        brief: A step of the application that receives items and passes on some of them.
   - name: IngestOperation
     brief: What an ingest span does.
     members:

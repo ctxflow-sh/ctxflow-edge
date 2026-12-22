@@ -133,12 +133,20 @@ __all__ = [
     "RETRIEVAL_ITEM_METADATA",
     "RETRIEVAL_ITEM_SCORES",
     "RETRIEVAL_ITEM_VERIFIABLE",
+    "RETRIEVAL_SELECT_SPAN",
     "RETRIEVAL_SPAN",
     "RETRIEVAL_TOOL",
+    "SELECTION_INPUT_HASHES",
+    "SELECTION_INPUT_IDS",
+    "SELECTION_INPUT_METADATA",
+    "SELECTION_INPUT_SCORES",
+    "SELECTION_NAME",
+    "SELECTION_REASON",
     "SESSION_ID",
     "SKIP_REASON_UNCHANGED_HASH",
     "SOURCE_HASH",
     "SOURCE_ID",
+    "SOURCE_MODIFIED_AT",
     "SOURCE_TITLE",
     "SOURCE_VERSION",
     "SOURCE_VERSION_SPAN",
@@ -194,6 +202,9 @@ SOURCE_TITLE: Final[str] = "ctxflow.source_title"
 SOURCE_VERSION: Final[str] = "ctxflow.source_version"
 # sha256 (64 hex) of the original document bytes as they are (no normalization).
 SOURCE_HASH: Final[str] = "ctxflow.source_hash"
+# When the document changed in its source system: RFC 3339 with offset, given by the application
+# on `ingest.parse`. Never the time of the run and never guessed; absent when unknown.
+SOURCE_MODIFIED_AT: Final[str] = "ctxflow.source_modified_at"
 # Parser and splitter with their settings, e.g.
 # docling-<ver>/llamaindex-<splitter>-<size>-<overlap>.
 CHUNKER_VERSION: Final[str] = "ctxflow.chunker_version"
@@ -339,23 +350,49 @@ class ActionStatus(StrEnum):
 
 # --- C4: Index and source change events (deprecated) and retrieval identity ---
 
-# Read-side item identity: the id of each item the vector store returned, in order, measured at
-# the retrieval call before any reranker, compressor or snippet; the same id as
-# ctxflow.chunks.ids, as the vector store holds it. An empty string where the item had no id.
+# Read-side item identity: the id of each item the span returned, in order. On a retrieval, what
+# the vector store returned; on a rerank or select span, what the step passed on, in its output
+# order. The same id as ctxflow.chunks.ids, as the vector store holds it. An empty string where
+# the item had no id. On a select span, an absent attribute means that the step did not say what
+# it kept, and an empty list that it kept nothing.
 RETRIEVAL_ITEM_IDS: Final[str] = "ctxflow.retrieval.item_ids"
 # sha256 (64 hex) of the normalized text of each returned item (Unicode NFC, whitespace runs as
-# one space, trimmed), same order as the ids; the same hash the write side computes. An empty
-# string where the item had no text.
+# one space, trimmed), same order as ctxflow.retrieval.item_ids (what the span returned); the
+# same hash the write side computes. An empty string where the item had no text.
 RETRIEVAL_ITEM_HASHES: Final[str] = "ctxflow.retrieval.item_hashes"
-# Same order as the ids. False for an item with neither an id nor a text (for example a
-# summary): it cannot be checked against the index and counts as neither up to date nor stale.
+# Same order as ctxflow.retrieval.item_ids (what the span returned). False for an item with
+# neither an id nor a text (for example a summary): it cannot be checked against the index and
+# counts as neither up to date nor stale.
 RETRIEVAL_ITEM_VERIFIABLE: Final[str] = "ctxflow.retrieval.item_verifiable"
-# Retrieval score of each returned item, same order as the ids. No content.
+# Score of each item the span returned, as the step that returned it scored it (the vector store
+# on a retrieval, the step on a rerank or select span), same order as
+# ctxflow.retrieval.item_ids. No content.
 RETRIEVAL_ITEM_SCORES: Final[str] = "ctxflow.retrieval.item_scores"
 # One JSON object per returned item, same order as the ids, with the metadata the application
 # declares for it (source keys only, such as `ctxflow.source_id`, no content). An empty object
 # where the item had none.
 RETRIEVAL_ITEM_METADATA: Final[str] = "ctxflow.retrieval.item_metadata"
+# Name of a selection step (a step that receives retrieved items and passes on only some of
+# them), chosen by the application, for example `decision_model`.
+SELECTION_NAME: Final[str] = "ctxflow.selection.name"
+# Optional short label of why the step leaves items out, for example `token budget`. A label,
+# never content.
+SELECTION_REASON: Final[str] = "ctxflow.selection.reason"
+# Id of each item a selection step received, in order; the same rules as
+# ctxflow.retrieval.item_ids. An empty string where the item had no id. What the step kept is in
+# ctxflow.retrieval.item_*.
+SELECTION_INPUT_IDS: Final[str] = "ctxflow.selection.input_ids"
+# sha256 (64 hex) of the normalized text of each received item, same order as
+# ctxflow.selection.input_ids; the same hash as ctxflow.retrieval.item_hashes. An empty string
+# where the item had no text.
+SELECTION_INPUT_HASHES: Final[str] = "ctxflow.selection.input_hashes"
+# Score each item had when the step received it, same order as ctxflow.selection.input_ids. No
+# content.
+SELECTION_INPUT_SCORES: Final[str] = "ctxflow.selection.input_scores"
+# One JSON object per received item, same order as ctxflow.selection.input_ids; the same rules
+# as ctxflow.retrieval.item_metadata (source keys only, no content). An empty object where the
+# item had none.
+SELECTION_INPUT_METADATA: Final[str] = "ctxflow.selection.input_metadata"
 # Deprecated: use ctxflow.tool.kind = retrieval. True on a ctxflow tool-call span
 # (`agent.tool_call`, `tool.<name>`, `mcp.tool <name>`, or a span with `ctxflow.action.*`
 # attributes) whose result lists retrieved items, for example an MCP search tool: the call then
@@ -798,6 +835,8 @@ class ToolKind(StrEnum):
     RETRIEVAL = "retrieval"
     # A call that reorders retrieved items.
     RERANK = "rerank"
+    # A step of the application that receives items and passes on some of them.
+    SELECT = "select"
 
 
 class IngestOperation(StrEnum):
@@ -848,6 +887,12 @@ AGENT_TURN_SPAN: Final[str] = "agent.turn"
 AGENT_TOOL_CALL_SPAN: Final[str] = "agent.tool_call"
 # Retrieval span (OpenInference RETRIEVER).
 RETRIEVAL_SPAN: Final[str] = "retrieval"
+# A step of the application that receives retrieved items and passes on some of them (a
+# reranker, a decision model, a filter, a cut to a token budget). What it received is in
+# ctxflow.selection.input_*, what it kept in ctxflow.retrieval.item_*. An absent
+# ctxflow.retrieval.item_ids means that the step did not say what it kept; an empty list, that
+# it kept nothing.
+RETRIEVAL_SELECT_SPAN: Final[str] = "retrieval.select"
 # MCP server span of a tool call.
 MCP_TOOL_SPAN_FMT: Final[str] = "mcp.tool {name}"
 # Deprecated: no SDK writes it; kept so that older data can be read. Ingress proxy span.
@@ -974,9 +1019,15 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.retrieval.item_scores",
     "ctxflow.retrieval.item_verifiable",
     "ctxflow.retrieval.tool",
+    "ctxflow.selection.input_hashes",
+    "ctxflow.selection.input_metadata",
+    "ctxflow.selection.input_scores",
+    "ctxflow.selection.name",
+    "ctxflow.selection.reason",
     "ctxflow.semconv.version",
     "ctxflow.source_hash",
     "ctxflow.source_id",
+    "ctxflow.source_modified_at",
     "ctxflow.source_title",
     "ctxflow.source_version",
     "ctxflow.step.attempt",

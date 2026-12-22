@@ -24,6 +24,9 @@ final class Semconv
     /** sha256 (64 hex) of the original document bytes as they are (no normalization). */
     public const SOURCE_HASH = 'ctxflow.source_hash';
 
+    /** When the document changed in its source system: RFC 3339 with offset, given by the application on `ingest.parse`. Never the time of the run and never guessed; absent when unknown. */
+    public const SOURCE_MODIFIED_AT = 'ctxflow.source_modified_at';
+
     /** Parser and splitter with their settings, e.g. docling-<ver>/llamaindex-<splitter>-<size>-<overlap>. */
     public const CHUNKER_VERSION = 'ctxflow.chunker_version';
 
@@ -171,20 +174,38 @@ final class Semconv
 
     // --- C4: Index and source change events (deprecated) and retrieval identity ---
 
-    /** Read-side item identity: the id of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same id as ctxflow.chunks.ids, as the vector store holds it. An empty string where the item had no id. */
+    /** Read-side item identity: the id of each item the span returned, in order. On a retrieval, what the vector store returned; on a rerank or select span, what the step passed on, in its output order. The same id as ctxflow.chunks.ids, as the vector store holds it. An empty string where the item had no id. On a select span, an absent attribute means that the step did not say what it kept, and an empty list that it kept nothing. */
     public const RETRIEVAL_ITEM_IDS = 'ctxflow.retrieval.item_ids';
 
-    /** sha256 (64 hex) of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes. An empty string where the item had no text. */
+    /** sha256 (64 hex) of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as ctxflow.retrieval.item_ids (what the span returned); the same hash the write side computes. An empty string where the item had no text. */
     public const RETRIEVAL_ITEM_HASHES = 'ctxflow.retrieval.item_hashes';
 
-    /** Same order as the ids. False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale. */
+    /** Same order as ctxflow.retrieval.item_ids (what the span returned). False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale. */
     public const RETRIEVAL_ITEM_VERIFIABLE = 'ctxflow.retrieval.item_verifiable';
 
-    /** Retrieval score of each returned item, same order as the ids. No content. */
+    /** Score of each item the span returned, as the step that returned it scored it (the vector store on a retrieval, the step on a rerank or select span), same order as ctxflow.retrieval.item_ids. No content. */
     public const RETRIEVAL_ITEM_SCORES = 'ctxflow.retrieval.item_scores';
 
     /** One JSON object per returned item, same order as the ids, with the metadata the application declares for it (source keys only, such as `ctxflow.source_id`, no content). An empty object where the item had none. */
     public const RETRIEVAL_ITEM_METADATA = 'ctxflow.retrieval.item_metadata';
+
+    /** Name of a selection step (a step that receives retrieved items and passes on only some of them), chosen by the application, for example `decision_model`. */
+    public const SELECTION_NAME = 'ctxflow.selection.name';
+
+    /** Optional short label of why the step leaves items out, for example `token budget`. A label, never content. */
+    public const SELECTION_REASON = 'ctxflow.selection.reason';
+
+    /** Id of each item a selection step received, in order; the same rules as ctxflow.retrieval.item_ids. An empty string where the item had no id. What the step kept is in ctxflow.retrieval.item_*. */
+    public const SELECTION_INPUT_IDS = 'ctxflow.selection.input_ids';
+
+    /** sha256 (64 hex) of the normalized text of each received item, same order as ctxflow.selection.input_ids; the same hash as ctxflow.retrieval.item_hashes. An empty string where the item had no text. */
+    public const SELECTION_INPUT_HASHES = 'ctxflow.selection.input_hashes';
+
+    /** Score each item had when the step received it, same order as ctxflow.selection.input_ids. No content. */
+    public const SELECTION_INPUT_SCORES = 'ctxflow.selection.input_scores';
+
+    /** One JSON object per received item, same order as ctxflow.selection.input_ids; the same rules as ctxflow.retrieval.item_metadata (source keys only, no content). An empty object where the item had none. */
+    public const SELECTION_INPUT_METADATA = 'ctxflow.selection.input_metadata';
 
     /** Deprecated: use ctxflow.tool.kind = retrieval. True on a ctxflow tool-call span (`agent.tool_call`, `tool.<name>`, `mcp.tool <name>`, or a span with `ctxflow.action.*` attributes) whose result lists retrieved items, for example an MCP search tool: the call then counts as a retrieval call. It does not deliver chunks (those come from `retrieval.documents.*` and `reranker.output_documents.*`), and OpenInference TOOL and GenAI `execute_tool` spans ignore it. */
     public const RETRIEVAL_TOOL = 'ctxflow.retrieval.tool';
@@ -583,6 +604,9 @@ final class Semconv
     /** ToolKind: A call that reorders retrieved items. */
     public const TOOL_KIND_RERANK = 'rerank';
 
+    /** ToolKind: A step of the application that receives items and passes on some of them. */
+    public const TOOL_KIND_SELECT = 'select';
+
     /** IngestOperation: One ingestion run over a corpus version. */
     public const INGEST_OPERATION_RUN = 'run';
 
@@ -629,6 +653,9 @@ final class Semconv
 
     /** Retrieval span (OpenInference RETRIEVER). */
     public const RETRIEVAL_SPAN = 'retrieval';
+
+    /** A step of the application that receives retrieved items and passes on some of them (a reranker, a decision model, a filter, a cut to a token budget). What it received is in ctxflow.selection.input_*, what it kept in ctxflow.retrieval.item_*. An absent ctxflow.retrieval.item_ids means that the step did not say what it kept; an empty list, that it kept nothing. */
+    public const RETRIEVAL_SELECT_SPAN = 'retrieval.select';
 
     /** MCP server span of a tool call. */
     public const MCP_TOOL_SPAN_FMT = 'mcp.tool {name}';
@@ -755,9 +782,15 @@ final class Semconv
         'ctxflow.retrieval.item_scores',
         'ctxflow.retrieval.item_verifiable',
         'ctxflow.retrieval.tool',
+        'ctxflow.selection.input_hashes',
+        'ctxflow.selection.input_metadata',
+        'ctxflow.selection.input_scores',
+        'ctxflow.selection.name',
+        'ctxflow.selection.reason',
         'ctxflow.semconv.version',
         'ctxflow.source_hash',
         'ctxflow.source_id',
+        'ctxflow.source_modified_at',
         'ctxflow.source_title',
         'ctxflow.source_version',
         'ctxflow.step.attempt',
