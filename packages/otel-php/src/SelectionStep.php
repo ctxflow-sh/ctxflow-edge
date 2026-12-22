@@ -58,6 +58,9 @@ final class SelectionStep
     /** @var array<array{id: string, hash: string, score: float|null, metadata: string}> received items by id */
     private array $byId = [];
 
+    /** @var array<array{id: string, hash: string, score: float|null, metadata: string}> received items by text hash */
+    private array $byHash = [];
+
     /** @var list<array{id: string, hash: string, score: float|null, metadata: string}> */
     private array $kept = [];
 
@@ -133,7 +136,7 @@ final class SelectionStep
     {
         if (!$this->declared || $this->notList) {
             ActiveSpan::warnOnce('selection:kept', sprintf(
-                'ctxflow: selection %s did not say what it kept (no list was returned or passed to keep()), so no item ids are sent',
+                'ctxflow: selection %s did not say what it kept (no list was returned or passed to keep()), so no item ids are sent. A step that returns more than its items: use Selection::span() and keep().',
                 $this->name,
             ));
 
@@ -152,7 +155,7 @@ final class SelectionStep
     {
         if (!self::isList($items)) {
             ActiveSpan::warnOnce('selection:input', sprintf(
-                'ctxflow: selection %s received %s, not a list, so no input items are sent',
+                'ctxflow: selection %s received %s, not a list of items, so no input items are sent. A step that returns more than its items: use Selection::span() and keep().',
                 $this->name,
                 get_debug_type($items),
             ));
@@ -174,6 +177,9 @@ final class SelectionStep
                 if ($entry['id'] !== '') {
                     $this->byId[$entry['id']] = $entry;
                 }
+                if ($entry['hash'] !== '') {
+                    $this->byHash[$entry['hash']] = $entry;
+                }
 
                 return $entry;
             });
@@ -183,8 +189,9 @@ final class SelectionStep
     }
 
     /**
-     * A received scalar or the id of a received item stands for that item. Another bare value is an id when the step
-     * received objects, else an item like the received ones.
+     * A received scalar or the id of a received item stands for that item. After receiving objects, another string
+     * stands for the item with that text and never leaves as an id, and a number is an id. Otherwise it is an item
+     * like the received ones.
      *
      * @return array{id: string, hash: string, score: float|null, metadata: string}
      */
@@ -193,10 +200,19 @@ final class SelectionStep
         if (!self::isScalarId($entry)) {
             return $this->describe($entry);
         }
+        $match = $this->byScalar[self::scalarKey($entry)] ?? $this->byId[self::id($entry)] ?? null;
+        if ($match !== null) {
+            return $match;
+        }
+        if (!$this->receivedObjects) {
+            return $this->describe($entry);
+        }
+        if (!is_string($entry)) {
+            return self::bare($entry);
+        }
+        $hash = Hash::textHash($entry) ?? '';
 
-        return $this->byScalar[self::scalarKey($entry)]
-            ?? $this->byId[self::id($entry)]
-            ?? ($this->receivedObjects ? self::bare($entry) : $this->describe($entry));
+        return $this->byHash[$hash] ?? ['id' => '', 'hash' => $hash, 'score' => null, 'metadata' => '{}'];
     }
 
     /**
@@ -261,6 +277,9 @@ final class SelectionStep
     /** @return array{id: string, hash: string, score: float|null, metadata: string} */
     private function describe(mixed $item): array
     {
+        if ($item === null || is_bool($item)) {
+            return self::UNREADABLE;
+        }
         if ($this->key === null && self::isScalarId($item)) {
             return self::bare($item);
         }
@@ -326,7 +345,10 @@ final class SelectionStep
     /** @phpstan-assert-if-true array<int, mixed> $value */
     private static function isList(mixed $value): bool
     {
-        return is_array($value) && array_filter(array_keys($value), is_string(...)) === [];
+        return is_array($value)
+            && array_filter(array_keys($value), is_string(...)) === []
+            // A list among the entries: the value holds more than items.
+            && array_filter($value, static fn(mixed $e): bool => is_array($e) && $e !== [] && array_is_list($e)) === [];
     }
 
     /**
