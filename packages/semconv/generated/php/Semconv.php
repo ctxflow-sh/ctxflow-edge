@@ -148,7 +148,7 @@ final class Semconv
     /** Retrieval score of the i-th retrieved document. */
     public const RETRIEVAL_DOC_SCORE_FMT = 'retrieval.documents.{i}.document.score';
 
-    /** JSON metadata of the i-th retrieved document (the chunk identity attributes, such as `ctxflow.source_id`, no content). */
+    /** JSON metadata of the i-th retrieved document (source keys such as `ctxflow.source_id`, no content). */
     public const RETRIEVAL_DOC_METADATA_FMT = 'retrieval.documents.{i}.document.metadata';
 
     /** HTTP header from the agent to the MCP server with the index to query. */
@@ -183,7 +183,7 @@ final class Semconv
     /** Retrieval score of each returned item, same order as the ids. No content. */
     public const RETRIEVAL_ITEM_SCORES = 'ctxflow.retrieval.item_scores';
 
-    /** One JSON object per returned item, same order as the ids, with the metadata the application declares for it (chunk identity keys only, no content). An empty object where the item had none. */
+    /** One JSON object per returned item, same order as the ids, with the metadata the application declares for it (source keys only, such as `ctxflow.source_id`, no content). An empty object where the item had none. */
     public const RETRIEVAL_ITEM_METADATA = 'ctxflow.retrieval.item_metadata';
 
     /** Deprecated: use ctxflow.tool.kind = retrieval. True on a ctxflow tool-call span (`agent.tool_call`, `tool.<name>`, `mcp.tool <name>`, or a span with `ctxflow.action.*` attributes) whose result lists retrieved items, for example an MCP search tool: the call then counts as a retrieval call. It does not deliver chunks (those come from `retrieval.documents.*` and `reranker.output_documents.*`), and OpenInference TOOL and GenAI `execute_tool` spans ignore it. */
@@ -201,7 +201,7 @@ final class Semconv
     /** Deprecated: no SDK writes it; kept so that older data can be read. Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen. */
     public const OBSERVE_VERSION = 'ctxflow.observe.version';
 
-    /** Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (only when the observer also reads the text hash). */
+    /** Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (only when `ctxflow.observe.level` is `N2`). */
     public const OBSERVE_TEXT_HASH = 'ctxflow.observe.text_hash';
 
     /** Deprecated: no SDK writes it; kept so that older data can be read. Observation level that produced the span. */
@@ -234,10 +234,10 @@ final class Semconv
     /** IndexOp: Removed. */
     public const INDEX_OP_DELETE = 'delete';
 
-    /** ObserveLevel: Metadata only (observation level N1) - ids, versions and chunk identity keys (index) or ETag/lastModified/size (source). */
+    /** ObserveLevel: Metadata only - ids, versions and source keys (index) or ETag/lastModified/size (source). */
     public const OBSERVE_LEVEL_N1 = 'N1';
 
-    /** ObserveLevel: Metadata plus a hash (observation level N2), computed inside the observed system (text_hash of a chunk, sha256 of an original). */
+    /** ObserveLevel: Metadata plus a hash computed inside the observed system (text_hash of a chunk, sha256 of an original). */
     public const OBSERVE_LEVEL_N2 = 'N2';
 
     // --- C5: Context usage and omissions ---
@@ -287,7 +287,7 @@ final class Semconv
     /** OmissionKind: Retrieval or action span without session or user. */
     public const OMISSION_KIND_UNATTRIBUTED = 'unattributed';
 
-    /** Confidence: Ids match the identity metadata of a chunk valid at t (DB log, traceparent). */
+    /** Confidence: Ids match the source metadata of a chunk valid at t (DB log, traceparent). */
     public const CONFIDENCE_VERIFIED = 'verified';
 
     /** Confidence: Ids only match the observer history (DB log, time window). */
@@ -669,10 +669,10 @@ final class Semconv
     /** One write of records by the app or an ETL: the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids. */
     public const DATA_WRITE_SPAN = 'data.write';
 
-    /** Deprecated: no SDK writes it; kept so that older data can be read. One change of one chunk seen by the index observer. Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the chunk identity keys (`ctxflow.source_id`, `ctxflow.source_version`, ...). A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true. */
+    /** Deprecated: no SDK writes it; kept so that older data can be read. One change of one chunk seen by the index observer. Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the source keys of the chunk (`ctxflow.source_id`, `ctxflow.source_version`, ...). A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true. */
     public const INDEX_CHANGE_SPAN = 'index.change';
 
-    /** Deprecated: no SDK writes it; kept so that older data can be read. One publication of one original seen by the source observer. Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (present only when the observer also hashes the original). */
+    /** Deprecated: no SDK writes it; kept so that older data can be read. One publication of one original seen by the source observer. Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (only when `ctxflow.observe.level` is `N2`). */
     public const SOURCE_VERSION_SPAN = 'source.version';
 
     /** Keys of a `filter` entry's JSON value that survive: ours and external C1 keys. */

@@ -18,10 +18,10 @@ enums:
     members:
       - name: N1
         value: N1
-        brief: Metadata only (observation level N1) - ids, versions and chunk identity keys (index) or ETag/lastModified/size (source).
+        brief: Metadata only - ids, versions and source keys (index) or ETag/lastModified/size (source).
       - name: N2
         value: N2
-        brief: Metadata plus a hash (observation level N2), computed inside the observed system (text_hash of a chunk, sha256 of an original).
+        brief: Metadata plus a hash computed inside the observed system (text_hash of a chunk, sha256 of an original).
 attributes:
   - name: RETRIEVAL_ITEM_IDS
     key: ctxflow.retrieval.item_ids
@@ -42,7 +42,7 @@ attributes:
   - name: RETRIEVAL_ITEM_METADATA
     key: ctxflow.retrieval.item_metadata
     type: string[]
-    brief: "One JSON object per returned item, same order as the ids, with the metadata the application declares for it (chunk identity keys only, no content). An empty object where the item had none."
+    brief: "One JSON object per returned item, same order as the ids, with the metadata the application declares for it (source keys only, such as `ctxflow.source_id`, no content). An empty object where the item had none."
   - name: RETRIEVAL_TOOL
     key: ctxflow.retrieval.tool
     type: bool
@@ -67,7 +67,7 @@ attributes:
   - name: OBSERVE_TEXT_HASH
     key: ctxflow.observe.text_hash
     type: string
-    brief: "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (only when the observer also reads the text hash)."
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (only when `ctxflow.observe.level` is `N2`)."
   - name: OBSERVE_LEVEL
     key: ctxflow.observe.level
     type: string

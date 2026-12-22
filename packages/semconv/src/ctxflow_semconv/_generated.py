@@ -310,8 +310,8 @@ N8N_EXECUTION_ID: Final[str] = "n8n.execution.id"
 RETRIEVAL_DOC_ID_FMT: Final[str] = "retrieval.documents.{i}.document.id"
 # Retrieval score of the i-th retrieved document.
 RETRIEVAL_DOC_SCORE_FMT: Final[str] = "retrieval.documents.{i}.document.score"
-# JSON metadata of the i-th retrieved document (the chunk identity attributes, such as
-# `ctxflow.source_id`, no content).
+# JSON metadata of the i-th retrieved document (source keys such as `ctxflow.source_id`, no
+# content).
 RETRIEVAL_DOC_METADATA_FMT: Final[str] = "retrieval.documents.{i}.document.metadata"
 # HTTP header from the agent to the MCP server with the index to query.
 ID_MODE_HEADER: Final[str] = "x-ctxflow-id-mode"
@@ -353,8 +353,8 @@ RETRIEVAL_ITEM_VERIFIABLE: Final[str] = "ctxflow.retrieval.item_verifiable"
 # Retrieval score of each returned item, same order as the ids. No content.
 RETRIEVAL_ITEM_SCORES: Final[str] = "ctxflow.retrieval.item_scores"
 # One JSON object per returned item, same order as the ids, with the metadata the application
-# declares for it (chunk identity keys only, no content). An empty object where the item had
-# none.
+# declares for it (source keys only, such as `ctxflow.source_id`, no content). An empty object
+# where the item had none.
 RETRIEVAL_ITEM_METADATA: Final[str] = "ctxflow.retrieval.item_metadata"
 # Deprecated: use ctxflow.tool.kind = retrieval. True on a ctxflow tool-call span
 # (`agent.tool_call`, `tool.<name>`, `mcp.tool <name>`, or a span with `ctxflow.action.*`
@@ -377,7 +377,7 @@ OBSERVE_OP: Final[str] = "ctxflow.observe.op"
 # version seen.
 OBSERVE_VERSION: Final[str] = "ctxflow.observe.version"
 # Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text,
-# computed inside the observed database (only when the observer also reads the text hash).
+# computed inside the observed database (only when `ctxflow.observe.level` is `N2`).
 OBSERVE_TEXT_HASH: Final[str] = "ctxflow.observe.text_hash"
 # Deprecated: no SDK writes it; kept so that older data can be read. Observation level that
 # produced the span.
@@ -426,11 +426,10 @@ class IndexOp(StrEnum):
 class ObserveLevel(StrEnum):
     """Deprecated, kept for older data. What an observer read. Never content."""
 
-    # Metadata only (observation level N1) - ids, versions and chunk identity keys (index) or
-    # ETag/lastModified/size (source).
+    # Metadata only - ids, versions and source keys (index) or ETag/lastModified/size (source).
     N1 = "N1"
-    # Metadata plus a hash (observation level N2), computed inside the observed system
-    # (text_hash of a chunk, sha256 of an original).
+    # Metadata plus a hash computed inside the observed system (text_hash of a chunk, sha256 of
+    # an original).
     N2 = "N2"
 
 
@@ -491,7 +490,7 @@ class OmissionKind(StrEnum):
 class Confidence(StrEnum):
     """Deprecated, kept for older data. Confidence of a link; not that of a step edge."""
 
-    # Ids match the identity metadata of a chunk valid at t (DB log, traceparent).
+    # Ids match the source metadata of a chunk valid at t (DB log, traceparent).
     VERIFIED = "verified"
     # Ids only match the observer history (DB log, time window).
     OBSERVED = "observed"
@@ -885,15 +884,14 @@ INGEST_DELETE_SPAN: Final[str] = "ingest.delete"
 DATA_WRITE_SPAN: Final[str] = "data.write"
 # Deprecated: no SDK writes it; kept so that older data can be read. One change of one chunk
 # seen by the index observer. Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,l
-# evel,observed_at,since,poll_interval_s,config_version,event_id,resync}, the chunk identity
-# keys (`ctxflow.source_id`, `ctxflow.source_version`, ...). A baseline (first start or lost
+# evel,observed_at,since,poll_interval_s,config_version,event_id,resync}, the source keys of the
+# chunk (`ctxflow.source_id`, `ctxflow.source_version`, ...). A baseline (first start or lost
 # state) is a set of insert/delete events with ctxflow.observe.resync=true.
 INDEX_CHANGE_SPAN: Final[str] = "index.change"
 # Deprecated: no SDK writes it; kept so that older data can be read. One publication of one
 # original seen by the source observer. Attributes: ctxflow.observe.{source,op,version,level,obs
 # erved_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size},
-# ctxflow.source_id, ctxflow.source_hash (present only when the observer also hashes the
-# original).
+# ctxflow.source_id, ctxflow.source_hash (only when `ctxflow.observe.level` is `N2`).
 SOURCE_VERSION_SPAN: Final[str] = "source.version"
 
 # Keys of a `filter` entry's JSON value that survive: ours and external C1 keys.

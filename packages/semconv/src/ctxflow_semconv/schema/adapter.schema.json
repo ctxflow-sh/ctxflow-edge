@@ -70,7 +70,7 @@
       }
     },
     "c1_mapping": {
-      "description": "Where one chunk identity key comes from, exactly one of a column mapping or `const`.",
+      "description": "Where one source key comes from, exactly one of a column mapping or `const`.",
       "oneOf": [
         {
           "$ref": "#/$defs/column_mapping"
@@ -125,7 +125,7 @@
           "pattern": "^[a-z][a-z0-9_]{0,62}$"
         },
         "level": {
-          "description": "Observation level. `N1` is metadata only: it reads the id, the version and the chunk identity keys. `N2` also reads a hash of the chunk text, computed by a view in the observed database.",
+          "description": "Observation level. `N1` is metadata only: it reads the id, the version and the source keys (`ctxflow.source_id`, `ctxflow.source_version`, ...). `N2` also reads a hash of the chunk text, computed by a view in the observed database.",
           "enum": [
             "N1",
             "N2"
@@ -136,7 +136,7 @@
           "$ref": "#/$defs/relation"
         },
         "view": {
-          "description": "View the observer reads, at every level. The observer's role gets SELECT only on it. It exposes `id`, `version` and one column per mapped chunk identity key (`source_id`, ...) as text, plus `text_hash` when the level also reads the text hash. The observer checks the target is a view.",
+          "description": "View the observer reads, at every level. The observer's role gets SELECT only on it. It exposes `id`, `version` and one column per mapped source key (`source_id`, ...) as text, plus `text_hash` when `level` is `N2`. The observer checks the target is a view.",
           "$ref": "#/$defs/relation"
         },
         "id_column": {
@@ -147,11 +147,11 @@
           "$ref": "#/$defs/column_mapping"
         },
         "text_column": {
-          "description": "Column that holds the chunk text. No mapping may use it. Required when the level also reads the text hash, because the generated view hashes it.",
+          "description": "Column that holds the chunk text. No mapping may use it. Required when `level` is `N2`, because the generated view hashes it.",
           "$ref": "#/$defs/identifier"
         },
         "c1": {
-          "description": "Chunk identity key (such as the source id or the chunk id mode) to where it comes from. Keys are registered ctxflow attributes.",
+          "description": "Source key, or `ctxflow.id_mode`, to where it comes from. Keys are registered ctxflow attributes.",
           "type": "object",
           "propertyNames": {
             "enum": [

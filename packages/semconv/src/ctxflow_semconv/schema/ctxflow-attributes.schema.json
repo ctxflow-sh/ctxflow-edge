@@ -206,7 +206,7 @@
       }
     },
     "ctxflow.retrieval.item_metadata": {
-      "description": "One JSON object per returned item, same order as the ids, with the metadata the application declares for it (chunk identity keys only, no content). An empty object where the item had none.",
+      "description": "One JSON object per returned item, same order as the ids, with the metadata the application declares for it (source keys only, such as `ctxflow.source_id`, no content). An empty object where the item had none.",
       "type": "array",
       "items": {
         "type": "string"
@@ -238,7 +238,7 @@
       "type": "string"
     },
     "ctxflow.observe.text_hash": {
-      "description": "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (only when the observer also reads the text hash).",
+      "description": "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (only when `ctxflow.observe.level` is `N2`).",
       "type": "string"
     },
     "ctxflow.observe.level": {
@@ -668,7 +668,7 @@
       "type": "number"
     },
     "^retrieval\\.documents\\.[0-9]+\\.document\\.metadata$": {
-      "description": "JSON metadata of the i-th retrieved document (the chunk identity attributes, such as `ctxflow.source_id`, no content).",
+      "description": "JSON metadata of the i-th retrieved document (source keys such as `ctxflow.source_id`, no content).",
       "type": "string"
     }
   },

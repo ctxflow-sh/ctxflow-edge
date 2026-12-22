@@ -65,7 +65,7 @@ enums:
     members:
       - name: VERIFIED
         value: verified
-        brief: Ids match the identity metadata of a chunk valid at t (DB log, traceparent).
+        brief: Ids match the source metadata of a chunk valid at t (DB log, traceparent).
       - name: OBSERVED
         value: observed
         brief: Ids only match the observer history (DB log, time window).
