@@ -177,10 +177,11 @@ def error_type(exc: BaseException) -> str:
     return f"{cls.__module__}.{cls.__qualname__}"
 
 
-def record_failure(span: Span, exc: BaseException) -> None:
-    """Mark `span` as failed by `exc`: `error.type`, the exception event and the ERROR status."""
+def record_failure(span: Span, exc: BaseException, timestamp: int | None = None) -> None:
+    """Mark `span` as failed by `exc`: `error.type`, the exception event and the ERROR status.
+    `timestamp` is the time of the event, for a span that is written after the failure."""
     span.set_attribute("error.type", error_type(exc))
-    span.record_exception(exc)
+    span.record_exception(exc, timestamp=timestamp)
     span.set_status(Status(StatusCode.ERROR, str(exc)))
 
 

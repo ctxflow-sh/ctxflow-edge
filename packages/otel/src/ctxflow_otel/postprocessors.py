@@ -3,22 +3,25 @@
 `init()` and `ctxflow-instrument` wrap the public `postprocess_nodes` and `apostprocess_nodes` of
 `BaseNodePostprocessor`, so every filter and reranker reports what it received and what it kept,
 with the attributes and item rules of `selection()`. Nothing is imported until the app imports
-LlamaIndex. The span is made when the call returns, with the times of the call: it is never the
-current span, so the spans made inside the call keep their parent.
+LlamaIndex. A span is never the current one, so the spans made inside the call keep their parent.
+The step of a postprocessor called inside another one is a child of the outer step. Spans are made
+when the outermost call returns, with the times of each call: only then is it known which calls get
+a step, so no step ever hangs from a span that was not made.
 
 No step is made for a call that another span already describes: a reranker whose rerank event
 OpenInference records (it has the input documents), or a call inside a `selection` of the
 application that received the same items. A failure here never changes what the call returns or
-raises. Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index` (all LlamaIndex capture
-of spans) or `ctxflow_llamaindex_select` (only these steps).
+raises. Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=ctxflow_llamaindex_select` (or `*`);
+`llama_index`, which is about OpenInference, leaves these steps on.
 """
 
 import logging
 import sys
+import threading
 import time
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from contextvars import ContextVar, Token
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 import wrapt
@@ -38,7 +41,7 @@ from opentelemetry.instrumentation.dependencies import get_dependency_conflicts
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
 from opentelemetry.instrumentation.utils import unwrap
 from opentelemetry.sdk.trace import ReadableSpan
-from opentelemetry.trace import SpanKind
+from opentelemetry.trace import NonRecordingSpan, Span, SpanKind
 from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel._scope import record_failure, warn_once
@@ -51,7 +54,6 @@ __all__ = ["LlamaIndexPostprocessorInstrumentor", "instrument_postprocessors"]
 
 _log = logging.getLogger(__name__)
 _NAME: Final = "ctxflow_llamaindex_select"  # the entry point name
-_LLAMAINDEX: Final = "llama_index"
 _MODULE: Final = "llama_index.core.postprocessor.types"
 _SYNC: Final = "postprocess_nodes"
 _ASYNC: Final = "apostprocess_nodes"
@@ -59,19 +61,27 @@ _ASYNC: Final = "apostprocess_nodes"
 
 @dataclass(slots=True)
 class _Call:
-    """One postprocessor call in progress."""
+    """One postprocessor call."""
 
     instance: object
     name: str
-    parent: Context
+    context: Context  # where the call started
     received: dict[str, AttributeValue]
     start: int
-    reported: bool = False  # OpenInference records it as a reranker
+    outer: "_Call | None"  # the call this one was made inside
     token: "Token[_Call | None] | None" = None
+    reported: bool = False  # OpenInference records it as a reranker: it gets no step
+    end: int = 0
+    kept: dict[str, AttributeValue] = field(default_factory=dict)
+    error: BaseException | None = None
+    inner: "list[_Call]" = field(default_factory=list)  # finished calls waiting for this one
+    done: bool = False
+    span: Span | None = None
 
 
 # The innermost postprocessor call of this context.
 _current: ContextVar[_Call | None] = ContextVar("ctxflow_postprocessor_call", default=None)
+_lock = threading.Lock()  # a call hands itself to the outer one, or finds that one finished
 
 
 def _received(nodes: object) -> dict[str, AttributeValue]:
@@ -102,6 +112,16 @@ def _in_selection_of(received: Mapping[str, AttributeValue]) -> bool:
     )
 
 
+def _here() -> Context:
+    """The current context, with the identity of its span fixed now: an instrumentor can leave a
+    stand-in there that points to another span once the one it stands for has ended."""
+    current = context.get_current()
+    span_context = trace.get_current_span(current).get_span_context()
+    if not span_context.is_valid:
+        return current
+    return trace.set_span_in_context(NonRecordingSpan(span_context), current)
+
+
 def _begin(instance: object, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> _Call | None:
     """The call to report, or None. It never raises."""
     try:
@@ -109,7 +129,7 @@ def _begin(instance: object, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -
         # The same object again: the call is already being reported (a subclass that goes from
         # the async method to the sync one, or that splits its input).
         if context.get_value(_SUPPRESS_INSTRUMENTATION_KEY) or (
-            outer is not None and outer.instance is instance
+            outer is not None and outer.instance is instance and not outer.done
         ):
             return None
         received = _received(args[0] if args else kwargs.get("nodes"))
@@ -118,9 +138,10 @@ def _begin(instance: object, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -
         call = _Call(
             instance,
             type(instance).__name__[:MAX_VALUE_LENGTH],
-            context.get_current(),
+            _here(),
             received,
             time.time_ns(),
+            outer,
         )
         call.token = _current.set(call)
         return call
@@ -130,41 +151,78 @@ def _begin(instance: object, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -
 
 
 def _finish(call: _Call, result: object, error: BaseException | None) -> None:
-    """Make the span of the call. It never raises."""
+    """Read how the call ended and, unless an outer call is still running, make the spans. It
+    never raises."""
     try:
         if call.token is not None:
             _current.reset(call.token)
-        if call.reported:
-            return
-        attributes: dict[str, AttributeValue] = {
+        call.end = time.time_ns()
+        call.error = error
+        try:
+            _read_kept(call, result)
+        finally:
+            outer = call.outer
+            with _lock:
+                waits = outer is not None and not outer.done
+                if outer is not None and waits:
+                    outer.inner.append(call)
+            if not waits:
+                _export(call, None if outer is None else outer.span)
+    except Exception:  # our failure must not break the code of the application
+        _log.debug("could not report a postprocessor call", exc_info=True)
+
+
+def _read_kept(call: _Call, result: object) -> None:
+    """What the call returned, read now: an outer call can change the nodes afterwards."""
+    if call.error is not None:
+        return
+    kept = _snapshot(result)
+    if kept is not None:
+        call.kept = _kept_attributes([_describe(node, None) for node in kept])
+    else:
+        warn_once(
+            "postprocessor:kept",
+            f"ctxflow: {call.name} did not return a list of nodes: what it kept is not sent",
+        )
+
+
+def _export(call: _Call, outer: Span | None) -> None:
+    """Make the span of a call, a child of the step `outer` if there is one, then those of the
+    calls made inside it. A call without a step leaves its inner ones where they ran."""
+    try:
+        if not call.reported:
+            call.span = _span(call, outer)
+    except Exception:  # for example an exception of the user whose text cannot be read
+        _log.debug("could not report a postprocessor call", exc_info=True)
+    with _lock:
+        call.done = True
+        inner, call.inner = call.inner, []
+    for child in inner:
+        _export(child, call.span)
+
+
+def _span(call: _Call, outer: Span | None) -> Span:
+    """The `retrieval.select` span of `call`, already ended."""
+    span = trace.get_tracer("ctxflow_otel", dist_version("ctxflow-otel")).start_span(
+        RETRIEVAL_SELECT_SPAN,
+        context=call.context if outer is None else trace.set_span_in_context(outer, call.context),
+        kind=SpanKind.INTERNAL,
+        attributes={
             TOOL_KIND: ToolKind.SELECT.value,
             SELECTION_NAME: call.name,
             **call.received,
-        }
-        kept = None if error is not None else _snapshot(result)
-        if kept is not None:
-            attributes.update(_kept_attributes([_describe(node, None) for node in kept]))
-        elif error is None:
-            warn_once(
-                "postprocessor:kept",
-                f"ctxflow: {call.name} did not return a list of nodes: what it kept is not sent",
-            )
-        span = trace.get_tracer("ctxflow_otel", dist_version("ctxflow-otel")).start_span(
-            RETRIEVAL_SELECT_SPAN,
-            context=call.parent,
-            kind=SpanKind.INTERNAL,
-            attributes=attributes,
-            start_time=call.start,
-            record_exception=False,
-            set_status_on_exception=False,
-        )
-        try:
-            if error is not None:
-                record_failure(span, error)
-        finally:
-            span.end()
-    except Exception:  # for example an exception of the user whose text cannot be read
-        _log.debug("could not report a postprocessor call", exc_info=True)
+            **call.kept,
+        },
+        start_time=call.start,
+        record_exception=False,
+        set_status_on_exception=False,
+    )
+    try:
+        if call.error is not None:
+            record_failure(span, call.error, call.end)
+    finally:
+        span.end(end_time=call.end)
+    return span
 
 
 def _wrap_sync(
@@ -248,8 +306,6 @@ class LlamaIndexPostprocessorInstrumentor(BaseInstrumentor):
         return ("llama-index-core >= 0.14, < 0.15",)
 
     def _instrument(self, **kwargs: Any) -> None:
-        if is_disabled(_LLAMAINDEX):
-            return
         self._active = True
         self._generation += 1
         generation = self._generation
@@ -291,7 +347,7 @@ def instrument_postprocessors() -> bool:
     Returns False (and does nothing) without a supported `llama-index-core` or when it is opted
     out. `ctxflow-instrument` gets the same instrumentor through its entry point.
     """
-    if is_disabled(_NAME) or is_disabled(_LLAMAINDEX) or not library_installed("llama_index.core"):
+    if is_disabled(_NAME) or not library_installed("llama_index.core"):
         return False
     instrumentor = LlamaIndexPostprocessorInstrumentor()
     conflict = get_dependency_conflicts(instrumentor.instrumentation_dependencies())
