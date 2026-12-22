@@ -39,6 +39,7 @@ from ctxflow_otel.pipeline import (
     step,
     step_attributes,
 )
+from ctxflow_otel.selection import selection
 from ctxflow_otel.tool import tool
 
 __all__ = [
@@ -61,6 +62,7 @@ __all__ = [
     "init",
     "pipeline",
     "plain_value_id",
+    "selection",
     "source_hash",
     "step",
     "step_attributes",
