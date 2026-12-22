@@ -11,7 +11,7 @@ import json
 import math
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import Token
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from numbers import Integral, Real
 from types import TracebackType
 from typing import Final, ParamSpec, Self
@@ -187,25 +187,39 @@ def _describe(item: object, key: _Key | None) -> _Item:
         return _UNREADABLE
 
 
-def _read_item(item: object, key: _Key | None) -> _Item:
+def _member(entry: object) -> object:
+    """The item of an entry: the first member of a pair, else the entry."""
+    pair = _pair(entry)
+    return entry if pair is None else pair[0]
+
+
+def _with_pair_score(described: _Item, entry: object) -> _Item:
+    pair = _pair(entry)
+    return described if pair is None else replace(described, score=_score(pair[1]))
+
+
+def _read_item(entry: object, key: _Key | None) -> _Item:
+    """`key` gets the entry as the application gave it, also a pair."""
+    item = _member(entry)
     if item is None or isinstance(item, bool):
         return _UNREADABLE
     value = _bare_value(item)
     if value is not None:
-        return _describe_bare(value, item, key)
+        return _with_pair_score(_describe_bare(value, entry, key), entry)
     node = _node(item)
     if key is None:
         item_id = next(filter(None, (_as_id(_field(node, n)) for n in _ID_NAMES)), "")
     else:
-        item_id = _as_id(key(item))
+        item_id = _as_id(key(entry))
     texts = (_bare_value(_field(node, n)) for n in _TEXT_NAMES)
     text = next((t for t in texts if isinstance(t, str) and normalize_text(t)), "")
-    return _Item(
+    described = _Item(
         item_id,
         text_hash(text) or "",
         _score(_field(item, "score")),
         _source_keys(_field(node, "metadata")),
     )
+    return _with_pair_score(described, entry)
 
 
 def _is_row(value: object) -> bool:
@@ -213,17 +227,41 @@ def _is_row(value: object) -> bool:
     return isinstance(value, tuple) and isinstance(getattr(type(value), "_fields", None), tuple)
 
 
-def _snapshot(items: object) -> list[object] | None:
-    """A copy of a list or a tuple of items, else None: a named tuple is not one, nor is a value
-    with a list or a tuple inside, such as `(items, reason)`. It reads the storage itself: it runs
-    no code of a subclass, so it cannot use up what the application is going to read."""
-    if isinstance(items, list):
-        entries = list.__getitem__(items, slice(None))
-    elif isinstance(items, tuple) and not _is_row(items):
-        entries = list(tuple.__getitem__(items, slice(None)))
-    else:
+def _storage(value: object) -> list[object] | None:
+    """A copy of a list or a plain tuple, else None. It reads the storage itself: it runs no code
+    of a subclass, so it cannot use up what the application is going to read."""
+    if isinstance(value, list):
+        return list.__getitem__(value, slice(None))
+    if isinstance(value, tuple) and not _is_row(value):
+        return list(tuple.__getitem__(value, slice(None)))
+    return None
+
+
+def _pair(value: object) -> tuple[object, object] | None:
+    """`value` as `(item, score)`: a list or a plain tuple of two whose second member is a number
+    and whose first is not a list or a plain tuple; else None."""
+    members = _storage(value)
+    if members is None or len(members) != 2:  # noqa: PLR2004 - a pair
         return None
-    nested = any(isinstance(e, list | tuple) and not _is_row(e) for e in entries)
+    item, score = members
+    if isinstance(score, bool) or not isinstance(score, Real) or _storage(item) is not None:
+        return None
+    return item, score
+
+
+def _snapshot(items: object) -> list[object] | None:
+    """A copy of a list or a tuple of items, else None. Not one: a named tuple, a value with a list
+    or a tuple inside that is not a pair, such as `(items, reason)`, and a pair on its own."""
+    entries = _storage(items)
+    if entries is None:
+        return None
+    # `(chunk, 0.5)` as the whole value is one scored item; `[7, 9]` or `("a", 2)` are two ids.
+    pair = _pair(entries)
+    if pair is not None and not (
+        _bare_value(pair[0]) is not None and isinstance(pair[1], Integral)
+    ):
+        return None
+    nested = any(_storage(e) is not None and _pair(e) is None for e in entries)
     return None if nested else entries
 
 
@@ -333,6 +371,7 @@ class selection(CallScope):
         self._by_value: dict[str | int | float, _Item] = {}
         self._by_hash: dict[str, _Item] = {}  # to find an object that comes back as its text
         self._objects_only = False  # received something, and no bare string or number
+        self._input_unreadable = False  # received a value that is not a list of items
         self._declared = False
         self._unknown = False
         self._span: Span | None = None
@@ -362,19 +401,20 @@ class selection(CallScope):
             pass
         self._unknown = True
 
-    def _describe_kept(self, item: object) -> _Item:
-        value = _bare_value(item)
+    def _describe_kept(self, entry: object) -> _Item:
+        value = _bare_value(_member(entry))
         if value is None:
-            return _describe(item, self._key)
-        received = self._by_value.get(value) or self._by_id.get(_as_id(value))
-        if received:
-            return received
-        # After receiving objects, a string that is not one of their ids may be the text of one:
-        # it never leaves as an id. A number is an id; with bare values received it goes to `key`.
-        if self._objects_only and isinstance(value, str):
+            return _describe(entry, self._key)
+        found = self._by_value.get(value) or self._by_id.get(_as_id(value))
+        if found is None:
+            # After receiving objects, or something that could not be read (then without `key`),
+            # a string that is not an id of theirs may be a text: it never leaves as an id.
+            unread = self._input_unreadable and self._key is None
+            if not (isinstance(value, str) and (self._objects_only or unread)):
+                return _describe(entry, None if self._objects_only else self._key)
             digest = text_hash(value) or ""
-            return self._by_hash.get(digest) or _Item("", digest, None, {})
-        return _describe(item, None if self._objects_only else self._key)
+            found = self._by_hash.get(digest) or _Item("", digest, None, {})
+        return _with_pair_score(found, entry)
 
     def __enter__(self) -> Self:
         """Start the span, with what the step received, and make it the current one."""
@@ -430,7 +470,7 @@ class selection(CallScope):
             snapshot = _snapshot(items)
             if snapshot is not None:
                 self._objects_only = bool(snapshot) and all(
-                    _bare_value(item) is None for item in snapshot
+                    _bare_value(_member(entry)) is None for entry in snapshot
                 )
                 described = [_describe(item, self._key) for item in snapshot]
                 self._remember(snapshot, described)
@@ -443,6 +483,7 @@ class selection(CallScope):
                 )
         except Exception:  # our failure must not break the code of the application
             pass
+        self._input_unreadable = True
         warn_once(
             "selection:input",
             f"ctxflow: selection {self._name!r}: could not read its input as a list of items",
@@ -455,7 +496,7 @@ class selection(CallScope):
                 self._by_id[item.id] = item  # the same id twice: the last one
             if item.hash:
                 self._by_hash[item.hash] = item
-            value = _bare_value(raw)
+            value = _bare_value(_member(raw))
             if value is not None:
                 self._by_value[value] = item
 
