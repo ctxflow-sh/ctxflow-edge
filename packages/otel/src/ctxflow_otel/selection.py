@@ -202,7 +202,7 @@ def _read_item(entry: object, key: _Key | None) -> _Item:
     """`key` gets the entry as the application gave it, also a pair."""
     item = _member(entry)
     if item is None or isinstance(item, bool):
-        return _UNREADABLE
+        return _with_pair_score(_UNREADABLE, entry)
     value = _bare_value(item)
     if value is not None:
         return _with_pair_score(_describe_bare(value, entry, key), entry)
@@ -512,10 +512,10 @@ class selection(CallScope):
             try:
                 received = read(args, kwargs)
             except Exception:  # reading the arguments must not break the call
-                received = None
+                received = read  # not a list of items: it is reported as unreadable
             if isinstance(received, list | tuple):
                 step._items = received
-            else:
+            elif received is not None:  # None: no items were given
                 step._received_attributes(received)  # nothing to write: it logs the warning
             return step
 
