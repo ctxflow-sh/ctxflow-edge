@@ -100,25 +100,26 @@ export function runMarked<T>(
 /**
  * Run `block(span)`; the span ends when it returns, or, if it returns a promise, when that promise
  * settles. An error (a throw or a rejection) marks the span as an error and is rethrown unchanged.
- * `beforeEnd` runs first, once the block is done, and the span ends even if it throws. `onError`
+ * `beforeEnd` runs first, once the block is done (it is told whether the block failed), and the
+ * span ends even if it throws. `onError`
  * adds attributes to the span of a failed block, before it ends.
  */
 export function runInSpan<T>(
   span: Span,
   block: (span: Span) => Promise<T>,
-  beforeEnd?: () => void,
+  beforeEnd?: (failed: boolean) => void,
   onError?: (span: Span, error: unknown) => void,
 ): Promise<T>;
 export function runInSpan<T>(
   span: Span,
   block: (span: Span) => T,
-  beforeEnd?: () => void,
+  beforeEnd?: (failed: boolean) => void,
   onError?: (span: Span, error: unknown) => void,
 ): T;
 export function runInSpan(
   span: Span,
   block: (span: Span) => unknown,
-  beforeEnd?: () => void,
+  beforeEnd?: (failed: boolean) => void,
   onError?: (span: Span, error: unknown) => void,
 ): unknown {
   let done = false;
@@ -126,7 +127,7 @@ export function runInSpan(
     if (done) return;
     done = true;
     try {
-      beforeEnd?.();
+      beforeEnd?.(failure !== undefined);
     } finally {
       if (failure !== undefined) {
         try {

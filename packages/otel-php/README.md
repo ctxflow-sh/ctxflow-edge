@@ -111,6 +111,42 @@ $span->setAttributes(\Ctxflow\Otel\DataOperation::attributes('read'));
 
 `DataOperation::attributes($operation)` (also `dataOperation(...)`) is the pure function that returns `['ctxflow.data.operation' => $operation]`; `DataOperation::declare($operation)` (also `declareDataOperation(...)`) writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
 
+## Selection steps
+
+Any step that receives retrieved items and passes on only some of them (a reranker, a decision model, a filter, a cut to a token budget) is wrapped once. As in the other helpers, the block comes first:
+
+```php
+use Ctxflow\Otel\SelectionStep;
+use function Ctxflow\Otel\selection;
+use function Ctxflow\Otel\selectionSpan;
+
+$decide = selection(fn(array $chunks, string $question): array => array_filter($chunks, $isRelevant), 'decision_model');
+$fit = selection($cut, 'fit_prompt', reason: 'token budget', key: fn($chunk) => $chunk->ref);
+
+$kept = selectionSpan(function (SelectionStep $step) use ($chunks) {
+    $kept = trim_to_budget($chunks);
+    $step->keep($kept);
+
+    return $kept;
+}, 'trim', $chunks, reason: 'token budget');
+```
+
+`selection($block, $name, $reason, $source, $key)` (also `Selection::wrap(...)`) returns a closure that takes the arguments of `$block` (by value: a block with by-reference parameters needs `selectionSpan`) and returns what it returns. In a `strict_types` file a wrapped call converts scalars as a non-strict call does (`"2"` for an `int` parameter is accepted); the same holds for `key`. What the step received is its first argument, what it kept is what it returns. `selectionSpan($block, $name, $items, $reason, $source, $key)` (also `Selection::span(...)`) is for a step that is not one call: `$step->keep(...)` takes items or ids and adds up.
+
+Each run is a `retrieval.select` span with `ctxflow.tool.kind` `select`, `ctxflow.selection.name`, the received items in `ctxflow.selection.input_*` and the kept ones in `ctxflow.retrieval.item_*`, with the marks of the conversation and pipeline around it.
+
+- An item is an array, an `ArrayAccess` object or another object with `node_id`, `nodeId`, `id_` or `id`, or a string or int that is the id. `key` gives the id instead. A kept id that matches a received item carries that item's hash, score and metadata; when two received items share an id, it takes the last one.
+- A bare value passed on that matches no received item is an id when the step received objects. When it received strings or numbers, or nothing, it is an item like them, so it goes through `key`.
+- With `key`, a bare string is the text of the item: `key` gives only the id, and the hash of the string is always sent. A number has no text.
+- A `{node, score}` wrapper is an item too (the LlamaIndex `NodeWithScore`): when `node` is an array or object, id, text and metadata always come from it, also if the wrapper has an id of its own; the score, if any, comes from the wrapper. `key` receives the wrapper.
+- A whole number is the id as its digits (`2` and `2.0` give `"2"`); any other number with a fraction is not an id. A float above 2^53−1 gives no id either, as it has lost digits: pass a string or an int. Of the text fields, the first that is not empty or blank is hashed. A numeric source key is sent as a string.
+- Text never leaves as an id: without `key`, a bare string with a line break (LF, CR, VT, FF, FS, GS, RS, NEL, U+2028, U+2029) or more than 256 characters, received or kept, is taken as text. Its id is empty, only its hash is sent, and one warning per process says to pass `key`. An id returned by `key` or read from an id field is sent as it is.
+- The score is `score`; the scores of a list are sent only when every item has one.
+- Text (`text`, `content`, `pageContent`, `page_content`) is only hashed, never sent. From `metadata`, only the source keys leave: `ctxflow.source_id`, `ctxflow.source_version`, `ctxflow.source_hash`, `ctxflow.chunker_version`, `ctxflow.embed_model`.
+- `source: 'crm'` says that the items are records of that data source (`ctxflow.data.source`). `reason` is a short label, never content.
+- A list is an array with integer keys (as after `array_filter()`), not a `Collection`: pass `->all()`. `keep([])`, or returning `[]`, sends an empty list: nothing was kept. Without `keep()`, or when the result is not a list, no item ids are sent and one warning says so.
+- An exception of your code propagates unchanged and marks the span, with no item ids. An item that cannot be read never breaks the step: it keeps its place with an empty id and hash (not verifiable), and one warning says so.
+
 ## Hashes
 
 The SDK hashes nothing by itself. These helpers give you the same hashes as the Python SDK and the core, to set on your own spans. Plain sha256 (hex), no key.
