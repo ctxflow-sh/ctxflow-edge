@@ -62,6 +62,23 @@ export function markActiveSpan(
   return true;
 }
 
+/** True when a diagnostics logger is set (by the app, `init()` or `OTEL_LOG_LEVEL`). */
+export function hasDiagLogger(): boolean {
+  return apiGlobal("diag") !== undefined;
+}
+
+/** An entry of the API global, where `@opentelemetry/api` keeps what was registered. */
+export function apiGlobal(key: string): unknown {
+  const api: unknown = Reflect.get(globalThis, Symbol.for("opentelemetry.js.api.1"));
+  return typeof api === "object" && api !== null ? Reflect.get(api, key) : undefined;
+}
+
+/** `diag.warn`, or `console.warn` while no diagnostics logger is set: once, never both. */
+export function warnVisible(message: string): void {
+  if (hasDiagLogger()) diag.warn(message);
+  else console.warn(message);
+}
+
 /** One `diag.warn` per `key` and process. */
 export function warnOnce(key: string, message: string): void {
   if (onceWarned.has(key)) return;

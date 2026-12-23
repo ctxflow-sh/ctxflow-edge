@@ -6,14 +6,21 @@ import { readFileSync } from "node:fs";
 import { request as httpRequest, type IncomingMessage, type RequestOptions } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { setTimeout as sleep } from "node:timers/promises";
-import { diag, isSpanContextValid, trace, TraceFlags } from "@opentelemetry/api";
+import {
+  context,
+  createContextKey,
+  diag,
+  isSpanContextValid,
+  trace,
+  TraceFlags,
+} from "@opentelemetry/api";
 import {
   GEN_AI_EVALUATION_EVENT,
   GEN_AI_EVALUATION_EXPLANATION,
   GEN_AI_EVALUATION_NAME,
   GEN_AI_EVALUATION_SCORE_VALUE,
 } from "@ctxflow/semconv";
-import { warnOnce } from "./active-span.js";
+import { warnOnce, warnVisible } from "./active-span.js";
 import { pyTrim, type Env } from "./config.js";
 import { VERSION } from "./version.js";
 
@@ -34,6 +41,8 @@ const MAX_RETRY_DELAY_MS = 1000; // cap of `Retry-After`
 const ATTEMPTS = 2;
 const BODY_LIMIT = 65_536;
 const REASON_LIMIT = 200;
+const FRAGMENT = 8; // a reason with this many characters in a row of a secret is withheld
+const CODE_LIMIT = 1_000_000;
 const RETRIED = new Set([
   "ECONNREFUSED",
   "ECONNRESET",
@@ -46,7 +55,12 @@ const RETRIED = new Set([
 ]);
 const TRACE_ID = /^(?!0{32})[0-9a-fA-F]{32}$/;
 const SPAN_ID = /^(?!0{16})[0-9a-fA-F]{16}$/;
-const CODE = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/**
+ * The context key of `suppressTracing()` of `@opentelemetry/core`, which is not a dependency of
+ * this package. Keys are global symbols of their description, so instrumentations read this one.
+ */
+const SUPPRESS_TRACING = createContextKey("OpenTelemetry SDK Context Key SUPPRESS_TRACING");
 
 /** An argument of `score()` is not valid. The message names it and never holds its value. */
 class Invalid extends Error {}
@@ -61,9 +75,9 @@ interface Target {
  * outside a trace, and in a trace that is sampled out (it is not exported).
  */
 export function currentTraceId(): string | undefined {
-  const context = trace.getActiveSpan()?.spanContext();
-  if (context === undefined || !isSpanContextValid(context)) return undefined;
-  return (context.traceFlags & TraceFlags.SAMPLED) === 0 ? undefined : context.traceId;
+  const active = trace.getActiveSpan()?.spanContext();
+  if (active === undefined || !isSpanContextValid(active)) return undefined;
+  return (active.traceFlags & TraceFlags.SAMPLED) === 0 ? undefined : active.traceId;
 }
 
 /**
@@ -93,7 +107,7 @@ export function recordEvaluation(name: string, value: number, explanation?: stri
 }
 
 function notSent(reason: string): void {
-  console.warn(`ctxflow: score not sent: ${reason}`);
+  warnVisible(`ctxflow: score not sent: ${reason}`);
 }
 
 /** The wire form of one score (arguments are checked: callers may be untyped JavaScript). */
@@ -107,7 +121,7 @@ function scoreEntry(
     throw new Invalid("traceId must be 32 hex characters");
   }
   if (typeof name !== "string" || name === "") throw new Invalid("name must be non-empty text");
-  const source: unknown = options.source ?? "end_user";
+  const source: unknown = options.source === undefined ? "end_user" : options.source;
   if (source !== "end_user" && source !== "api") {
     throw new Invalid("source must be end_user or api");
   }
@@ -158,8 +172,9 @@ function target(env: Env): Target | undefined {
   const specific = pyTrim(env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] ?? "");
   const base = pyTrim(env["OTEL_EXPORTER_OTLP_ENDPOINT"] ?? "");
   if (specific === "" && base === "") return undefined;
-  const url = new URL(specific === "" ? base : specific);
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
+  const endpoint = specific === "" ? base : specific;
+  const url = URL.canParse(endpoint) ? new URL(endpoint) : undefined;
+  if (url === undefined || (url.protocol !== "http:" && url.protocol !== "https:")) {
     throw new Invalid("the exporter endpoint is not an http(s) URL");
   }
   const path = url.pathname.replace(/\/$/, "");
@@ -248,12 +263,36 @@ function jsonObject(body: string): object {
   }
 }
 
-/** The status and, if it looks like one, the error code (never the message). */
+/** The status and the error code if it is a number: nothing else of the answer is logged. */
 function httpFailure({ status, body }: Answer): string {
   const answer = jsonObject(body);
   const code = "code" in answer ? answer.code : undefined;
-  const known = typeof code === "string" && CODE.test(code);
-  return `the server answered ${String(status)}${known ? ` (${code})` : ""}`;
+  const numbered =
+    typeof code === "number" && Number.isInteger(code) && code >= 0 && code < CODE_LIMIT;
+  const hint =
+    status === 404
+      ? ": check that the endpoint is a ctxflow server that accepts scores, not a collector"
+      : "";
+  return `the server answered ${String(status)}${numbered ? ` (code ${String(code)})` : ""}${hint}`;
+}
+
+/**
+ * `reason` from the server without the secrets, printable and short. It is withheld whole if a
+ * piece of a secret is still in it (a cut or recased echo).
+ */
+function safeReason(reason: string, secrets: readonly string[]): string {
+  let clean = reason;
+  for (const secret of [...secrets].sort((a, b) => b.length - a.length)) {
+    clean = clean.replaceAll(secret, "***");
+  }
+  const shown = clean.slice(0, REASON_LIMIT).replace(/\p{Cc}/gu, " ");
+  const lowered = shown.toLowerCase();
+  const folded = secrets.map((secret) => secret.toLowerCase());
+  for (let at = 0; at + FRAGMENT <= lowered.length; at += 1) {
+    const piece = lowered.slice(at, at + FRAGMENT);
+    if (folded.some((secret) => secret.includes(piece))) return "reason withheld";
+  }
+  return shown;
 }
 
 /** Warn about an answer that does not say the score was accepted. */
@@ -264,15 +303,16 @@ function readAnswer({ status, body }: Answer, secrets: readonly string[]): void 
     return;
   }
   const errors: unknown = "errors" in answer ? answer.errors : [];
-  for (const error of Array.isArray(errors) ? (errors as unknown[]) : []) {
-    let reason = "no reason given";
-    if (typeof error === "object" && error !== null && "reason" in error) {
-      if (typeof error.reason === "string") reason = error.reason;
-    }
-    for (const secret of secrets) reason = reason.replaceAll(secret, "***");
-    const shown = reason.replace(/\p{Cc}/gu, " ").slice(0, REASON_LIMIT);
-    console.warn(`ctxflow: score rejected: ${shown}`);
-  }
+  const first: unknown = Array.isArray(errors) ? errors[0] : undefined;
+  if (first === undefined) return;
+  const reason =
+    typeof first === "object" &&
+    first !== null &&
+    "reason" in first &&
+    typeof first.reason === "string"
+      ? safeReason(first.reason, secrets)
+      : "no reason given";
+  warnVisible(`ctxflow: score rejected: ${reason}`);
 }
 
 /** POST with one retry on a 503 or a connection fault. */
@@ -281,7 +321,10 @@ async function send(to: Target, body: string, secrets: readonly string[]): Promi
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     let delay = RETRY_DELAY_MS;
     try {
-      const answer = await post(to, body);
+      // The call is not traced, so an HTTP instrumentation adds no span for it.
+      const answer = await context.with(context.active().setValue(SUPPRESS_TRACING, true), () =>
+        post(to, body),
+      );
       if (answer.status === 200 || (answer.status > 200 && answer.status < 300)) {
         readAnswer(answer, secrets);
         return;
@@ -328,13 +371,19 @@ export async function score(
       notSent("OTEL_SDK_DISABLED is set");
       return;
     }
+    const given: unknown = options;
+    if (typeof given !== "object" || given === null) {
+      notSent("options must be an object");
+      return;
+    }
     const entry = scoreEntry(traceId, name, value, options);
     const to = target(process.env);
     if (to === undefined) {
       notSent("OTEL_EXPORTER_OTLP_ENDPOINT is not set");
       return;
     }
-    const secrets = [entry["text"], entry["comment"]].filter(
+    const keys = Object.values(to.headers).flatMap((key) => [key, key.split(/\s+/).at(-1)]);
+    const secrets = [...keys, entry["text"], entry["comment"]].filter(
       (secret): secret is string => typeof secret === "string" && secret !== "",
     );
     await send(to, JSON.stringify({ scores: [entry] }), secrets);

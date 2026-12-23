@@ -176,7 +176,11 @@ with agent_turn("support-agent"):
 score(stored.trace_id, "user_feedback", False, comment="The price is out of date", author=user_id)
 ```
 
-`value` is a number from 0 to 1, a boolean (like or dislike) or a text. Options: `span_id`, `item_ref` (needs `span_id`), `comment`, `author` and `source` (`end_user` by default, or `api`). `score()` returns at once and sends in a background thread; `init()` is not needed. A problem never reaches your application: it is one warning in the SDK log, without the key or the text. The scores go to `/v1/scores` on the host of `OTEL_EXPORTER_OTLP_ENDPOINT` (or `..._TRACES_ENDPOINT`), with the same headers, so that endpoint must be ctxflow itself: a collector does not take scores.
+`value` is a number from 0 to 1, a boolean (like or dislike) or a text. Options: `span_id`, `item_ref` (needs `span_id`), `comment`, `author` and `source` (`end_user` by default, or `api`). `score()` returns at once and sends in a background thread, gives up after 5 seconds, and at exit the process waits at most that long for the pending sends (and as long again for scores sent from `atexit` handlers); `init()` is not needed. A problem never reaches your application: it is one warning in the SDK log, without the key or the text.
+
+`score()` needs a ctxflow server that accepts `POST /v1/scores`. A server that does not know it answers 404, and the SDK logs a warning.
+
+Scores go directly to ctxflow, over HTTP, to the host of `OTEL_EXPORTER_OTLP_ENDPOINT` (or `..._TRACES_ENDPOINT`) with the same headers. An OpenTelemetry Collector does not forward them: if your traces go through a collector, `score()` needs a process whose exporter variables point at ctxflow itself.
 
 To put a score your own code computes on the active span, as the OpenTelemetry `gen_ai.evaluation.result` event:
 

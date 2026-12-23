@@ -7,7 +7,6 @@ namespace Ctxflow\Otel;
 use Composer\InstalledVersions;
 use Ctxflow\Semconv\Semconv;
 use GuzzleHttp\Client;
-use GuzzleHttp\Exception\TransferException;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\Contrib\Otlp\OtlpUtil;
@@ -16,6 +15,7 @@ use OpenTelemetry\SDK\Common\Configuration\Configuration;
 use OpenTelemetry\SDK\Common\Configuration\Variables;
 use OpenTelemetry\SDK\Sdk;
 use Psr\Http\Message\ResponseInterface;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -35,9 +35,10 @@ final class Score
     private const ATTEMPTS = 2;
     private const BODY_LIMIT = 65536;
     private const REASON_LIMIT = 200;
+    private const FRAGMENT = 8; // a reason with this many characters in a row of a secret is withheld
+    private const CODE_LIMIT = 1_000_000;
     private const TRACE_ID = '/\A(?!0{32})[0-9a-fA-F]{32}\z/';
     private const SPAN_ID = '/\A(?!0{16})[0-9a-fA-F]{16}\z/';
-    private const CODE = '/\A[A-Za-z0-9_.-]{1,64}\z/';
 
     private function __construct() {}
 
@@ -97,11 +98,9 @@ final class Score
 
                 return;
             }
-            $secrets = array_values(array_filter(
-                [$entry['text'] ?? '', $entry['comment'] ?? ''],
-                static fn(mixed $secret): bool => is_string($secret) && $secret !== '',
-            ));
-            self::post($url, json_encode(['scores' => [$entry]], JSON_THROW_ON_ERROR), $secrets);
+            $body = json_encode(['scores' => [$entry]], JSON_THROW_ON_ERROR);
+            $texts = array_values(array_filter([$entry['text'] ?? null, $entry['comment'] ?? null], is_string(...)));
+            self::post($url, $body, $texts);
         } catch (InvalidScore $e) {
             self::notSent($e->getMessage());
         } catch (Throwable $e) {
@@ -223,6 +222,10 @@ final class Score
             'allow_redirects' => false, // the key must not reach another host
             'http_errors' => false,
         ];
+        if (!function_exists('curl_exec')) {
+            // Without cURL the timeout bounds each read only: the body is read here, against the clock.
+            $options['stream'] = true;
+        }
         foreach (['verify' => 'CERTIFICATE', 'cert' => 'CLIENT_CERTIFICATE', 'ssl_key' => 'CLIENT_KEY'] as $option => $suffix) {
             $path = self::setting("OTEL_EXPORTER_OTLP_TRACES_$suffix") ?: self::setting("OTEL_EXPORTER_OTLP_$suffix");
             if ($path !== '') {
@@ -236,12 +239,25 @@ final class Score
     /**
      * POST `$body`, with one retry on a 503 or a connection fault.
      *
-     * @param list<string> $secrets
+     * @param list<string> $texts the text and comment of the score, which never reach a log
      */
-    private static function post(string $url, string $body, array $secrets): void
+    private static function post(string $url, string $body, array $texts): void
     {
         $client = new Client();
         $options = self::options() + ['body' => $body];
+        $secrets = $texts;
+        foreach (OtlpUtil::getHeaders(Signals::TRACE) as $name => $value) {
+            if (strtolower((string) $name) === 'user-agent') {
+                continue;
+            }
+            foreach (is_array($value) ? $value : [$value] as $key) {
+                if (is_string($key)) {
+                    $parts = preg_split('/\s+/', $key, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+                    $secrets = [...$secrets, $key, ...array_slice($parts, -1)];
+                }
+            }
+        }
+        $secrets = array_values(array_filter($secrets, static fn(string $secret): bool => $secret !== ''));
         $failure = '';
         for ($attempt = 1; $attempt <= self::ATTEMPTS; $attempt++) {
             $delay = self::RETRY_DELAY_S;
@@ -249,12 +265,13 @@ final class Score
             try {
                 $response = $client->request('POST', $url, $options);
                 $status = $response->getStatusCode();
+                $answer = self::jsonObject($response, $started + self::TIMEOUT_S);
                 if ($status >= 200 && $status < 300) {
-                    self::readAnswer($response, $secrets);
+                    self::readAnswer($status, $answer, $secrets);
 
                     return;
                 }
-                $failure = self::httpFailure($response);
+                $failure = self::httpFailure($status, $answer);
                 if ($status !== 503) {
                     break;
                 }
@@ -262,7 +279,7 @@ final class Score
                 if (ctype_digit($after)) {
                     $delay = min((float) $after, self::MAX_RETRY_DELAY_S);
                 }
-            } catch (TransferException $e) {
+            } catch (RuntimeException $e) {
                 // Guzzle has no one class for a timeout: an attempt that used its time is not repeated.
                 $elapsed = microtime(true) - $started;
                 if ($elapsed >= self::CONNECT_TIMEOUT_S) {
@@ -278,42 +295,88 @@ final class Score
         self::notSent($failure);
     }
 
-    /** @return array<array-key, mixed> the body as a JSON object; empty if it is not one */
-    private static function jsonObject(ResponseInterface $response): array
+    /**
+     * The body as a JSON object; empty if it is not one. A body still coming at `$deadline` is a timeout.
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function jsonObject(ResponseInterface $response, float $deadline): array
     {
-        $parsed = json_decode($response->getBody()->read(self::BODY_LIMIT), true);
+        $stream = $response->getBody();
+        $body = '';
+        while (strlen($body) < self::BODY_LIMIT && !$stream->eof()) {
+            $body .= $stream->read(1024);
+            if (microtime(true) >= $deadline) {
+                throw new RuntimeException('timed out');
+            }
+        }
+        $parsed = json_decode($body, true);
 
         return is_array($parsed) ? $parsed : [];
     }
 
-    /** The status and, if it looks like one, the error code (never the message). */
-    private static function httpFailure(ResponseInterface $response): string
+    /**
+     * The status and the error code if it is a number: nothing else of the answer is logged.
+     *
+     * @param array<array-key, mixed> $answer
+     */
+    private static function httpFailure(int $status, array $answer): string
     {
-        $code = self::jsonObject($response)['code'] ?? null;
-        $known = is_string($code) && preg_match(self::CODE, $code) === 1;
+        $code = $answer['code'] ?? null;
+        $numbered = is_int($code) && $code >= 0 && $code < self::CODE_LIMIT;
+        $hint = $status === 404
+            ? ': check that the endpoint is a ctxflow server that accepts scores, not a collector'
+            : '';
 
-        return 'the server answered ' . $response->getStatusCode() . ($known ? " ($code)" : '');
+        return "the server answered $status" . ($numbered ? " (code $code)" : '') . $hint;
+    }
+
+    /**
+     * `$reason` from the server without the secrets, printable and short. It is withheld whole if a piece of a secret
+     * is still in it (a cut or recased echo).
+     *
+     * @param list<string> $secrets
+     */
+    private static function safeReason(string $reason, array $secrets): string
+    {
+        usort($secrets, static fn(string $a, string $b): int => strlen($b) <=> strlen($a));
+        $clean = str_replace($secrets, '***', $reason);
+        $shown = (string) preg_replace('/\p{Cc}/u', ' ', mb_substr($clean, 0, self::REASON_LIMIT));
+        $lowered = mb_strtolower($shown);
+        $folded = array_map(mb_strtolower(...), $secrets);
+        for ($at = 0; $at + self::FRAGMENT <= mb_strlen($lowered); $at++) {
+            $piece = mb_substr($lowered, $at, self::FRAGMENT);
+            foreach ($folded as $secret) {
+                if (str_contains($secret, $piece)) {
+                    return 'reason withheld';
+                }
+            }
+        }
+
+        return $shown;
     }
 
     /**
      * Warn about an answer that does not say the score was accepted.
      *
+     * @param array<array-key, mixed> $answer
      * @param list<string> $secrets
      */
-    private static function readAnswer(ResponseInterface $response, array $secrets): void
+    private static function readAnswer(int $status, array $answer, array $secrets): void
     {
-        $answer = self::jsonObject($response);
-        if ($response->getStatusCode() !== 200 || !array_key_exists('accepted', $answer)) {
-            self::notSent('unexpected answer from the server (' . $response->getStatusCode() . ')');
+        if ($status !== 200 || !array_key_exists('accepted', $answer)) {
+            self::notSent("unexpected answer from the server ($status)");
 
             return;
         }
-        $errors = $answer['errors'] ?? [];
-        foreach (is_array($errors) ? $errors : [] as $error) {
-            $reason = is_array($error) && is_string($error['reason'] ?? null) ? $error['reason'] : 'no reason given';
-            $reason = str_replace($secrets, '***', $reason);
-            $shown = mb_substr((string) preg_replace('/\p{Cc}/u', ' ', $reason), 0, self::REASON_LIMIT);
-            self::logWarning("ctxflow: score rejected: $shown");
+        $errors = $answer['errors'] ?? null;
+        if (!is_array($errors) || $errors === []) {
+            return;
         }
+        $first = reset($errors);
+        $reason = is_array($first) && is_string($first['reason'] ?? null)
+            ? self::safeReason($first['reason'], $secrets)
+            : 'no reason given';
+        self::logWarning("ctxflow: score rejected: $reason");
     }
 }

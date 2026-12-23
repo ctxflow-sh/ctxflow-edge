@@ -140,7 +140,11 @@ await agentTurn("support-agent", async () => {
 void score(stored.traceId, "user_feedback", false, { comment: "The price is out of date", author: userId });
 ```
 
-`value` is a number from 0 to 1, a boolean (like or dislike) or a text. Options: `spanId`, `itemRef` (needs `spanId`), `comment`, `author` and `source` (`end_user` by default, or `api`). The promise never rejects; await it where the process could end first (a serverless function). `init()` is not needed. A problem never reaches your application: it is one warning in the SDK log, without the key or the text. The scores go to `/v1/scores` on the host of `OTEL_EXPORTER_OTLP_ENDPOINT` (or `..._TRACES_ENDPOINT`), with the same headers, so that endpoint must be ctxflow itself: a collector does not take scores.
+`value` is a number from 0 to 1, a boolean (like or dislike) or a text. Options: `spanId`, `itemRef` (needs `spanId`), `comment`, `author` and `source` (`end_user` by default, or `api`). The promise never rejects and settles in about 5 seconds at worst; await it where the process could end first (a serverless function). `init()` is not needed. A problem never reaches your application: it is one warning in the SDK log, without the key or the text.
+
+`score()` needs a ctxflow server that accepts `POST /v1/scores`. A server that does not know it answers 404, and the SDK logs a warning.
+
+Scores go directly to ctxflow, over HTTP, to the host of `OTEL_EXPORTER_OTLP_ENDPOINT` (or `..._TRACES_ENDPOINT`) with the same headers. An OpenTelemetry Collector does not forward them: if your traces go through a collector, `score()` needs a process whose exporter variables point at ctxflow itself.
 
 To put a score your own code computes on the active span, as the OpenTelemetry `gen_ai.evaluation.result` event:
 

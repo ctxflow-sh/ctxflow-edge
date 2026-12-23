@@ -5,8 +5,11 @@ OpenTelemetry `gen_ai.evaluation.result` event.
 
 `score()` never raises and never blocks: the request runs in a background thread, and every
 problem is one warning in the `ctxflow_otel.scores` log, without the key or the text of the score.
+A send is given up after 5 s in total, and at exit the process waits no longer than that for the
+pending ones (another 5 s in all for the scores sent from exit handlers).
 """
 
+import atexit
 import http.client
 import json
 import logging
@@ -20,6 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Final, Literal
 
 from ctxflow_semconv import (
@@ -39,21 +43,67 @@ __all__ = ["current_trace_id", "record_evaluation", "score"]
 
 _log = logging.getLogger(__name__)
 
-_TIMEOUT_S: Final = 2.0  # per socket operation
+_ATTEMPT_TIMEOUT_S: Final = 2.0
+_DEADLINE_S: Final = 5.0  # of one send, in total, and of all the pending ones at exit
 _RETRY_DELAY_S: Final = 0.2
 _MAX_RETRY_DELAY_S: Final = 1.0  # cap of `Retry-After`
 _ATTEMPTS: Final = 2
 _MAX_IN_FLIGHT: Final = 32
 _BODY_LIMIT: Final = 65536
 _REASON_LIMIT: Final = 200
+_FRAGMENT: Final = 8  # a reason with this many characters in a row of a secret is withheld
+_CODE_LIMIT: Final = 1_000_000
+_HTTP_NOT_FOUND: Final = 404
 _HTTP_OK: Final = 200
 _HTTP_UNAVAILABLE: Final = 503
 _SOURCES: Final = ("end_user", "api")
 _TRACE_ID: Final = re.compile(r"(?!0{32})[0-9a-fA-F]{32}")
 _SPAN_ID: Final = re.compile(r"(?!0{16})[0-9a-fA-F]{16}")
-_CODE: Final = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
-_slots = threading.BoundedSemaphore(_MAX_IN_FLIGHT)
+
+class _State:
+    """The sends of this process: the free slots, the running threads and the exit deadline."""
+
+    def __init__(self) -> None:
+        self.slots = threading.BoundedSemaphore(_MAX_IN_FLIGHT)
+        self.pending: set[threading.Thread] = set()
+        self.lock = threading.Lock()
+        self.exit_deadline: float | None = None
+
+
+_state = _State()
+
+
+def _reset_after_fork() -> None:
+    """A child has none of the threads of its parent: it starts with every slot free."""
+    global _state  # noqa: PLW0603 - the parent's locks may be held: nothing of it is reused
+    _state = _State()
+
+
+def _wait_at_exit() -> None:
+    """Wait for the pending sends; the sends that start from now on share the same deadline."""
+    state = _state
+    state.exit_deadline = time.monotonic() + _DEADLINE_S
+    with state.lock:
+        pending = list(state.pending)
+    for thread in pending:
+        thread.join(max(0.0, state.exit_deadline - time.monotonic()))
+
+
+atexit.register(_wait_at_exit)
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_after_fork)
+
+
+@dataclass(frozen=True, slots=True)
+class _Request:
+    """One score ready to be sent. `secrets` are the strings that must never reach a log."""
+
+    url: str
+    headers: dict[str, str]
+    body: bytes
+    tls: Tls
+    secrets: tuple[str, ...]
 
 
 def current_trace_id() -> str | None:
@@ -80,18 +130,21 @@ def record_evaluation(name: str, value: float, explanation: str | None = None) -
             "ctxflow: record_evaluation wrote nothing because there is no recording span",
         )
         return
+    try:
+        number = float(value) if isinstance(value, int | float) else math.nan
+    except OverflowError:
+        number = math.inf
     if (
         not isinstance(name, str)
         or not name
-        or not isinstance(value, int | float)
         or isinstance(value, bool)
-        or not math.isfinite(value)
+        or not math.isfinite(number)
     ):
         _log.warning("ctxflow: record_evaluation needs a name and a finite number; nothing written")
         return
     attributes: dict[str, str | float] = {
         GEN_AI_EVALUATION_NAME: name,
-        GEN_AI_EVALUATION_SCORE_VALUE: float(value),
+        GEN_AI_EVALUATION_SCORE_VALUE: number,
     }
     if isinstance(explanation, str) and explanation:
         attributes[GEN_AI_EVALUATION_EXPLANATION] = explanation
@@ -205,8 +258,11 @@ def score(  # noqa: PLR0913 - the public call: one argument per field of the sco
             _not_sent("OTEL_EXPORTER_OTLP_ENDPOINT is not set")
             return
         body = json.dumps({"scores": [entry]}, allow_nan=False).encode()
-        secrets = [v for k, v in entry.items() if k in ("text", "comment") and isinstance(v, str)]
-        _start(*target, body, Tls.from_env(os.environ), secrets)
+        url, headers = target
+        texts = [v for k, v in entry.items() if k in ("text", "comment") and isinstance(v, str)]
+        keys = [part for v in headers.values() for part in (v, *v.split()[-1:])]
+        secrets = tuple(secret for secret in (*keys, *texts) if secret)
+        _start(_Request(url, headers, body, Tls.from_env(os.environ), secrets))
     except _Invalid as exc:
         _not_sent(str(exc))
     except Exception as exc:
@@ -217,100 +273,175 @@ def _not_sent(reason: str) -> None:
     _log.warning("ctxflow: score not sent: %s", reason)
 
 
-def _start(url: str, headers: dict[str, str], body: bytes, tls: Tls, secrets: list[str]) -> None:
-    """Send in a background thread (in this one if the interpreter is shutting down)."""
-    if not _slots.acquire(blocking=False):
+def _start(request: _Request) -> None:
+    """Send in a background thread; in this one once the exit handlers have started."""
+    state = _state
+    if not state.slots.acquire(blocking=False):
         _not_sent("too many scores are waiting to be sent")
         return
+    if state.exit_deadline is not None:
+        _supervise(state, request, state.exit_deadline)
+        return
+    deadline = time.monotonic() + _DEADLINE_S
+    thread = threading.Thread(
+        target=_supervise, args=(state, request, deadline), name="ctxflow-score", daemon=False
+    )
+    with state.lock:
+        state.pending.add(thread)
+    try:
+        thread.start()
+    except RuntimeError:
+        with state.lock:
+            state.pending.discard(thread)
+        _supervise(state, request, deadline)
 
-    def run() -> None:
+
+def _supervise(state: _State, request: _Request, deadline: float) -> None:
+    """Run the send until `deadline`, then give it up and log what happened.
+
+    The I/O runs in a daemon thread: no socket timeout bounds a server that answers byte by byte,
+    or a slow name resolution. A given-up send keeps its slot until its thread ends.
+    """
+    problems: list[str] = []
+
+    def work() -> None:
         try:
-            _send(url, headers, body, tls, secrets)
+            problems.extend(_send(request, deadline))
         except Exception as exc:
-            _not_sent(type(exc).__name__)
+            problems.append(f"ctxflow: score not sent: {type(exc).__name__}")
         finally:
-            _slots.release()
+            state.slots.release()
 
     try:
-        threading.Thread(target=run, name="ctxflow-score", daemon=False).start()
-    except RuntimeError:
-        run()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            state.slots.release()
+            _not_sent("the process is exiting")
+            return
+        worker = threading.Thread(target=work, name="ctxflow-score-io", daemon=True)
+        worker.start()
+        worker.join(remaining)
+        if worker.is_alive():
+            _not_sent("timed out")
+            return
+        for problem in problems:
+            _log.warning("%s", problem)
+    except Exception as exc:
+        _not_sent(type(exc).__name__)
+    finally:
+        with state.lock:
+            state.pending.discard(threading.current_thread())
 
 
-def _send(url: str, headers: dict[str, str], body: bytes, tls: Tls, secrets: list[str]) -> None:
-    """POST `body`; one retry on a 503 or a connection fault."""
-    request = urllib.request.Request(
-        url,
-        data=body,
+def _send(request: _Request, deadline: float) -> list[str]:
+    """POST the score, with one retry on a 503 or a connection fault; the warnings to log."""
+    post = urllib.request.Request(
+        request.url,
+        data=request.body,
         headers={
             "user-agent": f"ctxflow-otel/{dist_version('ctxflow-otel')}",
-            **headers,
+            **request.headers,
             "content-type": "application/json",
         },
         method="POST",
     )
     handlers: list[urllib.request.BaseHandler] = [NoRedirect()]
-    if url.startswith("https:"):
-        handlers.append(urllib.request.HTTPSHandler(context=tls.context()))
+    if request.url.startswith("https:"):
+        handlers.append(urllib.request.HTTPSHandler(context=request.tls.context()))
     opener = urllib.request.build_opener(*handlers)
+    failure = "timed out"
     for attempt in range(1, _ATTEMPTS + 1):
         delay = _RETRY_DELAY_S
+        attempt_deadline = min(deadline, time.monotonic() + _ATTEMPT_TIMEOUT_S)
+        timeout = max(0.001, attempt_deadline - time.monotonic())
         try:
-            with suppress_instrumentation(), opener.open(request, timeout=_TIMEOUT_S) as response:
-                _read_answer(response.status, response.read(_BODY_LIMIT), secrets)
-            return
+            with suppress_instrumentation(), opener.open(post, timeout=timeout) as response:
+                body = _read(response, attempt_deadline)
+                return _read_answer(response.status, body, request.secrets)
         except urllib.error.HTTPError as exc:
             with exc:
-                failure = _http_failure(exc.code, exc.read(_BODY_LIMIT))
+                failure = _http_failure(exc.code, _read(exc, attempt_deadline))
                 if exc.code != _HTTP_UNAVAILABLE:
-                    _not_sent(failure)
-                    return
+                    break
                 after = exc.headers.get("Retry-After", "")
                 if after.isdecimal():
                     delay = min(float(after), _MAX_RETRY_DELAY_S)
         except (OSError, http.client.HTTPException) as exc:
             cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
             if isinstance(cause, TimeoutError):
-                _not_sent("timed out")
-                return
+                failure = "timed out"
+                break
             failure = f"connection failed ({type(cause).__name__})"
             if isinstance(cause, ssl.SSLError) or not isinstance(
                 cause, OSError | http.client.HTTPException
             ):
-                _not_sent(failure)
-                return
-        if attempt < _ATTEMPTS:
-            time.sleep(delay)
-    _not_sent(failure)
+                break
+        if attempt == _ATTEMPTS or time.monotonic() + delay >= deadline:
+            break
+        time.sleep(delay)
+    return [f"ctxflow: score not sent: {failure}"]
+
+
+def _read(response: http.client.HTTPResponse | urllib.error.HTTPError, deadline: float) -> bytes:
+    """The body, up to the limit; `TimeoutError` if it is still coming at `deadline`."""
+    body = bytearray()
+    while len(body) < _BODY_LIMIT:
+        chunk = response.read1(_BODY_LIMIT - len(body))
+        if not chunk:
+            break
+        body += chunk
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+    return bytes(body)
 
 
 def _json_object(body: bytes) -> dict[str, object]:
     """`body` as a JSON object; empty if it is not one."""
     try:
         parsed: object = json.loads(body)
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     return {str(k): v for k, v in parsed.items()} if isinstance(parsed, dict) else {}
 
 
 def _http_failure(status: int, body: bytes) -> str:
-    """The status and, if it looks like one, the error code (never the message)."""
+    """The status and the error code if it is a number: nothing else of the answer is logged."""
     code = _json_object(body).get("code")
-    known = isinstance(code, str) and _CODE.fullmatch(code)
-    return f"the server answered {status}" + (f" ({code})" if known else "")
+    numbered = type(code) is int and 0 <= code < _CODE_LIMIT
+    failure = f"the server answered {status}" + (f" (code {code})" if numbered else "")
+    if status == _HTTP_NOT_FOUND:
+        failure += (
+            ": check that the endpoint is a ctxflow server that accepts scores, not a collector"
+        )
+    return failure
 
 
-def _read_answer(status: int, body: bytes, secrets: list[str]) -> None:
-    """Warn about an answer that does not say the score was accepted."""
+def _safe_reason(reason: str, secrets: tuple[str, ...]) -> str:
+    """`reason` from the server without the secrets, printable and short.
+
+    It is withheld whole if a piece of a secret is still in it (a cut or recased echo).
+    """
+    for secret in sorted(secrets, key=len, reverse=True):
+        reason = reason.replace(secret, "***")
+    shown = "".join(c if c.isprintable() else " " for c in reason[:_REASON_LIMIT])
+    lowered = shown.lower()
+    pieces = [lowered[i : i + _FRAGMENT] for i in range(len(lowered) - _FRAGMENT + 1)]
+    for secret in secrets:
+        folded = secret.lower()
+        if any(piece in folded for piece in pieces):
+            return "reason withheld"
+    return shown
+
+
+def _read_answer(status: int, body: bytes, secrets: tuple[str, ...]) -> list[str]:
+    """The warnings for an answer that does not say the score was accepted."""
     answer = _json_object(body)
     errors = answer.get("errors")
     if status != _HTTP_OK or "accepted" not in answer:
-        _not_sent(f"unexpected answer from the server ({status})")
-        return
+        return [f"ctxflow: score not sent: unexpected answer from the server ({status})"]
+    warnings = []
     for error in errors if isinstance(errors, list) else []:
         reason = error.get("reason") if isinstance(error, dict) else None
-        text = reason if isinstance(reason, str) else "no reason given"
-        for secret in secrets:
-            text = text.replace(secret, "***")
-        shown = "".join(c if c.isprintable() else " " for c in text)[:_REASON_LIMIT]
-        _log.warning("ctxflow: score rejected: %s", shown)
+        text = _safe_reason(reason, secrets) if isinstance(reason, str) else "no reason given"
+        warnings.append(f"ctxflow: score rejected: {text}")
+    return warnings[:1]

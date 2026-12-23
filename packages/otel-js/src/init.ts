@@ -16,6 +16,7 @@ import {
   type SpanProcessor,
 } from "@opentelemetry/sdk-trace";
 import { RESOURCE_SEMCONV_VERSION, SEMCONV_VERSION } from "@ctxflow/semconv";
+import { apiGlobal, hasDiagLogger } from "./active-span.js";
 import { Config, OTEL_ENV_DEFAULTS, pyTrim } from "./config.js";
 import { IdentityProcessor } from "./identity.js";
 import { VERSION } from "./version.js";
@@ -47,19 +48,8 @@ const detector = (resource: ReturnType<typeof resourceFromAttributes>): Resource
 
 let started: NodeSDK | undefined;
 
-/** The entry of the API global that `trace.setGlobalTracerProvider` fills; set whatever the sampler is. */
-function apiGlobal(key: string): unknown {
-  const api: unknown = Reflect.get(globalThis, Symbol.for("opentelemetry.js.api.1"));
-  return typeof api === "object" && api !== null ? Reflect.get(api, key) : undefined;
-}
-
 function hasForeignProvider(): boolean {
   return apiGlobal("trace") !== undefined;
-}
-
-/** True when the app (or `OTEL_LOG_LEVEL`) already set a diagnostics logger. */
-function hasDiagLogger(): boolean {
-  return apiGlobal("diag") !== undefined;
 }
 
 function number(name: string): number | undefined {
