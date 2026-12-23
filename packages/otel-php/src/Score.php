@@ -202,13 +202,15 @@ final class Score
     /**
      * The headers and TLS files of the trace exporter, as request options of Guzzle.
      *
-     * @return array<string, mixed>
+     * @return array{headers: array<string, string>, timeout: float, connect_timeout: float, allow_redirects: false, http_errors: false, stream?: true, verify?: non-empty-string, cert?: non-empty-string, ssl_key?: non-empty-string}
      */
     private static function options(): array
     {
         $headers = [];
         foreach (OtlpUtil::getHeaders(Signals::TRACE) as $key => $header) {
-            $headers[strtolower((string) $key)] = $header;
+            if (is_string($header)) { // the exporter gives only strings
+                $headers[strtolower((string) $key)] = $header;
+            }
         }
         $version = InstalledVersions::isInstalled(Ctxflow::DISTRO_NAME)
             ? InstalledVersions::getPrettyVersion(Ctxflow::DISTRO_NAME)
@@ -226,14 +228,26 @@ final class Score
             // Without cURL the timeout bounds each read only: the body is read here, against the clock.
             $options['stream'] = true;
         }
-        foreach (['verify' => 'CERTIFICATE', 'cert' => 'CLIENT_CERTIFICATE', 'ssl_key' => 'CLIENT_KEY'] as $option => $suffix) {
-            $path = self::setting("OTEL_EXPORTER_OTLP_TRACES_$suffix") ?: self::setting("OTEL_EXPORTER_OTLP_$suffix");
-            if ($path !== '') {
-                $options[$option] = $path;
-            }
+        $certificate = self::tlsFile('CERTIFICATE');
+        if ($certificate !== '') {
+            $options['verify'] = $certificate;
+        }
+        $clientCertificate = self::tlsFile('CLIENT_CERTIFICATE');
+        if ($clientCertificate !== '') {
+            $options['cert'] = $clientCertificate;
+        }
+        $clientKey = self::tlsFile('CLIENT_KEY');
+        if ($clientKey !== '') {
+            $options['ssl_key'] = $clientKey;
         }
 
         return $options;
+    }
+
+    /** The TLS file of the trace exporter named by `$suffix`; empty when none is set. */
+    private static function tlsFile(string $suffix): string
+    {
+        return self::setting("OTEL_EXPORTER_OTLP_TRACES_$suffix") ?: self::setting("OTEL_EXPORTER_OTLP_$suffix");
     }
 
     /**
