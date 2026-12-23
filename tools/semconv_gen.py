@@ -301,6 +301,7 @@ FILTER_EXCLUDED_NAMES = frozenset(
         "CHUNKS_IDS",
         "OBSERVE_CHUNK_ID",
         "RETRIEVAL_ITEM_IDS",
+        "SELECTION_INPUT_IDS",
         "USAGE_CHUNK_IDS",
         "USAGE_USED_CHUNK_IDS",
     }

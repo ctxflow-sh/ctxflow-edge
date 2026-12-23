@@ -9,6 +9,9 @@ spans:
   - name: RETRIEVAL_SPAN
     value: retrieval
     brief: Retrieval span (OpenInference RETRIEVER).
+  - name: RETRIEVAL_SELECT_SPAN
+    value: retrieval.select
+    brief: "A step of the application that receives retrieved items and passes on some of them (a reranker, a decision model, a filter, a cut to a token budget). What it received is in ctxflow.selection.input_*, what it kept in ctxflow.retrieval.item_*. An absent ctxflow.retrieval.item_ids means that the step did not say what it kept; an empty list, that it kept nothing."
   - name: MCP_TOOL_SPAN_FMT
     value: mcp.tool {name}
     brief: MCP server span of a tool call.

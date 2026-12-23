@@ -1,0 +1,73 @@
+{
+  "$schema": "schema.json",
+  "name": "selection-pairs",
+  "description": "Selection steps over documents with their scores as two entry lists: ids, hashes, scores and metadata of what was received and kept stay parallel, also when the kept order differs.",
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-selection-pairs"
+  },
+  "steps": [
+    {
+      "op": "selection",
+      "name": "rerank",
+      "items": [
+        {
+          "id": "doc-refunds",
+          "text": "Refunds are paid to the original card within five working days.",
+          "pair": 0.9,
+          "metadata": {
+            "ctxflow.source_id": "kb/refunds"
+          }
+        },
+        {
+          "id": "doc-shipping",
+          "text": "Orders placed before noon leave the warehouse on the same day.",
+          "pair": 0.6,
+          "metadata": {
+            "ctxflow.source_id": "kb/shipping"
+          }
+        },
+        {
+          "id": "doc-hours",
+          "text": "Support opening hours:\nMonday to Friday, nine to five.",
+          "pair": 0.3,
+          "metadata": {
+            "ctxflow.source_id": "kb/hours"
+          }
+        }
+      ],
+      "keep": [2, 0]
+    },
+    {
+      "op": "selection",
+      "name": "cut",
+      "block": true,
+      "items": [
+        {
+          "id": "doc-refunds",
+          "text": "Refunds are paid to the original card within five working days.",
+          "pair": 0.9,
+          "metadata": {
+            "ctxflow.source_id": "kb/refunds"
+          }
+        },
+        {
+          "id": "doc-shipping",
+          "text": "Orders placed before noon leave the warehouse on the same day.",
+          "pair": 0.6,
+          "metadata": {
+            "ctxflow.source_id": "kb/shipping"
+          }
+        },
+        {
+          "id": "doc-hours",
+          "text": "Support opening hours:\nMonday to Friday, nine to five.",
+          "pair": 0.3,
+          "metadata": {
+            "ctxflow.source_id": "kb/hours"
+          }
+        }
+      ],
+      "keep": [1]
+    }
+  ]
+}

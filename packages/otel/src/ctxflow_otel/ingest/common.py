@@ -8,12 +8,14 @@ leave as stored and hashes are plain sha256.
 import hashlib
 import logging
 import os
+import re
 import threading
 import uuid
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
@@ -35,6 +37,7 @@ from ctxflow_semconv import (
     PARSE_CHARS,
     SOURCE_HASH,
     SOURCE_ID,
+    SOURCE_MODIFIED_AT,
     SOURCE_TITLE,
     SOURCE_VERSION,
     IdMode,
@@ -68,6 +71,7 @@ __all__ = [
     "chunk_text_hashes",
     "set_chunks",
     "content_hash",
+    "declared_modified_at",
     "declared_title",
     "source_hash",
     "nonempty",
@@ -76,6 +80,7 @@ __all__ = [
     "set_parse_chars",
     "sha256_file",
     "sha256_hex",
+    "source_modified_at",
     "source_version",
     "warn_once",
     "warn_unversioned",
@@ -89,6 +94,12 @@ _log = logging.getLogger(__name__)
 _warn_lock = threading.Lock()
 _warned: set[str] = set()
 _source_version: ContextVar[str | None] = ContextVar("ctxflow_source_version", default=None)
+_source_modified_at: ContextVar[datetime | str | None] = ContextVar(
+    "ctxflow_source_modified_at", default=None
+)
+_RFC3339: Final = re.compile(
+    r"\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:[0-5]\d)", re.ASCII
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +180,60 @@ def source_version(value: str) -> Iterator[None]:
 def current_source_version() -> str | None:
     """The version set by `source_version()`, else `CTXFLOW_SOURCE_VERSION`, else None."""
     return _source_version.get() or os.environ.get(SOURCE_VERSION_ENV) or None
+
+
+@contextmanager
+def source_modified_at(value: datetime | str | None) -> Iterator[None]:
+    """Say when the document read inside the block changed in its source system.
+
+    `value` is a timezone-aware `datetime` or an RFC 3339 string with offset (`None`: unknown).
+    It goes on each `ingest.parse` span opened in the block, so wrap the read of ONE document.
+    """
+    token = _source_modified_at.set(value)
+    try:
+        yield
+    finally:
+        _source_modified_at.reset(token)
+
+
+def _rfc3339(value: object) -> str | None:
+    """`value` as RFC 3339 with offset, if it is an aware datetime or such a string, else None."""
+    try:
+        if isinstance(value, datetime):
+            offset = value.utcoffset()
+            if offset is None:
+                return None
+            # RFC 3339 offsets stop at minutes (old local mean times have seconds).
+            if offset.total_seconds() % 60:
+                value = value.astimezone(UTC)
+            return value.isoformat()
+        if isinstance(value, str):
+            text = value.strip().upper()
+            if _RFC3339.fullmatch(text):
+                datetime.fromisoformat(text)  # rejects dates and offsets that do not exist
+                return text
+    except Exception:  # boundary: a bad value must never break the ingestion
+        return None
+    return None
+
+
+def declared_modified_at(value: object) -> str | None:
+    """`value` as `ctxflow.source_modified_at`, or None if it is not given (`None`) or not valid.
+
+    A value that is present but not valid is reported with a warning logged once.
+    """
+    if value is None:
+        return None
+    if moment := _rfc3339(value):
+        return moment
+    warn_once(
+        SOURCE_MODIFIED_AT,
+        "Ignoring %s (%s): the value cannot be used (expected a timezone-aware datetime or "
+        "a string like 2026-01-02T03:04:05Z)",
+        SOURCE_MODIFIED_AT,
+        type(value).__name__,
+    )
+    return None
 
 
 def chunk_id(source_id: str, source_version: str, chunker_version: str, ordinal: int | str) -> str:
@@ -306,7 +371,8 @@ def ingest_span(
     parent: Span | None = None,
 ) -> Iterator[Span]:
     """Current span `name` (one of the `ingest.*` spans) with `ctxflow.ingest.operation` and the
-    C1/C2 attributes that are given.
+    source and version attributes that are given. An `ingest.parse` span also takes the time of an
+    enclosing `source_modified_at()` block.
 
     `parent` is the span to hang from (default: the current one); `start_time` (ns) backdates the
     span. Inside a `pipeline()` block the span also carries the pipeline id, name and
@@ -327,6 +393,8 @@ def ingest_span(
         attrs[EMBED_MODEL] = embed_model
     if id_mode is not None:
         attrs[ID_MODE] = id_mode.value
+    if name == INGEST_PARSE_SPAN and (moment := declared_modified_at(_source_modified_at.get())):
+        attrs[SOURCE_MODIFIED_AT] = moment
     attrs.update(attributes or {})
     with ingest_tracer().start_as_current_span(
         name,

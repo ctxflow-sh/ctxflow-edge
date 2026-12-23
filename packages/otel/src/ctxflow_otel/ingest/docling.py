@@ -13,7 +13,8 @@ that never converts):
   are not a local file or a `DocumentStream` over bytes (URLs) get the span without identity.
 - `DoclingReader.lazy_load_data` of `llama-index-readers-docling`, if installed. Each Document
   gets `ctxflow.source_id` and `ctxflow.source_hash` in its metadata (hidden from embeddings and
-  LLMs; metadata the caller passed in `extra_info` wins) and, if its id is a random uuid4, the
+  LLMs; metadata the caller passed in `extra_info` wins; `ctxflow.source_modified_at` there goes
+  on the `ingest.parse` span and is not kept in the metadata) and, if its id is a random uuid4, the
   source id as its id (only when it is a root-relative path). The LlamaIndex extra then takes C1
   from the Document, so the chunks of `DoclingNodeParser` carry the hash of the original file, not
   of the JSON the reader produced, and have stable ids for deterministic mode.
@@ -41,6 +42,7 @@ from ctxflow_semconv import (
     INGEST_SKIPPED,
     SOURCE_HASH,
     SOURCE_ID,
+    SOURCE_MODIFIED_AT,
     SOURCE_TITLE,
 )
 from opentelemetry.instrumentation.utils import unwrap
@@ -49,6 +51,7 @@ from opentelemetry.util.types import AttributeValue
 from wrapt import wrap_function_wrapper
 
 from ctxflow_otel.ingest.common import (
+    declared_modified_at,
     declared_title,
     fallback_source_version,
     ingest_span,
@@ -57,6 +60,7 @@ from ctxflow_otel.ingest.common import (
     set_parse_chars,
     sha256_file,
     source_hash,
+    source_modified_at,
     source_read_attributes,
     warn_once,
 )
@@ -273,11 +277,32 @@ def _lazy_load_data(
         args = (pending.register(many), *args[1:])
     else:
         kwargs["file_path"] = pending.register(many)
-    return _stamped(wrapped(*args, **kwargs), pending)
+    extra = args[1] if len(args) > 1 else kwargs.get("extra_info")
+    documents = wrapped(*args, **kwargs)
+    given = extra.get(SOURCE_MODIFIED_AT) if isinstance(extra, dict) else None
+    if moment := declared_modified_at(given):
+        documents = _read_with_time(documents, moment)
+    return _stamped(documents, pending)
+
+
+def _read_with_time(documents: Iterator[Any], moment: str) -> Iterator[Any]:
+    """Pull `documents` (the reader converts while it is pulled) under `source_modified_at`."""
+    done = object()
+    while True:
+        with source_modified_at(moment):
+            document = next(documents, done)
+        if document is done:
+            return
+        yield document
 
 
 def _stamped(documents: Iterator[Any], pending: _Pending) -> Iterator[Any]:
     for document in documents:
+        if SOURCE_MODIFIED_AT in document.metadata:  # span only: never on chunks or hashes
+            # a copy: the reader puts the caller's own `extra_info` dict on every document
+            document.metadata = {
+                k: v for k, v in document.metadata.items() if k != SOURCE_MODIFIED_AT
+            }
         entry = pending.entries.popleft() if pending.entries else None
         found = entry.identity if entry else None
         if found is not None:

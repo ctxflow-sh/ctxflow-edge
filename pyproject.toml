@@ -95,7 +95,7 @@ module = [
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["ctxflow_otel.ingest", "ctxflow_otel.llamaindex"]
+module = ["ctxflow_otel.ingest", "ctxflow_otel.llamaindex", "ctxflow_otel.postprocessors"]
 disallow_subclassing_any = false
 
 [tool.ruff]
