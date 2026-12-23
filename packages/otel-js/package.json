@@ -56,6 +56,7 @@
   },
   "dependencies": {
     "@ctxflow/semconv": "0.7.1-alpha.0",
+    "@opentelemetry/core": "3.1.1",
     "@opentelemetry/exporter-trace-otlp-proto": "0.301.2",
     "@opentelemetry/resources": "3.1.1",
     "@opentelemetry/sdk-node": "0.301.2",

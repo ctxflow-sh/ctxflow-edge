@@ -176,7 +176,7 @@ with agent_turn("support-agent"):
 score(stored.trace_id, "user_feedback", False, comment="The price is out of date", author=user_id)
 ```
 
-`value` is a number from 0 to 1, a boolean (like or dislike) or a text. Options: `span_id`, `item_ref` (needs `span_id`), `comment`, `author` and `source` (`end_user` by default, or `api`). `score()` returns at once and sends in a background thread, gives up after 5 seconds, and at exit the process waits at most that long for the pending sends (and as long again for scores sent from `atexit` handlers); `init()` is not needed. A problem never reaches your application: it is one warning in the SDK log, without the key or the text.
+`value` is a number from 0 to 1, a boolean (like or dislike) or a text. Options: `span_id`, `item_ref` (needs `span_id`), `comment`, `author` and `source` (`end_user` by default, or `api`). `score()` returns at once and sends in a background thread, gives up after 5 seconds, and at exit the process waits at most that long for the pending sends (and as long again for scores sent from `atexit` handlers); `init()` is not needed. A process forked while a score is being sent can, rarely, fail to send its own (they time out). A problem never reaches your application: it is one warning in the SDK log, without the key or the text.
 
 `score()` needs a ctxflow server that accepts `POST /v1/scores`. A server that does not know it answers 404, and the SDK logs a warning.
 

@@ -6,14 +6,8 @@ import { readFileSync } from "node:fs";
 import { request as httpRequest, type IncomingMessage, type RequestOptions } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { setTimeout as sleep } from "node:timers/promises";
-import {
-  context,
-  createContextKey,
-  diag,
-  isSpanContextValid,
-  trace,
-  TraceFlags,
-} from "@opentelemetry/api";
+import { context, diag, isSpanContextValid, trace, TraceFlags } from "@opentelemetry/api";
+import { suppressTracing } from "@opentelemetry/core";
 import {
   GEN_AI_EVALUATION_EVENT,
   GEN_AI_EVALUATION_EXPLANATION,
@@ -55,12 +49,6 @@ const RETRIED = new Set([
 ]);
 const TRACE_ID = /^(?!0{32})[0-9a-fA-F]{32}$/;
 const SPAN_ID = /^(?!0{16})[0-9a-fA-F]{16}$/;
-
-/**
- * The context key of `suppressTracing()` of `@opentelemetry/core`, which is not a dependency of
- * this package. Keys are global symbols of their description, so instrumentations read this one.
- */
-const SUPPRESS_TRACING = createContextKey("OpenTelemetry SDK Context Key SUPPRESS_TRACING");
 
 /** An argument of `score()` is not valid. The message names it and never holds its value. */
 class Invalid extends Error {}
@@ -322,9 +310,7 @@ async function send(to: Target, body: string, secrets: readonly string[]): Promi
     let delay = RETRY_DELAY_MS;
     try {
       // The call is not traced, so an HTTP instrumentation adds no span for it.
-      const answer = await context.with(context.active().setValue(SUPPRESS_TRACING, true), () =>
-        post(to, body),
-      );
+      const answer = await context.with(suppressTracing(context.active()), () => post(to, body));
       if (answer.status === 200 || (answer.status > 200 && answer.status < 300)) {
         readAnswer(answer, secrets);
         return;

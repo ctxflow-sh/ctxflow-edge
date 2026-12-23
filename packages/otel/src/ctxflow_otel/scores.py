@@ -10,6 +10,7 @@ pending ones (another 5 s in all for the scores sent from exit handlers).
 """
 
 import atexit
+import codecs
 import http.client
 import json
 import logging
@@ -43,6 +44,10 @@ __all__ = ["current_trace_id", "record_evaluation", "score"]
 
 _log = logging.getLogger(__name__)
 
+# `getaddrinfo` imports the IDNA codec on its first use, which would be in a sending thread: a fork
+# at that moment leaves the child a module lock that nothing releases. So it is loaded here.
+codecs.lookup("idna")
+
 _ATTEMPT_TIMEOUT_S: Final = 2.0
 _DEADLINE_S: Final = 5.0  # of one send, in total, and of all the pending ones at exit
 _RETRY_DELAY_S: Final = 0.2
@@ -53,6 +58,7 @@ _BODY_LIMIT: Final = 65536
 _REASON_LIMIT: Final = 200
 _FRAGMENT: Final = 8  # a reason with this many characters in a row of a secret is withheld
 _CODE_LIMIT: Final = 1_000_000
+_USER_AGENT: Final = f"ctxflow-otel/{dist_version('ctxflow-otel')}"
 _HTTP_NOT_FOUND: Final = 404
 _HTTP_OK: Final = 200
 _HTTP_UNAVAILABLE: Final = 503
@@ -102,7 +108,7 @@ class _Request:
     url: str
     headers: dict[str, str]
     body: bytes
-    tls: Tls
+    opener: urllib.request.OpenerDirector
     secrets: tuple[str, ...]
 
 
@@ -262,7 +268,7 @@ def score(  # noqa: PLR0913 - the public call: one argument per field of the sco
         texts = [v for k, v in entry.items() if k in ("text", "comment") and isinstance(v, str)]
         keys = [part for v in headers.values() for part in (v, *v.split()[-1:])]
         secrets = tuple(secret for secret in (*keys, *texts) if secret)
-        _start(_Request(url, headers, body, Tls.from_env(os.environ), secrets))
+        _start(_Request(url, headers, body, _opener(url), secrets))
     except _Invalid as exc:
         _not_sent(str(exc))
     except Exception as exc:
@@ -271,6 +277,16 @@ def score(  # noqa: PLR0913 - the public call: one argument per field of the sco
 
 def _not_sent(reason: str) -> None:
     _log.warning("ctxflow: score not sent: %s", reason)
+
+
+def _opener(url: str) -> urllib.request.OpenerDirector:
+    """An opener for `url` that follows no redirect."""
+    # Built by the caller: it loads the CA certificates, and a fork while a sending thread does
+    # that leaves the child unable to.
+    handlers: list[urllib.request.BaseHandler] = [NoRedirect()]
+    if url.startswith("https:"):
+        handlers.append(urllib.request.HTTPSHandler(context=Tls.from_env(os.environ).context()))
+    return urllib.request.build_opener(*handlers)
 
 
 def _start(request: _Request) -> None:
@@ -290,7 +306,7 @@ def _start(request: _Request) -> None:
         state.pending.add(thread)
     try:
         thread.start()
-    except RuntimeError:
+    except Exception:  # no new thread: send in this one, which also releases the slot
         with state.lock:
             state.pending.discard(thread)
         _supervise(state, request, deadline)
@@ -307,19 +323,22 @@ def _supervise(state: _State, request: _Request, deadline: float) -> None:
     def work() -> None:
         try:
             problems.extend(_send(request, deadline))
+        except TimeoutError:
+            problems.append("ctxflow: score not sent: timed out")
         except Exception as exc:
             problems.append(f"ctxflow: score not sent: {type(exc).__name__}")
         finally:
             state.slots.release()
 
+    started = False  # once true, the worker releases the slot
     try:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            state.slots.release()
             _not_sent("the process is exiting")
             return
         worker = threading.Thread(target=work, name="ctxflow-score-io", daemon=True)
         worker.start()
+        started = True
         worker.join(remaining)
         if worker.is_alive():
             _not_sent("timed out")
@@ -329,6 +348,8 @@ def _supervise(state: _State, request: _Request, deadline: float) -> None:
     except Exception as exc:
         _not_sent(type(exc).__name__)
     finally:
+        if not started:
+            state.slots.release()
         with state.lock:
             state.pending.discard(threading.current_thread())
 
@@ -339,23 +360,19 @@ def _send(request: _Request, deadline: float) -> list[str]:
         request.url,
         data=request.body,
         headers={
-            "user-agent": f"ctxflow-otel/{dist_version('ctxflow-otel')}",
+            "user-agent": _USER_AGENT,
             **request.headers,
             "content-type": "application/json",
         },
         method="POST",
     )
-    handlers: list[urllib.request.BaseHandler] = [NoRedirect()]
-    if request.url.startswith("https:"):
-        handlers.append(urllib.request.HTTPSHandler(context=request.tls.context()))
-    opener = urllib.request.build_opener(*handlers)
     failure = "timed out"
     for attempt in range(1, _ATTEMPTS + 1):
         delay = _RETRY_DELAY_S
         attempt_deadline = min(deadline, time.monotonic() + _ATTEMPT_TIMEOUT_S)
         timeout = max(0.001, attempt_deadline - time.monotonic())
         try:
-            with suppress_instrumentation(), opener.open(post, timeout=timeout) as response:
+            with suppress_instrumentation(), request.opener.open(post, timeout=timeout) as response:
                 body = _read(response, attempt_deadline)
                 return _read_answer(response.status, body, request.secrets)
         except urllib.error.HTTPError as exc:
