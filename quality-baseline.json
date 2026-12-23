@@ -4,7 +4,7 @@
     "excess_docs.over_15_lines": 1,
     "jscpd.clones": 0,
     "jscpd.duplicated_pct": 0,
-    "pip_audit.vulns": 0,
+    "pip_audit.vulns": 1,
     "ruff.C901": 7,
     "ruff.D101": 5,
     "ruff.D102": 4,
@@ -25,5 +25,5 @@
     "ruff.RUF100": 5,
     "vulture.findings": 1
   },
-  "vulnerabilities": []
+  "vulnerabilities": ["CVE-2026-137940"]
 }
