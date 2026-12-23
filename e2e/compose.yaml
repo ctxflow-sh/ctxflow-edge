@@ -60,6 +60,8 @@ services:
       CTXFLOW_AUTH_SECRET: ${E2E_AUTH_SECRET:?}
       CTXFLOW_BASE_URL: http://localhost:${E2E_CORE_PORT:?}
       CTXFLOW_MAIL_TRANSPORT: log
+      # Only links: with passwords on, the first account of an empty instance can only be created at /setup.
+      CTXFLOW_AUTH_METHODS: magic-link
       # A closed port: the core never reaches a license server from the test stack.
       CTXFLOW_LICENSE_SERVER_URL: http://127.0.0.1:9
     depends_on:

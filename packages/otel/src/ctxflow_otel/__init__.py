@@ -29,6 +29,7 @@ from ctxflow_otel.distro import (
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
 from ctxflow_otel.ingest.common import chunk_id, content_hash, source_hash
+from ctxflow_otel.instrumentors import library_installed
 from ctxflow_otel.mcp import instrument_mcp
 from ctxflow_otel.pipeline import (
     Artifact,
@@ -40,6 +41,7 @@ from ctxflow_otel.pipeline import (
     step_attributes,
 )
 from ctxflow_otel.scores import current_trace_id, record_evaluation, score
+from ctxflow_otel.selection import selection
 from ctxflow_otel.tool import tool
 
 __all__ = [
@@ -65,6 +67,7 @@ __all__ = [
     "plain_value_id",
     "record_evaluation",
     "score",
+    "selection",
     "source_hash",
     "step",
     "step_attributes",
@@ -105,8 +108,9 @@ def init(config: Config | None = None) -> TracerProvider:
     SDK provider is already the global one, ctxflow is attached to it instead of creating a new
     provider; any other provider type is an error. If the `[mcp]` extra is installed, the MCP SDK
     is instrumented so trace context and baggage travel in `params._meta`. The ingestion extras
-    installed (`[llamaindex]`) are enabled too (`instrument_ingest()`). LlamaIndex agent spans are
-    not: instrument `LlamaIndexInstrumentor` yourself, with your own `TraceConfig`.
+    installed (`[llamaindex]`) are enabled too (`instrument_ingest()`), and so is the capture of
+    LlamaIndex node postprocessors. LlamaIndex agent spans are not: instrument
+    `LlamaIndexInstrumentor` yourself, with your own `TraceConfig`.
     """
     global _provider, _config
     cfg = config or Config.from_env()
@@ -144,4 +148,8 @@ def init(config: Config | None = None) -> TracerProvider:
         _provider, _config = provider, cfg
         instrument_mcp()
         instrument_ingest(cfg)
+        if library_installed("llama_index.core"):
+            from ctxflow_otel.postprocessors import instrument_postprocessors  # noqa: PLC0415
+
+            instrument_postprocessors()
         return provider

@@ -94,6 +94,55 @@ with ctxflow_otel.tool("lookup_policy", call_id=call.id):  # when you run the ca
     result = run_lookup(call.arguments)
 ```
 
+## Selection steps
+
+LlamaIndex node postprocessors need no code (see [LlamaIndex node postprocessors](#llamaindex-node-postprocessors)). For any other step of your application that receives retrieved items and passes on only some of them (a reranker, a decision model, a filter, a cut to a token budget), mark it with `selection`. It opens the span `retrieval.select` and records what the step received and what it kept, so you declare nothing twice:
+
+```python
+import ctxflow_otel
+
+chunks = [
+    {"id": "a", "text": "Refunds take 5 days."},
+    {"id": "b", "text": "Orders ship on Monday."},
+]
+
+
+@ctxflow_otel.selection("decision_model")
+def decide(chunks, word):  # received: the first argument; kept: what it returns
+    return [chunk for chunk in chunks if word in chunk["text"]]
+
+
+decide(chunks, "Refunds")
+
+with ctxflow_otel.selection("fit_prompt", items=chunks, reason="token budget") as step:
+    chunks = chunks[:5]
+    step.keep(chunks)
+```
+
+`selection(name, reason=None, *, items=None, source=None, key=None)` is a context manager (`with` or `async with`, used once) and a decorator of a plain sync or async function (a generator raises `TypeError`, as in `tool()`).
+
+- As a decorator, the step received the first argument (`self` and `cls` do not count) and kept what the function returns. `items="name"` names another parameter. The function gets and returns the same objects.
+- As a context manager, pass what the step received in `items` and call `keep()` with what it kept, as objects or ids. Calls add up. `keep([])` says that it kept nothing. A string or number on its own that the step received (by value or by id) takes the hash, score and metadata of that item. When everything received was an object, any other string is read as a text: it is the received item with the same text, or else only its hash is sent; any other number is an id. In the other cases it is an item and goes through `key`; without `key`, if what you gave as received is not a list of items, a string is sent only as its hash.
+- An item is a LlamaIndex node, a LangChain document, a mapping or any object with `node_id`, `id_` or `id`, or a plain string or integer id. A `{node, score}` wrapper (`NodeWithScore`) is one item. `key=lambda item: ...` gives the id instead; a plain string is then the text of the item, so its hash is sent. An entry that cannot be read, or on which `key` raises, keeps its place with an empty id and hash.
+- A plain string with a line break or more than 256 characters is a text, not an id: only its hash is sent, and one warning points to `key`.
+- Only ids, the `score` of each item (when all of them have one), the sha256 of its text and the source keys of its metadata (`ctxflow.source_id`, `ctxflow.source_version`, `ctxflow.source_hash`, `ctxflow.chunker_version`, `ctxflow.embed_model`) are written on this span. The text and the other metadata are not.
+- `source="crm"` says that the items are records of that data source (`ctxflow.data.source`). The ids leave as you give them: if a key is personal data, pass a surrogate id.
+- Without `keep()`, or when the function does not return a list or a tuple of items, the span does not say what was kept and one warning is logged. An exception marks the span as an error and propagates unchanged.
+- A pair `(item, score)` in a list, as LangChain's `similarity_search_with_score` returns, is one item with that score. An object with its score on its own, such as `(document, 0.5)`, is not a list of items: a document with its score must be inside a list.
+- A value with any other list or tuple inside, such as `(chunks, scores)`, is not a list of items (a named tuple row is an object, not a list): a function that returns one needs the `with` form, `with ctxflow_otel.selection("rerank", items=chunks) as step:` and `step.keep(kept)`.
+
+## LlamaIndex node postprocessors
+
+With `llama-index-core` 0.14.x installed, `init()` or `ctxflow-instrument` makes one `retrieval.select` span for every call of `postprocess_nodes` or `apostprocess_nodes`, with no code: a `SimilarityPostprocessor`, your own `BaseNodePostprocessor` or a reranker, alone or inside a query engine. It is named after the class and has the attributes of `selection`: ids, scores, text hashes and source keys, never the text. A call gets no step of its own only when another span is known to hold it: an OpenInference reranker span with exactly the received nodes as input documents and the returned ones as output documents, a `selection` of yours inside the call that received the same items and kept what the call returns, or a `selection` of yours around the call that received the same items (same texts or same ids, in the same order). In doubt the step is written, so you may see it twice (for example with `hide_inputs`, or with a span of yours between the `selection` and the call). Inside a `selection` over the same nodes, the first filter is not reported apart. A postprocessor called inside another one gets a child step of the outer one, while the outer call runs and in the same trace (inside a reranker that OpenInference reports, its step hangs from the reranker span). The spans are added when the outermost call returns and are never the current span. Not covered: a class that overrides `postprocess_nodes` or `apostprocess_nodes` itself without calling the base method. Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=ctxflow_llamaindex_select` (or `*`). `llama_index` does not turn these steps off, so you keep them when you instrument OpenInference yourself.
+
+`attach()` does not enable it. Call it yourself:
+
+```python
+from ctxflow_otel.postprocessors import instrument_postprocessors
+
+instrument_postprocessors()
+```
+
 ## Record reads
 
 A tool that returns records (rows of a table, resources of an API) declares which ones, by id and version and never by content:
@@ -196,7 +245,7 @@ record_evaluation("faithfulness", 0.9, explanation="Every claim has a source")
 - The retriever spans are kept: they feed the read-side item identity. With them, a manual `retrieval` span around a LlamaIndex retriever is not needed. If you keep one inside an agent tool, the two spans are siblings and both carry the same items; outside an agent (a plain retriever call under your own span) the retriever span is a child of yours.
 - **Name the agent and the turn.** OpenInference does not emit the name of a `FunctionAgent`. Open the turn with `with ctxflow_otel.conversation("conv-42", turn="support-bot"): ...`: it makes the `invoke_agent support-bot` span that names the agent.
 - Streaming: `OpenAI(..., additional_kwargs={"stream_options": {"include_usage": True}})` makes a streamed call report tokens (see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls)).
-- Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index`.
+- Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index`. The steps of the [node postprocessors](#llamaindex-node-postprocessors) stay on.
 - `init()` and `attach(provider)` do not activate it, so a `LlamaIndexInstrumentor().instrument(config=TraceConfig(...))` of your own (after `init()`) is the one in effect. Under `ctxflow-instrument` such a call has no effect (the instrumentor already runs; OpenTelemetry only logs that it is already instrumented): use the `OPENINFERENCE_HIDE_*` variables, or set `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=llama_index` and make your own call.
 
 ## LangChain and LangGraph
@@ -326,6 +375,41 @@ LlamaIndex (`IngestionPipeline.run(num_workers=N)` with level 1, and `arun`) and
 - Limit: concurrent runs of the same pipeline object (several threads calling `run` on one `IngestionPipeline`) share the trace context held by its stages, so worker spans can attach to the wrong run. Use one pipeline object per concurrent run.
 - A `pipeline()` block (ctxflow pipeline id and name) of the parent does not reach the workers: pass the id in the payload and open `pipeline(id)` there (see the SDK spec).
 - If you build your own `TracerProvider` and call `attach()` instead of `init()`, a `spawn` worker still builds the ctxflow SDK from the environment (it has no access to your provider).
+
+## When the source changed
+
+An `ingest.parse` span carries `ctxflow.source_modified_at` when you say when the document changed in its source system, and only then. Give a timezone-aware `datetime` or an RFC 3339 string with offset (`Z` included). A leap second (`:60`) cannot be used. A naive `datetime` or any other value sends nothing and logs one warning; the ingestion goes on. The value is never part of a chunk id, a source version or a hash.
+
+- `load_documents`: return the key from `file_metadata`, per file. It goes on the span and is not kept in the document metadata, whatever the reader of the file does with it.
+
+```python
+from pathlib import Path
+
+from ctxflow_otel.ingest.llamaindex import load_documents
+
+updated_at = {"handbook.md": "2026-01-02T03:04:05Z"}  # from your source system
+load_documents(
+    "docs",
+    file_metadata=lambda path: {"ctxflow.source_modified_at": updated_at.get(Path(path).name)},
+)
+```
+
+- `DoclingReader`: put the key in `extra_info`. It applies to every file of that call and is not kept in the document metadata.
+- `partition*`, `DocumentConverter.convert` and any other read, the two above included: wrap the read of one document. `None` means unknown. A value from the metadata wins over the block.
+
+```python
+from ctxflow_otel.ingest.common import source_modified_at
+from unstructured.partition.auto import partition
+
+with source_modified_at("2026-01-02T03:04:05Z"):  # from your source system
+    elements = partition(filename="docs/handbook.md")
+```
+
+Do not put `ctxflow.source_modified_at` in the metadata of a `Document` you build yourself: no span reads it there, and it goes into the embedded text and the vector store.
+
+The block labels every document read inside it, so do not put it around a whole `convert_all`, `Pipeline.run` or directory unless they all changed at that moment. The `unstructured-ingest` pipeline has no per-file way to give it.
+
+ctxflow never reads the modification time of the file on disk, and never takes a date that a loader read from the disk by itself (`last_modified_date` of `SimpleDirectoryReader`, `last_modified` of Unstructured elements): after a clone or a copy it is the time of the copy.
 
 ## Reporting deletions
 

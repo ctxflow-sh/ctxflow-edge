@@ -26,6 +26,7 @@ from ctxflow_otel import (
     pipeline,
     record_evaluation,
     score,
+    selection,
     step,
     tool,
 )
@@ -240,6 +241,37 @@ async def _run_refused(tracer: Tracer, spec: Step) -> None:
     await asyncio.sleep(_REFUSED_WAIT_S)
 
 
+def _selection_item(raw: object) -> object:
+    """An item of a `selection` step: with `pair`, the tuple of the item and that number."""
+    item = _fields(raw)
+    if "pair" not in item:
+        return item
+    score = item.pop("pair")
+    return (item, score)
+
+
+def _run_selection(spec: Step) -> None:
+    """A `selection` step: the wrapped function, or with `block` the context manager."""
+    items = [_selection_item(raw) for raw in cast(list[object], spec["items"])]
+    kept = [items[k] if isinstance(k, int) else k for k in cast(list[int | str], spec["keep"])]
+    options = {"reason": spec.get("reason"), "source": spec.get("source")}
+    try:
+        if spec.get("block"):
+            with selection(spec["name"], items=items, **options) as running:
+                running.keep(kept)
+                _fail_with(spec)
+        else:
+
+            @selection(spec["name"], **options)
+            def select(received: list[object]) -> list[object]:
+                _fail_with(spec)
+                return kept
+
+            select(items)
+    except ScenarioError:
+        pass  # the step ended with the error; the scenario goes on
+
+
 async def _run_step(tracer: Tracer, step: Step) -> None:
     op = step["op"]
     if op == "conversation":
@@ -299,6 +331,10 @@ async def _run_step(tracer: Tracer, step: Step) -> None:
         return
     if op == "refused":
         await _run_refused(tracer, step)
+        return
+    if op == "selection":
+        await asyncio.sleep(_CLOCK_STEP_S)
+        _run_selection(step)
         return
     attributes: dict[str, AttributeValue]
     if op == "span":

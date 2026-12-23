@@ -137,12 +137,20 @@ __all__ = [
     "RETRIEVAL_ITEM_METADATA",
     "RETRIEVAL_ITEM_SCORES",
     "RETRIEVAL_ITEM_VERIFIABLE",
+    "RETRIEVAL_SELECT_SPAN",
     "RETRIEVAL_SPAN",
     "RETRIEVAL_TOOL",
+    "SELECTION_INPUT_HASHES",
+    "SELECTION_INPUT_IDS",
+    "SELECTION_INPUT_METADATA",
+    "SELECTION_INPUT_SCORES",
+    "SELECTION_NAME",
+    "SELECTION_REASON",
     "SESSION_ID",
     "SKIP_REASON_UNCHANGED_HASH",
     "SOURCE_HASH",
     "SOURCE_ID",
+    "SOURCE_MODIFIED_AT",
     "SOURCE_TITLE",
     "SOURCE_VERSION",
     "SOURCE_VERSION_SPAN",
@@ -198,6 +206,9 @@ SOURCE_TITLE: Final[str] = "ctxflow.source_title"
 SOURCE_VERSION: Final[str] = "ctxflow.source_version"
 # sha256 (64 hex) of the original document bytes as they are (no normalization).
 SOURCE_HASH: Final[str] = "ctxflow.source_hash"
+# When the document changed in its source system: RFC 3339 with offset, given by the application
+# on `ingest.parse`. Never the time of the run and never guessed; absent when unknown.
+SOURCE_MODIFIED_AT: Final[str] = "ctxflow.source_modified_at"
 # Parser and splitter with their settings, e.g.
 # docling-<ver>/llamaindex-<splitter>-<size>-<overlap>.
 CHUNKER_VERSION: Final[str] = "ctxflow.chunker_version"
@@ -320,7 +331,8 @@ N8N_EXECUTION_ID: Final[str] = "n8n.execution.id"
 RETRIEVAL_DOC_ID_FMT: Final[str] = "retrieval.documents.{i}.document.id"
 # Retrieval score of the i-th retrieved document.
 RETRIEVAL_DOC_SCORE_FMT: Final[str] = "retrieval.documents.{i}.document.score"
-# JSON metadata of the i-th retrieved document (C1 attributes, no content).
+# JSON metadata of the i-th retrieved document (source keys such as `ctxflow.source_id`, no
+# content).
 RETRIEVAL_DOC_METADATA_FMT: Final[str] = "retrieval.documents.{i}.document.metadata"
 # HTTP header from the agent to the MCP server with the index to query.
 ID_MODE_HEADER: Final[str] = "x-ctxflow-id-mode"
@@ -350,22 +362,51 @@ class ActionStatus(StrEnum):
 
 # --- C4: Index and source change events (deprecated) and retrieval identity ---
 
-# Read-side item identity: the id of each item the vector store returned, in order, measured at
-# the retrieval call before any reranker, compressor or snippet; the same id as
-# ctxflow.chunks.ids, as the vector store holds it. An empty string where the item had no id.
+# Read-side item identity: the id of each item the span returned, in order. On a retrieval, what
+# the vector store returned; on a rerank or select span, what the step passed on, in its output
+# order. The same id as ctxflow.chunks.ids, as the vector store holds it. An empty string where
+# the item had no id. On a select span, an absent attribute means that the step did not say what
+# it kept, and an empty list that it kept nothing.
 RETRIEVAL_ITEM_IDS: Final[str] = "ctxflow.retrieval.item_ids"
 # sha256 (64 hex) of the normalized text of each returned item (Unicode NFC, whitespace runs as
-# one space, trimmed), same order as the ids; the same hash the write side computes. An empty
-# string where the item had no text.
+# one space, trimmed), same order as ctxflow.retrieval.item_ids (what the span returned); the
+# same hash the write side computes. An empty string where the item had no text.
 RETRIEVAL_ITEM_HASHES: Final[str] = "ctxflow.retrieval.item_hashes"
-# Same order as the ids. False for an item with neither an id nor a text (for example a
-# summary): it cannot be checked against the index and counts as neither up to date nor stale.
+# Same order as ctxflow.retrieval.item_ids (what the span returned). False for an item with
+# neither an id nor a text (for example a summary): it cannot be checked against the index and
+# counts as neither up to date nor stale.
 RETRIEVAL_ITEM_VERIFIABLE: Final[str] = "ctxflow.retrieval.item_verifiable"
-# Retrieval score of each returned item, same order as the ids. No content.
+# Score of each item the span returned, same order as ctxflow.retrieval.item_ids. On a
+# retrieval, the score of the vector store. On a rerank or select span, the score the item has
+# as the step returns it: a new one if the step sets it, else the one the item already had (also
+# when the step passes on only the id of an item it received). The selection helpers of the
+# ctxflow SDKs write it only when every returned item has a score. No content.
 RETRIEVAL_ITEM_SCORES: Final[str] = "ctxflow.retrieval.item_scores"
 # One JSON object per returned item, same order as the ids, with the metadata the application
-# declares for it (C1 keys only, no content). An empty object where the item had none.
+# declares for it (source keys only, such as `ctxflow.source_id`, no content). An empty object
+# where the item had none.
 RETRIEVAL_ITEM_METADATA: Final[str] = "ctxflow.retrieval.item_metadata"
+# Name of a selection step (a step that receives retrieved items and passes on only some of
+# them), chosen by the application, for example `decision_model`.
+SELECTION_NAME: Final[str] = "ctxflow.selection.name"
+# Optional short label of why the step leaves items out, for example `token budget`. A label,
+# never content.
+SELECTION_REASON: Final[str] = "ctxflow.selection.reason"
+# Id of each item a selection step received, in order; the same rules as
+# ctxflow.retrieval.item_ids. An empty string where the item had no id. What the step kept is in
+# ctxflow.retrieval.item_*.
+SELECTION_INPUT_IDS: Final[str] = "ctxflow.selection.input_ids"
+# sha256 (64 hex) of the normalized text of each received item, same order as
+# ctxflow.selection.input_ids; the same hash as ctxflow.retrieval.item_hashes. An empty string
+# where the item had no text.
+SELECTION_INPUT_HASHES: Final[str] = "ctxflow.selection.input_hashes"
+# Score each item had when the step received it, same order as ctxflow.selection.input_ids. No
+# content.
+SELECTION_INPUT_SCORES: Final[str] = "ctxflow.selection.input_scores"
+# One JSON object per received item, same order as ctxflow.selection.input_ids; the same rules
+# as ctxflow.retrieval.item_metadata (source keys only, no content). An empty object where the
+# item had none.
+SELECTION_INPUT_METADATA: Final[str] = "ctxflow.selection.input_metadata"
 # Deprecated: use ctxflow.tool.kind = retrieval. True on a ctxflow tool-call span
 # (`agent.tool_call`, `tool.<name>`, `mcp.tool <name>`, or a span with `ctxflow.action.*`
 # attributes) whose result lists retrieved items, for example an MCP search tool: the call then
@@ -379,14 +420,15 @@ OBSERVE_INDEX: Final[str] = "ctxflow.observe.index"
 # Deprecated: no SDK writes it; kept so that older data can be read. Id of the chunk as the
 # index stores it.
 OBSERVE_CHUNK_ID: Final[str] = "ctxflow.observe.chunk_id"
-# Deprecated: no SDK writes it; kept so that older data can be read. Change seen (C4).
+# Deprecated: no SDK writes it; kept so that older data can be read. Change seen in an index or
+# source.
 OBSERVE_OP: Final[str] = "ctxflow.observe.op"
 # Deprecated: no SDK writes it; kept so that older data can be read. Version of the chunk
 # (index) or of the original (source) as the observed system reports it. For a delete, the last
 # version seen.
 OBSERVE_VERSION: Final[str] = "ctxflow.observe.version"
 # Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text,
-# computed inside the observed database (level N2 only).
+# computed inside the observed database (only when `ctxflow.observe.level` is `N2`).
 OBSERVE_TEXT_HASH: Final[str] = "ctxflow.observe.text_hash"
 # Deprecated: no SDK writes it; kept so that older data can be read. Observation level that
 # produced the span.
@@ -395,7 +437,7 @@ OBSERVE_LEVEL: Final[str] = "ctxflow.observe.level"
 # saw the change (RFC 3339, microseconds). The change happened at or before it.
 OBSERVE_OBSERVED_AT: Final[str] = "ctxflow.observe.observed_at"
 # Deprecated: no SDK writes it; kept so that older data can be read. Configured seconds between
-# polls. A change that lasts less than this can be missed (C4 granularity).
+# polls. A change that lasts less than this can be missed (poll granularity).
 OBSERVE_POLL_INTERVAL_S: Final[str] = "ctxflow.observe.poll_interval_s"
 # Deprecated: no SDK writes it; kept so that older data can be read. Adapter that produced the
 # span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the
@@ -435,10 +477,10 @@ class IndexOp(StrEnum):
 class ObserveLevel(StrEnum):
     """Deprecated, kept for older data. What an observer read. Never content."""
 
-    # Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source).
+    # Metadata only - ids, versions and source keys (index) or ETag/lastModified/size (source).
     N1 = "N1"
-    # Adds a hash computed inside the observed system (text_hash of a chunk, sha256 of an
-    # original).
+    # Metadata plus a hash computed inside the observed system (text_hash of a chunk, sha256 of
+    # an original).
     N2 = "N2"
 
 
@@ -490,7 +532,7 @@ class OmissionKind(StrEnum):
     CONTEXT_IGNORED = "context_ignored"
     # Action span with status ERROR.
     TOOL_FAILED = "tool_failed"
-    # Retrieved chunk whose source changed before the turn (C6).
+    # Retrieved chunk whose source changed before the turn.
     STALE_CONTEXT = "stale_context"
     # Retrieval or action span without session or user.
     UNATTRIBUTED = "unattributed"
@@ -499,7 +541,7 @@ class OmissionKind(StrEnum):
 class Confidence(StrEnum):
     """Deprecated, kept for older data. Confidence of a link; not that of a step edge."""
 
-    # Ids match the C1 metadata of a chunk valid at t (DB log, traceparent).
+    # Ids match the source metadata of a chunk valid at t (DB log, traceparent).
     VERIFIED = "verified"
     # Ids only match the observer history (DB log, time window).
     OBSERVED = "observed"
@@ -510,16 +552,18 @@ class Confidence(StrEnum):
 # --- C6: Source publication and staleness ---
 
 # Deprecated: no SDK writes it; kept so that older data can be read. Name of the observed
-# source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1).
+# source. Present on every `source.version` span. The document id is `ctxflow.source_id`.
 OBSERVE_SOURCE: Final[str] = "ctxflow.observe.source"
 # Deprecated: no SDK writes it; kept so that older data can be read. Native checksum of the
-# original as the store reports it (S3 ETag). Level N1.
+# original as the store reports it (S3 ETag). Read from the store metadata, without reading the
+# file.
 OBSERVE_ETAG: Final[str] = "ctxflow.observe.etag"
 # Deprecated: no SDK writes it; kept so that older data can be read. Last-modified time of the
-# original as the store reports it (RFC 3339 UTC). Level N1.
+# original as the store reports it (RFC 3339 UTC). Read from the store metadata, without reading
+# the file.
 OBSERVE_LAST_MODIFIED: Final[str] = "ctxflow.observe.last_modified"
 # Deprecated: no SDK writes it; kept so that older data can be read. Size of the original in
-# bytes. Level N1.
+# bytes. Read from the store metadata, without reading the file.
 OBSERVE_SIZE: Final[str] = "ctxflow.observe.size"
 
 
@@ -686,8 +730,8 @@ STEP_OUTPUT_DERIVED_FROM: Final[str] = "ctxflow.step.output_derived_from"
 # A list of the step reached the SDK limit and the rest was left out. Only written when true.
 # The receiver must not infer dropped inputs from a truncated step.
 STEP_TRUNCATED: Final[str] = "ctxflow.step.truncated"
-# A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are
-# written when it starts; outputs and their derivation when it ends.
+# A named step of a pipeline: artifacts in, artifacts out. Kind INTERNAL. Inputs are written
+# when it starts; outputs and their derivation when it ends.
 STEP_SPAN_FMT: Final[str] = "step {name}"
 
 
@@ -803,8 +847,12 @@ class ToolKind(StrEnum):
     TOOL = "tool"
     # A call that returns retrieved items.
     RETRIEVAL = "retrieval"
-    # A call that reorders retrieved items.
+    # A call that only reorders retrieved items, for an instrumentation that marks that call.
+    # The selection helpers of the ctxflow SDKs do not send it.
     RERANK = "rerank"
+    # A step of the application that receives items and passes on some of them. The selection
+    # helpers of the ctxflow SDKs send it for every step, also for a reranker.
+    SELECT = "select"
 
 
 class IngestOperation(StrEnum):
@@ -855,6 +903,12 @@ AGENT_TURN_SPAN: Final[str] = "agent.turn"
 AGENT_TOOL_CALL_SPAN: Final[str] = "agent.tool_call"
 # Retrieval span (OpenInference RETRIEVER).
 RETRIEVAL_SPAN: Final[str] = "retrieval"
+# A step of the application that receives retrieved items and passes on some of them (a
+# reranker, a decision model, a filter, a cut to a token budget). What it received is in
+# ctxflow.selection.input_*, what it kept in ctxflow.retrieval.item_*. An absent
+# ctxflow.retrieval.item_ids means that the step did not say what it kept; an empty list, that
+# it kept nothing.
+RETRIEVAL_SELECT_SPAN: Final[str] = "retrieval.select"
 # MCP server span of a tool call.
 MCP_TOOL_SPAN_FMT: Final[str] = "mcp.tool {name}"
 # Deprecated: no SDK writes it; kept so that older data can be read. Ingress proxy span.
@@ -885,20 +939,20 @@ INGEST_UPSERT_SPAN: Final[str] = "ingest.upsert"
 # ctxflow_otel.ingest.delete_span and, for the chunks it saw written, from the delete methods of
 # LlamaIndex vector stores; no other SDK does.
 INGEST_DELETE_SPAN: Final[str] = "ingest.delete"
-# One write of records by the app or an ETL (C7): the records written and their new versions,
-# never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the
-# versions have the same order as the ids.
+# One write of records by the app or an ETL: the records written and their new versions, never
+# their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have
+# the same order as the ids.
 DATA_WRITE_SPAN: Final[str] = "data.write"
 # Deprecated: no SDK writes it; kept so that older data can be read. One change of one chunk
-# seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_h
-# ash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the C1 keys of
-# the chunk. A baseline (first start or lost state) is a set of insert/delete events with
-# ctxflow.observe.resync=true.
+# seen by the index observer. Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,l
+# evel,observed_at,since,poll_interval_s,config_version,event_id,resync}, the source keys of the
+# chunk (`ctxflow.source_id`, `ctxflow.source_version`, ...). A baseline (first start or lost
+# state) is a set of insert/delete events with ctxflow.observe.resync=true.
 INDEX_CHANGE_SPAN: Final[str] = "index.change"
 # Deprecated: no SDK writes it; kept so that older data can be read. One publication of one
-# original seen by the source observer (C6). Attributes: ctxflow.observe.{source,op,version,leve
-# l,observed_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size},
-# ctxflow.source_id, ctxflow.source_hash (level N2).
+# original seen by the source observer. Attributes: ctxflow.observe.{source,op,version,level,obs
+# erved_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size},
+# ctxflow.source_id, ctxflow.source_hash (only when `ctxflow.observe.level` is `N2`).
 SOURCE_VERSION_SPAN: Final[str] = "source.version"
 
 # Keys of a `filter` entry's JSON value that survive: ours and external C1 keys.
@@ -981,9 +1035,15 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.retrieval.item_scores",
     "ctxflow.retrieval.item_verifiable",
     "ctxflow.retrieval.tool",
+    "ctxflow.selection.input_hashes",
+    "ctxflow.selection.input_metadata",
+    "ctxflow.selection.input_scores",
+    "ctxflow.selection.name",
+    "ctxflow.selection.reason",
     "ctxflow.semconv.version",
     "ctxflow.source_hash",
     "ctxflow.source_id",
+    "ctxflow.source_modified_at",
     "ctxflow.source_title",
     "ctxflow.source_version",
     "ctxflow.step.attempt",

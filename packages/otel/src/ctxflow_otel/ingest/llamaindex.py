@@ -130,6 +130,7 @@ import threading
 import time
 from collections import OrderedDict, defaultdict
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -148,6 +149,7 @@ from ctxflow_semconv import (
     INGEST_UPSERT_SPAN,
     SOURCE_HASH,
     SOURCE_ID,
+    SOURCE_MODIFIED_AT,
     SOURCE_TITLE,
     SOURCE_VERSION,
     IdMode,
@@ -178,6 +180,7 @@ from ctxflow_otel.ingest.common import (
     chunk_metadata,
     chunk_text_hashes,
     current_source_version,
+    declared_modified_at,
     declared_title,
     ingest_operation,
     ingest_span,
@@ -189,6 +192,7 @@ from ctxflow_otel.ingest.common import (
     set_parse_chars,
     sha256_hex,
     source_hash,
+    source_modified_at,
     source_read_attributes,
     source_version,
     unversioned_label,
@@ -1391,6 +1395,7 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
     Hidden files are skipped. One `ingest.parse` span per file records the parsed text length
     (never the text). Extra keyword arguments go to the reader; a `file_metadata` callable among
     them is still called and merged (the ctxflow keys win).
+    `ctxflow.source_modified_at` from `file_metadata` goes on the parse span, not on documents.
     """
     base = Path(root)
     user_metadata = reader_kwargs.pop("file_metadata", None)
@@ -1401,14 +1406,25 @@ def load_documents(root: str | Path, **reader_kwargs: Any) -> list[Document]:
         file_hash = source_hash(file.read_bytes())
         meta = {SOURCE_ID: source_id, SOURCE_HASH: file_hash}
 
-        def file_metadata(path: str, extra: dict[str, str] = meta) -> dict[str, Any]:
-            return {**(user_metadata(path) if user_metadata else {}), **extra}
-
         with ingest_span(INGEST_PARSE_SPAN, attributes={SOURCE_ID: source_id}) as span:
+            # The user's callable is called here, not by the reader: the source time goes on the
+            # span whatever the reader does with the metadata (drops it, returns nothing, raises).
+            given = {**user_metadata(str(file))} if user_metadata else {}
+            moment = declared_modified_at(given.pop(SOURCE_MODIFIED_AT, None))
+            if moment:
+                span.set_attribute(SOURCE_MODIFIED_AT, moment)
+
+            merged = {**given, **meta}
+
+            def file_metadata(_: str, metadata: dict[str, Any] = merged) -> dict[str, Any]:
+                return dict(metadata)
+
             reader = SimpleDirectoryReader(
                 input_files=[str(file)], file_metadata=file_metadata, **reader_kwargs
             )
-            loaded = reader.load_data()
+            # a reader can open `ingest.parse` spans of its own (Docling): same time on them
+            with source_modified_at(moment) if moment else nullcontext():
+                loaded = reader.load_data()
             for i, document in enumerate(loaded):
                 document.id_ = relative if len(loaded) == 1 else f"{relative}#{i}"
                 document.excluded_embed_metadata_keys = [

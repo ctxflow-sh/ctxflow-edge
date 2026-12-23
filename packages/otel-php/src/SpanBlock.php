@@ -10,7 +10,7 @@ use OpenTelemetry\API\Trace\StatusCode;
 /**
  * Run a block inside a span that ends when the block is done.
  *
- * @internal Used by `agentTurn()` and `tool()`; not part of the public API.
+ * @internal Used by `agentTurn()`, `tool()` and `Selection`; not part of the public API.
  */
 final class SpanBlock
 {

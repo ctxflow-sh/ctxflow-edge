@@ -136,7 +136,7 @@ templates:
     key: retrieval.documents.{i}.document.metadata
     type: string
     external: openinference
-    brief: JSON metadata of the i-th retrieved document (C1 attributes, no content).
+    brief: JSON metadata of the i-th retrieved document (source keys such as `ctxflow.source_id`, no content).
 values:
   - name: ID_MODE_HEADER
     value: x-ctxflow-id-mode

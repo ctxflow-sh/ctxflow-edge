@@ -31,6 +31,13 @@ export { dataOperation, declareDataOperation } from "./data-operation.js";
 export { dataWrite, dataWriteSpan } from "./data-write.js";
 export { currentTraceId, recordEvaluation, score, type ScoreOptions } from "./score.js";
 export {
+  selection,
+  selectionSpan,
+  type SelectionOptions,
+  type SelectionSpanOptions,
+  type SelectionStep,
+} from "./selection.js";
+export {
   asId,
   chunkId,
   chunkTextHashes,

@@ -73,7 +73,7 @@ attributes:
 spans:
   - name: STEP_SPAN_FMT
     value: step {name}
-    brief: "A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are written when it starts; outputs and their derivation when it ends."
+    brief: "A named step of a pipeline: artifacts in, artifacts out. Kind INTERNAL. Inputs are written when it starts; outputs and their derivation when it ends."
 enums:
   - name: ArtifactBasis
     brief: "Where the id of an artifact in a step comes from."

@@ -18,31 +18,55 @@ enums:
     members:
       - name: N1
         value: N1
-        brief: Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source).
+        brief: Metadata only - ids, versions and source keys (index) or ETag/lastModified/size (source).
       - name: N2
         value: N2
-        brief: Adds a hash computed inside the observed system (text_hash of a chunk, sha256 of an original).
+        brief: Metadata plus a hash computed inside the observed system (text_hash of a chunk, sha256 of an original).
 attributes:
   - name: RETRIEVAL_ITEM_IDS
     key: ctxflow.retrieval.item_ids
     type: string[]
-    brief: "Read-side item identity: the id of each item the vector store returned, in order, measured at the retrieval call before any reranker, compressor or snippet; the same id as ctxflow.chunks.ids, as the vector store holds it. An empty string where the item had no id."
+    brief: "Read-side item identity: the id of each item the span returned, in order. On a retrieval, what the vector store returned; on a rerank or select span, what the step passed on, in its output order. The same id as ctxflow.chunks.ids, as the vector store holds it. An empty string where the item had no id. On a select span, an absent attribute means that the step did not say what it kept, and an empty list that it kept nothing."
   - name: RETRIEVAL_ITEM_HASHES
     key: ctxflow.retrieval.item_hashes
     type: string[]
-    brief: "sha256 (64 hex) of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as the ids; the same hash the write side computes. An empty string where the item had no text."
+    brief: "sha256 (64 hex) of the normalized text of each returned item (Unicode NFC, whitespace runs as one space, trimmed), same order as ctxflow.retrieval.item_ids (what the span returned); the same hash the write side computes. An empty string where the item had no text."
   - name: RETRIEVAL_ITEM_VERIFIABLE
     key: ctxflow.retrieval.item_verifiable
     type: bool[]
-    brief: "Same order as the ids. False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale."
+    brief: "Same order as ctxflow.retrieval.item_ids (what the span returned). False for an item with neither an id nor a text (for example a summary): it cannot be checked against the index and counts as neither up to date nor stale."
   - name: RETRIEVAL_ITEM_SCORES
     key: ctxflow.retrieval.item_scores
     type: double[]
-    brief: Retrieval score of each returned item, same order as the ids. No content.
+    brief: "Score of each item the span returned, same order as ctxflow.retrieval.item_ids. On a retrieval, the score of the vector store. On a rerank or select span, the score the item has as the step returns it: a new one if the step sets it, else the one the item already had (also when the step passes on only the id of an item it received). The selection helpers of the ctxflow SDKs write it only when every returned item has a score. No content."
   - name: RETRIEVAL_ITEM_METADATA
     key: ctxflow.retrieval.item_metadata
     type: string[]
-    brief: "One JSON object per returned item, same order as the ids, with the metadata the application declares for it (C1 keys only, no content). An empty object where the item had none."
+    brief: "One JSON object per returned item, same order as the ids, with the metadata the application declares for it (source keys only, such as `ctxflow.source_id`, no content). An empty object where the item had none."
+  - name: SELECTION_NAME
+    key: ctxflow.selection.name
+    type: string
+    brief: "Name of a selection step (a step that receives retrieved items and passes on only some of them), chosen by the application, for example `decision_model`."
+  - name: SELECTION_REASON
+    key: ctxflow.selection.reason
+    type: string
+    brief: "Optional short label of why the step leaves items out, for example `token budget`. A label, never content."
+  - name: SELECTION_INPUT_IDS
+    key: ctxflow.selection.input_ids
+    type: string[]
+    brief: "Id of each item a selection step received, in order; the same rules as ctxflow.retrieval.item_ids. An empty string where the item had no id. What the step kept is in ctxflow.retrieval.item_*."
+  - name: SELECTION_INPUT_HASHES
+    key: ctxflow.selection.input_hashes
+    type: string[]
+    brief: "sha256 (64 hex) of the normalized text of each received item, same order as ctxflow.selection.input_ids; the same hash as ctxflow.retrieval.item_hashes. An empty string where the item had no text."
+  - name: SELECTION_INPUT_SCORES
+    key: ctxflow.selection.input_scores
+    type: double[]
+    brief: Score each item had when the step received it, same order as ctxflow.selection.input_ids. No content.
+  - name: SELECTION_INPUT_METADATA
+    key: ctxflow.selection.input_metadata
+    type: string[]
+    brief: "One JSON object per received item, same order as ctxflow.selection.input_ids; the same rules as ctxflow.retrieval.item_metadata (source keys only, no content). An empty object where the item had none."
   - name: RETRIEVAL_TOOL
     key: ctxflow.retrieval.tool
     type: bool
@@ -59,7 +83,7 @@ attributes:
     key: ctxflow.observe.op
     type: string
     enum: IndexOp
-    brief: "Deprecated: no SDK writes it; kept so that older data can be read. Change seen (C4)."
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. Change seen in an index or source."
   - name: OBSERVE_VERSION
     key: ctxflow.observe.version
     type: string
@@ -67,7 +91,7 @@ attributes:
   - name: OBSERVE_TEXT_HASH
     key: ctxflow.observe.text_hash
     type: string
-    brief: "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (level N2 only)."
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (only when `ctxflow.observe.level` is `N2`)."
   - name: OBSERVE_LEVEL
     key: ctxflow.observe.level
     type: string
@@ -80,7 +104,7 @@ attributes:
   - name: OBSERVE_POLL_INTERVAL_S
     key: ctxflow.observe.poll_interval_s
     type: double
-    brief: "Deprecated: no SDK writes it; kept so that older data can be read. Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity)."
+    brief: "Deprecated: no SDK writes it; kept so that older data can be read. Configured seconds between polls. A change that lasts less than this can be missed (poll granularity)."
   - name: OBSERVE_CONFIG_VERSION
     key: ctxflow.observe.config_version
     type: string

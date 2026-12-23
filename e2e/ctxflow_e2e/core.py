@@ -172,7 +172,8 @@ def provision(stack: Stack) -> Stack:
     api.call(
         "POST",
         "/api/v1/auth/sign-in/magic-link",
-        {"email": f"e2e-{suffix}@example.test", "callbackURL": "/"},
+        # Without this intent the link only signs in to an account that already exists.
+        {"email": f"e2e-{suffix}@example.test", "callbackURL": "/", "intent": "signup"},
     )
     link = _wait_for_link(stack)
     api.call("GET", link.removeprefix(stack.base_url))

@@ -18,6 +18,10 @@ attributes:
     key: ctxflow.source_hash
     type: string
     brief: "sha256 (64 hex) of the original document bytes as they are (no normalization)."
+  - name: SOURCE_MODIFIED_AT
+    key: ctxflow.source_modified_at
+    type: string
+    brief: "When the document changed in its source system: RFC 3339 with offset, given by the application on `ingest.parse`. Never the time of the run and never guessed; absent when unknown."
   - name: CHUNKER_VERSION
     key: ctxflow.chunker_version
     type: string

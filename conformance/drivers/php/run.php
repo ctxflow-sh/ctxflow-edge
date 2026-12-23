@@ -16,6 +16,7 @@ use Ctxflow\Otel\AgentTurn;
 use Ctxflow\Otel\Bytes;
 use Ctxflow\Otel\Ctxflow;
 use Ctxflow\Otel\Pipeline;
+use Ctxflow\Otel\SelectionStep;
 use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
 use OpenTelemetry\API\Behavior\Internal\Logging;
 use OpenTelemetry\API\Behavior\Internal\LogWriter\LogWriterInterface;
@@ -30,6 +31,8 @@ use function Ctxflow\Otel\dataWriteSpan;
 use function Ctxflow\Otel\pipeline;
 use function Ctxflow\Otel\recordEvaluation;
 use function Ctxflow\Otel\score;
+use function Ctxflow\Otel\selection;
+use function Ctxflow\Otel\selectionSpan;
 use function Ctxflow\Otel\step;
 use function Ctxflow\Otel\tool;
 
@@ -398,6 +401,51 @@ function runRefused(TracerInterface $tracer, array $step, ?string $openAiUri): v
     usleep(REFUSED_WAIT_US);
 }
 
+/**
+ * A `selection` step: the wrapped function, or with `block` `selectionSpan`.
+ *
+ * @param array<mixed> $spec
+ */
+function runSelection(array $spec): void
+{
+    // With `pair` the step receives the two entry list of the item and that number.
+    $items = array_map(static function (mixed $raw): mixed {
+        $item = arr($raw);
+        if (!isset($item['pair'])) {
+            return $item;
+        }
+        $score = $item['pair'];
+        unset($item['pair']);
+
+        return [$item, $score];
+    }, array_values(arr($spec['items'])));
+    $kept = array_map(static fn(mixed $k): mixed => is_int($k) ? $items[$k] : text($k), array_values(arr($spec['keep'])));
+    $fail = static function () use ($spec): void {
+        if (isset($spec['error'])) {
+            throw new ScenarioError(text($spec['error']));
+        }
+    };
+    $name = text($spec['name']);
+    $reason = optionalText($spec, 'reason');
+    $source = optionalText($spec, 'source');
+    try {
+        if (($spec['block'] ?? false) === true) {
+            selectionSpan(static function (SelectionStep $step) use ($kept, $fail): void {
+                $step->keep($kept);
+                $fail();
+            }, $name, $items, $reason, $source);
+        } else {
+            selection(static function (array $received) use ($kept, $fail): array {
+                $fail();
+
+                return $kept;
+            }, $name, $reason, $source)($items);
+        }
+    } catch (ScenarioError) {
+        // the step ended with the error; the scenario goes on
+    }
+}
+
 /** @param array<mixed> $steps */
 function runSteps(TracerInterface $tracer, array $steps, ?string $openAiUri = null): void
 {
@@ -540,6 +588,12 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     }
     if ($op === 'refused') {
         runRefused($tracer, $step, $openAiUri);
+
+        return;
+    }
+    if ($op === 'selection') {
+        usleep(CLOCK_STEP_US);
+        runSelection($step);
 
         return;
     }
