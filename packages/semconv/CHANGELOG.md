@@ -4,6 +4,19 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-23
+
+No key is removed or renamed.
+
+### Added
+
+- Selection steps, the steps of an application that receive retrieved items and pass on only some of them: the span name `retrieval.select`, the value `select` of `ctxflow.tool.kind`, and the keys `ctxflow.selection.name`, `ctxflow.selection.reason`, `ctxflow.selection.input_ids`, `ctxflow.selection.input_hashes`, `ctxflow.selection.input_scores` and `ctxflow.selection.input_metadata`. What the step kept is in `ctxflow.retrieval.item_*`.
+- `ctxflow.source_modified_at` on `ingest.parse`: when the document changed in its source system, as the application gives it.
+
+### Changed
+
+- Registry descriptions: they use plain words ("source keys") instead of internal section codes, and `ctxflow.retrieval.item_*` says what it holds on a rerank or select span. The generated Python, TypeScript and PHP constants and the JSON Schemas follow.
+
 ## [0.7.0] - 2026-12-21
 
 No changes to the conventions.

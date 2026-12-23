@@ -6,6 +6,10 @@ The constants and the key lists come from the same registry as the Python packag
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-23
+
+Same constants as `ctxflow-semconv` 0.7.1: the `ctxflow.selection.*` keys, `ctxflow.source_modified_at`, the span name `retrieval.select` and the tool kind `select` are new. No key is removed or renamed.
+
 ## [0.7.0] - 2026-12-21
 
 Version aligned with the 0.7.0 release; no changes.

@@ -4,6 +4,15 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-23
+
+Requires `@ctxflow/semconv` 0.7.1. No breaking changes.
+
+### Added
+
+- `selection(name, [options], fn)`: wraps a step that receives retrieved items and passes on only some of them (a reranker, a decision model, a filter, a cut to a token budget). It opens a `retrieval.select` span with what the step received and what it kept: ids, scores, text hashes and source keys, never the text.
+- `selectionSpan(name, { items, ...options }, block)`: the same for a step that is not one call; `keep()` says what it kept.
+
 ## [0.7.0] - 2026-12-21
 
 Version aligned with the 0.7.0 release; no changes.

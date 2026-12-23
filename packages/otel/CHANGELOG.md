@@ -4,6 +4,16 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-23
+
+Requires `ctxflow-semconv>=0.7.1,<0.8`. No breaking changes. Applications with LlamaIndex node postprocessors send new spans after the upgrade.
+
+### Added
+
+- `selection(name, reason=None, *, items=None, source=None, key=None)`: a decorator or context manager for a step that receives retrieved items and passes on only some of them (a reranker, a decision model, a filter, a cut to a token budget). It opens a `retrieval.select` span with what the step received and what it kept: ids, scores, text hashes and source keys, never the text.
+- LlamaIndex: `init()` and `ctxflow-instrument` make one `retrieval.select` span for every `postprocess_nodes` or `apostprocess_nodes` call, with no code. A reranker that OpenInference already records gets no second span. Turn it off with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=ctxflow_llamaindex_select`. With `attach()`, call `instrument_postprocessors()`.
+- Ingestion: the time when a document changed in its source system, `ctxflow.source_modified_at`, goes on the `ingest.parse` span. Give it in `file_metadata` of `load_documents`, in `extra_info` of the Docling reader, or with the `source_modified_at()` block. The SDK never takes it from the file date.
+
 ## [0.7.0] - 2026-12-21
 
 Requires `ctxflow-semconv>=0.7.0,<0.8`. No breaking changes.

@@ -4,12 +4,12 @@
     "type": "project",
     "license": "Apache-2.0",
     "require": {
-        "ctxflow/otel": "0.7.1-alpha.0",
+        "ctxflow/otel": "0.7.1",
         "openai-php/client": "0.22.0"
     },
     "repositories": [
-        {"type": "path", "url": "../../../packages/otel-php", "options": {"symlink": true, "versions": {"ctxflow/otel": "0.7.1-alpha.0"}}},
-        {"type": "path", "url": "../../../packages/semconv", "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.7.1-alpha.0"}}}
+        {"type": "path", "url": "../../../packages/otel-php", "options": {"symlink": true, "versions": {"ctxflow/otel": "0.7.1"}}},
+        {"type": "path", "url": "../../../packages/semconv", "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.7.1"}}}
     ],
     "config": {
         "sort-packages": true,
