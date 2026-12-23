@@ -1,0 +1,231 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "ctxflow.semconv.version",
+            "value": {
+              "stringValue": "0.7.1a0"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "conformance-score"
+            }
+          },
+          {
+            "key": "telemetry.distro.name",
+            "value": {
+              "stringValue": "<distro>"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "ctxflow-conformance"
+          },
+          "spans": [
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000001",
+              "parentSpanId": "0000000000000002",
+              "name": "answer",
+              "kind": 1,
+              "attributes": [],
+              "events": [
+                {
+                  "name": "gen_ai.evaluation.result",
+                  "attributes": [
+                    {
+                      "key": "gen_ai.evaluation.explanation",
+                      "value": {
+                        "stringValue": "Every claim is in the sources"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.evaluation.name",
+                      "value": {
+                        "stringValue": "groundedness"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.evaluation.score.value",
+                      "value": {
+                        "doubleValue": 0.875
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "gen_ai.evaluation.result",
+                  "attributes": [
+                    {
+                      "key": "gen_ai.evaluation.name",
+                      "value": {
+                        "stringValue": "relevance"
+                      }
+                    },
+                    {
+                      "key": "gen_ai.evaluation.score.value",
+                      "value": {
+                        "doubleValue": 0.5
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "scope": {
+            "name": "ctxflow/otel"
+          },
+          "spans": [
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000002",
+              "parentSpanId": "",
+              "name": "invoke_agent support",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.agent.name",
+                  "value": {
+                    "stringValue": "support"
+                  }
+                },
+                {
+                  "key": "ctxflow.agent.operation",
+                  "value": {
+                    "stringValue": "invoke"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "scores": [
+    {
+      "authorization": "Bearer conformance-key",
+      "contentType": "application/json",
+      "answered": 200,
+      "entry": {
+        "field": "after-turn",
+        "like": true,
+        "source": "end_user",
+        "traceId": "00000000000000000000000000000001"
+      }
+    },
+    {
+      "authorization": "Bearer conformance-key",
+      "contentType": "application/json",
+      "answered": 400,
+      "entry": {
+        "field": "fault-4xx",
+        "number": 0.5,
+        "source": "end_user",
+        "traceId": "00000000000000000000000000000001"
+      }
+    },
+    {
+      "authorization": "Bearer conformance-key",
+      "contentType": "application/json",
+      "answered": 503,
+      "entry": {
+        "field": "fault-503",
+        "number": 0.5,
+        "source": "end_user",
+        "traceId": "00000000000000000000000000000001"
+      }
+    },
+    {
+      "authorization": "Bearer conformance-key",
+      "contentType": "application/json",
+      "answered": 200,
+      "entry": {
+        "field": "fault-entry",
+        "number": 0.5,
+        "source": "end_user",
+        "traceId": "00000000000000000000000000000001"
+      }
+    },
+    {
+      "authorization": "Bearer conformance-key",
+      "contentType": "application/json",
+      "answered": 200,
+      "entry": {
+        "author": "reviewer-1",
+        "comment": "Cita la política antigua",
+        "field": "full",
+        "itemRef": "doc-7",
+        "number": 0.25,
+        "source": "api",
+        "spanId": "0000000000000001",
+        "traceId": "00000000000000000000000000000001"
+      }
+    },
+    {
+      "authorization": "Bearer conformance-key",
+      "contentType": "application/json",
+      "answered": 200,
+      "entry": {
+        "field": "helpful",
+        "like": true,
+        "source": "end_user",
+        "traceId": "00000000000000000000000000000001"
+      }
+    },
+    {
+      "authorization": "Bearer conformance-key",
+      "contentType": "application/json",
+      "answered": 200,
+      "entry": {
+        "field": "helpful-false",
+        "like": false,
+        "source": "end_user",
+        "traceId": "00000000000000000000000000000001"
+      }
+    },
+    {
+      "authorization": "Bearer conformance-key",
+      "contentType": "application/json",
+      "answered": 200,
+      "entry": {
+        "field": "label",
+        "source": "end_user",
+        "text": "correcto, año 🚀",
+        "traceId": "00000000000000000000000000000001"
+      }
+    },
+    {
+      "authorization": "Bearer conformance-key",
+      "contentType": "application/json",
+      "answered": 200,
+      "entry": {
+        "field": "rating",
+        "number": 0.75,
+        "source": "end_user",
+        "traceId": "00000000000000000000000000000001"
+      }
+    },
+    {
+      "authorization": "Bearer conformance-key",
+      "contentType": "application/json",
+      "answered": 200,
+      "entry": {
+        "field": "rating-zero",
+        "number": 0,
+        "source": "end_user",
+        "traceId": "00000000000000000000000000000001"
+      }
+    }
+  ]
+}

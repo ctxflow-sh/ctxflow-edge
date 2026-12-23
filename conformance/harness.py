@@ -1,5 +1,8 @@
 """SDK conformance harness: an OTLP/HTTP stub, the normalization and the driver runner (tier 2).
 
+The stub also captures the scores a driver sends to `/v1/scores`, and answers them with the
+faults the scenario programs (`scoreFaults`, by score name).
+
 A driver plays one scenario (`conformance/scenarios/<name>.json`) and exports it to the stub; the
 stub normalizes what it received. `docs/sdk-spec.md`, section 7, is the specification.
 
@@ -28,8 +31,9 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BufferedIOBase
 from pathlib import Path
@@ -78,14 +82,39 @@ def _read_chunked(stream: BufferedIOBase) -> bytes:
         stream.readline()  # the CRLF after the chunk
 
 
-class OtlpStub:
-    """An OTLP/HTTP receiver on a free local port; keeps every `ExportTraceServiceRequest`."""
+@dataclass(frozen=True)
+class ScoreRequest:
+    """One `POST /v1/scores` as the stub received it, and the status it answered."""
 
-    def __init__(self) -> None:
+    authorization: str | None
+    content_type: str | None
+    body: Json
+    status: int
+
+
+def _score_answer(body: Json, faults: Json) -> Json:
+    """The programmed answer of the first score of `body` that has one, else all accepted."""
+    for entry in body["scores"]:
+        if entry["field"] in faults:
+            fault: Json = faults[entry["field"]]
+            return fault
+    return {"status": 200, "body": {"accepted": len(body["scores"]), "errors": []}}
+
+
+class OtlpStub:
+    """An OTLP/HTTP receiver on a free local port; keeps every `ExportTraceServiceRequest`.
+
+    It also keeps every score request. `POST /_stub/refuse` (`{"ms": n}`) makes the port refuse
+    connections for that long, and is answered once it does.
+    """
+
+    def __init__(self, score_faults: Json | None = None) -> None:
         """Bind a free port on 127.0.0.1 (not started yet)."""
         self.requests: list[ExportTraceServiceRequest] = []
+        self.scores: list[ScoreRequest] = []
         lock = threading.Lock()
-        requests = self.requests
+        requests, scores, faults = self.requests, self.scores, score_faults or {}
+        refuse = self._refuse
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
@@ -104,6 +133,24 @@ class OtlpStub:
                 elif encoding != "identity":
                     self.send_error(415, "unsupported Content-Encoding")
                     return
+                if self.path == "/_stub/refuse":
+                    refuse(json.loads(body)["ms"] / 1000)
+                    self._answer(200, {})
+                    return
+                if self.path == "/v1/scores":
+                    received = json.loads(body)
+                    answer = _score_answer(received, faults)
+                    with lock:
+                        scores.append(
+                            ScoreRequest(
+                                self.headers.get("Authorization"),
+                                self.headers.get("Content-Type"),
+                                received,
+                                answer["status"],
+                            )
+                        )
+                    self._answer(answer["status"], answer["body"], answer.get("headers"))
+                    return
                 if self.path != "/v1/traces" or "protobuf" not in self.headers.get(
                     "Content-Type", ""
                 ):
@@ -118,22 +165,56 @@ class OtlpStub:
                 self.end_headers()
                 self.wfile.write(payload)
 
+            def _answer(
+                self, status: int, body: Json, headers: dict[str, str] | None = None
+            ) -> None:
+                payload = json.dumps(body).encode()
+                self.send_response(status)
+                for name, value in (headers or {}).items():
+                    self.send_header(name, value)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
             def log_message(self, format: str, *args: object) -> None:
                 """Keep the output quiet."""
 
+        self._handler = Handler
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._port = self._server.server_address[1]
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._restart: threading.Thread | None = None
+
+    def _refuse(self, seconds: float) -> None:
+        """Close the listening socket for `seconds`; return once it is closed."""
+        closed = threading.Event()
+
+        def restart() -> None:
+            self._server.shutdown()
+            self._server.server_close()
+            closed.set()
+            time.sleep(seconds)
+            self._server = ThreadingHTTPServer(("127.0.0.1", self._port), self._handler)
+            self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+            self._thread.start()
+
+        self._restart = threading.Thread(target=restart)
+        self._restart.start()
+        closed.wait()
 
     @property
     def endpoint(self) -> str:
         """Base URL for `OTEL_EXPORTER_OTLP_ENDPOINT` (the exporter adds `/v1/traces`)."""
-        return f"http://127.0.0.1:{self._server.server_address[1]}"
+        return f"http://127.0.0.1:{self._port}"
 
     def __enter__(self) -> OtlpStub:
         self._thread.start()
         return self
 
     def __exit__(self, *exc: object) -> None:
+        if self._restart is not None:
+            self._restart.join()
         self._server.shutdown()
         self._server.server_close()
         self._thread.join()
@@ -232,6 +313,7 @@ def normalize(
     profile: str = "full",
     distro: str | None = None,
     scope: str | None = None,
+    scores: list[ScoreRequest] | None = None,
 ) -> Json:
     """The canonical JSON of what a driver exported (sdk-spec section 7.4).
 
@@ -240,7 +322,8 @@ def normalize(
     also drops what only the Python SDK produces (the item identity attributes). With `distro`,
     the resource MUST carry that `telemetry.distro.name`; it is then written as
     `DISTRO_PLACEHOLDER`, so goldens are the same for every SDK. With `scope`, a scope of that
-    name (the one the SDK uses for its own spans) is written as `SDK_SCOPE`.
+    name (the one the SDK uses for its own spans) is written as `SDK_SCOPE`. With `scores`, the
+    document also has a `scores` list (`_normalize_scores`).
     """
     groups: dict[str, tuple[Json, dict[str, list[Json]]]] = {}
     for request in requests:
@@ -278,7 +361,36 @@ def normalize(
         span["traceId"] = traces(_hex(span["traceId"]))
     for span in spans_in_order:
         _finish(span, profile, span_ids, traces)
-    return {"resourceSpans": resource_spans}
+    document: Json = {"resourceSpans": resource_spans}
+    if scores:
+        document["scores"] = _normalize_scores(scores, span_ids, traces)
+    return document
+
+
+def _normalize_scores(requests: list[ScoreRequest], span_ids: _Ids, traces: _Ids) -> list[Json]:
+    """One record per score sent, with the headers of its request and the status answered.
+
+    Ids are renumbered with the tables of the spans. Batching, order and retries are not part of
+    the contract: records are sorted by score name and identical ones are written once.
+    """
+    records: dict[str, Json] = {}
+    for request in requests:
+        if list(request.body) != ["scores"]:
+            raise ValueError(f"a score request has the keys {list(request.body)}")
+        for sent in request.body["scores"]:
+            entry = dict(sorted(sent.items()))
+            if "traceId" in entry:
+                entry["traceId"] = traces(entry["traceId"])
+            if "spanId" in entry:
+                entry["spanId"] = span_ids(entry["spanId"])
+            record: Json = {
+                "authorization": request.authorization,
+                "contentType": request.content_type,
+                "answered": request.status,
+                "entry": entry,
+            }
+            records[json.dumps(record, sort_keys=True)] = record
+    return sorted(records.values(), key=lambda r: (r["entry"]["field"], r["answered"]))
 
 
 def _finish(span: Json, profile: str, span_ids: _Ids, traces: _Ids) -> None:
@@ -319,10 +431,13 @@ class Played:
     profile: str
     distro: str
     scope: str | None = None
+    scores: list[ScoreRequest] = field(default_factory=list)
 
     def normalized(self, profile: str | None = None) -> Json:
         """The normalized JSON, in `profile` (default: the driver's)."""
-        return normalize(self.requests, profile or self.profile, self.distro, self.scope)
+        return normalize(
+            self.requests, profile or self.profile, self.distro, self.scope, self.scores
+        )
 
 
 def play(scenario: Path, driver: str = REFERENCE_DRIVER) -> Played:
@@ -342,7 +457,7 @@ def play(scenario: Path, driver: str = REFERENCE_DRIVER) -> Played:
         for k, v in os.environ.items()
         if not k.startswith(("CTXFLOW_", "OTEL_")) and k.lower() not in _PROXY_VARIABLES
     }
-    with OtlpStub() as stub:
+    with OtlpStub(spec.get("scoreFaults")) as stub:
         env.update(spec["env"])
         env["OTEL_EXPORTER_OTLP_ENDPOINT"] = stub.endpoint
         env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1,localhost"
@@ -358,7 +473,9 @@ def play(scenario: Path, driver: str = REFERENCE_DRIVER) -> Played:
             raise RuntimeError(f"driver {driver} failed on {scenario.name}:\n{done.stderr[-2000:]}")
         if not any(rs.scope_spans for r in stub.requests for rs in r.resource_spans):
             raise RuntimeError(f"driver {driver} exported no span for {scenario.name}")
-        return Played(stub.requests, config["profile"], config["distro"], config.get("scope"))
+        return Played(
+            stub.requests, config["profile"], config["distro"], config.get("scope"), stub.scores
+        )
 
 
 def run_driver(scenario: Path, driver: str = REFERENCE_DRIVER, profile: str | None = None) -> Json:

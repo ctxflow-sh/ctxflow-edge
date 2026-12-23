@@ -1,0 +1,143 @@
+{
+  "$schema": "schema.json",
+  "name": "score",
+  "description": "`score()`, `current_trace_id()` and `record_evaluation()`: the current trace id is none outside a turn and the one of the exported trace inside; scores with a number (also 0), a boolean (also false), a text and every option, sent with the headers of the exporter; a refused connection, a 4xx, a 503 with Retry-After and an entry error in a 200 do not stop the application; a score of a trace after its turn ended; the evaluation event on the active span.",
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-score",
+    "OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer%20conformance-key"
+  },
+  "scoreFaults": {
+    "fault-4xx": {
+      "status": 400,
+      "body": {
+        "code": "invalid_request",
+        "message": "bad score"
+      }
+    },
+    "fault-503": {
+      "status": 503,
+      "body": {
+        "code": "unavailable",
+        "message": "try later"
+      },
+      "headers": {
+        "Retry-After": "1"
+      }
+    },
+    "fault-entry": {
+      "status": 200,
+      "body": {
+        "accepted": 0,
+        "errors": [
+          {
+            "index": 0,
+            "reason": "unknown field"
+          }
+        ]
+      }
+    }
+  },
+  "steps": [
+    {
+      "op": "current_trace_id",
+      "expect": "none"
+    },
+    {
+      "op": "agent_turn",
+      "agent": "support",
+      "steps": [
+        {
+          "op": "current_trace_id",
+          "expect": "some"
+        },
+        {
+          "op": "refused",
+          "steps": [
+            {
+              "op": "score",
+              "name": "fault-refused",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "op": "score",
+          "name": "fault-4xx",
+          "value": 0.5
+        },
+        {
+          "op": "score",
+          "name": "fault-503",
+          "value": 0.5
+        },
+        {
+          "op": "score",
+          "name": "fault-entry",
+          "value": 0.5
+        },
+        {
+          "op": "score",
+          "name": "rating",
+          "value": 0.75
+        },
+        {
+          "op": "score",
+          "name": "rating-zero",
+          "value": 0
+        },
+        {
+          "op": "score",
+          "name": "helpful",
+          "value": true
+        },
+        {
+          "op": "score",
+          "name": "helpful-false",
+          "value": false
+        },
+        {
+          "op": "score",
+          "name": "label",
+          "value": "correcto, año 🚀"
+        },
+        {
+          "op": "span",
+          "name": "answer",
+          "steps": [
+            {
+              "op": "score",
+              "name": "full",
+              "value": 0.25,
+              "current_span": true,
+              "item_ref": "doc-7",
+              "comment": "Cita la política antigua",
+              "source": "api",
+              "author": "reviewer-1"
+            },
+            {
+              "op": "record_evaluation",
+              "name": "groundedness",
+              "value": 0.875,
+              "explanation": "Every claim is in the sources"
+            },
+            {
+              "op": "record_evaluation",
+              "name": "relevance",
+              "value": 0.5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "op": "current_trace_id",
+      "expect": "none"
+    },
+    {
+      "op": "score",
+      "name": "after-turn",
+      "value": true,
+      "trace": "previous"
+    }
+  ]
+}

@@ -7,7 +7,9 @@ section 7.
 
 import asyncio
 import json
+import os
 import sys
+import urllib.request
 from pathlib import Path
 from typing import Any, cast
 
@@ -17,9 +19,12 @@ from ctxflow_otel import (
     agent_turn,
     artifact,
     conversation,
+    current_trace_id,
     data_write_span,
     init,
     pipeline,
+    record_evaluation,
+    score,
     step,
     tool,
 )
@@ -33,6 +38,12 @@ Step = dict[str, Any]
 _OI_KIND = "openinference.span.kind"
 # Spans start at least 2 ms apart, so the order of their start times survives a 1 ms clock.
 _CLOCK_STEP_S = 0.002
+# How long the stub refuses connections, and how long the driver waits for it to listen again.
+_REFUSED_MS = 1500
+_REFUSED_WAIT_S = 2.0
+
+# The trace id the last `current_trace_id` step with a trace kept.
+_previous_trace: list[str] = []
 
 
 async def _run_steps(tracer: Tracer, steps: list[Step]) -> None:
@@ -167,6 +178,39 @@ async def _run_tool_body(tracer: Tracer, spec: Step) -> None:
     _fail_with(spec)
 
 
+def _read_trace_id(spec: Step) -> None:
+    """A `current_trace_id` step: check there is one or none, and keep it."""
+    found = current_trace_id()
+    if (found is None) != (spec["expect"] == "none"):
+        raise AssertionError(f"current_trace_id() is {found!r}, expected {spec['expect']}")
+    if found is not None:
+        _previous_trace[:] = [found]
+
+
+def _score(spec: Step) -> None:
+    """A `score` step: `score()` with the options of the step only."""
+    previous = spec.get("trace") == "previous"
+    trace_id = _previous_trace[0] if previous else current_trace_id()
+    if trace_id is None:
+        raise AssertionError("no trace id to score")
+    options: dict[str, Any] = {
+        k: spec[k] for k in ("item_ref", "comment", "source", "author") if k in spec
+    }
+    if spec.get("current_span"):
+        options["span_id"] = format(trace.get_current_span().get_span_context().span_id, "016x")
+    score(trace_id, spec["name"], spec["value"], **options)
+
+
+async def _run_refused(tracer: Tracer, spec: Step) -> None:
+    """A `refused` step: the child steps while the stub refuses connections."""
+    url = f"{os.environ['OTEL_EXPORTER_OTLP_ENDPOINT']}/_stub/refuse"
+    request = urllib.request.Request(url, json.dumps({"ms": _REFUSED_MS}).encode())
+    with urllib.request.urlopen(request):
+        pass
+    await _run_steps(tracer, spec["steps"])
+    await asyncio.sleep(_REFUSED_WAIT_S)
+
+
 async def _run_step(tracer: Tracer, step: Step) -> None:
     op = step["op"]
     if op == "conversation":
@@ -214,6 +258,18 @@ async def _run_step(tracer: Tracer, step: Step) -> None:
         await asyncio.sleep(_CLOCK_STEP_S)
         with data_write_span(step["source"], step["ids"]):
             await _run_steps(tracer, step.get("steps", []))
+        return
+    if op == "current_trace_id":
+        _read_trace_id(step)
+        return
+    if op == "score":
+        _score(step)
+        return
+    if op == "record_evaluation":
+        record_evaluation(step["name"], step["value"], step.get("explanation"))
+        return
+    if op == "refused":
+        await _run_refused(tracer, step)
         return
     attributes: dict[str, AttributeValue]
     if op == "span":

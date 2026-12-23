@@ -18,12 +18,16 @@ use Ctxflow\Otel\Ctxflow;
 use Ctxflow\Otel\Pipeline;
 use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
 use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\TracerInterface;
 
 use function Ctxflow\Otel\agentTurn;
 use function Ctxflow\Otel\conversation;
+use function Ctxflow\Otel\currentTraceId;
 use function Ctxflow\Otel\dataWriteSpan;
 use function Ctxflow\Otel\pipeline;
+use function Ctxflow\Otel\recordEvaluation;
+use function Ctxflow\Otel\score;
 use function Ctxflow\Otel\step;
 use function Ctxflow\Otel\tool;
 
@@ -32,6 +36,9 @@ require __DIR__ . '/../../../packages/otel-php/vendor/autoload.php';
 const OI_KIND = 'openinference.span.kind';
 // Spans start at least 2 ms apart, so the order of their start times survives a 1 ms clock.
 const CLOCK_STEP_US = 2000;
+// How long the stub refuses connections, and how long the driver waits for it to listen again.
+const REFUSED_MS = 1500;
+const REFUSED_WAIT_US = 2_000_000;
 
 /**
  * A scenario is data: narrow a decoded JSON value, and fail loudly on a wrong shape.
@@ -308,6 +315,65 @@ function runPipeline(TracerInterface $tracer, array $spec, ?string $openAiUri): 
     }
 }
 
+/** The trace id the last `current_trace_id` step with a trace kept. */
+final class PreviousTrace
+{
+    public static ?string $id = null;
+}
+
+/**
+ * A `current_trace_id` step: check there is one or none, and keep it.
+ *
+ * @param array<mixed> $step
+ */
+function readTraceId(array $step): void
+{
+    $found = currentTraceId();
+    if (($found === null) !== ($step['expect'] === 'none')) {
+        throw new RuntimeException('currentTraceId() is ' . var_export($found, true) . ', expected ' . text($step['expect']));
+    }
+    PreviousTrace::$id = $found ?? PreviousTrace::$id;
+}
+
+/**
+ * A `score` step: `score()` with the options of the step only.
+ *
+ * @param array<mixed> $step
+ */
+function sendScore(array $step): void
+{
+    $traceId = ($step['trace'] ?? 'current') === 'previous' ? PreviousTrace::$id : currentTraceId();
+    $value = $step['value'];
+    if ($traceId === null || !(is_int($value) || is_float($value) || is_bool($value) || is_string($value))) {
+        throw new InvalidArgumentException('scenario: a score needs a trace id and a scalar value');
+    }
+    $options = [];
+    if (($step['current_span'] ?? false) === true) {
+        $options['spanId'] = Span::getCurrent()->getContext()->getSpanId();
+    }
+    foreach (['item_ref' => 'itemRef', 'comment' => 'comment', 'source' => 'source', 'author' => 'author'] as $key => $parameter) {
+        if (isset($step[$key])) {
+            $options[$parameter] = text($step[$key]);
+        }
+    }
+    score($traceId, text($step['name']), $value, ...$options);
+}
+
+/**
+ * A `refused` step: the child steps while the stub refuses connections.
+ *
+ * @param array<mixed> $step
+ */
+function runRefused(TracerInterface $tracer, array $step, ?string $openAiUri): void
+{
+    $context = stream_context_create(['http' => ['method' => 'POST', 'content' => json_encode(['ms' => REFUSED_MS], JSON_THROW_ON_ERROR)]]);
+    if (file_get_contents(getenv('OTEL_EXPORTER_OTLP_ENDPOINT') . '/_stub/refuse', false, $context) === false) {
+        throw new RuntimeException('the stub did not stop listening');
+    }
+    runSteps($tracer, arr($step['steps']), $openAiUri);
+    usleep(REFUSED_WAIT_US);
+}
+
 /** @param array<mixed> $steps */
 function runSteps(TracerInterface $tracer, array $steps, ?string $openAiUri = null): void
 {
@@ -426,6 +492,30 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
     if ($op === 'llphant_embed') {
         usleep(CLOCK_STEP_US);
         llphantCall($step, $openAiUri); // the span is made by the instrumentation
+
+        return;
+    }
+    if ($op === 'current_trace_id') {
+        readTraceId($step);
+
+        return;
+    }
+    if ($op === 'score') {
+        sendScore($step);
+
+        return;
+    }
+    if ($op === 'record_evaluation') {
+        $value = $step['value'];
+        if (!is_float($value)) {
+            throw new InvalidArgumentException('scenario: an evaluation value is a double');
+        }
+        recordEvaluation(text($step['name']), $value, optionalText($step, 'explanation'));
+
+        return;
+    }
+    if ($op === 'refused') {
+        runRefused($tracer, $step, $openAiUri);
 
         return;
     }

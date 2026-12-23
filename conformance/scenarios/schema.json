@@ -66,6 +66,20 @@
         "ollama": { "$ref": "#/$defs/stubAnswers" }
       }
     },
+    "scoreFaults": {
+      "description": "Answers of the stub to `POST /v1/scores`, by score name: a request with a score of that name gets that status, body and headers. Every other request is accepted (200).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["status", "body"],
+        "additionalProperties": false,
+        "properties": {
+          "status": { "type": "integer", "minimum": 200, "maximum": 599 },
+          "body": { "type": "object" },
+          "headers": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      }
+    },
     "steps": { "$ref": "#/$defs/steps", "minItems": 1 }
   },
   "$defs": {
@@ -101,8 +115,68 @@
           { "$ref": "#/$defs/llphant_chat" },
           { "$ref": "#/$defs/llphant_embed" },
           { "$ref": "#/$defs/prism_text" },
-          { "$ref": "#/$defs/neuron_agent" }
+          { "$ref": "#/$defs/neuron_agent" },
+          { "$ref": "#/$defs/current_trace_id" },
+          { "$ref": "#/$defs/score" },
+          { "$ref": "#/$defs/record_evaluation" },
+          { "$ref": "#/$defs/refused" }
         ]
+      }
+    },
+    "current_trace_id": {
+      "description": "Reads the current trace id with the public function of the SDK. With `expect` `some` there MUST be one, and the driver keeps it as the previous trace id; with `none` there MUST be none. A wrong answer fails the driver.",
+      "type": "object",
+      "required": ["op", "expect"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "current_trace_id" },
+        "expect": { "enum": ["some", "none"] }
+      }
+    },
+    "score": {
+      "description": "`score(trace_id, name, value, ...)` of the SDK. The trace id is the current one (`trace` `current`) or the one the last `current_trace_id` kept (`previous`). With `current_span` the id of the active span is passed as the span id. A field that is absent is not passed. The driver does not catch anything the call raises.",
+      "type": "object",
+      "required": ["op", "name", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "score" },
+        "trace": { "enum": ["current", "previous"], "default": "current" },
+        "name": { "type": "string", "minLength": 1 },
+        "value": {
+          "anyOf": [
+            { "type": "integer" },
+            { "$ref": "#/$defs/double" },
+            { "type": "boolean" },
+            { "type": "string" }
+          ]
+        },
+        "current_span": { "type": "boolean", "default": false },
+        "item_ref": { "type": "string" },
+        "comment": { "type": "string" },
+        "source": { "enum": ["end_user", "api"] },
+        "author": { "type": "string" }
+      }
+    },
+    "record_evaluation": {
+      "description": "`record_evaluation(name, value, explanation)` of the SDK, on the active span.",
+      "type": "object",
+      "required": ["op", "name", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "record_evaluation" },
+        "name": { "type": "string", "minLength": 1 },
+        "value": { "$ref": "#/$defs/double" },
+        "explanation": { "type": "string" }
+      }
+    },
+    "refused": {
+      "description": "Runs the child steps while the stub refuses connections (`POST /_stub/refuse`), then waits until it listens again.",
+      "type": "object",
+      "required": ["op", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "refused" },
+        "steps": { "$ref": "#/$defs/steps" }
       }
     },
     "double": {

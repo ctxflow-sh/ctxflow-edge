@@ -11,9 +11,12 @@ import {
   agentTurn,
   artifact,
   conversation,
+  currentTraceId,
   dataWriteSpan,
   init,
   pipeline,
+  recordEvaluation,
+  score,
   step,
   tool,
 } from "@ctxflow/otel";
@@ -21,6 +24,12 @@ import {
 const OI_KIND = "openinference.span.kind";
 // Spans start at least 2 ms apart, so the order of their start times survives a 1 ms clock.
 const CLOCK_STEP_MS = 2;
+// How long the stub refuses connections, and how long the driver waits for it to listen again.
+const REFUSED_MS = 1500;
+const REFUSED_WAIT_MS = 2000;
+
+// The trace id the last `current_trace_id` step with a trace kept.
+let previousTrace;
 
 function retrievalAttributes(step) {
   const attributes = { [OI_KIND]: "RETRIEVER" };
@@ -95,6 +104,39 @@ async function runPipeline(tracer, spec) {
   }
 }
 
+/** A `current_trace_id` step: check there is one or none, and keep it. */
+function readTraceId(spec) {
+  const found = currentTraceId();
+  if ((found === undefined || found === null) !== (spec.expect === "none")) {
+    throw new Error(`currentTraceId() is ${found}, expected ${spec.expect}`);
+  }
+  if (spec.expect === "some") previousTrace = found;
+}
+
+/** A `score` step: `score()` with the options of the step only. */
+async function sendScore(spec) {
+  const traceId = spec.trace === "previous" ? previousTrace : currentTraceId();
+  const options = {};
+  if (spec.current_span) options.spanId = trace.getActiveSpan().spanContext().spanId;
+  if ("item_ref" in spec) options.itemRef = spec.item_ref;
+  for (const key of ["comment", "source", "author"]) {
+    if (key in spec) options[key] = spec[key];
+  }
+  await score(traceId, spec.name, spec.value, options);
+}
+
+/** A `refused` step: the child steps while the stub refuses connections. */
+async function runRefused(tracer, spec) {
+  const url = `${process.env.OTEL_EXPORTER_OTLP_ENDPOINT}/_stub/refuse`;
+  const answer = await globalThis.fetch(url, {
+    method: "POST",
+    body: JSON.stringify({ ms: REFUSED_MS }),
+  });
+  await answer.arrayBuffer();
+  await runSteps(tracer, spec.steps);
+  await sleep(REFUSED_WAIT_MS);
+}
+
 async function runSteps(tracer, steps) {
   for (const step of steps) await runStep(tracer, step);
 }
@@ -155,6 +197,22 @@ async function runStep(tracer, step) {
     await dataWriteSpan(step.source, step.ids, undefined, async () => {
       await runSteps(tracer, step.steps ?? []);
     });
+    return;
+  }
+  if (step.op === "current_trace_id") {
+    readTraceId(step);
+    return;
+  }
+  if (step.op === "score") {
+    await sendScore(step);
+    return;
+  }
+  if (step.op === "record_evaluation") {
+    recordEvaluation(step.name, step.value, step.explanation);
+    return;
+  }
+  if (step.op === "refused") {
+    await runRefused(tracer, step);
     return;
   }
   let attributes;
