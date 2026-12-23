@@ -6,7 +6,7 @@
 import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { trace } from "@opentelemetry/api";
+import { DiagLogLevel, diag, trace } from "@opentelemetry/api";
 import {
   agentTurn,
   artifact,
@@ -113,6 +113,23 @@ function readTraceId(spec) {
   if (spec.expect === "some") previousTrace = found;
 }
 
+let logging = false;
+
+/** Start reporting the diag log (once) and say which score comes next. */
+function markScore(name) {
+  if (!logging) {
+    const warning = (...args) =>
+      process.stderr.write(`@warning ${JSON.stringify(args.map(String).join(" "))}\n`);
+    const quiet = () => {};
+    diag.setLogger(
+      { error: warning, warn: warning, info: quiet, debug: quiet, verbose: quiet },
+      { logLevel: DiagLogLevel.WARN, suppressOverrideMessage: true },
+    );
+    logging = true;
+  }
+  process.stderr.write(`@score ${name}\n`);
+}
+
 /** A `score` step: `score()` with the options of the step only. */
 async function sendScore(spec) {
   const traceId = spec.trace === "previous" ? previousTrace : currentTraceId();
@@ -122,6 +139,7 @@ async function sendScore(spec) {
   for (const key of ["comment", "source", "author"]) {
     if (key in spec) options[key] = spec[key];
   }
+  markScore(spec.name);
   await score(traceId, spec.name, spec.value, options);
 }
 

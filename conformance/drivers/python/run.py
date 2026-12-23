@@ -7,6 +7,7 @@ section 7.
 
 import asyncio
 import json
+import logging
 import os
 import sys
 import urllib.request
@@ -41,6 +42,9 @@ _CLOCK_STEP_S = 0.002
 # How long the stub refuses connections, and how long the driver waits for it to listen again.
 _REFUSED_MS = 1500
 _REFUSED_WAIT_S = 2.0
+# `score` sends in the background: time for its warnings (one retry after at most 1 s) to be
+# logged before the next score starts.
+_SETTLE_S = 1.5
 
 # The trace id the last `current_trace_id` step with a trace kept.
 _previous_trace: list[str] = []
@@ -187,7 +191,29 @@ def _read_trace_id(spec: Step) -> None:
         _previous_trace[:] = [found]
 
 
-def _score(spec: Step) -> None:
+class _Log(logging.Handler):
+    """Writes the log to standard error, the warnings of the SDK marked for the harness."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """One line per record."""
+        text = self.format(record)
+        sdk = record.name.startswith("ctxflow") and record.levelno >= logging.WARNING
+        sys.stderr.write(f"@warning {json.dumps(text)}\n" if sdk else f"{text}\n")
+        sys.stderr.flush()
+
+
+_log = _Log()
+
+
+def _mark_score(name: str) -> None:
+    """Start reporting the log (once) and say which score comes next."""
+    if _log not in logging.getLogger().handlers:
+        logging.getLogger().addHandler(_log)
+    sys.stderr.write(f"@score {name}\n")
+    sys.stderr.flush()
+
+
+async def _score(spec: Step) -> None:
     """A `score` step: `score()` with the options of the step only."""
     previous = spec.get("trace") == "previous"
     trace_id = _previous_trace[0] if previous else current_trace_id()
@@ -198,7 +224,10 @@ def _score(spec: Step) -> None:
     }
     if spec.get("current_span"):
         options["span_id"] = format(trace.get_current_span().get_span_context().span_id, "016x")
+    _mark_score(spec["name"])
     score(trace_id, spec["name"], spec["value"], **options)
+    if not previous:  # the last one is left to the interpreter to wait for
+        await asyncio.sleep(_SETTLE_S)
 
 
 async def _run_refused(tracer: Tracer, spec: Step) -> None:
@@ -263,7 +292,7 @@ async def _run_step(tracer: Tracer, step: Step) -> None:
         _read_trace_id(step)
         return
     if op == "score":
-        _score(step)
+        await _score(step)
         return
     if op == "record_evaluation":
         record_evaluation(step["name"], step["value"], step.get("explanation"))

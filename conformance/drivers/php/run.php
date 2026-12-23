@@ -17,6 +17,8 @@ use Ctxflow\Otel\Bytes;
 use Ctxflow\Otel\Ctxflow;
 use Ctxflow\Otel\Pipeline;
 use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
+use OpenTelemetry\API\Behavior\Internal\Logging;
+use OpenTelemetry\API\Behavior\Internal\LogWriter\LogWriterInterface;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\TracerInterface;
@@ -335,6 +337,27 @@ function readTraceId(array $step): void
     PreviousTrace::$id = $found ?? PreviousTrace::$id;
 }
 
+/** Writes the log of the SDK to standard error, the warnings marked for the harness. */
+final class MarkedLog implements LogWriterInterface
+{
+    /** @param array<mixed> $context */
+    public function write(mixed $level, string $message, array $context): void
+    {
+        $exception = $context['exception'] ?? null;
+        $line = $message . ' ' . json_encode($context, JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+            . ($exception instanceof Throwable ? " $exception" : '');
+        $mark = in_array($level, ['debug', 'info', 'notice'], true) ? '' : '@warning ';
+        fwrite(STDERR, $mark . json_encode($line, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . "\n");
+    }
+}
+
+/** Start reporting the log and say which score comes next. */
+function markScore(string $name): void
+{
+    Logging::setLogWriter(new MarkedLog());
+    fwrite(STDERR, "@score $name\n");
+}
+
 /**
  * A `score` step: `score()` with the options of the step only.
  *
@@ -356,6 +379,7 @@ function sendScore(array $step): void
             $options[$parameter] = text($step[$key]);
         }
     }
+    markScore(text($step['name']));
     score($traceId, text($step['name']), $value, ...$options);
 }
 

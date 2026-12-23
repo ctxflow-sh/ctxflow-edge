@@ -1,7 +1,8 @@
 """SDK conformance harness: an OTLP/HTTP stub, the normalization and the driver runner (tier 2).
 
 The stub also captures the scores a driver sends to `/v1/scores`, and answers them with the
-faults the scenario programs (`scoreFaults`, by score name).
+faults the scenario programs (`scoreFaults`, by score name). It counts the attempts of each score
+and the warnings the driver reports for it (`sdk-spec.md`, section 7).
 
 A driver plays one scenario (`conformance/scenarios/<name>.json`) and exports it to the stub; the
 stub normalizes what it received. `docs/sdk-spec.md`, section 7, is the specification.
@@ -89,7 +90,7 @@ class ScoreRequest:
     authorization: str | None
     content_type: str | None
     body: Json
-    status: int
+    status: int | None  # None: the connection was closed without an answer
 
 
 def _score_answer(body: Json, faults: Json) -> Json:
@@ -146,9 +147,12 @@ class OtlpStub:
                                 self.headers.get("Authorization"),
                                 self.headers.get("Content-Type"),
                                 received,
-                                answer["status"],
+                                answer.get("status"),
                             )
                         )
+                    if answer.get("drop"):
+                        self.close_connection = True
+                        return
                     self._answer(answer["status"], answer["body"], answer.get("headers"))
                     return
                 if self.path != "/v1/traces" or "protobuf" not in self.headers.get(
@@ -314,6 +318,7 @@ def normalize(
     distro: str | None = None,
     scope: str | None = None,
     scores: list[ScoreRequest] | None = None,
+    warnings: dict[str, int] | None = None,
 ) -> Json:
     """The canonical JSON of what a driver exported (sdk-spec section 7.4).
 
@@ -323,7 +328,8 @@ def normalize(
     the resource MUST carry that `telemetry.distro.name`; it is then written as
     `DISTRO_PLACEHOLDER`, so goldens are the same for every SDK. With `scope`, a scope of that
     name (the one the SDK uses for its own spans) is written as `SDK_SCOPE`. With `scores`, the
-    document also has a `scores` list (`_normalize_scores`).
+    document also has a `scores` list (`_normalize_scores`), and with `warnings` their count by
+    score name.
     """
     groups: dict[str, tuple[Json, dict[str, list[Json]]]] = {}
     for request in requests:
@@ -364,14 +370,16 @@ def normalize(
     document: Json = {"resourceSpans": resource_spans}
     if scores:
         document["scores"] = _normalize_scores(scores, span_ids, traces)
+    if warnings:
+        document["warnings"] = dict(sorted(warnings.items()))
     return document
 
 
 def _normalize_scores(requests: list[ScoreRequest], span_ids: _Ids, traces: _Ids) -> list[Json]:
-    """One record per score sent, with the headers of its request and the status answered.
+    """One record per score received, with the headers, the status answered and the attempts.
 
-    Ids are renumbered with the tables of the spans. Batching, order and retries are not part of
-    the contract: records are sorted by score name and identical ones are written once.
+    Ids are renumbered with the tables of the spans. Batching and order are not part of the
+    contract: identical sends are one record with their number in `attempts`, sorted by name.
     """
     records: dict[str, Json] = {}
     for request in requests:
@@ -389,8 +397,52 @@ def _normalize_scores(requests: list[ScoreRequest], span_ids: _Ids, traces: _Ids
                 "answered": request.status,
                 "entry": entry,
             }
-            records[json.dumps(record, sort_keys=True)] = record
-    return sorted(records.values(), key=lambda r: (r["entry"]["field"], r["answered"]))
+            kept = records.setdefault(json.dumps(record, sort_keys=True), record)
+            kept["attempts"] = kept.get("attempts", 0) + 1
+    return sorted(records.values(), key=lambda r: (r["entry"]["field"], r["answered"] or 0))
+
+
+# Lines a driver writes to its standard error around the scores it sends.
+_SCORE_MARK: Final = "@score "
+_WARNING_MARK: Final = "@warning "
+
+
+def _secrets(spec: Json) -> list[str]:
+    """The keys of the scenario: the bearer tokens of `OTEL_EXPORTER_OTLP_HEADERS`."""
+    headers = spec["env"].get("OTEL_EXPORTER_OTLP_HEADERS", "")
+    return [h.split("%20")[-1] for h in headers.split(",") if h.startswith("Authorization=")]
+
+
+def _private_texts(steps: list[Json]) -> list[str]:
+    """The texts and comments of the `score` steps, which no warning may hold."""
+    found: list[str] = []
+    for step in steps:
+        if step["op"] == "score":
+            found.extend(v for v in (step["value"], step.get("comment")) if isinstance(v, str))
+        found.extend(_private_texts(step.get("steps", [])))
+    return found
+
+
+def _score_warnings(spec: Json, stdout: str, stderr: str) -> dict[str, int]:
+    """The warnings the driver reported, by the score they follow.
+
+    Fails if a key of the scenario is anywhere in the output of the driver, or a text or comment
+    of a score is in a warning.
+    """
+    if any(key in stdout or key in stderr for key in _secrets(spec)):
+        raise RuntimeError("the key is in the output of the driver")
+    private = _private_texts(spec["steps"])
+    counts: dict[str, int] = {}
+    score_name = None
+    for line in stderr.splitlines():
+        if line.startswith(_SCORE_MARK):
+            score_name = line.removeprefix(_SCORE_MARK)
+        elif line.startswith(_WARNING_MARK) and score_name is not None:
+            message = json.loads(line.removeprefix(_WARNING_MARK))
+            if any(text in message for text in private):
+                raise RuntimeError(f"the warning of {score_name} holds its text or comment")
+            counts[score_name] = counts.get(score_name, 0) + 1
+    return counts
 
 
 def _finish(span: Json, profile: str, span_ids: _Ids, traces: _Ids) -> None:
@@ -432,11 +484,17 @@ class Played:
     distro: str
     scope: str | None = None
     scores: list[ScoreRequest] = field(default_factory=list)
+    warnings: dict[str, int] = field(default_factory=dict)
 
     def normalized(self, profile: str | None = None) -> Json:
         """The normalized JSON, in `profile` (default: the driver's)."""
         return normalize(
-            self.requests, profile or self.profile, self.distro, self.scope, self.scores
+            self.requests,
+            profile or self.profile,
+            self.distro,
+            self.scope,
+            self.scores,
+            self.warnings,
         )
 
 
@@ -469,12 +527,18 @@ def play(scenario: Path, driver: str = REFERENCE_DRIVER) -> Played:
             text=True,
             timeout=DRIVER_TIMEOUT_S,
         )
+        warnings = _score_warnings(spec, done.stdout, done.stderr)
         if done.returncode != 0:
             raise RuntimeError(f"driver {driver} failed on {scenario.name}:\n{done.stderr[-2000:]}")
         if not any(rs.scope_spans for r in stub.requests for rs in r.resource_spans):
             raise RuntimeError(f"driver {driver} exported no span for {scenario.name}")
         return Played(
-            stub.requests, config["profile"], config["distro"], config.get("scope"), stub.scores
+            stub.requests,
+            config["profile"],
+            config["distro"],
+            config.get("scope"),
+            stub.scores,
+            warnings,
         )
 
 

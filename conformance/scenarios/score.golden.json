@@ -114,7 +114,7 @@
   ],
   "scores": [
     {
-      "authorization": "Bearer conformance-key",
+      "authorization": "Bearer conformance-secret-key",
       "contentType": "application/json",
       "answered": 200,
       "entry": {
@@ -122,21 +122,36 @@
         "like": true,
         "source": "end_user",
         "traceId": "00000000000000000000000000000001"
-      }
+      },
+      "attempts": 1
     },
     {
-      "authorization": "Bearer conformance-key",
+      "authorization": "Bearer conformance-secret-key",
       "contentType": "application/json",
       "answered": 400,
       "entry": {
+        "comment": "private comment",
         "field": "fault-4xx",
+        "source": "end_user",
+        "text": "private answer text",
+        "traceId": "00000000000000000000000000000001"
+      },
+      "attempts": 1
+    },
+    {
+      "authorization": "Bearer conformance-secret-key",
+      "contentType": "application/json",
+      "answered": 500,
+      "entry": {
+        "field": "fault-500",
         "number": 0.5,
         "source": "end_user",
         "traceId": "00000000000000000000000000000001"
-      }
+      },
+      "attempts": 1
     },
     {
-      "authorization": "Bearer conformance-key",
+      "authorization": "Bearer conformance-secret-key",
       "contentType": "application/json",
       "answered": 503,
       "entry": {
@@ -144,10 +159,23 @@
         "number": 0.5,
         "source": "end_user",
         "traceId": "00000000000000000000000000000001"
-      }
+      },
+      "attempts": 2
     },
     {
-      "authorization": "Bearer conformance-key",
+      "authorization": "Bearer conformance-secret-key",
+      "contentType": "application/json",
+      "answered": null,
+      "entry": {
+        "field": "fault-drop",
+        "number": 0.5,
+        "source": "end_user",
+        "traceId": "00000000000000000000000000000001"
+      },
+      "attempts": 2
+    },
+    {
+      "authorization": "Bearer conformance-secret-key",
       "contentType": "application/json",
       "answered": 200,
       "entry": {
@@ -155,10 +183,11 @@
         "number": 0.5,
         "source": "end_user",
         "traceId": "00000000000000000000000000000001"
-      }
+      },
+      "attempts": 1
     },
     {
-      "authorization": "Bearer conformance-key",
+      "authorization": "Bearer conformance-secret-key",
       "contentType": "application/json",
       "answered": 200,
       "entry": {
@@ -170,10 +199,11 @@
         "source": "api",
         "spanId": "0000000000000001",
         "traceId": "00000000000000000000000000000001"
-      }
+      },
+      "attempts": 1
     },
     {
-      "authorization": "Bearer conformance-key",
+      "authorization": "Bearer conformance-secret-key",
       "contentType": "application/json",
       "answered": 200,
       "entry": {
@@ -181,10 +211,11 @@
         "like": true,
         "source": "end_user",
         "traceId": "00000000000000000000000000000001"
-      }
+      },
+      "attempts": 1
     },
     {
-      "authorization": "Bearer conformance-key",
+      "authorization": "Bearer conformance-secret-key",
       "contentType": "application/json",
       "answered": 200,
       "entry": {
@@ -192,10 +223,11 @@
         "like": false,
         "source": "end_user",
         "traceId": "00000000000000000000000000000001"
-      }
+      },
+      "attempts": 1
     },
     {
-      "authorization": "Bearer conformance-key",
+      "authorization": "Bearer conformance-secret-key",
       "contentType": "application/json",
       "answered": 200,
       "entry": {
@@ -203,10 +235,11 @@
         "source": "end_user",
         "text": "correcto, año 🚀",
         "traceId": "00000000000000000000000000000001"
-      }
+      },
+      "attempts": 1
     },
     {
-      "authorization": "Bearer conformance-key",
+      "authorization": "Bearer conformance-secret-key",
       "contentType": "application/json",
       "answered": 200,
       "entry": {
@@ -214,10 +247,11 @@
         "number": 0.75,
         "source": "end_user",
         "traceId": "00000000000000000000000000000001"
-      }
+      },
+      "attempts": 1
     },
     {
-      "authorization": "Bearer conformance-key",
+      "authorization": "Bearer conformance-secret-key",
       "contentType": "application/json",
       "answered": 200,
       "entry": {
@@ -225,7 +259,16 @@
         "number": 0,
         "source": "end_user",
         "traceId": "00000000000000000000000000000001"
-      }
+      },
+      "attempts": 1
     }
-  ]
+  ],
+  "warnings": {
+    "fault-4xx": 1,
+    "fault-500": 1,
+    "fault-503": 1,
+    "fault-drop": 1,
+    "fault-entry": 1,
+    "fault-refused": 1
+  }
 }

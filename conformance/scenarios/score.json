@@ -1,24 +1,24 @@
 {
   "$schema": "schema.json",
   "name": "score",
-  "description": "`score()`, `current_trace_id()` and `record_evaluation()`: the current trace id is none outside a turn and the one of the exported trace inside; scores with a number (also 0), a boolean (also false), a text and every option, sent with the headers of the exporter; a refused connection, a 4xx, a 503 with Retry-After and an entry error in a 200 do not stop the application; a score of a trace after its turn ended; the evaluation event on the active span.",
+  "description": "`score()`, `current_trace_id()` and `record_evaluation()`: the current trace id is none outside a turn and the one of the exported trace inside; scores with a number (also 0), a boolean (also false), a text and every option, sent with the headers of the exporter; a refused and a dropped connection, a 4xx, a 500, a 503 with Retry-After and an entry error in a 200 do not stop the application, are attempted as often as the contract says and log one warning without the key; a score of a trace after its turn ended; the evaluation event on the active span.",
   "env": {
     "OTEL_SERVICE_NAME": "conformance-score",
-    "OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer%20conformance-key"
+    "OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer%20conformance-secret-key"
   },
   "scoreFaults": {
     "fault-4xx": {
       "status": 400,
       "body": {
         "code": "invalid_request",
-        "message": "bad score"
+        "message": "bad key conformance-secret-key"
       }
     },
     "fault-503": {
       "status": 503,
       "body": {
         "code": "unavailable",
-        "message": "try later"
+        "message": "try later, conformance-secret-key"
       },
       "headers": {
         "Retry-After": "1"
@@ -31,10 +31,20 @@
         "errors": [
           {
             "index": 0,
-            "reason": "unknown field"
+            "reason": "unknown field for Bearer conformance-secret-key"
           }
         ]
       }
+    },
+    "fault-500": {
+      "status": 500,
+      "body": {
+        "code": "internal",
+        "message": "failed for conformance-secret-key"
+      }
+    },
+    "fault-drop": {
+      "drop": true
     }
   },
   "steps": [
@@ -63,11 +73,22 @@
         {
           "op": "score",
           "name": "fault-4xx",
-          "value": 0.5
+          "value": "private answer text",
+          "comment": "private comment"
         },
         {
           "op": "score",
           "name": "fault-503",
+          "value": 0.5
+        },
+        {
+          "op": "score",
+          "name": "fault-500",
+          "value": 0.5
+        },
+        {
+          "op": "score",
+          "name": "fault-drop",
           "value": 0.5
         },
         {

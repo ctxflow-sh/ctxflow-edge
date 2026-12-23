@@ -67,17 +67,27 @@
       }
     },
     "scoreFaults": {
-      "description": "Answers of the stub to `POST /v1/scores`, by score name: a request with a score of that name gets that status, body and headers. Every other request is accepted (200).",
+      "description": "Answers of the stub to `POST /v1/scores`, by score name: a request with a score of that name gets that status, body and headers, or with `drop` has its connection closed without an answer. Every other request is accepted (200).",
       "type": "object",
       "additionalProperties": {
-        "type": "object",
-        "required": ["status", "body"],
-        "additionalProperties": false,
-        "properties": {
-          "status": { "type": "integer", "minimum": 200, "maximum": 599 },
-          "body": { "type": "object" },
-          "headers": { "type": "object", "additionalProperties": { "type": "string" } }
-        }
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["status", "body"],
+            "additionalProperties": false,
+            "properties": {
+              "status": { "type": "integer", "minimum": 200, "maximum": 599 },
+              "body": { "type": "object" },
+              "headers": { "type": "object", "additionalProperties": { "type": "string" } }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["drop"],
+            "additionalProperties": false,
+            "properties": { "drop": { "const": true } }
+          }
+        ]
       }
     },
     "steps": { "$ref": "#/$defs/steps", "minItems": 1 }
