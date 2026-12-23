@@ -42,7 +42,17 @@ from urllib.parse import unquote
 
 from ctxflow_otel.config import Config
 
-__all__ = ["Level", "Probe", "Result", "Tls", "probe", "redact", "run_check", "traces_target"]
+__all__ = [
+    "Level",
+    "NoRedirect",
+    "Probe",
+    "Result",
+    "Tls",
+    "probe",
+    "redact",
+    "run_check",
+    "traces_target",
+]
 
 _TIMEOUT_S: Final = 5.0  # per socket operation
 _DEADLINE_S: Final = 10.0  # per probe, in total
@@ -160,7 +170,7 @@ class Tls:
         return context
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Never follow a redirect: the headers (the API key) must not reach another host."""
 
     def redirect_request(self, *args: object, **kwargs: object) -> None:
@@ -249,7 +259,7 @@ def _request(
         method="GET" if payload is None else "POST",
         headers=sent,
     )
-    handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
+    handlers: list[urllib.request.BaseHandler] = [NoRedirect()]
     if url.lower().startswith("https:"):
         handlers.append(urllib.request.HTTPSHandler(context=tls.context()))
     opener = urllib.request.build_opener(*handlers)

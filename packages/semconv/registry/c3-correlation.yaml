@@ -101,6 +101,21 @@ attributes:
     type: string
     external: otel-genai
     brief: OTel GenAI operation name.
+  - name: GEN_AI_EVALUATION_NAME
+    key: gen_ai.evaluation.name
+    type: string
+    external: otel-genai
+    brief: Name of the evaluation metric, on the `gen_ai.evaluation.result` event.
+  - name: GEN_AI_EVALUATION_SCORE_VALUE
+    key: gen_ai.evaluation.score.value
+    type: double
+    external: otel-genai
+    brief: Score of the evaluation, on the `gen_ai.evaluation.result` event.
+  - name: GEN_AI_EVALUATION_EXPLANATION
+    key: gen_ai.evaluation.explanation
+    type: string
+    external: otel-genai
+    brief: Free-text reason of the score (content), on the `gen_ai.evaluation.result` event.
   - name: N8N_EXECUTION_ID
     key: n8n.execution.id
     type: string
@@ -132,6 +147,9 @@ values:
   - name: OPERATION_EXECUTE_TOOL
     value: execute_tool
     brief: gen_ai.operation.name of a tool execution.
+  - name: GEN_AI_EVALUATION_EVENT
+    value: gen_ai.evaluation.result
+    brief: Name of the OTel GenAI span event that carries one evaluation result.
 enums:
   - name: AgentOperation
     brief: What an agent span does.

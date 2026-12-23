@@ -139,6 +139,15 @@ final class Semconv
     /** OTel GenAI operation name. */
     public const GEN_AI_OPERATION = 'gen_ai.operation.name';
 
+    /** Name of the evaluation metric, on the `gen_ai.evaluation.result` event. */
+    public const GEN_AI_EVALUATION_NAME = 'gen_ai.evaluation.name';
+
+    /** Score of the evaluation, on the `gen_ai.evaluation.result` event. */
+    public const GEN_AI_EVALUATION_SCORE_VALUE = 'gen_ai.evaluation.score.value';
+
+    /** Free-text reason of the score (content), on the `gen_ai.evaluation.result` event. */
+    public const GEN_AI_EVALUATION_EXPLANATION = 'gen_ai.evaluation.explanation';
+
     /** n8n execution id; join key of the n8n connector. */
     public const N8N_EXECUTION_ID = 'n8n.execution.id';
 
@@ -159,6 +168,9 @@ final class Semconv
 
     /** gen_ai.operation.name of a tool execution. */
     public const OPERATION_EXECUTE_TOOL = 'execute_tool';
+
+    /** Name of the OTel GenAI span event that carries one evaluation result. */
+    public const GEN_AI_EVALUATION_EVENT = 'gen_ai.evaluation.result';
 
     /** AgentOperation: One invocation of an agent. */
     public const AGENT_OPERATION_INVOKE = 'invoke';

@@ -285,4 +285,42 @@ function chunkTextHashes(iterable $texts): array
     return Hash::chunkTextHashes($texts);
 }
 
+/**
+ * The id (32 hex) of the active trace, to store with an answer and score it later. Null outside a trace, and in a
+ * trace that is sampled out (it is not exported).
+ */
+function currentTraceId(): ?string
+{
+    return Score::currentTraceId();
+}
+
+/**
+ * Send one score of a trace to ctxflow, for example the feedback of an end user. `$value` chooses the kind: a number
+ * from 0 to 1, a boolean (like or dislike) or a text. `$name` is the field it fills. `$source` is `end_user` or `api`;
+ * `$itemRef` needs `$spanId`. It works in any process that has the exporter variables (`OTEL_EXPORTER_OTLP_*`);
+ * `Ctxflow::init()` is not needed. The request is synchronous with a short timeout (about 5 s at worst, with its one
+ * retry). It never throws: a problem is one warning in the SDK log, without the key or the text of the score.
+ */
+function score(
+    mixed $traceId,
+    mixed $name,
+    mixed $value,
+    mixed $spanId = null,
+    mixed $itemRef = null,
+    mixed $comment = null,
+    mixed $source = 'end_user',
+    mixed $author = null,
+): void {
+    Score::send($traceId, $name, $value, $spanId, $itemRef, $comment, $source, $author);
+}
+
+/**
+ * Add the OpenTelemetry `gen_ai.evaluation.result` event to the active span: `$value` is a finite number. Without a
+ * recording span nothing is written and the SDK log warns once.
+ */
+function recordEvaluation(mixed $name, mixed $value, mixed $explanation = null): void
+{
+    Score::recordEvaluation($name, $value, $explanation);
+}
+
 Ctxflow::bootstrap();

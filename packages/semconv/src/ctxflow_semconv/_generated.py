@@ -66,6 +66,10 @@ __all__ = [
     "GATED_KEYS",
     "GEN_AI_AGENT_ID",
     "GEN_AI_CONVERSATION_ID",
+    "GEN_AI_EVALUATION_EVENT",
+    "GEN_AI_EVALUATION_EXPLANATION",
+    "GEN_AI_EVALUATION_NAME",
+    "GEN_AI_EVALUATION_SCORE_VALUE",
     "GEN_AI_OPERATION",
     "ID_MODE",
     "ID_MODE_HEADER",
@@ -304,6 +308,12 @@ AGENT_TOOL_CALLS_SEEN: Final[str] = "ctxflow.agent.tool_calls_seen"
 AGENT_EVENTS_INVALID: Final[str] = "ctxflow.agent.events_invalid"
 # OTel GenAI operation name.
 GEN_AI_OPERATION: Final[str] = "gen_ai.operation.name"
+# Name of the evaluation metric, on the `gen_ai.evaluation.result` event.
+GEN_AI_EVALUATION_NAME: Final[str] = "gen_ai.evaluation.name"
+# Score of the evaluation, on the `gen_ai.evaluation.result` event.
+GEN_AI_EVALUATION_SCORE_VALUE: Final[str] = "gen_ai.evaluation.score.value"
+# Free-text reason of the score (content), on the `gen_ai.evaluation.result` event.
+GEN_AI_EVALUATION_EXPLANATION: Final[str] = "gen_ai.evaluation.explanation"
 # n8n execution id; join key of the n8n connector.
 N8N_EXECUTION_ID: Final[str] = "n8n.execution.id"
 # Id of the i-th retrieved document, as the vector store holds it.
@@ -318,6 +328,8 @@ ID_MODE_HEADER: Final[str] = "x-ctxflow-id-mode"
 OPERATION_INVOKE_AGENT: Final[str] = "invoke_agent"
 # gen_ai.operation.name of a tool execution.
 OPERATION_EXECUTE_TOOL: Final[str] = "execute_tool"
+# Name of the OTel GenAI span event that carries one evaluation result.
+GEN_AI_EVALUATION_EVENT: Final[str] = "gen_ai.evaluation.result"
 
 
 class AgentOperation(StrEnum):

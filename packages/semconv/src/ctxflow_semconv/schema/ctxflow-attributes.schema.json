@@ -173,6 +173,18 @@
       "description": "OTel GenAI operation name.",
       "type": "string"
     },
+    "gen_ai.evaluation.name": {
+      "description": "Name of the evaluation metric, on the `gen_ai.evaluation.result` event.",
+      "type": "string"
+    },
+    "gen_ai.evaluation.score.value": {
+      "description": "Score of the evaluation, on the `gen_ai.evaluation.result` event.",
+      "type": "number"
+    },
+    "gen_ai.evaluation.explanation": {
+      "description": "Free-text reason of the score (content), on the `gen_ai.evaluation.result` event.",
+      "type": "string"
+    },
     "n8n.execution.id": {
       "description": "n8n execution id; join key of the n8n connector.",
       "type": "string"

@@ -39,6 +39,7 @@ from ctxflow_otel.pipeline import (
     step,
     step_attributes,
 )
+from ctxflow_otel.scores import current_trace_id, record_evaluation, score
 from ctxflow_otel.tool import tool
 
 __all__ = [
@@ -52,6 +53,7 @@ __all__ = [
     "chunk_id",
     "content_hash",
     "conversation",
+    "current_trace_id",
     "data_operation",
     "data_read",
     "data_write",
@@ -61,6 +63,8 @@ __all__ = [
     "init",
     "pipeline",
     "plain_value_id",
+    "record_evaluation",
+    "score",
     "source_hash",
     "step",
     "step_attributes",

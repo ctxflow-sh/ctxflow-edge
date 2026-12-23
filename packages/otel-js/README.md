@@ -124,6 +124,30 @@ new UndiciInstrumentation({
 
 `dataOperation(operation)` is the pure function that returns `{ "ctxflow.data.operation": operation }`; `declareDataOperation(operation)` writes it on the active span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
 
+## Scores and end-user feedback
+
+Keep the trace id with each answer, and send the score when the user clicks, also from another process:
+
+```ts
+import { agentTurn, currentTraceId, score } from "@ctxflow/otel";
+
+await agentTurn("support-agent", async () => {
+  const answer = await runAgent(question);
+  await saveAnswer(answer, { traceId: currentTraceId() }); // your storage
+});
+
+// later, in the handler of the feedback button
+void score(stored.traceId, "user_feedback", false, { comment: "The price is out of date", author: userId });
+```
+
+`value` is a number from 0 to 1, a boolean (like or dislike) or a text. Options: `spanId`, `itemRef` (needs `spanId`), `comment`, `author` and `source` (`end_user` by default, or `api`). The promise never rejects; await it where the process could end first (a serverless function). `init()` is not needed. A problem never reaches your application: it is one warning in the SDK log, without the key or the text. The scores go to `/v1/scores` on the host of `OTEL_EXPORTER_OTLP_ENDPOINT` (or `..._TRACES_ENDPOINT`), with the same headers, so that endpoint must be ctxflow itself: a collector does not take scores.
+
+To put a score your own code computes on the active span, as the OpenTelemetry `gen_ai.evaluation.result` event:
+
+```ts
+recordEvaluation("faithfulness", 0.9, "Every claim has a source");
+```
+
 ## Hashes
 
 The SDK hashes nothing by itself. These helpers give you the same hashes as the Python SDK and the core, to set on your own spans. Plain sha256 (hex), no key.

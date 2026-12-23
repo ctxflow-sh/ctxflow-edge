@@ -133,6 +133,15 @@ export const AGENT_EVENTS_INVALID = "ctxflow.agent.events_invalid";
 /** OTel GenAI operation name. */
 export const GEN_AI_OPERATION = "gen_ai.operation.name";
 
+/** Name of the evaluation metric, on the `gen_ai.evaluation.result` event. */
+export const GEN_AI_EVALUATION_NAME = "gen_ai.evaluation.name";
+
+/** Score of the evaluation, on the `gen_ai.evaluation.result` event. */
+export const GEN_AI_EVALUATION_SCORE_VALUE = "gen_ai.evaluation.score.value";
+
+/** Free-text reason of the score (content), on the `gen_ai.evaluation.result` event. */
+export const GEN_AI_EVALUATION_EXPLANATION = "gen_ai.evaluation.explanation";
+
 /** n8n execution id; join key of the n8n connector. */
 export const N8N_EXECUTION_ID = "n8n.execution.id";
 
@@ -153,6 +162,9 @@ export const OPERATION_INVOKE_AGENT = "invoke_agent";
 
 /** gen_ai.operation.name of a tool execution. */
 export const OPERATION_EXECUTE_TOOL = "execute_tool";
+
+/** Name of the OTel GenAI span event that carries one evaluation result. */
+export const GEN_AI_EVALUATION_EVENT = "gen_ai.evaluation.result";
 
 /** What an agent span does. */
 export const AgentOperation = {

@@ -161,6 +161,29 @@ RequestsInstrumentor().instrument(request_hook=request_hook)
 
 `data_operation(operation)` is the pure function that returns `{"ctxflow.data.operation": operation}`; `declare_data_operation(operation)` writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
 
+## Scores and end-user feedback
+
+Keep the trace id with each answer, and send the score when the user clicks, also from another process:
+
+```python
+from ctxflow_otel import agent_turn, current_trace_id, score
+
+with agent_turn("support-agent"):
+    answer = run_agent(question)
+    save_answer(answer, trace_id=current_trace_id())  # your storage
+
+# later, in the handler of the feedback button
+score(stored.trace_id, "user_feedback", False, comment="The price is out of date", author=user_id)
+```
+
+`value` is a number from 0 to 1, a boolean (like or dislike) or a text. Options: `span_id`, `item_ref` (needs `span_id`), `comment`, `author` and `source` (`end_user` by default, or `api`). `score()` returns at once and sends in a background thread; `init()` is not needed. A problem never reaches your application: it is one warning in the SDK log, without the key or the text. The scores go to `/v1/scores` on the host of `OTEL_EXPORTER_OTLP_ENDPOINT` (or `..._TRACES_ENDPOINT`), with the same headers, so that endpoint must be ctxflow itself: a collector does not take scores.
+
+To put a score your own code computes on the active span, as the OpenTelemetry `gen_ai.evaluation.result` event:
+
+```python
+record_evaluation("faithfulness", 0.9, explanation="Every claim has a source")
+```
+
 ## LlamaIndex agent, LLM and tool spans
 
 `pip install "ctxflow-otel[llamaindex]"` also installs `openinference-instrumentation-llama-index`. `ctxflow-instrument` activates it when `llama-index-core` is installed, so a `FunctionAgent` (or any LlamaIndex app) exports its agent/workflow, LLM, tool and retriever spans with no manual code. ctxflow activates it itself, with `skip_dep_check`: the stock OpenInference entry point is skipped by OpenTelemetry in a normal app (it declares `llama-index-multi-modal-llms-openai` as a dependency), and ctxflow does not load it.

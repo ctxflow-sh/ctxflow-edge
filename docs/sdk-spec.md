@@ -241,6 +241,21 @@ A helper for the tool calls that no instrumentation traces (for example the tool
 - An exception (a throw, or a rejection of the promise the block returns) is recorded on the span (an `exception` event, ERROR status with the message, `error.type`: the class of the exception) exactly as `agent_turn` does, the span ends and the exception propagates unchanged. If the block returns a promise (JavaScript), the span ends when it settles.
 - `name` and `call_id` are validated when the helper is called, like the strings of section 4.3: a string, non-empty, equal to its trimmed form, at most 256 characters. A bad value is an error that names the argument. A Python decorator also raises `TypeError` for a generator function, an async generator function or an object whose `__call__` is async: the span would end before the work does.
 
+### 4.10 Scores (`score`)
+
+| | Python | Node.js | PHP |
+|---|---|---|---|
+| Send one score | `score` | `score` | `score` |
+| Active trace id | `current_trace_id` | `currentTraceId` | `currentTraceId` |
+| Event on the active span | `record_evaluation` | `recordEvaluation` | `recordEvaluation` |
+
+- `score(trace id, name, value, ...)` posts `{"scores":[entry]}` to `/v1/scores`. The URL is `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` with `/v1/traces` replaced (its origin when it has another path), else `OTEL_EXPORTER_OTLP_ENDPOINT` + `/v1/scores`; headers and TLS files are those of the trace exporter. With no endpoint set, or with `OTEL_SDK_DISABLED=true`, nothing is sent. Redirects are not followed.
+- Entry: `traceId` (32 hex, lowercased), `field` (the name), exactly one of `number` (0 to 1), `like` (boolean) or `text` (by the type of the value), `source` (`end_user` by default, or `api`) and, when given and not empty, `spanId` (16 hex), `itemRef` (needs `spanId`), `comment` and `author`.
+- It never raises. An invalid argument, a fault or an answer other than `200` with `accepted` is one warning; each entry of `errors` is a warning with its `reason`. No warning holds the key, the text or the comment.
+- 2 s timeout per attempt. One retry, only on `503` (after `Retry-After`, at most 1 s) or a connection fault.
+- `current_trace_id` gives nothing outside a trace and in a sampled-out trace.
+- The event is `gen_ai.evaluation.result` with `gen_ai.evaluation.name`, `gen_ai.evaluation.score.value` (a finite number) and, when given, `gen_ai.evaluation.explanation`.
+
 ## 5. Export
 
 The SDK offers three levels of integration. A language offers the ones that fit it; all share one code path.
