@@ -371,8 +371,8 @@ def ingest_span(
     parent: Span | None = None,
 ) -> Iterator[Span]:
     """Current span `name` (one of the `ingest.*` spans) with `ctxflow.ingest.operation` and the
-    source and version attributes that are given. An `ingest.parse` span also takes the time of an enclosing
-    `source_modified_at()` block.
+    source and version attributes that are given. An `ingest.parse` span also takes the time of an
+    enclosing `source_modified_at()` block.
 
     `parent` is the span to hang from (default: the current one); `start_time` (ns) backdates the
     span. Inside a `pipeline()` block the span also carries the pipeline id, name and
