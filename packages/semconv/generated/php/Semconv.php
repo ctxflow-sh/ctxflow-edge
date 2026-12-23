@@ -148,7 +148,7 @@ final class Semconv
     /** Retrieval score of the i-th retrieved document. */
     public const RETRIEVAL_DOC_SCORE_FMT = 'retrieval.documents.{i}.document.score';
 
-    /** JSON metadata of the i-th retrieved document (C1 attributes, no content). */
+    /** JSON metadata of the i-th retrieved document (source keys such as `ctxflow.source_id`, no content). */
     public const RETRIEVAL_DOC_METADATA_FMT = 'retrieval.documents.{i}.document.metadata';
 
     /** HTTP header from the agent to the MCP server with the index to query. */
@@ -183,7 +183,7 @@ final class Semconv
     /** Retrieval score of each returned item, same order as the ids. No content. */
     public const RETRIEVAL_ITEM_SCORES = 'ctxflow.retrieval.item_scores';
 
-    /** One JSON object per returned item, same order as the ids, with the metadata the application declares for it (C1 keys only, no content). An empty object where the item had none. */
+    /** One JSON object per returned item, same order as the ids, with the metadata the application declares for it (source keys only, such as `ctxflow.source_id`, no content). An empty object where the item had none. */
     public const RETRIEVAL_ITEM_METADATA = 'ctxflow.retrieval.item_metadata';
 
     /** Deprecated: use ctxflow.tool.kind = retrieval. True on a ctxflow tool-call span (`agent.tool_call`, `tool.<name>`, `mcp.tool <name>`, or a span with `ctxflow.action.*` attributes) whose result lists retrieved items, for example an MCP search tool: the call then counts as a retrieval call. It does not deliver chunks (those come from `retrieval.documents.*` and `reranker.output_documents.*`), and OpenInference TOOL and GenAI `execute_tool` spans ignore it. */
@@ -195,13 +195,13 @@ final class Semconv
     /** Deprecated: no SDK writes it; kept so that older data can be read. Id of the chunk as the index stores it. */
     public const OBSERVE_CHUNK_ID = 'ctxflow.observe.chunk_id';
 
-    /** Deprecated: no SDK writes it; kept so that older data can be read. Change seen (C4). */
+    /** Deprecated: no SDK writes it; kept so that older data can be read. Change seen in an index or source. */
     public const OBSERVE_OP = 'ctxflow.observe.op';
 
     /** Deprecated: no SDK writes it; kept so that older data can be read. Version of the chunk (index) or of the original (source) as the observed system reports it. For a delete, the last version seen. */
     public const OBSERVE_VERSION = 'ctxflow.observe.version';
 
-    /** Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (level N2 only). */
+    /** Deprecated: no SDK writes it; kept so that older data can be read. sha256 of the chunk text, computed inside the observed database (only when `ctxflow.observe.level` is `N2`). */
     public const OBSERVE_TEXT_HASH = 'ctxflow.observe.text_hash';
 
     /** Deprecated: no SDK writes it; kept so that older data can be read. Observation level that produced the span. */
@@ -210,7 +210,7 @@ final class Semconv
     /** Deprecated: no SDK writes it; kept so that older data can be read. UTC time of the poll that saw the change (RFC 3339, microseconds). The change happened at or before it. */
     public const OBSERVE_OBSERVED_AT = 'ctxflow.observe.observed_at';
 
-    /** Deprecated: no SDK writes it; kept so that older data can be read. Configured seconds between polls. A change that lasts less than this can be missed (C4 granularity). */
+    /** Deprecated: no SDK writes it; kept so that older data can be read. Configured seconds between polls. A change that lasts less than this can be missed (poll granularity). */
     public const OBSERVE_POLL_INTERVAL_S = 'ctxflow.observe.poll_interval_s';
 
     /** Deprecated: no SDK writes it; kept so that older data can be read. Adapter that produced the span: `<name>@<version>+<digest>`. The digest is the first 16 hex chars of the sha256 of the adapter document canonicalized with RFC 8785 (JCS). */
@@ -234,10 +234,10 @@ final class Semconv
     /** IndexOp: Removed. */
     public const INDEX_OP_DELETE = 'delete';
 
-    /** ObserveLevel: Metadata only - ids, versions and C1 keys (index) or ETag/lastModified/size (source). */
+    /** ObserveLevel: Metadata only - ids, versions and source keys (index) or ETag/lastModified/size (source). */
     public const OBSERVE_LEVEL_N1 = 'N1';
 
-    /** ObserveLevel: Adds a hash computed inside the observed system (text_hash of a chunk, sha256 of an original). */
+    /** ObserveLevel: Metadata plus a hash computed inside the observed system (text_hash of a chunk, sha256 of an original). */
     public const OBSERVE_LEVEL_N2 = 'N2';
 
     // --- C5: Context usage and omissions ---
@@ -281,13 +281,13 @@ final class Semconv
     /** OmissionKind: Action span with status ERROR. */
     public const OMISSION_KIND_TOOL_FAILED = 'tool_failed';
 
-    /** OmissionKind: Retrieved chunk whose source changed before the turn (C6). */
+    /** OmissionKind: Retrieved chunk whose source changed before the turn. */
     public const OMISSION_KIND_STALE_CONTEXT = 'stale_context';
 
     /** OmissionKind: Retrieval or action span without session or user. */
     public const OMISSION_KIND_UNATTRIBUTED = 'unattributed';
 
-    /** Confidence: Ids match the C1 metadata of a chunk valid at t (DB log, traceparent). */
+    /** Confidence: Ids match the source metadata of a chunk valid at t (DB log, traceparent). */
     public const CONFIDENCE_VERIFIED = 'verified';
 
     /** Confidence: Ids only match the observer history (DB log, time window). */
@@ -298,16 +298,16 @@ final class Semconv
 
     // --- C6: Source publication and staleness ---
 
-    /** Deprecated: no SDK writes it; kept so that older data can be read. Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id` (C1). */
+    /** Deprecated: no SDK writes it; kept so that older data can be read. Name of the observed source. Present on every `source.version` span. The document id is `ctxflow.source_id`. */
     public const OBSERVE_SOURCE = 'ctxflow.observe.source';
 
-    /** Deprecated: no SDK writes it; kept so that older data can be read. Native checksum of the original as the store reports it (S3 ETag). Level N1. */
+    /** Deprecated: no SDK writes it; kept so that older data can be read. Native checksum of the original as the store reports it (S3 ETag). Read from the store metadata, without reading the file. */
     public const OBSERVE_ETAG = 'ctxflow.observe.etag';
 
-    /** Deprecated: no SDK writes it; kept so that older data can be read. Last-modified time of the original as the store reports it (RFC 3339 UTC). Level N1. */
+    /** Deprecated: no SDK writes it; kept so that older data can be read. Last-modified time of the original as the store reports it (RFC 3339 UTC). Read from the store metadata, without reading the file. */
     public const OBSERVE_LAST_MODIFIED = 'ctxflow.observe.last_modified';
 
-    /** Deprecated: no SDK writes it; kept so that older data can be read. Size of the original in bytes. Level N1. */
+    /** Deprecated: no SDK writes it; kept so that older data can be read. Size of the original in bytes. Read from the store metadata, without reading the file. */
     public const OBSERVE_SIZE = 'ctxflow.observe.size';
 
     /** SourceState: Published hash equals the chunk source hash. */
@@ -473,7 +473,7 @@ final class Semconv
     /** A list of the step reached the SDK limit and the rest was left out. Only written when true. The receiver must not infer dropped inputs from a truncated step. */
     public const STEP_TRUNCATED = 'ctxflow.step.truncated';
 
-    /** A named step of a pipeline: artifacts in, artifacts out (C8). Kind INTERNAL. Inputs are written when it starts; outputs and their derivation when it ends. */
+    /** A named step of a pipeline: artifacts in, artifacts out. Kind INTERNAL. Inputs are written when it starts; outputs and their derivation when it ends. */
     public const STEP_SPAN_FMT = 'step {name}';
 
     /** ArtifactBasis: The application declared it with `artifact(kind, id, hash)`. */
@@ -666,13 +666,13 @@ final class Semconv
     /** Deletion from the index. With chunk ids (ctxflow.chunks.ids) only those chunks leave it; without chunk ids the whole document named by the source id leaves it. Python emits it with ctxflow_otel.ingest.delete_span and, for the chunks it saw written, from the delete methods of LlamaIndex vector stores; no other SDK does. */
     public const INGEST_DELETE_SPAN = 'ingest.delete';
 
-    /** One write of records by the app or an ETL (C7): the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids. */
+    /** One write of records by the app or an ETL: the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids. */
     public const DATA_WRITE_SPAN = 'data.write';
 
-    /** Deprecated: no SDK writes it; kept so that older data can be read. One change of one chunk seen by the index observer (C4). Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the C1 keys of the chunk. A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true. */
+    /** Deprecated: no SDK writes it; kept so that older data can be read. One change of one chunk seen by the index observer. Attributes: ctxflow.observe.{index,chunk_id,op,version,text_hash,level,observed_at,since,poll_interval_s,config_version,event_id,resync}, the source keys of the chunk (`ctxflow.source_id`, `ctxflow.source_version`, ...). A baseline (first start or lost state) is a set of insert/delete events with ctxflow.observe.resync=true. */
     public const INDEX_CHANGE_SPAN = 'index.change';
 
-    /** Deprecated: no SDK writes it; kept so that older data can be read. One publication of one original seen by the source observer (C6). Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (level N2). */
+    /** Deprecated: no SDK writes it; kept so that older data can be read. One publication of one original seen by the source observer. Attributes: ctxflow.observe.{source,op,version,level,observed_at,since,poll_interval_s,config_version,event_id,resync,etag,last_modified,size}, ctxflow.source_id, ctxflow.source_hash (only when `ctxflow.observe.level` is `N2`). */
     public const SOURCE_VERSION_SPAN = 'source.version';
 
     /** Keys of a `filter` entry's JSON value that survive: ours and external C1 keys. */
