@@ -459,7 +459,7 @@
       }
     },
     "selection": {
-      "description": "`selection` of the SDK (sdk-spec 4.10) over `items`, which the driver passes as they are (objects or mappings). The kept items are the ones at the positions of `keep`, the same objects. Without `block` the helper wraps a function that receives `items` and returns the kept ones; with `block` it is the block form (Python `with selection(..., items=)`, JavaScript `selectionSpan`, PHP `selectionSpan`), which calls `keep()` with them. With `error` the code of the step throws that error (in the block form after `keep()`), which the driver swallows. No child steps.",
+      "description": "`selection` of the SDK (sdk-spec 4.10) over `items`, which the driver passes as they are (objects or mappings). An item with `pair` is passed as the two entry list (a tuple in Python) of the item without `pair` and that number, as a search that returns documents with their scores does. In `keep`, a position is the item at that position, the same object, and a string is passed as that plain string. Without `block` the helper wraps a function that receives `items` and returns the kept ones; with `block` it is the block form (Python `with selection(..., items=)`, JavaScript `selectionSpan`, PHP `selectionSpan`), which calls `keep()` with them. With `error` the code of the step throws that error (in the block form after `keep()`), which the driver swallows. No child steps.",
       "type": "object",
       "required": ["op", "name", "items", "keep"],
       "additionalProperties": false,
@@ -479,6 +479,7 @@
               "id": { "type": ["string", "integer"] },
               "text": { "type": "string" },
               "score": { "$ref": "#/$defs/double" },
+              "pair": { "$ref": "#/$defs/double" },
               "metadata": {
                 "type": "object",
                 "additionalProperties": { "type": ["string", "integer"] }
@@ -486,7 +487,15 @@
             }
           }
         },
-        "keep": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "keep": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0 },
+              { "type": "string", "minLength": 1 }
+            ]
+          }
+        },
         "error": { "type": "string", "minLength": 1 }
       }
     },

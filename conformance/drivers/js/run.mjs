@@ -99,8 +99,9 @@ async function runPipeline(tracer, spec) {
 
 /** A `selection` step: the wrapped function, or with `block` `selectionSpan`. */
 async function runSelection(spec) {
-  const { items } = spec;
-  const kept = spec.keep.map((i) => items[i]);
+  // With `pair` the step receives the two entry list of the item and that number.
+  const items = spec.items.map(({ pair, ...item }) => (pair === undefined ? item : [item, pair]));
+  const kept = spec.keep.map((k) => (typeof k === "number" ? items[k] : k));
   const options = { reason: spec.reason, source: spec.source };
   const fail = () => {
     if (spec.error !== undefined) throw new ScenarioError(spec.error);

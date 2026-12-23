@@ -168,10 +168,19 @@ async def _run_tool_body(tracer: Tracer, spec: Step) -> None:
     _fail_with(spec)
 
 
+def _selection_item(raw: object) -> object:
+    """An item of a `selection` step: with `pair`, the tuple of the item and that number."""
+    item = _fields(raw)
+    if "pair" not in item:
+        return item
+    score = item.pop("pair")
+    return (item, score)
+
+
 def _run_selection(spec: Step) -> None:
     """A `selection` step: the wrapped function, or with `block` the context manager."""
-    items = cast(list[object], spec["items"])
-    kept = [items[i] for i in cast(list[int], spec["keep"])]
+    items = [_selection_item(raw) for raw in cast(list[object], spec["items"])]
+    kept = [items[k] if isinstance(k, int) else k for k in cast(list[int | str], spec["keep"])]
     options = {"reason": spec.get("reason"), "source": spec.get("source")}
     try:
         if spec.get("block"):

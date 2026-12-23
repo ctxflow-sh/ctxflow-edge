@@ -318,8 +318,18 @@ function runPipeline(TracerInterface $tracer, array $spec, ?string $openAiUri): 
  */
 function runSelection(array $spec): void
 {
-    $items = arr($spec['items']);
-    $kept = array_map(static fn(mixed $i): mixed => $items[is_int($i) ? $i : throw new InvalidArgumentException('scenario: `keep` has positions')], array_values(arr($spec['keep'])));
+    // With `pair` the step receives the two entry list of the item and that number.
+    $items = array_map(static function (mixed $raw): mixed {
+        $item = arr($raw);
+        if (!isset($item['pair'])) {
+            return $item;
+        }
+        $score = $item['pair'];
+        unset($item['pair']);
+
+        return [$item, $score];
+    }, array_values(arr($spec['items'])));
+    $kept = array_map(static fn(mixed $k): mixed => is_int($k) ? $items[$k] : text($k), array_values(arr($spec['keep'])));
     $fail = static function () use ($spec): void {
         if (isset($spec['error'])) {
             throw new ScenarioError(text($spec['error']));

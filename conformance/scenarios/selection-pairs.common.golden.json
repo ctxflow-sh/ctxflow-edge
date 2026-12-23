@@ -1,0 +1,358 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "ctxflow.semconv.version",
+            "value": {
+              "stringValue": "0.7.1a0"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "conformance-selection-pairs"
+            }
+          },
+          {
+            "key": "telemetry.distro.name",
+            "value": {
+              "stringValue": "<distro>"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "ctxflow/otel"
+          },
+          "spans": [
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000001",
+              "parentSpanId": "",
+              "name": "retrieval.select",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.retrieval.item_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "931624942259bd037ae65f9d307b35626d487930823569788d6aa9930b95830f"
+                        },
+                        {
+                          "stringValue": "bb3216edb32def40e1bab0259e267a3592af6fe65dae00f0ebc5c801dd5b1cdc"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "doc-hours"
+                        },
+                        {
+                          "stringValue": "doc-refunds"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_metadata",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/hours\"}"
+                        },
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/refunds\"}"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_scores",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "doubleValue": 0.3
+                        },
+                        {
+                          "doubleValue": 0.9
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_verifiable",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "boolValue": true
+                        },
+                        {
+                          "boolValue": true
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "bb3216edb32def40e1bab0259e267a3592af6fe65dae00f0ebc5c801dd5b1cdc"
+                        },
+                        {
+                          "stringValue": "21aa7cacfe3dc93d19f63f4fe78556356d9446897068898259e21bc2e8b34975"
+                        },
+                        {
+                          "stringValue": "931624942259bd037ae65f9d307b35626d487930823569788d6aa9930b95830f"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "doc-refunds"
+                        },
+                        {
+                          "stringValue": "doc-shipping"
+                        },
+                        {
+                          "stringValue": "doc-hours"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_metadata",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/refunds\"}"
+                        },
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/shipping\"}"
+                        },
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/hours\"}"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_scores",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "doubleValue": 0.9
+                        },
+                        {
+                          "doubleValue": 0.6
+                        },
+                        {
+                          "doubleValue": 0.3
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.name",
+                  "value": {
+                    "stringValue": "rerank"
+                  }
+                },
+                {
+                  "key": "ctxflow.tool.kind",
+                  "value": {
+                    "stringValue": "select"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000002",
+              "spanId": "0000000000000002",
+              "parentSpanId": "",
+              "name": "retrieval.select",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.retrieval.item_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "21aa7cacfe3dc93d19f63f4fe78556356d9446897068898259e21bc2e8b34975"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "doc-shipping"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_metadata",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/shipping\"}"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_scores",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "doubleValue": 0.6
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.retrieval.item_verifiable",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "boolValue": true
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_hashes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "bb3216edb32def40e1bab0259e267a3592af6fe65dae00f0ebc5c801dd5b1cdc"
+                        },
+                        {
+                          "stringValue": "21aa7cacfe3dc93d19f63f4fe78556356d9446897068898259e21bc2e8b34975"
+                        },
+                        {
+                          "stringValue": "931624942259bd037ae65f9d307b35626d487930823569788d6aa9930b95830f"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "doc-refunds"
+                        },
+                        {
+                          "stringValue": "doc-shipping"
+                        },
+                        {
+                          "stringValue": "doc-hours"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_metadata",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/refunds\"}"
+                        },
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/shipping\"}"
+                        },
+                        {
+                          "stringValue": "{\"ctxflow.source_id\":\"kb/hours\"}"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.input_scores",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "doubleValue": 0.9
+                        },
+                        {
+                          "doubleValue": 0.6
+                        },
+                        {
+                          "doubleValue": 0.3
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "ctxflow.selection.name",
+                  "value": {
+                    "stringValue": "cut"
+                  }
+                },
+                {
+                  "key": "ctxflow.tool.kind",
+                  "value": {
+                    "stringValue": "select"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
