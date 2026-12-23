@@ -6,6 +6,7 @@ Contract: the "LlamaIndex node postprocessors" section of the README of `package
 4.10 of the SDK specification.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -78,6 +79,15 @@ def test_own_postprocessor_gives_one_select_step(start: str) -> None:
     assert step["ctxflow.tool.kind"] == "select"
     assert step["ctxflow.selection.input_ids"] == ran["received"]
     assert step["ctxflow.retrieval.item_ids"] == ran["kept"]
+    # README and SDK specification 4.10: the sha256 of each text, in order, and never the text.
+    texts = {node: f"Text of node {node.removeprefix('node-')}." for node in NODES}
+    for key, ids in (
+        ("ctxflow.selection.input_hashes", ran["received"]),
+        ("ctxflow.retrieval.item_hashes", ran["kept"]),
+    ):
+        assert step[key] == [hashlib.sha256(texts[i].encode()).hexdigest() for i in ids], key
+    for key, value in step.items():
+        assert not any(text in str(value) for text in texts.values()), key
 
 
 def test_reranker_recorded_by_openinference_gives_no_select_step() -> None:

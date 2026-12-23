@@ -306,7 +306,9 @@ RFC3339_WITH_OFFSET = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)"
 
 
 def _given_by_metadata(root: Path, changed_at: str) -> None:
-    load_documents(root, file_metadata=lambda _path: {SOURCE_MODIFIED_AT: changed_at})
+    documents = load_documents(root, file_metadata=lambda _path: {SOURCE_MODIFIED_AT: changed_at})
+    # README, "When the source changed": it goes on the read span, not on the documents.
+    assert documents and all(SOURCE_MODIFIED_AT not in d.metadata for d in documents)
 
 
 def _given_by_block(root: Path, changed_at: str) -> None:
