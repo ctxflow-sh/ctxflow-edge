@@ -285,7 +285,7 @@ Arguments. `name` matches `^[a-z0-9][a-z0-9._-]{0,127}$`. `key` follows the rule
 - With no copy, the first use waits for the download, 2 seconds at most; many first uses at the same time make one download. In an async runtime (`async with`) the wait does not block the event loop.
 - A failed download leaves the last copy. With no copy the block takes `fallback`; with no `fallback` it raises an error.
 - After a failed first download the next one is tried 10 seconds later at the earliest, and until then a block takes the fallback (or the error) at once. After a failed refresh the next one is 60 seconds later.
-- One warning per prompt name and cause, through the logger of the SDK; it never holds the key.
+- One warning per prompt name and cause, through the logger of the SDK; it never holds the key. A cause is: not configured, no answer (refused, host not found, TLS error and timed out are this one), each HTTP status, or a body that is not valid. The text of the warning has the detail.
 - At most 1,000 names are kept; the one used longest ago leaves first, with its copy and its warnings.
 
 **Which version.** It is chosen when the block starts and does not change inside it. Every SDK MUST compute the same one:
@@ -302,6 +302,8 @@ Arguments. `name` matches `^[a-z0-9][a-z0-9._-]{0,127}$`. `key` follows the rule
 **The end of a block counts per context.** Work that starts inside the block keeps its mark after the block has ended, as with `conversation()`: a task, a thread that carries the context, a call still running. The end takes the mark from the context the block ran in, not from the copies made before. When a block ends in another context than it started in, it ends for all of them.
 
 **Order of the ends.** Blocks of one context can end in another order than they started (two generators read in turns). While a block is open, a span has the marks of the innermost open one; when all have ended no mark is left. The end of a `prompt()` block changes no mark of `conversation()` or `pipeline()`, and the end of one of those does not remove the mark of an open `prompt()` block or bring back the mark of an ended one. In Python, a new thread carries the context only when threading is instrumented (`opentelemetry-instrumentation-threading`); `asyncio` tasks and `asyncio.to_thread` always do. A generator runs in the context of the code that reads it: one that is read after the block ended has no mark from it.
+
+**An attached context** brings its marks with it (a worker that takes the context of a job): they win over the marks of a block that the worker started inside, also when the context of the job is older. A context without a mark brings none, so the span keeps the mark of the block around the worker. In Python, a context that was captured in a block and is attached again after it, in the same execution context (or in a task that was created from it later), does not bring the mark back.
 
 **Marks.** Every span that starts inside the block has `ctxflow.prompt.name` (string) and `ctxflow.prompt.version` (int); with the fallback, only the name. The identity processor copies them (section 4.2). The inner block wins as a whole, and the marks of the outer open block are back after it, also after an exception. They are local to the process and never go in the baggage. The block opens no span and does not mark the span that is active when it starts. The text of the prompt never goes in a `ctxflow.*` attribute.
 

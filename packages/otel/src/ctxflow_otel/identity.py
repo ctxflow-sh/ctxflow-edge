@@ -53,6 +53,8 @@ class PromptMark:
     name: str
     version: int | None
     ended: bool = False
+    # The marks that applied when the block started, itself included.
+    knows: tuple[ReferenceType["PromptMark"], ...] = ()
 
 
 # Blocks can end in another order than they started, and work that started inside a block keeps its
@@ -61,28 +63,32 @@ class PromptMark:
 # - `prompt_marks`: the open blocks entered in this execution context, the innermost last. The end
 #   of a `conversation()` or `pipeline()` block does not undo it.
 # - the context key: the open marks, carried where the OpenTelemetry context goes (an instrumented
-#   thread). Such a context can come back later, so `ended_marks` holds what ended here. Its
-#   references are weak: a mark that no context holds any more cannot come back.
+#   thread, a job that keeps it). An app that attaches such a context brings its marks: one that no
+#   block of the execution context knew when it started wins. A context can also come back later,
+#   so `ended_marks` holds what ended here. Its references are weak: a mark that no context holds
+#   any more cannot come back.
 prompt_marks: ContextVar[tuple[PromptMark, ...]] = ContextVar("ctxflow_prompt_marks")
 ended_marks: ContextVar[tuple[ReferenceType[PromptMark], ...]] = ContextVar("ctxflow_prompt_ended")
 _PROMPT_CONTEXT_KEY: str = context.create_key("ctxflow.prompt")
 
 
 def open_prompt_marks(ctx: Context | None = None) -> tuple[PromptMark, ...]:
-    """The marks that apply: those entered in this execution context, else those that `ctx`
-    carries and that have not ended here."""
+    """The marks that apply, the innermost last: those that `ctx` carries if it brings one that
+    the blocks of this execution context did not know, else those of the blocks."""
     local = tuple(mark for mark in prompt_marks.get(()) if not mark.ended)
-    if local:
+    value = context.get_value(_PROMPT_CONTEXT_KEY, ctx)
+    if not isinstance(value, tuple):
         return local
-    carried = context.get_value(_PROMPT_CONTEXT_KEY, ctx)
-    if not isinstance(carried, tuple):
-        return ()
     gone = {reference() for reference in ended_marks.get(())}
-    return tuple(
+    carried = tuple(
         mark
-        for mark in carried
+        for mark in value
         if isinstance(mark, PromptMark) and not mark.ended and mark not in gone
     )
+    if not local:
+        return carried
+    known = {reference() for mark in local for reference in mark.knows}
+    return local if known.issuperset(carried) else carried
 
 
 _MARK_KEYS = (PIPELINE_ID, PIPELINE_NAME, PIPELINE_PARENT_ID)

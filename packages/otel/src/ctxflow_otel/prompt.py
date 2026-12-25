@@ -3,13 +3,15 @@
 import asyncio
 import contextlib
 import hashlib
+import itertools
 import re
+import sys
 import uuid
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from types import TracebackType
 from typing import Final
-from weakref import ref
+from weakref import WeakValueDictionary, ref
 
 from opentelemetry import context
 from opentelemetry.context import Context
@@ -33,6 +35,7 @@ _BUCKETS: Final = 100
 
 # Its tokens only reset in the context that made them: how a block knows where it started.
 _here: ContextVar[None] = ContextVar("ctxflow_prompt_here")
+_order = itertools.count()
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,8 +65,12 @@ class Prompt:
 
 @dataclass(eq=False)
 class _Block:
-    """An open block: its mark and what its end needs."""
+    """An open block: its mark and what its end needs. The context that it started in owns it
+    (and the copies of that context), so it does not outlive them."""
 
+    owner: "prompt"
+    order: int
+    frame: int  # `id` of the frame of the `with`: the same at its start and at its end
     mark: PromptMark
     here: Token[None]
     carried: Context  # the OpenTelemetry context that the block attached
@@ -76,6 +83,10 @@ class _Block:
         except ValueError:
             return False
         return True
+
+
+# The blocks that the execution context started, or inherited from the one that did.
+_blocks: ContextVar[tuple[_Block, ...]] = ContextVar("ctxflow_prompt_blocks")
 
 
 def _forget(mark: PromptMark) -> None:
@@ -122,25 +133,28 @@ class prompt:
         self._name = name
         self._key = check_text("key", key) if key is not None else None
         self._fallback = fallback
-        self._blocks: list[_Block] = []  # open ones, from every context
+        # The open ones of every context, for an end in another context than the start.
+        self._open_blocks: WeakValueDictionary[int, _Block] = WeakValueDictionary()
 
     def __enter__(self) -> Prompt:
         """Choose the version and make its marks current; waits for a first download."""
+        frame = id(sys._getframe(1))
         state, wait = cache.prepare(self._name)
         if wait is not None:
             with contextlib.suppress(TimeoutError):  # `peek` says that there is no copy
                 wait.done.result(wait.timeout)
-        return self._open(state)
+        return self._open(state, frame)
 
     async def __aenter__(self) -> Prompt:
         """As `__enter__`, without blocking the event loop."""
+        frame = id(sys._getframe(1))
         state, wait = cache.prepare(self._name)
         if wait is not None:
             # `wait` never cancels: other blocks wait for the same download.
             await asyncio.wait([asyncio.wrap_future(wait.done)], timeout=wait.timeout)
-        return self._open(state)
+        return self._open(state, frame)
 
-    def _open(self, state: State) -> Prompt:
+    def _open(self, state: State, frame: int) -> Prompt:
         answer, cause = cache.peek(state)
         if answer is not None:
             key = self._key or current_conversation_id() or uuid.uuid4().hex
@@ -152,11 +166,21 @@ class prompt:
             raise RuntimeError(
                 f"prompt {self._name!r} is not available and has no fallback: {cause}"
             )
-        mark = PromptMark(chosen.name, chosen.version)
-        carried = context.set_value(_PROMPT_CONTEXT_KEY, (*open_prompt_marks(), mark))
-        prompt_marks.set((*prompt_marks.get(()), mark))
-        self._blocks.append(_Block(mark, _here.set(None), carried, context.attach(carried)))
+        self._attach(chosen, frame)
         return chosen
+
+    def _attach(self, chosen: Prompt, frame: int) -> None:
+        """Make the marks of a new block current."""
+        mark = PromptMark(chosen.name, chosen.version)
+        marks = (*open_prompt_marks(), mark)
+        mark.knows = tuple(ref(other) for other in marks)
+        carried = context.set_value(_PROMPT_CONTEXT_KEY, marks)
+        # What ended in another context goes now, so that a long-lived one does not grow.
+        prompt_marks.set((*(other for other in prompt_marks.get(()) if not other.ended), mark))
+        token = context.attach(carried)
+        block = _Block(self, next(_order), frame, mark, _here.set(None), carried, token)
+        _blocks.set((*(other for other in _blocks.get(()) if not other.mark.ended), block))
+        self._open_blocks[block.order] = block
 
     def __exit__(
         self,
@@ -164,20 +188,30 @@ class prompt:
         error: BaseException | None,
         trace_back: TracebackType | None,
     ) -> None:
-        """End the mark of the block, in any order; it never raises. Work that started inside it
-        keeps the mark: the end counts in this context only."""
-        for block in reversed(self._blocks.copy()):
+        """End the mark of the block, in any order; it never raises."""
+        self._exit(id(sys._getframe(1)))
+
+    def _exit(self, frame: int) -> None:
+        """End the block of the `with` of `frame`; else (entered and left by hand) the innermost."""
+        # Work that started inside the block keeps the mark: the end counts in this context only.
+        mine = [b for b in _blocks.get(()) if b.owner is self and not b.mark.ended]
+        opened = [b for r in self._open_blocks.valuerefs() if (b := r()) and not b.mark.ended]
+        framed = [b for b in opened if b.frame == frame]
+        for block in reversed([b for b in mine if b.frame == frame] or ([] if framed else mine)):
             if block.started_here():
                 self._end_here(block)
                 return
         # Another context than the start: end the block for all, if there is no doubt which one.
-        if len(self._blocks) == 1:
-            block = self._blocks.pop()
+        # Two threads that do it for the same block do no harm.
+        if framed or len(opened) == 1:
+            block = (framed or opened)[-1]
             block.mark.ended = True
+            self._open_blocks.pop(block.order, None)
             _forget(block.mark)
 
     def _end_here(self, block: _Block) -> None:
-        self._blocks.remove(block)
+        self._open_blocks.pop(block.order, None)
+        _blocks.set(tuple(other for other in _blocks.get(()) if other is not block))
         _forget(block.mark)
         alive = tuple(reference for reference in ended_marks.get(()) if reference() is not None)
         ended_marks.set((*alive, ref(block.mark)))
@@ -192,4 +226,4 @@ class prompt:
         trace_back: TracebackType | None,
     ) -> None:
         """Put the outer marks back."""
-        self.__exit__(kind, error, trace_back)
+        self._exit(id(sys._getframe(1)))
