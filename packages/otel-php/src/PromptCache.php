@@ -278,7 +278,8 @@ final class PromptCache
                 && $copy->take($body, is_string($etag) ? $etag : null, $fetchedAt);
             $copy->retryAt = $newer ? $retry : max($copy->retryAt, $retry);
             $copy->pauseForgiven = ($record['pause_forgiven'] ?? null) === true;
-            if (is_float($triedAt)) {
+            // A time still to come is of a host with a fast clock: it would put the prompt last for the others.
+            if (is_float($triedAt) && $triedAt <= self::now()) {
                 $copy->triedAt = max($copy->triedAt, $triedAt);
             }
             if (is_string($cause) && $copy->answer === null) {
