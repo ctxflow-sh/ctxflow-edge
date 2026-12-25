@@ -39,16 +39,25 @@ conversation(function () use ($tracer) {
 Prompts: `prompt()` runs a block with the live version of a prompt that you manage in ctxflow. Your ctxflow server has to support prompt download.
 
 ```php
+use Ctxflow\Otel\Ctxflow;
 use Ctxflow\Otel\Prompt;
+use OpenTelemetry\API\Globals;
+use function Ctxflow\Otel\conversation;
 use function Ctxflow\Otel\prompt;
 
-prompt(function (Prompt $p) {
-    $system = $p->render(product: 'Acme');
-    // call your model here
-}, 'support-answer', fallback: 'You answer questions about {{product}}.');
+Ctxflow::init();
+$tracer = Globals::tracerProvider()->getTracer('my-app');
+
+conversation(function () use ($tracer) {
+    prompt(function (Prompt $p) use ($tracer) {
+        $span = $tracer->spanBuilder('chat')->setAttribute('gen_ai.operation.name', 'chat')->startSpan();
+        $system = $p->render(product: 'Acme'); // call your model here
+        $span->end();
+    }, 'support-answer', fallback: 'You answer questions about {{product}}.');
+}, 'conv-42');
 ```
 
-`$p->text` is the text, `$p->render(...)` fills its `{{name}}` variables (values are strings; named arguments, or a spread array), and `$p->version` is `null` with the fallback. The spans that start inside the block carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. One conversation keeps one version; without a conversation, pass the same `key:` to keep it. `prompt()` returns what the block returns. `Prompt::start(...)` and `end()` do the same without a closure (use them inside a generator).
+`$p->text` is the text, `$p->render(...)` fills its `{{name}}` variables (values are strings; named arguments, or a spread array), and `$p->version` is `null` with the fallback. The spans that start inside the block carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. ctxflow shows the prompt of a turn from its model-call spans: an instrumentor makes them; a span that you make by hand needs `gen_ai.operation.name` (`chat`, `text_completion` or `generate_content`), as above. One conversation keeps one version; without a conversation, pass the same `key:` to keep it. `prompt()` returns what the block returns. `Prompt::start(...)` and `end()` do the same without a closure (use them inside a generator).
 
 The download uses `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (set them if you export through a collector), else your OTLP traces endpoint and its `Authorization` header. With no copy and a failed download, the block takes `fallback`, or throws `RuntimeException` without one. Full rules: [SDK specification, section 4.11](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md#411-prompts-prompt).
 
@@ -99,7 +108,7 @@ pipeline(function () {
 
 Optional title: `conversation($block, 'conv-42', title: 'Alta de empleado')` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it throws `InvalidArgumentException`). The title is not baggage, with or without `propagate`: it stays in the process and is not sent to other services. A nested block with the same id inherits it (and the end user), one with another id starts without either, and an inner `$title` wins.
 
-One request is one process: the spans are batched and sent when the process ends (shutdown function), also in php-fpm. Export errors are logged by the SDK and never thrown.
+One request is one process: the spans are batched and sent when the process ends (shutdown function), also in php-fpm. A long-lived worker has no timer: without `forceFlush()` its spans wait until a span ends more than 5 s after the first one that is waiting, until 512 are waiting or until the process ends, so call `$provider->forceFlush()` (the provider that `Ctxflow::init()` returns) after each job. Export errors are logged by the SDK and never thrown.
 
 ## Record reads
 

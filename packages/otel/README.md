@@ -84,34 +84,33 @@ Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `c
 
 ```python
 import ctxflow_otel
-from openai import OpenAI
+from opentelemetry import trace
 
-client = OpenAI()
+ctxflow_otel.init()
+tracer = trace.get_tracer("my-app")
 LOCAL_TEXT = "You answer questions about {{product}}."
 
 with ctxflow_otel.conversation("conv-42"):
     with ctxflow_otel.prompt("support-answer", fallback=LOCAL_TEXT) as p:
-        client.chat.completions.create(
-            model="gpt-5", messages=[{"role": "system", "content": p.render(product="Acme")}]
-        )
+        with tracer.start_as_current_span("chat", attributes={"gen_ai.operation.name": "chat"}):
+            system = p.render(product="Acme")  # call your model here
 ```
 
-`p.text` is the text, `p.render(...)` fills its `{{name}}` variables (values are `str`), and `p.version` is `None` with the fallback. The spans that start inside the block carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. One conversation keeps one version; without a conversation, pass the same `key=` to keep it.
+`p.text` is the text, `p.render(...)` fills its `{{name}}` variables (values are `str`), and `p.version` is `None` with the fallback. The spans that start inside the block carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. ctxflow shows the prompt of a turn from its model-call spans: an instrumentor makes them; a span that you make by hand needs `gen_ai.operation.name` (`chat`, `text_completion` or `generate_content`), as above. One conversation keeps one version; without a conversation, pass the same `key=` to keep it.
 
 The download uses `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (set them if you export through a collector), else your OTLP traces endpoint and its `Authorization` header. The copy is fresh for 60 seconds, then refreshed in the background. Only the first use waits, 2 seconds at most; in async code use `async with` so that the event loop is not blocked. With no copy and a failed download, the block takes `fallback`, or raises `RuntimeError` without one. Full rules: [SDK specification, section 4.11](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md#411-prompts-prompt).
 
 Use one `prompt()` per block: one object shared by blocks that overlap is not supported.
 
-For a streamed response, open the block inside the generator: a generator that is first read after the block has ended has no mark.
+For a streamed response, open the block inside the generator: a generator that is first read after the block has ended has no mark. With the names of the example above:
 
 ```python
 def answer():
     with ctxflow_otel.prompt("support-answer", fallback=LOCAL_TEXT) as p:
-        yield from stream_model(p.render(product="Acme"))  # your model call
+        yield p.render(product="Acme")  # yield what your model streams
 
 
-def endpoint():
-    return StreamingResponse(answer())
+print("".join(answer()))  # or return StreamingResponse(answer())
 ```
 
 ## Tool calls

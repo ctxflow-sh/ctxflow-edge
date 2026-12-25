@@ -65,17 +65,25 @@ Flush: `--import` flushes when the event loop drains and on `SIGTERM` or `SIGINT
 `prompt()` runs a function with the live version of a prompt that you manage in ctxflow. Your ctxflow server has to support prompt download.
 
 ```ts
-import { conversation, prompt } from "@ctxflow/otel";
+import { conversation, init, prompt } from "@ctxflow/otel";
+import { trace } from "@opentelemetry/api";
+
+const sdk = init();
+const tracer = trace.getTracer("my-app");
 
 await conversation("conv-42", () =>
-  prompt("support-answer", { fallback: "You answer questions about {{product}}." }, async (p) => {
-    const system = p.render({ product: "Acme" });
-    // call your model here
-  }),
+  prompt("support-answer", { fallback: "You answer questions about {{product}}." }, (p) =>
+    tracer.startActiveSpan("chat", { attributes: { "gen_ai.operation.name": "chat" } }, (span) => {
+      const system = p.render({ product: "Acme" }); // call your model here
+      span.end();
+    }),
+  ),
 );
+
+await sdk.shutdown(); // flush the spans before the process exits
 ```
 
-`p.text` is the text, `p.render(values)` fills its `{{name}}` variables (values are strings), and `p.version` is `null` with the fallback. The spans that start inside the function carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. One conversation keeps one version; without a conversation, pass the same `{ key }` to keep it.
+`p.text` is the text, `p.render(values)` fills its `{{name}}` variables (values are strings), and `p.version` is `null` with the fallback. The spans that start inside the function carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. ctxflow shows the prompt of a turn from its model-call spans: an instrumentor makes them; a span that you make by hand needs `gen_ai.operation.name` (`chat`, `text_completion` or `generate_content`), as above. One conversation keeps one version; without a conversation, pass the same `{ key }` to keep it.
 
 The download uses `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (set them if you export through a collector), else your OTLP traces endpoint and its `Authorization` header. The copy is fresh for 60 seconds, then refreshed in the background. Only the first use waits, 2 seconds at most. With no copy and a failed download, the block takes `fallback`, or rejects with an `Error` without one. Full rules: [SDK specification, section 4.11](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md#411-prompts-prompt).
 
