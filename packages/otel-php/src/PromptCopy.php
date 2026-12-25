@@ -25,6 +25,9 @@ final class PromptCopy
     /** When the server gave or confirmed the copy (Unix time). */
     public float $fetchedAt = 0.0;
 
+    /** When a download last succeeded or failed; a released turn is not a try. */
+    public float $triedAt = 0.0;
+
     /** No download before this time. */
     public float $retryAt = 0.0;
 

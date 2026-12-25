@@ -37,6 +37,7 @@ final class PromptCache
     private const REFRESH_RETRY_S = 60.0; // after a failed download with a copy
     private const CACHE_TTL_S = 2592000; // 30 days from the last write: the entry of a rotated key goes away
     private const MIN_TIMEOUT_S = 0.05; // less is no time for a download
+    private const EARLY_S = 0.01; // a timeout of the system can end this much before its time
     private const MAX_NAMES = 1000; // the one used longest ago leaves first
     private const KEY_PREFIX = 'ctxflow.prompt.';
     private const KEY_HASH_LENGTH = 48; // with the prefix, within the 64 characters that PSR-16 guarantees
@@ -151,10 +152,11 @@ final class PromptCache
                 throw new PromptFailure('invalid answer');
             }
             $copy->retryAt = 0.0;
+            $copy->triedAt = self::now();
             $copy->pauseForgiven = false;
             self::write($copy, $cache);
         } catch (Throwable $e) {
-            if ($shared !== null && hrtime(true) / 1e9 >= $shared) {
+            if ($shared !== null && hrtime(true) / 1e9 >= $shared - self::EARLY_S) {
                 return false;
             }
             if ($e instanceof PromptFailure && $e->paused && $copy->answer !== null && !$copy->pauseForgiven) {
@@ -166,6 +168,7 @@ final class PromptCache
             $cause = $e instanceof PromptFailure ? $e->getMessage() : 'no answer';
             self::read($copy, $cache); // another process may have a newer copy: do not write over it
             $copy->cause = $cause;
+            $copy->triedAt = self::now();
             self::write($copy, $cache);
             self::fail($copy, $name, $cause);
         }
@@ -210,7 +213,10 @@ final class PromptCache
         });
     }
 
-    /** The refreshes of the request, one after the other, all within the same 2 s. */
+    /**
+     * The refreshes of the request, one after the other, all within the same 2 s. The one tried longest ago goes first,
+     * so that a prompt left without time is ahead of the ones that had it, and one that always hangs is not.
+     */
     private static function downloadDeferred(): void
     {
         if (function_exists('fastcgi_finish_request')) {
@@ -218,6 +224,7 @@ final class PromptCache
         }
         self::closeSession();
         [$jobs, self::$deferred] = [self::$deferred, []];
+        usort($jobs, static fn(array $a, array $b): int => $a[0]->triedAt <=> $b[0]->triedAt);
         $deadline = hrtime(true) / 1e9 + self::FIRST_TIMEOUT_S;
         foreach ($jobs as $index => [$copy, $name, $request, $cache]) {
             $left = $deadline - hrtime(true) / 1e9;
@@ -258,12 +265,16 @@ final class PromptCache
             $fetchedAt = $record['fetched_at'] ?? null;
             $retryAt = $record['retry_at'] ?? null;
             $cause = $record['cause'] ?? null;
+            $triedAt = $record['tried_at'] ?? null;
             // A time further away than any retry is not one of ours.
             $retry = is_float($retryAt) && $retryAt - self::now() <= self::REFRESH_RETRY_S ? $retryAt : 0.0;
             $newer = is_string($body) && is_float($fetchedAt) && $fetchedAt > $copy->fetchedAt
                 && $copy->take($body, is_string($etag) ? $etag : null, $fetchedAt);
             $copy->retryAt = $newer ? $retry : max($copy->retryAt, $retry);
             $copy->pauseForgiven = ($record['pause_forgiven'] ?? null) === true;
+            if (is_float($triedAt)) {
+                $copy->triedAt = max($copy->triedAt, $triedAt);
+            }
             if (is_string($cause) && $copy->answer === null) {
                 $copy->cause = $cause;
             }
@@ -283,6 +294,7 @@ final class PromptCache
                 'etag' => $copy->etag,
                 'fetched_at' => $copy->fetchedAt,
                 'retry_at' => $copy->retryAt,
+                'tried_at' => $copy->triedAt,
                 'cause' => $copy->cause,
                 'pause_forgiven' => $copy->pauseForgiven,
             ], $copy->body === null ? (int) self::FIRST_RETRY_S : self::CACHE_TTL_S);
