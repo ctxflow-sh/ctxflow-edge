@@ -177,7 +177,7 @@ function runPrompt(Run $run, array $step): void
         $result += ['ms' => $elapsed()];
         $result = failure($error) + $result;
     }
-    $run->results[$slot] = $result;
+    array_splice($run->results, $slot, 1, [$result]);
 }
 
 /** How many requests the server has had. */
