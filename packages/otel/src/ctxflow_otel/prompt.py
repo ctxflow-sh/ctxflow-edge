@@ -188,13 +188,15 @@ class prompt:
     def _end_here(self, block: _Block) -> None:
         with contextlib.suppress(ValueError):  # another context ended it meanwhile
             self._blocks.remove(block)
+        last = prompt_marks.get(())[-1:] == (block.mark,)
         _forget(block.mark)
-        # On top: put the context back and remember nothing, so that a context captured inside the
-        # block still has the mark when it is attached later.
+        # On top and the last one: put the context back and remember nothing, so that a context
+        # captured inside the block still has the mark when it is attached later.
         if context.get_current() is block.carried:
             context.detach(block.token)
-            return
-        # Something else was attached over the block, and putting it back will bring the mark.
+            if last:
+                return
+        # Out of order: a context that is put back later can bring the mark.
         alive = tuple(reference for reference in ended_marks.get(()) if reference() is not None)
         ended_marks.set((*alive, ref(block.mark)))
 
