@@ -139,37 +139,63 @@ class Cutoff:
         self._sockets: list[socket.socket] = []
         self._cut = False
 
-    def watch(self, sock: socket.socket) -> None:
-        """Cut `sock` with the rest; at once if `cut` already ran."""
+    def connect(
+        self,
+        address: tuple[str, int],
+        timeout: float | None = None,
+        source_address: tuple[str, int] | None = None,
+    ) -> socket.socket:
+        """As `socket.create_connection`, with each socket watched from its creation, so that the
+        answer of a proxy, a TLS handshake and the next address of a host are cut too."""
+        error = OSError("the host has no address")
+        for family, kind, protocol, _, target in socket.getaddrinfo(
+            *address, 0, socket.SOCK_STREAM
+        ):
+            sock = None
+            try:
+                sock = socket.socket(family, kind, protocol)
+                self._watch(sock)
+                sock.settimeout(timeout)
+                if source_address:
+                    sock.bind(source_address)
+                sock.connect(target)
+            except OSError as exc:
+                if sock:
+                    sock.close()
+                error = exc
+            else:
+                return sock
+        raise error
+
+    def _watch(self, sock: socket.socket) -> None:
+        """Keep a second handle of `sock`: it stays valid when TLS takes over the first."""
         with self._lock:
-            self._sockets.append(sock)
             if self._cut:
-                self._end(sock)
+                raise TimeoutError
+            self._sockets.append(sock.dup())
 
     def cut(self) -> None:
         """Make every read and write of the request end now."""
         with self._lock:
             self._cut = True
             for sock in self._sockets:
-                self._end(sock)
+                with contextlib.suppress(OSError):  # not connected
+                    sock.shutdown(socket.SHUT_RDWR)
 
-    @staticmethod
-    def _end(sock: socket.socket) -> None:
-        with contextlib.suppress(OSError):  # already closed
-            # The plain method: that of a TLS socket also changes its state, under the reader.
-            socket.socket.shutdown(sock, socket.SHUT_RDWR)
+    def close(self) -> None:
+        """Release the handles, at the end of the request: the connection closes with them."""
+        with self._lock:
+            for sock in self._sockets:
+                sock.close()
+            self._sockets.clear()
 
 
 class _Watched(http.client.HTTPConnection):
-    """A connection whose socket goes to a `Cutoff`."""
+    """A connection whose sockets go to a `Cutoff`."""
 
     def __init__(self, host: str, *, cutoff: Cutoff, timeout: float) -> None:
         super().__init__(host, timeout=timeout)
-        self._cutoff = cutoff
-
-    def connect(self) -> None:
-        super().connect()
-        self._cutoff.watch(self.sock)
+        self._create_connection = cutoff.connect
 
 
 class _WatchedTls(http.client.HTTPSConnection):
@@ -179,11 +205,7 @@ class _WatchedTls(http.client.HTTPSConnection):
         self, host: str, *, cutoff: Cutoff, timeout: float, context: ssl.SSLContext
     ) -> None:
         super().__init__(host, timeout=timeout, context=context)
-        self._cutoff = cutoff
-
-    def connect(self) -> None:
-        super().connect()
-        self._cutoff.watch(self.sock)
+        self._create_connection = cutoff.connect
 
 
 class _WatchedHandler(urllib.request.HTTPHandler):

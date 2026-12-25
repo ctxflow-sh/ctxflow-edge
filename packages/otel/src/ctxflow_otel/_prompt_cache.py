@@ -83,7 +83,12 @@ class Wait:
 
 
 class _Failed(Exception):
-    """A download that gave nothing; the message is the cause and never holds a key."""
+    """A download that gave nothing. `cause` groups the warnings (not configured, no answer, each
+    HTTP status, body not valid); the message is the detail. Neither holds a key."""
+
+    def __init__(self, cause: str, detail: str | None = None) -> None:
+        super().__init__(detail or cause)
+        self.cause = cause
 
 
 class State:
@@ -96,7 +101,7 @@ class State:
         self.pending: Future[None] | None = None
         self.deadline = 0.0  # of the pending download
         self.cause = ""  # of the last failed download
-        self.warned: set[str] = set()  # causes already logged
+        self.warned: set[str] = set()  # causes already logged (`_Failed.cause`)
 
 
 def _integer(value: object, maximum: int) -> int:
@@ -148,8 +153,9 @@ def _target(env: Mapping[str, str], name: str) -> tuple[str, str, Tls]:
         authorization, tls = headers.get("authorization", ""), Tls.from_env(env)
     if found is None or not authorization:
         raise _Failed(
+            "not configured",
             "not configured: set CTXFLOW_CORE_ENDPOINT and CTXFLOW_API_KEY, or an OTLP traces "
-            "endpoint ending in /v1/traces with its Authorization header"
+            "endpoint ending in /v1/traces with its Authorization header",
         )
     return found, authorization, tls
 
@@ -166,6 +172,7 @@ def _get(name: str, etag: str | None, cutoff: Cutoff) -> Reply:
             bounds = Bounds(_TIMEOUT_S, _BODY_LIMIT + 1, cutoff)
             return request(url, headers, tls, None, bounds)
     finally:
+        cutoff.close()
         context.detach(token)
 
 
@@ -176,21 +183,21 @@ def _download(name: str, copy: Answer | None) -> Answer:
     reply = within_deadline(lambda: _get(name, etag, cutoff), _TIMEOUT_S, "ctxflow-prompt-request")
     if reply is None:
         cutoff.cut()
-        raise _Failed("timed out")
+        raise _Failed("no answer", "timed out")
     if isinstance(reply, _Failed):
         raise reply
     if isinstance(reply, Exception):
-        raise _Failed(error_reason(reply))
+        raise _Failed("no answer", error_reason(reply))
     if reply.status == _NOT_MODIFIED and copy is not None:
         return copy
     if reply.status != _OK:
-        raise _Failed(_HTTP_CAUSES.get(reply.status, f"HTTP {reply.status}"))
+        raise _Failed(f"HTTP {reply.status}", _HTTP_CAUSES.get(reply.status))
     if len(reply.body) > _BODY_LIMIT:
-        raise _Failed("invalid answer: the body is too large")
+        raise _Failed("body not valid", "invalid answer: the body is too large")
     try:
         return parse_answer(reply.body, reply.headers.get("ETag"))
     except ValueError:
-        raise _Failed("invalid answer") from None
+        raise _Failed("body not valid", "invalid answer") from None
 
 
 class PromptCache:
@@ -248,19 +255,21 @@ class PromptCache:
         try:
             worker.start()
         except RuntimeError:  # no more threads, or the interpreter is exiting
-            self._finish(name, state, done, "no thread for the download")
+            self._finish(name, state, done, _Failed("no answer", "no thread for the download"))
 
     def _run(self, name: str, state: State, done: Future[None]) -> None:
         try:
             answer = _download(name, state.answer)
         except _Failed as exc:
-            self._finish(name, state, done, str(exc))
+            self._finish(name, state, done, exc)
         except Exception as exc:  # the app must never see a failure of the download
-            self._finish(name, state, done, error_reason(exc))
+            self._finish(name, state, done, _Failed("no answer", error_reason(exc)))
         else:
             self._finish(name, state, done, answer)
 
-    def _finish(self, name: str, state: State, done: Future[None], outcome: Answer | str) -> None:
+    def _finish(
+        self, name: str, state: State, done: Future[None], outcome: Answer | _Failed
+    ) -> None:
         warn = False
         with self._lock:
             now = self._clock()
@@ -268,11 +277,11 @@ class PromptCache:
                 state.answer, state.fetched_at, state.retry_at = outcome, now, 0.0
                 state.cause = ""
             else:
-                state.cause = outcome
+                state.cause = str(outcome)
                 first = state.answer is None
                 state.retry_at = now + (_FIRST_RETRY_S if first else _REFRESH_RETRY_S)
-                warn = outcome not in state.warned
-                state.warned.add(outcome)
+                warn = outcome.cause not in state.warned
+                state.warned.add(outcome.cause)
             state.pending = None
         done.set_result(None)  # first: nothing that waits depends on the logging
         if warn:

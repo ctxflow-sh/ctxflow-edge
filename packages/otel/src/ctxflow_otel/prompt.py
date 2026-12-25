@@ -73,7 +73,7 @@ class _Block:
         """Whether this is the execution context that the block started in (true only once)."""
         try:
             _here.reset(self.here)
-        except ValueError:
+        except (ValueError, RuntimeError):  # made in another context, or used already
             return False
         return True
 
@@ -108,7 +108,8 @@ class prompt:
 
     Every span that starts inside has `ctxflow.prompt.name` and `ctxflow.prompt.version` (only the
     name with the fallback). The marks are process-local, never in the baggage, and the inner block
-    wins. No span is opened and the span around the block is not marked.
+    wins. No span is opened and the span around the block is not marked. Use one `prompt()` per
+    block.
     """
 
     def __init__(self, name: str, key: str | None = None, fallback: str | None = None) -> None:
@@ -122,7 +123,7 @@ class prompt:
         self._name = name
         self._key = check_text("key", key) if key is not None else None
         self._fallback = fallback
-        self._blocks: list[_Block] = []  # open ones, from every context
+        self._blocks: list[_Block] = []  # the open ones, the last one last
 
     def __enter__(self) -> Prompt:
         """Choose the version and make its marks current; waits for a first download."""
@@ -152,11 +153,19 @@ class prompt:
             raise RuntimeError(
                 f"prompt {self._name!r} is not available and has no fallback: {cause}"
             )
-        mark = PromptMark(chosen.name, chosen.version)
-        carried = context.set_value(_PROMPT_CONTEXT_KEY, (*open_prompt_marks(), mark))
-        prompt_marks.set((*prompt_marks.get(()), mark))
-        self._blocks.append(_Block(mark, _here.set(None), carried, context.attach(carried)))
+        self._attach(chosen)
         return chosen
+
+    def _attach(self, chosen: Prompt) -> None:
+        """Make the marks of a new block current."""
+        mark = PromptMark(chosen.name, chosen.version)
+        marks = (*open_prompt_marks(), mark)
+        mark.knows = tuple(ref(other) for other in marks)
+        carried = context.set_value(_PROMPT_CONTEXT_KEY, marks)
+        # What ended in another context goes now, so that a long-lived one does not grow.
+        prompt_marks.set((*(other for other in prompt_marks.get(()) if not other.ended), mark))
+        token = context.attach(carried)
+        self._blocks.append(_Block(mark, _here.set(None), carried, token))
 
     def __exit__(
         self,
@@ -164,26 +173,30 @@ class prompt:
         error: BaseException | None,
         trace_back: TracebackType | None,
     ) -> None:
-        """End the mark of the block, in any order; it never raises. Work that started inside it
-        keeps the mark: the end counts in this context only."""
+        """End the mark of the block, in any order; it never raises."""
+        # The innermost block of this execution context.
         for block in reversed(self._blocks.copy()):
             if block.started_here():
                 self._end_here(block)
                 return
-        # Another context than the start: end the block for all, if there is no doubt which one.
-        if len(self._blocks) == 1:
+        # Another context than the start: the last block ends, for all of them.
+        with contextlib.suppress(IndexError):  # none, or another thread took the last one
             block = self._blocks.pop()
             block.mark.ended = True
             _forget(block.mark)
 
     def _end_here(self, block: _Block) -> None:
-        self._blocks.remove(block)
+        with contextlib.suppress(ValueError):  # another context ended it meanwhile
+            self._blocks.remove(block)
         _forget(block.mark)
-        alive = tuple(reference for reference in ended_marks.get(()) if reference() is not None)
-        ended_marks.set((*alive, ref(block.mark)))
-        # Only when nothing was attached over it: putting the context back undoes no other block.
+        # On top: put the context back and remember nothing, so that a context captured inside the
+        # block still has the mark when it is attached later.
         if context.get_current() is block.carried:
             context.detach(block.token)
+            return
+        # Something else was attached over the block, and putting it back will bring the mark.
+        alive = tuple(reference for reference in ended_marks.get(()) if reference() is not None)
+        ended_marks.set((*alive, ref(block.mark)))
 
     async def __aexit__(
         self,
