@@ -41,6 +41,10 @@ final class PromptCache
     private const MAX_NAMES = 1000; // the one used longest ago leaves first
     private const KEY_PREFIX = 'ctxflow.prompt.';
     private const KEY_HASH_LENGTH = 48; // with the prefix, within the 64 characters that PSR-16 guarantees
+    private const HTTP_CAUSES = [
+        401 => 'HTTP 401 (the key was not accepted)',
+        404 => 'HTTP 404 (nothing with this name is published for the key, or the server does not support prompt download)',
+    ];
 
     /** The cache of the blocks that pass none (`Ctxflow::setPromptCache()`). */
     public static ?CacheInterface $default = null;
@@ -147,7 +151,7 @@ final class PromptCache
             if ($status === 304 && $copy->answer !== null) {
                 $copy->fetchedAt = self::now();
             } elseif ($status !== 200) {
-                throw new PromptFailure("HTTP $status");
+                throw new PromptFailure(self::HTTP_CAUSES[$status] ?? "HTTP $status");
             } elseif (!$copy->take($body, $etag, self::now())) {
                 throw new PromptFailure('invalid answer');
             }
