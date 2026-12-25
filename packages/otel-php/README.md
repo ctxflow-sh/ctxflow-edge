@@ -36,21 +36,23 @@ conversation(function () use ($tracer) {
 
 `conversation($block, $conversationId, $endUserId, $title, $propagate, $turn)` runs the block and marks the active span (if any) and every span started inside with the conversation (it opens no span), and restores the context on exit. The first mark wins: a span that already belongs to another conversation keeps its id. A block that marks no span logs one warning per process. With `turn: 'support-bot'` it also opens the turn, the same `invoke_agent` span as `agentTurn()` (the block receives the turn). By default the marks are in the process-local context only: this process's spans carry them and they reach the backend with the spans. With `propagate: true` the id and the end user also go in the baggage, so they travel to the services you call. The baggage travels in plain HTTP headers to every service the process calls, third parties too; the backend resolves the marks per trace from the spans, so downstream spans do not need them. A block with the id of the enclosing conversation (this process's mark, else the incoming baggage) reopens it: it keeps the outer title and end user unless it passes its own. A block with another id inherits nothing, so no user is attributed to another conversation. The conversation keys of the baggage around the block never leak inside. An exception in the block is recorded on the active span, if any (no span is opened), with `ctxflow.conversation.id` on the `exception` event, and rethrown. `Conversation::start(...)` returns the scope to `detach()` yourself. A turn (`agentTurn()`) opens a span: without an active span it starts a trace, so two turns are two traces with the same conversation id; inside an active span (for example an HTTP request) it is that span's child. Values must be non-empty, trimmed, at most 256 characters. A bad value throws `InvalidArgumentException`.
 
-Prompts: `prompt()` runs a block with the live version of a prompt that is managed in ctxflow, and marks every span started inside with its name and version. The server has to support prompt download.
+Prompts: `prompt()` runs a block with the live version of a prompt that you manage in ctxflow. Your ctxflow server has to support prompt download.
 
 ```php
 use Ctxflow\Otel\Prompt;
 use function Ctxflow\Otel\prompt;
 
-prompt(function (Prompt $p) use ($client, $local) {
-    $system = $p->render(product: 'Acme'); // or render(...$variables); $p->name, $p->version (null with the fallback), $p->text
-    // call the model
-}, 'support-answer', fallback: $local);
+prompt(function (Prompt $p) {
+    $system = $p->render(product: 'Acme');
+    // call your model here
+}, 'support-answer', fallback: 'You answer questions about {{product}}.');
 ```
 
-`prompt($block, $name, $key, $fallback, $cache)` returns what the block returns. `$key` decides the version when the traffic is split (default: the id of the enclosing `conversation()`, so a conversation keeps its version). `render()` replaces `{{variable}}` and throws on a missing variable or a value that is not a string. It downloads with `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`, else with the OTLP traces endpoint and its `Authorization` header. A download makes no span, sends no trace header or baggage, follows no redirect, and does not break the app: when it fails the block gets the last copy, else `$fallback`, else a `RuntimeException`. `Prompt::start(...)` and `end()` do the same without a closure (use them inside a generator).
+`$p->text` is the text, `$p->render(...)` fills its `{{name}}` variables (values are strings; named arguments, or a spread array), and `$p->version` is `null` with the fallback. The spans that start inside the block carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. One conversation keeps one version; without a conversation, pass the same `key:` to keep it. `prompt()` returns what the block returns. `Prompt::start(...)` and `end()` do the same without a closure (use them inside a generator).
 
-A copy is fresh for 60 seconds. Give a PSR-16 cache (`psr/simple-cache` 1.x to 3.x, which your framework brings; the package does not require it) so that it lasts between requests and processes; **without one, PHP-FPM downloads in every request**. Set it once, or pass `cache:` to a call:
+The download uses `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (set them if you export through a collector), else your OTLP traces endpoint and its `Authorization` header. With no copy and a failed download, the block takes `fallback`, or throws `RuntimeException` without one. Full rules: [SDK specification, section 4.11](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md#411-prompts-prompt).
+
+The copy is fresh for 60 seconds. Give a PSR-16 cache (`psr/simple-cache` 1.x to 3.x, which your framework brings; the package does not require it) so that the copy lasts between requests and processes; **without one, PHP-FPM downloads in every request**. Set it once, or pass `cache:` to a call:
 
 ```php
 // Laravel, in a service provider
@@ -75,7 +77,7 @@ public function boot(): void
 }
 ```
 
-The first use of a prompt with no copy waits 2 seconds at most (the name lookup of the system is not bounded). An old copy is refreshed at the end of the request in PHP-FPM; anywhere else (CLI, queue workers, Octane, FrankenPHP, RoadRunner, Swoole) the block that finds it downloads in line, within 1 second, at most once a minute. The PHP-FPM refresh comes after the response and closes the session: in the request that refreshes, output of object destructors is lost, and so are their writes to `$_SESSION`.
+Only the first use waits, 2 seconds at most (the name lookup of the system is not bounded). In PHP-FPM an old copy is refreshed at the end of the request; anywhere else (CLI, queue workers, Octane, FrankenPHP, RoadRunner, Swoole) the block that finds it downloads in line, within 1 second, at most once a minute. The PHP-FPM refresh comes after the response and closes the session: in the request that refreshes, output of object destructors is lost, and so are their writes to `$_SESSION`.
 
 Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out, which link it to the conversations that read its output.
 

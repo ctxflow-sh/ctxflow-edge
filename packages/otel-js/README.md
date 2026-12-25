@@ -75,9 +75,13 @@ await conversation("conv-42", () =>
 );
 ```
 
-`p.text` is the text, `p.render(values)` fills its `{{name}}` variables (values are strings), and `p.version` is `null` when the fallback is in use. The spans that start inside the function carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. One conversation keeps one version; without a conversation, pass `{ key }` to get the same effect.
+`p.text` is the text, `p.render(values)` fills its `{{name}}` variables (values are strings), and `p.version` is `null` with the fallback. The spans that start inside the function carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. One conversation keeps one version; without a conversation, pass the same `{ key }` to keep it.
 
-The download uses `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (set them if you export through a collector), else your OTLP traces endpoint and its `Authorization` header. The download always verifies the server certificate, also with `NODE_TLS_REJECT_UNAUTHORIZED=0`: for a private CA set `OTEL_EXPORTER_OTLP_CERTIFICATE`, or `NODE_EXTRA_CA_CERTS` when you use `CTXFLOW_CORE_ENDPOINT`. The copy is kept for 60 seconds and then refreshed in the background. Only the first use waits, 2 seconds at most. When there is no copy and the download fails, the block takes `fallback`, or rejects with an `Error` without one. Full rules: [SDK specification, section 4.11](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md#411-prompts-prompt).
+The download uses `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (set them if you export through a collector), else your OTLP traces endpoint and its `Authorization` header. The copy is fresh for 60 seconds, then refreshed in the background. Only the first use waits, 2 seconds at most. With no copy and a failed download, the block takes `fallback`, or rejects with an `Error` without one. Full rules: [SDK specification, section 4.11](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md#411-prompts-prompt).
+
+The download always verifies the server certificate, also with `NODE_TLS_REJECT_UNAUTHORIZED=0`: for a private CA set `OTEL_EXPORTER_OTLP_CERTIFICATE`, or `NODE_EXTRA_CA_CERTS` when you use `CTXFLOW_CORE_ENDPOINT`.
+
+For a streamed response, read the stream inside the function: its spans have the marks of the code that reads it.
 
 ## Record reads
 

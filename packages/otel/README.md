@@ -83,6 +83,12 @@ Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `c
 `prompt()` runs a block with the live version of a prompt that you manage in ctxflow. Your ctxflow server has to support prompt download.
 
 ```python
+import ctxflow_otel
+from openai import OpenAI
+
+client = OpenAI()
+LOCAL_TEXT = "You answer questions about {{product}}."
+
 with ctxflow_otel.conversation("conv-42"):
     with ctxflow_otel.prompt("support-answer", fallback=LOCAL_TEXT) as p:
         client.chat.completions.create(
@@ -90,9 +96,9 @@ with ctxflow_otel.conversation("conv-42"):
         )
 ```
 
-`p.text` is the text, `p.render(...)` fills its `{{name}}` variables (values are `str`), and `p.version` is `None` when the fallback is in use. The spans that start inside the block carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. One conversation keeps one version; without a conversation, pass `key=` to get the same effect.
+`p.text` is the text, `p.render(...)` fills its `{{name}}` variables (values are `str`), and `p.version` is `None` with the fallback. The spans that start inside the block carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. One conversation keeps one version; without a conversation, pass the same `key=` to keep it.
 
-The download uses `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (set them if you export through a collector), else your OTLP traces endpoint and its `Authorization` header. The copy is kept for 60 seconds and then refreshed in the background. Only the first use waits, 2 seconds at most; in async code use `async with` so the event loop is not blocked. When there is no copy and the download fails, the block takes `fallback`, or raises `RuntimeError` without one. Full rules: [SDK specification, section 4.11](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md#411-prompts-prompt).
+The download uses `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (set them if you export through a collector), else your OTLP traces endpoint and its `Authorization` header. The copy is fresh for 60 seconds, then refreshed in the background. Only the first use waits, 2 seconds at most; in async code use `async with` so that the event loop is not blocked. With no copy and a failed download, the block takes `fallback`, or raises `RuntimeError` without one. Full rules: [SDK specification, section 4.11](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md#411-prompts-prompt).
 
 Use one `prompt()` per block: one object shared by blocks that overlap is not supported.
 
@@ -101,10 +107,11 @@ For a streamed response, open the block inside the generator: a generator that i
 ```python
 def answer():
     with ctxflow_otel.prompt("support-answer", fallback=LOCAL_TEXT) as p:
-        yield from stream_model(p.render(product="Acme"))
+        yield from stream_model(p.render(product="Acme"))  # your model call
 
 
-return StreamingResponse(answer())
+def endpoint():
+    return StreamingResponse(answer())
 ```
 
 ## Tool calls
