@@ -24,6 +24,7 @@ export {
   type StepValue,
 } from "./pipeline.js";
 export { IdentityProcessor } from "./identity.js";
+export { prompt, type Prompt, type PromptOptions } from "./prompt.js";
 export { DISTRO_NAME, ProviderConflictError, init, shutdown } from "./init.js";
 export { VERSION } from "./version.js";
 export { dataRead, declareDataRead, type DataReadOptions } from "./data-read.js";

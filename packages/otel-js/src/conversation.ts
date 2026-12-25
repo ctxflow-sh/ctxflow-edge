@@ -96,7 +96,7 @@ function conversationMark(
 }
 
 /** The `(id, end user)` of the conversation around `base`: the local mark, else the baggage. */
-function outerConversation(base: Context): { id?: string; endUser?: string } {
+export function outerConversation(base: Context): { id?: string; endUser?: string } {
   const local: unknown = base.getValue(CONVERSATION_CONTEXT_KEY);
   if (typeof local === "object" && local !== null && CONVERSATION_ID in local) {
     const { [CONVERSATION_ID]: id, [END_USER_ID]: endUser } = local as Record<string, unknown>;

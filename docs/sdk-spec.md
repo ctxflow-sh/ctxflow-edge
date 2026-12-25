@@ -301,6 +301,8 @@ Arguments. `name` matches `^[a-z0-9][a-z0-9._-]{0,127}$`. `key` follows the rule
 
 **Marks.** Every span that starts inside the block has `ctxflow.prompt.name` (string) and `ctxflow.prompt.version` (int); with the fallback, only the name. The identity processor copies them (section 4.2). The inner block wins as a whole, and the outer marks are back after it, also after an exception. They are local to the process and never go in the baggage. The block opens no span and does not mark the span that is active when it starts. The text of the prompt never goes in a `ctxflow.*` attribute.
 
+**Node.js** differs only in shape. `prompt(name, fn)` or `prompt(name, { key, fallback }, fn)` runs `fn(p)` and returns a promise of its result; a bad argument rejects with a `TypeError`, and no copy with no fallback rejects with an `Error`. `p.render({ name: value })` takes one object: a missing variable is an `Error`, a value that is not a string a `TypeError`. The wait for a first download never blocks the event loop. A warning goes to `diag.warn` (`init()` sets a diagnostics logger when the application has none). The marks follow the async context, as those of `conversation()`: work that starts inside `fn` keeps them after `fn` returned, and the body of a generator runs with the marks of the code that reads it, so read it inside `fn` to mark its spans. There is no fork to handle; each worker thread has its own copies.
+
 ## 5. Export
 
 The SDK offers three levels of integration. A language offers the ones that fit it; all share one code path.
