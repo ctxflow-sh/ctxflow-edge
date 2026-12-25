@@ -145,13 +145,14 @@ def current_pipeline_mark(parent_context: Context | None = None) -> dict[str, At
 
 def _local_prompt_marks(ctx: Context | None) -> dict[str, AttributeValue]:
     """Name and version of the innermost open `prompt()` block; empty outside one."""
-    blocks = open_prompt_marks(ctx)
-    if not blocks:
+    open_marks = open_prompt_marks(ctx)
+    if not open_marks:
         return {}
-    marks: dict[str, AttributeValue] = {PROMPT_NAME: blocks[-1].name}
-    if blocks[-1].version is not None:
-        marks[PROMPT_VERSION] = blocks[-1].version
-    return marks
+    inner = open_marks[-1]
+    attributes: dict[str, AttributeValue] = {PROMPT_NAME: inner.name}
+    if inner.version is not None:
+        attributes[PROMPT_VERSION] = inner.version
+    return attributes
 
 
 def _clean_title(value: object) -> str | None:

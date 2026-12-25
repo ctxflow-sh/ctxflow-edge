@@ -234,12 +234,13 @@ def _handlers(url: str, tls: Tls, cutoff: Cutoff | None) -> list[urllib.request.
     """The handlers of one request: no redirects, the TLS files and, with `cutoff`, its sockets."""
     handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
     secure = url.lower().startswith("https:")
-    if cutoff is not None:
+    if cutoff is None:
+        if secure:
+            handlers.append(urllib.request.HTTPSHandler(context=tls.context()))
+    else:
         handlers.append(_WatchedHandler(cutoff))
-    if secure and cutoff is not None:
-        handlers.append(_WatchedTlsHandler(cutoff, tls.context()))
-    elif secure:
-        handlers.append(urllib.request.HTTPSHandler(context=tls.context()))
+        if secure:
+            handlers.append(_WatchedTlsHandler(cutoff, tls.context()))
     return handlers
 
 
@@ -326,7 +327,7 @@ class Bounds:
 
     timeout: float
     limit: int
-    cutoff: "Cutoff | None" = None
+    cutoff: Cutoff | None = None
 
 
 @dataclass(frozen=True, slots=True)

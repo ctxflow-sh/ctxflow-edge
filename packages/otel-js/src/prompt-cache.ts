@@ -68,9 +68,13 @@ interface State {
   readonly warned: Set<string>; // causes already logged
 }
 
+function invalidAnswer(): RequestError {
+  return new RequestError("invalid answer");
+}
+
 function integer(value: unknown, maximum: number): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > maximum) {
-    throw new RequestError("invalid answer");
+    throw invalidAnswer();
   }
   return value;
 }
@@ -82,7 +86,7 @@ function variant(value: unknown): Variant {
     !("version" in value && "weight" in value && "text" in value) ||
     typeof value.text !== "string"
   ) {
-    throw new RequestError("invalid answer");
+    throw invalidAnswer();
   }
   return {
     version: integer(value.version, MAX_VERSION),
@@ -97,7 +101,7 @@ function parseAnswer(body: Buffer, etag: string | undefined): Answer {
   try {
     parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
   } catch {
-    throw new RequestError("invalid answer");
+    throw invalidAnswer();
   }
   if (
     typeof parsed !== "object" ||
@@ -106,12 +110,15 @@ function parseAnswer(body: Buffer, etag: string | undefined): Answer {
     typeof parsed.seed !== "string" ||
     !Array.isArray(parsed.variants)
   ) {
-    throw new RequestError("invalid answer");
+    throw invalidAnswer();
   }
   const variants = parsed.variants.map(variant).sort((a, b) => a.version - b.version);
   const total = variants.reduce((sum, { weight }) => sum + weight, 0);
-  if (new Set(variants.map(({ version }) => version)).size !== variants.length || total !== 100) {
-    throw new RequestError("invalid answer");
+  if (
+    new Set(variants.map(({ version }) => version)).size !== variants.length ||
+    total !== TOTAL_WEIGHT
+  ) {
+    throw invalidAnswer();
   }
   return { seed: parsed.seed, variants, etag };
 }

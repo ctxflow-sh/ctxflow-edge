@@ -24,6 +24,7 @@ final readonly class PromptRequest
     private const NO_ANSWER = 'no answer';
     private const TRACES_PATH = '/v1/traces';
     private const BODY_LIMIT = 16 * 1024 * 1024;
+    private const TOO_LARGE = 'invalid answer: the body is too large';
     private const HEAD_LIMIT = 65536;
     private const CHUNK = 65536;
     private const WAIT_US = 20000;
@@ -58,8 +59,7 @@ final readonly class PromptRequest
         $endpoint = Text::trim(self::env('CTXFLOW_CORE_ENDPOINT'));
         $apiKey = Text::trim(self::env('CTXFLOW_API_KEY'));
         if ($endpoint !== '' && $apiKey !== '') {
-            $url = parse_url($endpoint);
-            $url = $url === false ? [] : $url;
+            $url = parse_url($endpoint) ?: [];
             $url['path'] = rtrim(self::part($url, 'path'), '/') . '/' . self::PATH . $name;
 
             return self::checked($url, "Bearer $apiKey", []);
@@ -69,8 +69,7 @@ final readonly class PromptRequest
             $base = Text::trim(self::env('OTEL_EXPORTER_OTLP_ENDPOINT'));
             $traces = $base === '' ? '' : rtrim($base, '/') . self::TRACES_PATH;
         }
-        $url = parse_url($traces);
-        $url = $url === false ? [] : $url;
+        $url = parse_url($traces) ?: [];
         $path = rtrim(self::part($url, 'path'), '/');
         if (!str_ends_with($path, self::TRACES_PATH)) {
             throw new PromptFailure(self::NOT_CONFIGURED);
@@ -358,7 +357,7 @@ final readonly class PromptRequest
                 break;
             }
             if (($length ?? 0) > self::BODY_LIMIT || strlen($buffer) - $offset > self::BODY_LIMIT || strlen($body) > self::BODY_LIMIT) {
-                throw new PromptFailure('invalid answer: the body is too large');
+                throw new PromptFailure(self::TOO_LARGE);
             }
             if ($length !== null && strlen($buffer) >= $length) {
                 return substr($buffer, 0, $length);
@@ -372,7 +371,7 @@ final readonly class PromptRequest
             }
         }
         if (strlen($body) > self::BODY_LIMIT) {
-            throw new PromptFailure('invalid answer: the body is too large');
+            throw new PromptFailure(self::TOO_LARGE);
         }
 
         return $body;
@@ -391,7 +390,7 @@ final readonly class PromptRequest
                 return true;
             }
             if ($size > self::BODY_LIMIT) {
-                throw new PromptFailure('invalid answer: the body is too large');
+                throw new PromptFailure(self::TOO_LARGE);
             }
             if (strlen($buffer) < $end + 2 + $size + 2) {
                 break;

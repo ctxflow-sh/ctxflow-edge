@@ -75,7 +75,7 @@ final class PromptCache
             $request = PromptRequest::fromEnv($name);
         } catch (Throwable $e) {
             $copy = self::copy($name, null);
-            if ($copy->answer === null || !self::isFresh($copy)) {
+            if (!self::isFresh($copy)) {
                 self::fail($copy, $name, $e instanceof PromptFailure ? $e->getMessage() : 'not configured');
             }
 
@@ -159,21 +159,27 @@ final class PromptCache
             if ($shared !== null && hrtime(true) / 1e9 >= $shared - self::EARLY_S) {
                 return false;
             }
-            if ($e instanceof PromptFailure && $e->paused && $copy->answer !== null && !$copy->pauseForgiven) {
-                self::release($copy, $cache, true);
-
-                return true;
-            }
-            $copy->retryAt = self::now() + ($copy->answer === null ? self::FIRST_RETRY_S : self::REFRESH_RETRY_S);
-            $cause = $e instanceof PromptFailure ? $e->getMessage() : 'no answer';
-            self::read($copy, $cache); // another process may have a newer copy: do not write over it
-            $copy->cause = $cause;
-            $copy->triedAt = self::now();
-            self::write($copy, $cache);
-            self::fail($copy, $name, $cause);
+            self::downloadFailed($copy, $name, $cache, $e);
         }
 
         return true;
+    }
+
+    /** Note a failed download and when the next one can be; a pause of the process is forgiven once. */
+    private static function downloadFailed(PromptCopy $copy, string $name, ?CacheInterface $cache, Throwable $e): void
+    {
+        if ($e instanceof PromptFailure && $e->paused && $copy->answer !== null && !$copy->pauseForgiven) {
+            self::release($copy, $cache, true);
+
+            return;
+        }
+        $copy->retryAt = self::now() + ($copy->answer === null ? self::FIRST_RETRY_S : self::REFRESH_RETRY_S);
+        $cause = $e instanceof PromptFailure ? $e->getMessage() : 'no answer';
+        self::read($copy, $cache); // another process may have a newer copy: do not write over it
+        $copy->cause = $cause;
+        $copy->triedAt = self::now();
+        self::write($copy, $cache);
+        self::fail($copy, $name, $cause);
     }
 
     /** Give the turn back, also in the shared cache: the next block that finds the old copy refreshes it. */
