@@ -63,6 +63,7 @@ interface State {
   fetchedAt: number;
   retryAt: number; // no download before this time
   pending: Promise<void> | undefined;
+  forgiven: boolean; // a late timeout was forgiven since the last good download
   cause: string; // of the last failed download
   readonly warned: Set<string>; // causes already logged
 }
@@ -163,6 +164,7 @@ function stateOf(name: string): State {
       fetchedAt: 0,
       retryAt: 0,
       pending: undefined,
+      forgiven: false,
       cause: "",
       warned: new Set(),
     };
@@ -197,10 +199,15 @@ function refresh(name: string, state: State): Promise<void> {
       state.answer = await download(name, state.answer);
       state.fetchedAt = performance.now();
       state.retryAt = 0;
+      state.forgiven = false;
     } catch (error) {
-      // A late timeout is not remembered: the next block tries again.
-      if (error instanceof LateTimeoutError) state.cause = error.message;
-      else fail(name, state, causeOf(error));
+      // A refresh cut by a pause of the process is tried again by the next block. A busy process
+      // gives the same signal, so it is once in a row and never for a first download.
+      if (error instanceof LateTimeoutError && state.answer !== undefined && !state.forgiven) {
+        state.forgiven = true;
+      } else {
+        fail(name, state, causeOf(error));
+      }
     } finally {
       state.pending = undefined;
     }
