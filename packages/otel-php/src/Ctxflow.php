@@ -28,6 +28,7 @@ use OpenTelemetry\SDK\Trace\SamplerFactory;
 use OpenTelemetry\SDK\Trace\SpanProcessorFactory;
 use OpenTelemetry\SDK\Trace\TracerProviderInterface;
 use OpenTelemetry\SDK\Trace\TracerProviderBuilder;
+use Psr\SimpleCache\CacheInterface;
 use RuntimeException;
 use Throwable;
 
@@ -63,6 +64,15 @@ final class Ctxflow
             ->buildAndRegisterGlobal();
 
         return $provider;
+    }
+
+    /**
+     * The PSR-16 cache where `prompt()` keeps the downloaded prompts, for the blocks that pass none; null removes it.
+     * Without one each process keeps its own copy, which in PHP-FPM lasts one request.
+     */
+    public static function setPromptCache(?CacheInterface $cache): void
+    {
+        PromptCache::$default = $cache;
     }
 
     /**

@@ -15,7 +15,7 @@ Words: MUST, SHOULD and MAY are used as in RFC 2119. A ctxflow *pipeline* (secti
 | Resource | Adds `telemetry.distro.name`, `telemetry.distro.version` and `ctxflow.semconv.version` (section 3) | MUST | `CtxflowConfigurator` |
 | Identity processor | Copies the identity and pipeline keys (`BAGGAGE_KEYS`) from the baggage to every span at start (section 4.2) | MUST | `IdentityProcessor` |
 | `conversation()` | Marks the active span and the spans started in a block with the identity keys, and, with `propagate`, puts them in the baggage; it opens no span (section 4.3) | MUST | `conversation` |
-| `prompt()` | Runs a block with the live version of a prompt downloaded from ctxflow, renders its text and marks the spans of the block; it opens no span (section 4.11) | MAY | `prompt` |
+| `prompt()` | Runs a block with the live version of a prompt downloaded from ctxflow, renders its text and marks the spans of the block; it opens no span (section 4.11) | MAY | `prompt`, `Prompt::start` (PHP) |
 | Exporter | Sends the spans by OTLP/HTTP protobuf, batched (section 5) | MUST | `init`, `attach`, `ctxflow-instrument` |
 | Baggage propagation | The W3C `baggage` propagator is on, so the identity crosses service boundaries (section 4.4) | MUST | `OTEL_PROPAGATORS` warning |
 | MCP propagation | Trace context and baggage travel in MCP `params._meta` | MAY | `[mcp]` extra |
@@ -300,6 +300,13 @@ Arguments. `name` matches `^[a-z0-9][a-z0-9._-]{0,127}$`. `key` follows the rule
 **The end of a block** never raises an error of its own and never hides an exception of the application, also when it runs in another context than its start (a generator of a streamed response, an async generator closed from another task). There is nothing to put back there.
 
 **Marks.** Every span that starts inside the block has `ctxflow.prompt.name` (string) and `ctxflow.prompt.version` (int); with the fallback, only the name. The identity processor copies them (section 4.2). The inner block wins as a whole, and the outer marks are back after it, also after an exception. They are local to the process and never go in the baggage. The block opens no span and does not mark the span that is active when it starts. The text of the prompt never goes in a `ctxflow.*` attribute.
+
+**PHP.** `prompt(callable $block, string $name, ?string $key = null, ?string $fallback = null, ?CacheInterface $cache = null)` runs `$block(Prompt $prompt)`; `Prompt::start()` and `end()` are the same without a closure. `render()` takes named arguments. A PHP process often lives for one request and has no threads, so:
+
+- The copy is also kept in the PSR-16 cache the app passes (to the call, or once with `Ctxflow::setPromptCache()`), under a key that depends on the endpoint and the API key and holds neither in clear. A failed download is remembered there too. A cache that throws or returns something else counts as no copy.
+- In PHP-FPM an old copy is served at once and refreshed in a shutdown function, after `fastcgi_finish_request()`, within 2 seconds. In any other SAPI (CLI, Octane, FrankenPHP, RoadRunner, Swoole) the block that finds the old copy refreshes it in line, within 1 second.
+- PSR-16 has no lock: the process that refreshes first writes the time of the next try in the cache, and the few that read before that write refresh too. Processes with no copy each make their own first download.
+- The download goes over a PHP stream, not the HTTP client of the exporter, so that no auto-instrumentation traces it and the time limit covers the whole answer. The name lookup of the system is outside that limit. It honours `HTTPS_PROXY`, `NO_PROXY` and, on the command line, `HTTP_PROXY`, and the OTLP TLS files.
 
 ## 5. Export
 

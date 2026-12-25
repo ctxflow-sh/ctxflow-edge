@@ -9,6 +9,7 @@ use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\Context\Context;
+use Psr\SimpleCache\CacheInterface;
 
 /**
  * Run `$block` with the spans started inside marked with the conversation (see `Conversation::start()`). No span is
@@ -49,6 +50,37 @@ function conversation(
         if ($use instanceof MarkUse && !$use->used) {
             ActiveSpan::warnUnmarked('conversation');
         }
+    }
+}
+
+/**
+ * Run `$block(Prompt $prompt)` with the live version of the prompt `$name`, downloaded from ctxflow, and mark the spans
+ * started inside with `ctxflow.prompt.name` and `ctxflow.prompt.version` (sdk-spec 4.11). No span is opened and the
+ * span around the block is not marked. The version is chosen when the block starts, from `$key`, else the id of the
+ * enclosing conversation, else a random value, so one conversation keeps its version.
+ * The download is kept for 60 seconds, in the process and in `$cache` (or the one of `Ctxflow::setPromptCache()`);
+ * only the first use waits for it (2 seconds at most). Without a copy the block gets `$fallback`, with a null version
+ * and no version mark, or a `RuntimeException` is thrown.
+ * Returns what `$block` returns. A block that returns a generator ends before the generator runs: use
+ * `Prompt::start()` and `end()` inside the generator.
+ *
+ * @template T
+ * @param callable(Prompt): T $block
+ * @return T
+ * @throws \InvalidArgumentException on a bad argument; the message starts with its name
+ */
+function prompt(
+    callable $block,
+    string $name,
+    ?string $key = null,
+    ?string $fallback = null,
+    ?CacheInterface $cache = null,
+): mixed {
+    $prompt = Prompt::start($name, $key, $fallback, $cache);
+    try {
+        return $block($prompt);
+    } finally {
+        $prompt->end();
     }
 }
 
