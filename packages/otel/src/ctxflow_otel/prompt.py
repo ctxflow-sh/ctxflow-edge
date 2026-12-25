@@ -13,7 +13,7 @@ from typing import Final
 from opentelemetry import context
 from opentelemetry.context import Context
 
-from ctxflow_otel._prompt_cache import Variant, cache
+from ctxflow_otel._prompt_cache import State, Variant, cache
 from ctxflow_otel._scope import check_text
 from ctxflow_otel.conversation import current_conversation_id
 from ctxflow_otel.identity import _PROMPT_CONTEXT_KEY
@@ -24,8 +24,11 @@ _NAME: Final = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
 _VARIABLE: Final = re.compile(r"\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*\}\}")
 _BUCKETS: Final = 100
 
-# Token stack per execution context, as in `conversation`.
-_tokens: ContextVar[tuple[Token[Context], ...]] = ContextVar("ctxflow_prompt_tokens")
+# The open blocks of the execution context, the innermost last: the block, the token of its marks
+# and a token of `_here`, which only resets in the context that the block started in.
+_Entry = tuple[object, Token[Context], Token[None]]
+_entries: ContextVar[tuple[_Entry, ...]] = ContextVar("ctxflow_prompt_entries")
+_here: ContextVar[None] = ContextVar("ctxflow_prompt_here")
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,22 +98,22 @@ class prompt:
 
     def __enter__(self) -> Prompt:
         """Choose the version and make its marks current; waits for a first download."""
-        wait = cache.prepare(self._name)
+        state, wait = cache.prepare(self._name)
         if wait is not None:
             with contextlib.suppress(TimeoutError):  # `peek` says that there is no copy
                 wait.done.result(wait.timeout)
-        return self._open()
+        return self._open(state)
 
     async def __aenter__(self) -> Prompt:
         """As `__enter__`, without blocking the event loop."""
-        wait = cache.prepare(self._name)
+        state, wait = cache.prepare(self._name)
         if wait is not None:
             # `wait` never cancels: other blocks wait for the same download.
             await asyncio.wait([asyncio.wrap_future(wait.done)], timeout=wait.timeout)
-        return self._open()
+        return self._open(state)
 
-    def _open(self) -> Prompt:
-        answer, cause = cache.peek(self._name)
+    def _open(self, state: State) -> Prompt:
+        answer, cause = cache.peek(state)
         if answer is not None:
             key = self._key or current_conversation_id() or uuid.uuid4().hex
             variant = _assign(answer.seed, key, answer.variants)
@@ -122,7 +125,8 @@ class prompt:
                 f"prompt {self._name!r} is not available and has no fallback: {cause}"
             )
         marked = context.set_value(_PROMPT_CONTEXT_KEY, (chosen.name, chosen.version))
-        _tokens.set((*_tokens.get(()), context.attach(marked)))
+        entry = (self, context.attach(marked), _here.set(None))
+        _entries.set((*_entries.get(()), entry))
         return chosen
 
     def __exit__(
@@ -131,10 +135,18 @@ class prompt:
         error: BaseException | None,
         trace_back: TracebackType | None,
     ) -> None:
-        """Put the outer marks back."""
-        *rest, token = _tokens.get()
-        _tokens.set(tuple(rest))
-        context.detach(token)
+        """Put the outer marks back. A block that ends in another context than its start (a
+        generator of a streamed response) has nothing to put back there; it never raises."""
+        entries = _entries.get(())
+        if not entries or entries[-1][0] is not self:
+            return
+        _, marks, here = entries[-1]
+        _entries.set(entries[:-1])
+        try:
+            _here.reset(here)
+        except ValueError:  # a copy of the context of the start: it is dropped with its marks
+            return
+        context.detach(marks)
 
     async def __aexit__(
         self,

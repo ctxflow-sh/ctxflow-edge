@@ -38,6 +38,7 @@ from ctxflow_otel._http import (
     Payload,
     Reply,
     Tls,
+    core_url,
     error_reason,
     parse_headers,
     redact,
@@ -304,12 +305,8 @@ def _exporter(env: Mapping[str, str], url: str, headers: Mapping[str, str]) -> l
 
 
 def _core(endpoint: str, api_key: str) -> list[Result]:
-    try:
-        parts = urllib.parse.urlsplit(endpoint)
-        url = urllib.parse.urlunsplit(
-            parts._replace(path=parts.path.rstrip("/") + "/" + TRACES_PATH)
-        )
-    except ValueError:
+    url = core_url(endpoint, TRACES_PATH)
+    if url is None:
         return [Result(Level.FAIL, "CTXFLOW_CORE_ENDPOINT: invalid URL")]
     shown = redact(url)
     found = probe(url, {"Authorization": f"Bearer {api_key}"})

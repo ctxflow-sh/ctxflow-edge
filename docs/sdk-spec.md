@@ -271,26 +271,33 @@ with ctxflow_otel.conversation("conv-42"):
 
 Arguments. `name` matches `^[a-z0-9][a-z0-9._-]{0,127}$`. `key` follows the rules of the strings of `conversation()`. `fallback` is text. A bad argument is an error that names it, also with a fallback.
 
-**Where it downloads from.** The same variables as `ctxflow-otel check`: `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (an app that exports through a collector needs them), as `GET {endpoint}/v1/prompts/{name}` with `Authorization: Bearer {key}`. Else the OTLP traces endpoint and its `Authorization` header (section 2.2), when the URL ends in `/v1/traces`, which becomes `/v1/prompts/{name}`; the OTLP TLS files apply. With neither, the download has failed. A redirect is never followed, so the key does not go to another host.
+**Where it downloads from.** The same variables as `ctxflow-otel check`: `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (an app that exports through a collector needs them), as `GET {endpoint}/v1/prompts/{name}` (a query string of the endpoint stays, as in `check`) with `Authorization: Bearer {key}`. Else the OTLP traces endpoint and its `Authorization` header (section 2.2), when the URL ends in `/v1/traces`, which becomes `/v1/prompts/{name}`; the OTLP TLS files apply. With neither, the download has failed. A redirect is never followed, so the key does not go to another host.
 
-**The request** makes no span and carries no trace header and no baggage of the application. Its answer is `{"name", "seed", "variants": [{"version", "weight", "text"}]}` with an `ETag`; a later request sends it in `If-None-Match`, and `304` keeps the copy. An answer that is not JSON of this shape, with no variants, a repeated version, weights that do not sum 100 or a body over 16 MiB is a failed download.
+**The request** makes no span and carries no trace header and no baggage of the application. Its answer is `{"name", "seed", "variants": [{"version", "weight", "text"}]}` with an `ETag`; a later request sends it in `If-None-Match`, and `304` keeps the copy.
+
+**A failed download** is: no answer in time; any status other than 200 and 304; a `304` when there is no copy; a body over 16 MiB; or a body that is not this shape: a JSON object with a text `seed` and at least one variant, each with a text `text`, an integer `version` from 1 to 2147483647 that is not repeated, and an integer `weight` from 1 to 100; the weights sum 100. The `name` of the body is not compared.
+
+**Time.** The 2 seconds are for the whole download, a slow body included. After them the connection is closed: nothing of that download stays alive (the name resolution of the system cannot be stopped; it ends by itself).
 
 **The copy** is kept in memory per process and name for 60 seconds.
 
 - A fresh copy makes no request. An older one is served at once and refreshed in the background, one request at a time per name, only because the application asked for the prompt. The refresh does not delay or break the application, does not keep the process alive and works after a fork.
 - With no copy, the first use waits for the download, 2 seconds at most; many first uses at the same time make one download. In an async runtime (`async with`) the wait does not block the event loop.
-- A download that fails (network, any status other than 200 and 304, a bad answer) leaves the last copy. With no copy the block takes `fallback`; with no `fallback` it raises an error.
+- A failed download leaves the last copy. With no copy the block takes `fallback`; with no `fallback` it raises an error.
 - After a failed first download the next one is tried 10 seconds later at the earliest, and until then a block takes the fallback (or the error) at once. After a failed refresh the next one is 60 seconds later.
 - One warning per prompt name and cause, through the logger of the SDK; it never holds the key.
+- At most 1,000 names are kept; the one used longest ago leaves first, with its copy and its warnings.
 
 **Which version.** It is chosen when the block starts and does not change inside it. Every SDK MUST compute the same one:
 
 1. The key is the `key` argument, else the id of the enclosing conversation (the process-local mark, else the incoming baggage), else a random value for this block.
-2. `n` is the first 4 bytes, big endian, of SHA-256 of the UTF-8 bytes of `seed + ":" + key`, as an unsigned integer.
+2. `n` is the first 4 bytes, big endian, of SHA-256 of the UTF-8 bytes of `seed + ":" + key`, as an unsigned integer. Text that is not valid Unicode is hashed with U+FFFD in the place of each lone surrogate.
 3. The bucket is `n mod 100`.
 4. Walk the variants in ascending version, adding weights. The first one whose running sum is greater than the bucket is the version.
 
-**Text.** A variable is `{{name}}`, with `name` = `[A-Za-z_][A-Za-z0-9_]*` and optional spaces or tabs inside the braces. Any other brace text stays as it is. Rendering is one pass: a value that holds `{{x}}` is not expanded. A missing variable is an error that names it; an extra argument is ignored. In Python a value MUST be a `str`.
+**Text.** A variable is `{{name}}`, with `name` = `[A-Za-z_][A-Za-z0-9_]*` and optional spaces or tabs inside the braces. Any other brace text stays as it is. Rendering is one pass: a value that holds `{{x}}` is not expanded. A missing variable is an error that names it; an extra argument is ignored. A value MUST be text; another type is an error that names the variable.
+
+**The end of a block** never raises an error of its own and never hides an exception of the application, also when it runs in another context than its start (a generator of a streamed response, an async generator closed from another task). There is nothing to put back there.
 
 **Marks.** Every span that starts inside the block has `ctxflow.prompt.name` (string) and `ctxflow.prompt.version` (int); with the fallback, only the name. The identity processor copies them (section 4.2). The inner block wins as a whole, and the outer marks are back after it, also after an exception. They are local to the process and never go in the baggage. The block opens no span and does not mark the span that is active when it starts. The text of the prompt never goes in a `ctxflow.*` attribute.
 

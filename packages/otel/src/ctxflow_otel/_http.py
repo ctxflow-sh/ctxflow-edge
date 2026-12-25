@@ -5,6 +5,9 @@ never followed: the key must not reach another host.
 """
 
 import base64
+import contextlib
+import functools
+import http.client
 import socket
 import ssl
 import threading
@@ -14,15 +17,19 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from email.message import Message
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError
 from typing import Final, TypeVar
 from urllib.parse import unquote
 
+from ctxflow_otel._version import dist_version
+
 __all__ = [
     "Bounds",
+    "Cutoff",
     "Payload",
     "Reply",
     "Tls",
+    "core_url",
     "error_reason",
     "parse_headers",
     "redact",
@@ -34,8 +41,14 @@ __all__ = [
 
 TRACES_PATH: Final = "v1/traces"
 _DEFAULT_ENDPOINT: Final = "http://localhost:4318/"
-# Not Python-urllib: CDNs block it.
-_USER_AGENT: Final = f"ctxflow-otel/{version('ctxflow-otel')}"
+
+
+def _user_agent() -> str:
+    """Not `Python-urllib`: CDNs block it. Without the package metadata, only the name."""
+    try:
+        return f"ctxflow-otel/{dist_version('ctxflow-otel')}"
+    except PackageNotFoundError:
+        return "ctxflow-otel"
 
 
 def parse_headers(raw: str) -> tuple[dict[str, str], list[str]]:
@@ -116,6 +129,105 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class Cutoff:
+    """Ends the connections of a request from another thread, so that nothing of it stays alive
+    after the time of the caller, however slowly the server answers."""
+
+    def __init__(self) -> None:
+        """Nothing is cut yet."""
+        self._lock = threading.Lock()
+        self._sockets: list[socket.socket] = []
+        self._cut = False
+
+    def watch(self, sock: socket.socket) -> None:
+        """Cut `sock` with the rest; at once if `cut` already ran."""
+        with self._lock:
+            self._sockets.append(sock)
+            if self._cut:
+                self._end(sock)
+
+    def cut(self) -> None:
+        """Make every read and write of the request end now."""
+        with self._lock:
+            self._cut = True
+            for sock in self._sockets:
+                self._end(sock)
+
+    @staticmethod
+    def _end(sock: socket.socket) -> None:
+        with contextlib.suppress(OSError):  # already closed
+            # The plain method: that of a TLS socket also changes its state, under the reader.
+            socket.socket.shutdown(sock, socket.SHUT_RDWR)
+
+
+class _Watched(http.client.HTTPConnection):
+    """A connection whose socket goes to a `Cutoff`."""
+
+    def __init__(self, host: str, *, cutoff: Cutoff, timeout: float) -> None:
+        super().__init__(host, timeout=timeout)
+        self._cutoff = cutoff
+
+    def connect(self) -> None:
+        super().connect()
+        self._cutoff.watch(self.sock)
+
+
+class _WatchedTls(http.client.HTTPSConnection):
+    """As `_Watched`, over TLS."""
+
+    def __init__(
+        self, host: str, *, cutoff: Cutoff, timeout: float, context: ssl.SSLContext
+    ) -> None:
+        super().__init__(host, timeout=timeout, context=context)
+        self._cutoff = cutoff
+
+    def connect(self) -> None:
+        super().connect()
+        self._cutoff.watch(self.sock)
+
+
+class _WatchedHandler(urllib.request.HTTPHandler):
+    def __init__(self, cutoff: Cutoff) -> None:
+        super().__init__()
+        self._cutoff = cutoff
+
+    def http_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        return self.do_open(functools.partial(_Watched, cutoff=self._cutoff), req)
+
+
+class _WatchedTlsHandler(urllib.request.HTTPSHandler):
+    def __init__(self, cutoff: Cutoff, context: ssl.SSLContext) -> None:
+        super().__init__(context=context)
+        self._cutoff, self._tls = cutoff, context
+
+    def https_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        connection = functools.partial(_WatchedTls, cutoff=self._cutoff, context=self._tls)
+        return self.do_open(connection, req)
+
+
+def _handlers(url: str, tls: Tls, cutoff: Cutoff | None) -> list[urllib.request.BaseHandler]:
+    """The handlers of one request: no redirects, the TLS files and, with `cutoff`, its sockets."""
+    handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
+    secure = url.lower().startswith("https:")
+    if cutoff is not None:
+        handlers.append(_WatchedHandler(cutoff))
+    if secure and cutoff is not None:
+        handlers.append(_WatchedTlsHandler(cutoff, tls.context()))
+    elif secure:
+        handlers.append(urllib.request.HTTPSHandler(context=tls.context()))
+    return handlers
+
+
+def core_url(endpoint: str, path: str) -> str | None:
+    """The URL of `path` under `CTXFLOW_CORE_ENDPOINT` (its query stays), or None if it is not a
+    URL."""
+    try:
+        parts = urllib.parse.urlsplit(endpoint)
+    except ValueError:
+        return None
+    return urllib.parse.urlunsplit(parts._replace(path=parts.path.rstrip("/") + "/" + path))
+
+
 def sibling_url(traces_url: str, path: str) -> str | None:
     """The URL of `path` next to a `/v1/traces` URL, or None when the URL does not end in it
     (a custom path: the server's layout is not known)."""
@@ -184,10 +296,12 @@ class Reply:
 
 @dataclass(frozen=True, slots=True)
 class Bounds:
-    """The limits of a request: seconds per socket operation and bytes of the answer."""
+    """The limits of a request: seconds per socket operation, bytes of the answer and, for a
+    caller with a deadline, what ends its connections."""
 
     timeout: float
     limit: int
+    cutoff: "Cutoff | None" = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,7 +313,11 @@ class Payload:
 
 
 def request(
-    url: str, headers: Mapping[str, str], tls: Tls, payload: Payload | None, bounds: Bounds
+    url: str,
+    headers: Mapping[str, str],
+    tls: Tls,
+    payload: Payload | None,
+    bounds: Bounds,
 ) -> Reply:
     """One request without redirects, within `bounds`. Raises on network errors. A POST with
     `payload`, or a GET without.
@@ -216,7 +334,7 @@ def request(
     if payload is not None:
         sent["Content-Type"] = payload.content_type
     if not any(k.lower() == "user-agent" for k in headers):
-        sent["User-Agent"] = _USER_AGENT
+        sent["User-Agent"] = _user_agent()
     if user is not None:
         url = _without_userinfo(url)
         if not any(k.lower() == "authorization" for k in headers):
@@ -228,10 +346,7 @@ def request(
         method="GET" if payload is None else "POST",
         headers=sent,
     )
-    handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
-    if url.lower().startswith("https:"):
-        handlers.append(urllib.request.HTTPSHandler(context=tls.context()))
-    opener = urllib.request.build_opener(*handlers)
+    opener = urllib.request.build_opener(*_handlers(url, tls, bounds.cutoff))
     try:
         with opener.open(prepared, timeout=bounds.timeout) as response:
             return Reply(response.status, response.read(bounds.limit), response.headers)

@@ -6,9 +6,11 @@ of the name. A download runs in daemon threads, with no context of the app, and 
 """
 
 import json
+import logging
 import os
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass
@@ -19,19 +21,21 @@ from opentelemetry.context import Context
 from opentelemetry.instrumentation.utils import suppress_instrumentation
 
 from ctxflow_otel._http import (
-    TRACES_PATH,
     Bounds,
+    Cutoff,
     Reply,
     Tls,
+    core_url,
     error_reason,
     request,
     sibling_url,
     traces_target,
     within_deadline,
 )
-from ctxflow_otel._scope import warn_once
 
-__all__ = ["Answer", "PromptCache", "Variant", "Wait", "cache", "parse_answer"]
+__all__ = ["Answer", "PromptCache", "State", "Variant", "Wait", "cache", "parse_answer"]
+
+_log = logging.getLogger(__name__)
 
 _FRESH_S: Final = 60.0
 _TIMEOUT_S: Final = 2.0  # of a download, in total
@@ -39,6 +43,7 @@ _FIRST_RETRY_S: Final = 10.0  # after a failed download with no copy
 _REFRESH_RETRY_S: Final = 60.0  # after a failed download with a copy
 _WAKE_S: Final = 0.05  # a waiter outlives the download a little, to see why it failed
 _BODY_LIMIT: Final = 16 * 1024 * 1024  # over 10 variants of 100,000 characters, all escaped
+_MAX_NAMES: Final = 1000  # kept in memory; the one used longest ago leaves first
 _MAX_VERSION: Final = 2**31 - 1
 _TOTAL_WEIGHT: Final = 100
 _OK: Final = 200
@@ -81,7 +86,7 @@ class _Failed(Exception):
     """A download that gave nothing; the message is the cause and never holds a key."""
 
 
-class _State:
+class State:
     """What the process knows of one prompt."""
 
     def __init__(self) -> None:
@@ -91,6 +96,7 @@ class _State:
         self.pending: Future[None] | None = None
         self.deadline = 0.0  # of the pending download
         self.cause = ""  # of the last failed download
+        self.warned: set[str] = set()  # causes already logged
 
 
 def _integer(value: object, maximum: int) -> int:
@@ -134,12 +140,12 @@ def _target(env: Mapping[str, str], name: str) -> tuple[str, str, Tls]:
     endpoint = env.get("CTXFLOW_CORE_ENDPOINT", "").strip()
     api_key = env.get("CTXFLOW_API_KEY", "").strip()
     if endpoint and api_key:
-        url = f"{endpoint.rstrip('/')}/{TRACES_PATH}"
+        found = core_url(endpoint, _PROMPTS_PATH + name)
         authorization, tls = f"Bearer {api_key}", Tls()
     else:
         url, headers, _ = traces_target(env)
+        found = sibling_url(url, _PROMPTS_PATH + name)
         authorization, tls = headers.get("authorization", ""), Tls.from_env(env)
-    found = sibling_url(url, _PROMPTS_PATH + name)
     if found is None or not authorization:
         raise _Failed(
             "not configured: set CTXFLOW_CORE_ENDPOINT and CTXFLOW_API_KEY, or an OTLP traces "
@@ -148,7 +154,7 @@ def _target(env: Mapping[str, str], name: str) -> tuple[str, str, Tls]:
     return found, authorization, tls
 
 
-def _get(name: str, etag: str | None) -> Reply:
+def _get(name: str, etag: str | None, cutoff: Cutoff) -> Reply:
     """The request of a download, with nothing of the app: no span, trace header or baggage."""
     url, authorization, tls = _target(os.environ, name)
     headers = {"Authorization": authorization, "Accept": "application/json"}
@@ -157,7 +163,8 @@ def _get(name: str, etag: str | None) -> Reply:
     token = context.attach(Context())
     try:
         with suppress_instrumentation():
-            return request(url, headers, tls, None, Bounds(_TIMEOUT_S, _BODY_LIMIT + 1))
+            bounds = Bounds(_TIMEOUT_S, _BODY_LIMIT + 1, cutoff)
+            return request(url, headers, tls, None, bounds)
     finally:
         context.detach(token)
 
@@ -165,8 +172,10 @@ def _get(name: str, etag: str | None) -> Reply:
 def _download(name: str, copy: Answer | None) -> Answer:
     """The live answer of `name` (`copy` itself if it has not changed), or `_Failed`."""
     etag = copy.etag if copy is not None else None
-    reply = within_deadline(lambda: _get(name, etag), _TIMEOUT_S, "ctxflow-prompt-request")
+    cutoff = Cutoff()
+    reply = within_deadline(lambda: _get(name, etag, cutoff), _TIMEOUT_S, "ctxflow-prompt-request")
     if reply is None:
+        cutoff.cut()
         raise _Failed("timed out")
     if isinstance(reply, _Failed):
         raise reply
@@ -191,15 +200,15 @@ class PromptCache:
         """`clock` gives seconds that never go back."""
         self._clock = clock
         self._lock = threading.Lock()
-        self._states: dict[str, _State] = {}
+        self._states: OrderedDict[str, State] = OrderedDict()  # the last used at the end
         if hasattr(os, "register_at_fork"):
             os.register_at_fork(after_in_child=self._after_fork)
 
-    def prepare(self, name: str) -> Wait | None:
-        """Start the download that `name` needs now, if any. The result is what the caller has to
-        wait for before `peek`: nothing when there is a copy or the last first download failed."""
+    def prepare(self, name: str) -> tuple[State, Wait | None]:
+        """Start the download that `name` needs now, if any. Gives what to `peek` and what to wait
+        for before: nothing when there is a copy or the last first download failed."""
         with self._lock:
-            state = self._states.setdefault(name, _State())
+            state = self._use(name)
             now = self._clock()
             stale = state.answer is None or now - state.fetched_at >= _FRESH_S
             start = stale and state.pending is None and now >= state.retry_at
@@ -211,18 +220,28 @@ class PromptCache:
         if start and done is not None:
             self._start(name, state, done)
         if copy is not None or done is None or remaining <= 0:
-            return None
-        return Wait(done, remaining + _WAKE_S)
+            return state, None
+        return state, Wait(done, remaining + _WAKE_S)
 
-    def peek(self, name: str) -> tuple[Answer | None, str]:
-        """The copy of `name` and, without one, why there is none."""
+    def peek(self, state: State) -> tuple[Answer | None, str]:
+        """The copy of `state` and, without one, why there is none."""
         with self._lock:
-            state = self._states.get(name)
-            if state is None or state.answer is None:
-                return None, (state.cause if state else "") or "timed out"
+            if state.answer is None:
+                return None, state.cause or "timed out"
             return state.answer, ""
 
-    def _start(self, name: str, state: _State, done: Future[None]) -> None:
+    def _use(self, name: str) -> State:
+        """The state of `name`, now the last used; call with the lock."""
+        state = self._states.get(name)
+        if state is None:
+            state = self._states[name] = State()
+            if len(self._states) > _MAX_NAMES:
+                self._states.popitem(last=False)
+        else:
+            self._states.move_to_end(name)
+        return state
+
+    def _start(self, name: str, state: State, done: Future[None]) -> None:
         worker = threading.Thread(
             target=self._run, args=(name, state, done), name="ctxflow-prompt", daemon=True
         )
@@ -231,7 +250,7 @@ class PromptCache:
         except RuntimeError:  # no more threads, or the interpreter is exiting
             self._finish(name, state, done, "no thread for the download")
 
-    def _run(self, name: str, state: _State, done: Future[None]) -> None:
+    def _run(self, name: str, state: State, done: Future[None]) -> None:
         try:
             answer = _download(name, state.answer)
         except _Failed as exc:
@@ -241,7 +260,8 @@ class PromptCache:
         else:
             self._finish(name, state, done, answer)
 
-    def _finish(self, name: str, state: _State, done: Future[None], outcome: Answer | str) -> None:
+    def _finish(self, name: str, state: State, done: Future[None], outcome: Answer | str) -> None:
+        warn = False
         with self._lock:
             now = self._clock()
             if isinstance(outcome, Answer):
@@ -251,14 +271,15 @@ class PromptCache:
                 state.cause = outcome
                 first = state.answer is None
                 state.retry_at = now + (_FIRST_RETRY_S if first else _REFRESH_RETRY_S)
+                warn = outcome not in state.warned
+                state.warned.add(outcome)
             state.pending = None
-        if isinstance(outcome, str):
+        done.set_result(None)  # first: nothing that waits depends on the logging
+        if warn:
             using = "the fallback, if any" if state.answer is None else "the last copy"
-            warn_once(
-                f"prompt:{name}:{outcome}",
-                f"ctxflow: download of prompt {name!r} failed: {outcome}. Using {using}.",
+            _log.warning(
+                "ctxflow: download of prompt %r failed: %s. Using %s.", name, outcome, using
             )
-        done.set_result(None)
 
     def _after_fork(self) -> None:
         """In the child of a fork the threads are gone: forget the downloads, keep the copies."""
