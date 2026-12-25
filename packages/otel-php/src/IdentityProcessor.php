@@ -108,8 +108,7 @@ final class IdentityProcessor implements SpanProcessorInterface
     private static ?ContextKeyInterface $promptKey = null;
 
     /**
-     * Process-local context key of the enclosing `prompt()` block: `[name, version]`, the version null with the
-     * fallback. Never in the baggage.
+     * Process-local context key of the enclosing `prompt()` block: its `PromptMark`. Never in the baggage.
      *
      * @internal Used by `Prompt`; not part of the public API.
      *
@@ -233,12 +232,13 @@ final class IdentityProcessor implements SpanProcessorInterface
     private function copyPrompt(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
     {
         $prompt = $parentContext->get(self::promptKey());
-        if (!is_array($prompt) || !is_string($prompt[0] ?? null)) {
+        $mark = $prompt instanceof PromptMark ? $prompt->live() : null;
+        if ($mark === null) {
             return;
         }
-        $this->setMissing($span, Semconv::PROMPT_NAME, $prompt[0]);
-        if (is_int($prompt[1] ?? null)) {
-            $this->setMissing($span, Semconv::PROMPT_VERSION, $prompt[1]);
+        $this->setMissing($span, Semconv::PROMPT_NAME, $mark->name);
+        if ($mark->version !== null) {
+            $this->setMissing($span, Semconv::PROMPT_VERSION, $mark->version);
         }
     }
 

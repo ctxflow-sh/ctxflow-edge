@@ -13,7 +13,8 @@ use Throwable;
  * The downloaded prompts: one copy per name in the process and, with a PSR-16 cache, one shared by the processes.
  *
  * A fresh copy (60 s) makes no request. PHP has no threads, so who refreshes an older one depends on where it runs:
- * PHP-FPM serves it and downloads when the request ends; any other process downloads in line, within 1 s. PSR-16 has
+ * PHP-FPM serves it and downloads when the request ends, with 2 s for all the prompts of the request and the session
+ * closed, so that the next request of the user does not wait; any other process downloads in line, within 1 s. PSR-16 has
  * no lock: the process that refreshes first writes the time of the next try in the cache, which keeps the others away
  * except for the few that read before that write. Without a copy every process waits for its own download.
  *
@@ -30,6 +31,8 @@ final class PromptCache
     private const INLINE_TIMEOUT_S = 1.0; // of a refresh that the app waits for
     private const FIRST_RETRY_S = 10.0; // after a failed download with no copy
     private const REFRESH_RETRY_S = 60.0; // after a failed download with a copy
+    private const CACHE_TTL_S = 2592000; // 30 days from the last write: the entry of a rotated key goes away
+    private const MIN_TIMEOUT_S = 0.05; // less is no time for a download
     private const MAX_NAMES = 1000; // the one used longest ago leaves first
     private const KEY_PREFIX = 'ctxflow.prompt.';
     private const KEY_HASH_LENGTH = 48; // with the prefix, within the 64 characters that PSR-16 guarantees
@@ -42,6 +45,9 @@ final class PromptCache
 
     /** @var array<string, PromptCopy> by name, the last used at the end */
     private static array $copies = [];
+
+    /** @var list<array{PromptCopy, string, PromptRequest, ?CacheInterface}> the refreshes that wait for the response */
+    private static array $deferred = [];
 
     /**
      * Replace the clock of the ages and retries (Unix time in seconds), so that a test can move it; null restores it.
@@ -122,13 +128,15 @@ final class PromptCache
         return $copy->answer !== null && abs(self::now() - $copy->fetchedAt) < self::FRESH_S;
     }
 
+    /** False, with nothing noted, when the download failed because the time shared until `$shared` was over. */
     private static function download(
         PromptCopy $copy,
         string $name,
         PromptRequest $request,
         ?CacheInterface $cache,
         float $timeout,
-    ): void {
+        ?float $shared = null,
+    ): bool {
         try {
             [$status, $etag, $body] = $request->send($copy->etag, $timeout);
             if ($status === 304 && $copy->answer !== null) {
@@ -141,12 +149,18 @@ final class PromptCache
             $copy->retryAt = 0.0;
             self::write($copy, $cache);
         } catch (Throwable $e) {
+            if ($shared !== null && hrtime(true) / 1e9 >= $shared) {
+                return false;
+            }
             $copy->retryAt = self::now() + ($copy->answer === null ? self::FIRST_RETRY_S : self::REFRESH_RETRY_S);
             $cause = $e instanceof PromptFailure ? $e->getMessage() : 'no answer';
             self::read($copy, $cache); // another process may have a newer copy: do not write over it
+            $copy->cause = $cause;
             self::write($copy, $cache);
             self::fail($copy, $name, $cause);
         }
+
+        return true;
     }
 
     /** Note `$cause` and log it, once per name and cause. */
@@ -167,16 +181,48 @@ final class PromptCache
         PromptRequest $request,
         ?CacheInterface $cache,
     ): void {
-        $refresh = static function () use ($copy, $name, $request, $cache): void {
-            if (function_exists('fastcgi_finish_request')) {
-                fastcgi_finish_request(); // the response does not wait for the download
-            }
-            self::download($copy, $name, $request, $cache, self::FIRST_TIMEOUT_S);
-        };
+        self::$deferred[] = [$copy, $name, $request, $cache];
+        if (count(self::$deferred) > 1) {
+            return;
+        }
         // Registered again from the shutdown, to run after the shutdown functions of the app, which may still write.
-        register_shutdown_function(static function () use ($refresh): void {
-            register_shutdown_function($refresh);
+        register_shutdown_function(static function (): void {
+            register_shutdown_function(self::downloadDeferred(...));
         });
+    }
+
+    /** The refreshes of the request, one after the other, all within the same 2 s. */
+    private static function downloadDeferred(): void
+    {
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request(); // the response does not wait for the downloads
+        }
+        self::closeSession();
+        [$jobs, self::$deferred] = [self::$deferred, []];
+        $deadline = hrtime(true) / 1e9 + self::FIRST_TIMEOUT_S;
+        foreach ($jobs as $index => [$copy, $name, $request, $cache]) {
+            $left = $deadline - hrtime(true) / 1e9;
+            // The first one has all the time: its failure is one of the server. Another one that runs out of it was
+            // not tried in full, so it keeps its copy and the next request tries it again.
+            if ($left < self::MIN_TIMEOUT_S
+                || !self::download($copy, $name, $request, $cache, $left, $index === 0 ? null : $deadline)) {
+                self::read($copy, $cache);
+                $copy->retryAt = 0.0; // after the read, which has the claim
+                self::write($copy, $cache);
+            }
+        }
+    }
+
+    /** The session stays locked until it is closed: the next request of the user would wait for the downloads. */
+    private static function closeSession(): void
+    {
+        try {
+            if (function_exists('session_status') && session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
+        } catch (Throwable $e) {
+            self::logWarning('ctxflow: the session could not be closed: ' . $e::class);
+        }
     }
 
     /** Take from the cache what is newer than `$copy`. */
@@ -220,7 +266,7 @@ final class PromptCache
                 'fetched_at' => $copy->fetchedAt,
                 'retry_at' => $copy->retryAt,
                 'cause' => $copy->cause,
-            ], $copy->body === null ? (int) self::FIRST_RETRY_S : null);
+            ], $copy->body === null ? (int) self::FIRST_RETRY_S : self::CACHE_TTL_S);
         } catch (Throwable) {
             // A cache that fails keeps no copy.
         }

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Ctxflow\Otel;
 
 use Composer\InstalledVersions;
+use OpenTelemetry\API\Signals;
+use OpenTelemetry\Contrib\Otlp\OtlpUtil;
 use OpenTelemetry\SDK\Common\Configuration\Configuration;
 use SensitiveParameter;
 
@@ -90,7 +92,7 @@ final readonly class PromptRequest
      * lookup of the system is not bounded: PHP cannot stop it.
      *
      * @return array{int, ?string, string}
-     * @throws PromptFailure on no answer in time or a body that is too large
+     * @throws PromptFailure on no answer in time, a proxy that is not `http://` or a body that is too large
      */
     public function send(?string $etag, float $timeout): array
     {
@@ -158,19 +160,16 @@ final readonly class PromptRequest
         return $value !== '' && preg_match('/[\x00-\x08\x0a-\x1f\x7f]/', $value) === 0;
     }
 
-    /** The `Authorization` of the OTLP headers, read as the exporter reads them; `''` without one. */
+    /** The `Authorization` of the OTLP headers, resolved by the exporter's own code; `''` without one. */
     private static function authorizationHeader(): string
     {
-        $headers = self::env('OTEL_EXPORTER_OTLP_TRACES_HEADERS') ?: self::env('OTEL_EXPORTER_OTLP_HEADERS');
-        $found = '';
-        foreach (explode(',', $headers) as $entry) {
-            $pair = explode('=', $entry, 2);
-            if (count($pair) === 2 && strtolower(trim($pair[0])) === 'authorization') {
-                $found = trim(rawurldecode(trim($pair[1])));
+        foreach (OtlpUtil::getHeaders(Signals::TRACE) as $name => $value) {
+            if (strtolower((string) $name) === 'authorization' && is_string($value)) {
+                return trim($value);
             }
         }
 
-        return $found;
+        return '';
     }
 
     /** A variable as the OpenTelemetry SDK reads it (environment, `$_SERVER` or ini); `''` when it is not set. */
@@ -205,8 +204,11 @@ final readonly class PromptRequest
             }
         }
         $parts = parse_url(str_contains($proxy, '://') ? $proxy : "http://$proxy");
-        if ($parts === false || ($parts['scheme'] ?? '') !== 'http' || !isset($parts['host'])) {
+        if ($parts === false || !isset($parts['host'])) {
             throw new PromptFailure('no answer');
+        }
+        if (($parts['scheme'] ?? '') !== 'http') {
+            throw new PromptFailure('proxy scheme not supported');
         }
         $user = isset($parts['user'])
             ? 'Proxy-Authorization: Basic ' . base64_encode(rawurldecode($parts['user']) . ':' . rawurldecode($parts['pass'] ?? '')) . "\r\n"

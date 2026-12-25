@@ -53,11 +53,29 @@ prompt(function (Prompt $p) use ($client, $local) {
 A copy is fresh for 60 seconds. Give a PSR-16 cache (`psr/simple-cache` 1.x to 3.x, which your framework brings; the package does not require it) so that it lasts between requests and processes; **without one, PHP-FPM downloads in every request**. Set it once, or pass `cache:` to a call:
 
 ```php
-Ctxflow::setPromptCache(Cache::store());                              // Laravel, in the boot() of a service provider
-Ctxflow::setPromptCache(new Psr16Cache($this->container->get('cache.app'))); // Symfony, in Kernel::boot()
+// Laravel, in a service provider
+use Ctxflow\Otel\Ctxflow;
+use Illuminate\Support\Facades\Cache;
+
+public function boot(): void
+{
+    Ctxflow::setPromptCache(Cache::store());
+}
 ```
 
-The first use of a prompt with no copy waits 2 seconds at most (the name lookup of the system is not bounded). An old copy is refreshed at the end of the request in PHP-FPM; anywhere else (CLI, queue workers, Octane, FrankenPHP, RoadRunner, Swoole) the block that finds it downloads in line, within 1 second, at most once a minute.
+```php
+// Symfony, in src/Kernel.php
+use Ctxflow\Otel\Ctxflow;
+use Symfony\Component\Cache\Psr16Cache;
+
+public function boot(): void
+{
+    parent::boot();
+    Ctxflow::setPromptCache(new Psr16Cache($this->container->get('cache.app')));
+}
+```
+
+The first use of a prompt with no copy waits 2 seconds at most (the name lookup of the system is not bounded). An old copy is refreshed at the end of the request in PHP-FPM; anywhere else (CLI, queue workers, Octane, FrankenPHP, RoadRunner, Swoole) the block that finds it downloads in line, within 1 second, at most once a minute. The PHP-FPM refresh comes after the response and closes the session: in the request that refreshes, output of object destructors is lost, and so are their writes to `$_SESSION`.
 
 Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out, which link it to the conversations that read its output.
 

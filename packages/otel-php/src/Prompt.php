@@ -25,6 +25,7 @@ final class Prompt
         public readonly string $name,
         public readonly ?int $version,
         public readonly string $text,
+        private readonly PromptMark $mark,
         private ?ScopeInterface $scope,
     ) {}
 
@@ -54,9 +55,11 @@ final class Prompt
         } else {
             throw new RuntimeException("prompt '$name' is not available and has no fallback: {$copy->cause}");
         }
-        $context = Context::getCurrent()->with(IdentityProcessor::promptKey(), [$name, $version]);
+        $context = Context::getCurrent();
+        $outer = $context->get(IdentityProcessor::promptKey());
+        $mark = new PromptMark($name, $version, $outer instanceof PromptMark ? $outer->live() : null);
 
-        return new self($name, $version, $text, $context->activate());
+        return new self($name, $version, $text, $mark, $context->with(IdentityProcessor::promptKey(), $mark)->activate());
     }
 
     /**
@@ -73,7 +76,9 @@ final class Prompt
         // The debug scope of OpenTelemetry (`zend.assertions=1`) reports such an end with `trigger_error()`.
         set_error_handler(static fn(): bool => true);
         try {
-            $scope->detach();
+            if (($scope->detach() & ScopeInterface::MISMATCH) !== 0) {
+                $this->mark->ended = true;
+            }
         } catch (Throwable) {
             // The end of a block never raises.
         } finally {
