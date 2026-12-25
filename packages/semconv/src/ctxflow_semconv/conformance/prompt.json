@@ -1286,6 +1286,33 @@
       }
     },
     {
+      "name": "no name",
+      "status": 200,
+      "body": "{\"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "version": 1,
+        "text": "server text"
+      }
+    },
+    {
+      "name": "other fields",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\", \"extra\": {\"a\": 1}, \"label\": \"x\"}]}",
+      "expected": {
+        "version": 1,
+        "text": "server text"
+      }
+    },
+    {
+      "name": "other fields at the top",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}], \"updatedAt\": null, \"tags\": [\"a\"]}",
+      "expected": {
+        "version": 1,
+        "text": "server text"
+      }
+    },
+    {
       "name": "empty body",
       "status": 200,
       "body": "",

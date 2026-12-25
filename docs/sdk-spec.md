@@ -359,6 +359,8 @@ An SDK is conformant when it passes:
    | `text-hash.json`, `source-hash.json`, `chunk-id.json` | Hashes and ids | Ingestion extras, collector |
    | `as-id.json`, `chunk-text-hashes.json` | A chunk id field to the id; chunk texts to their text hashes | Hash helpers (`as_id`, `chunk_text_hashes`) |
 
+   `prompt()` (section 4.11) has `prompt.json` (assignment, text, arguments and download answers; its expected values do not come from an SDK) and the behaviour cases `conformance/prompt/behaviour.json`. Both are played by `conformance/prompt_harness.py` with a driver of each language (its docstring has the format).
+
    JSON readers MUST decode integers beyond 2^53 without loss (the integers of `plain-value.json` and `step.json`): JavaScript with a `BigInt` reviver or the source text, PHP with `JSON_BIGINT_AS_STRING`. A case of `plain-value.json` marked `beyond_int64` has an integer that a PHP `int` cannot hold: PHP skips it. Cases marked `int64_only` are the ones an SDK without int64 attributes drops (section 4.2). The `notes` of each file say what is not obvious.
 
    A vector file changes only for a reason in the behaviour of the reference, never to make an implementation pass.

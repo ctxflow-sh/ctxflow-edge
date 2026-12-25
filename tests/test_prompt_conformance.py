@@ -11,6 +11,7 @@ import pytest
 from prompt_harness import (
     VECTOR_GROUPS,
     Observed,
+    applies,
     behaviour_cases,
     check,
     check_step,
@@ -20,7 +21,7 @@ from prompt_harness import (
 )
 
 Json = dict[str, Any]
-CASES = behaviour_cases()
+CASES = [c for c in behaviour_cases() if applies(c, "python")]
 VECTORS = vectors()
 
 

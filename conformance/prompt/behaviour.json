@@ -90,6 +90,7 @@
     {
       "name": "old-copy-served-then-refreshed",
       "rule": "an older copy is served at once and refreshed in the background with If-None-Match",
+      "refresh": "background",
       "env": {
         "CTXFLOW_CORE_ENDPOINT": "{server}",
         "CTXFLOW_API_KEY": "test-core-key",
@@ -184,7 +185,7 @@
     },
     {
       "name": "not-modified",
-      "rule": "304 keeps the copy, which is fresh again for 60 s",
+      "rule": "a 304 keeps the copy and renews its 60 s",
       "env": {
         "CTXFLOW_CORE_ENDPOINT": "{server}",
         "CTXFLOW_API_KEY": "test-core-key",
@@ -305,6 +306,7 @@
     {
       "name": "server-down-with-a-copy",
       "rule": "a failed refresh keeps the last copy, also over the fallback; the next refresh is 60 s later; one warning per name and cause",
+      "refresh": "background",
       "env": {
         "CTXFLOW_CORE_ENDPOINT": "{server}",
         "CTXFLOW_API_KEY": "test-core-key",
@@ -1580,6 +1582,500 @@
         "local-wins": {
           "ctxflow.prompt.name": "greeting",
           "ctxflow.prompt.version": 4
+        }
+      }
+    },
+    {
+      "name": "a-warning-per-cause",
+      "rule": "one warning per name and cause; a cause is: not configured, no answer, each HTTP status, or a body that is not valid: no answer, 503 twice, 500 and two bad bodies are four warnings",
+      "env": {
+        "CTXFLOW_CORE_ENDPOINT": "{server}",
+        "CTXFLOW_API_KEY": "test-core-key",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{server}/collector"
+      },
+      "prompts": {
+        "greeting": [
+          {
+            "drop": true
+          },
+          {
+            "status": 503
+          },
+          {
+            "status": 503
+          },
+          {
+            "status": 500
+          },
+          {
+            "status": 200,
+            "body": "not json"
+          },
+          {
+            "status": 200,
+            "body": {
+              "seed": "r7k2",
+              "variants": []
+            }
+          },
+          {
+            "status": 200,
+            "etag": "\"e7\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 7,
+                  "weight": 100,
+                  "text": "served text 7"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": null,
+            "text": "local text"
+          },
+          "fallback": "local text"
+        },
+        {
+          "op": "advance",
+          "seconds": 11
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": null,
+            "text": "local text"
+          },
+          "fallback": "local text"
+        },
+        {
+          "op": "advance",
+          "seconds": 11
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": null,
+            "text": "local text"
+          },
+          "fallback": "local text"
+        },
+        {
+          "op": "advance",
+          "seconds": 11
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": null,
+            "text": "local text"
+          },
+          "fallback": "local text"
+        },
+        {
+          "op": "advance",
+          "seconds": 11
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": null,
+            "text": "local text"
+          },
+          "fallback": "local text"
+        },
+        {
+          "op": "advance",
+          "seconds": 11
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": null,
+            "text": "local text"
+          },
+          "fallback": "local text"
+        },
+        {
+          "op": "advance",
+          "seconds": 11
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 7,
+            "text": "served text 7"
+          },
+          "fallback": "local text"
+        },
+        {
+          "op": "requests",
+          "expect": 7
+        }
+      ],
+      "requests": [
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": null
+        },
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": null
+        },
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": null
+        },
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": null
+        },
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": null
+        },
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": null
+        },
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": null
+        }
+      ],
+      "warnings": 4
+    },
+    {
+      "name": "source-core-endpoint-with-a-slash",
+      "rule": "CTXFLOW_CORE_ENDPOINT can end in a slash",
+      "env": {
+        "CTXFLOW_CORE_ENDPOINT": "{server}/",
+        "CTXFLOW_API_KEY": "test-core-key",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{server}/collector"
+      },
+      "prompts": {
+        "greeting": [
+          {
+            "status": 200,
+            "etag": "\"e7\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 7,
+                  "weight": 100,
+                  "text": "served text 7"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 7
+          }
+        }
+      ],
+      "requests": [
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": null
+        }
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "source-otlp-without-authorization",
+      "rule": "an OTLP endpoint without an Authorization header counts as not configured: no request; the fallback, else an error",
+      "env": {
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{server}/collector",
+        "OTEL_EXPORTER_OTLP_HEADERS": "x-team=ai"
+      },
+      "prompts": {
+        "greeting": [
+          {
+            "status": 200,
+            "etag": "\"e7\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 7,
+                  "weight": 100,
+                  "text": "served text 7"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": null,
+            "text": "local text"
+          },
+          "fallback": "local text"
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "error": "unavailable",
+            "at_once": true
+          }
+        },
+        {
+          "op": "requests",
+          "expect": 0
+        }
+      ],
+      "requests": [],
+      "warnings": 1
+    },
+    {
+      "name": "marks-of-overlapping-blocks",
+      "rule": "a block has its own marks while another one is open; when all have ended no mark is left",
+      "env": {
+        "CTXFLOW_CORE_ENDPOINT": "{server}",
+        "CTXFLOW_API_KEY": "test-core-key",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{server}/collector"
+      },
+      "prompts": {
+        "first": [
+          {
+            "status": 200,
+            "etag": "\"e7\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 7,
+                  "weight": 100,
+                  "text": "served text 7"
+                }
+              ]
+            }
+          }
+        ],
+        "second": [
+          {
+            "status": 200,
+            "etag": "\"e3\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 3,
+                  "weight": 100,
+                  "text": "served text 3"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "overlap",
+          "blocks": [
+            {
+              "op": "prompt",
+              "name": "first",
+              "expect": {
+                "version": 7
+              },
+              "steps": [
+                {
+                  "op": "span",
+                  "name": "in-first-while-both-open",
+                  "steps": []
+                }
+              ]
+            },
+            {
+              "op": "prompt",
+              "name": "second",
+              "expect": {
+                "version": 3
+              },
+              "steps": [
+                {
+                  "op": "span",
+                  "name": "in-second-after-first-ended",
+                  "steps": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "op": "span",
+          "name": "after-both",
+          "steps": []
+        }
+      ],
+      "warnings": 0,
+      "spans": {
+        "in-first-while-both-open": {
+          "ctxflow.prompt.name": "first",
+          "ctxflow.prompt.version": 7
+        },
+        "in-second-after-first-ended": {
+          "ctxflow.prompt.name": "second",
+          "ctxflow.prompt.version": 3
+        },
+        "after-both": {}
+      }
+    },
+    {
+      "name": "marks-of-work-started-inside",
+      "rule": "work that starts inside the block keeps the mark after the block has ended; the end takes it only from the context where the block ran",
+      "env": {
+        "CTXFLOW_CORE_ENDPOINT": "{server}",
+        "CTXFLOW_API_KEY": "test-core-key",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{server}/collector"
+      },
+      "prompts": {
+        "outer": [
+          {
+            "status": 200,
+            "etag": "\"e7\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 7,
+                  "weight": 100,
+                  "text": "served text 7"
+                }
+              ]
+            }
+          }
+        ],
+        "inner": [
+          {
+            "status": 200,
+            "etag": "\"e3\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 3,
+                  "weight": 100,
+                  "text": "served text 3"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "span",
+          "name": "request",
+          "steps": [
+            {
+              "op": "prompt",
+              "name": "outer",
+              "expect": {
+                "version": 7
+              },
+              "steps": [
+                {
+                  "op": "defer",
+                  "steps": [
+                    {
+                      "op": "span",
+                      "name": "started-in-outer",
+                      "steps": []
+                    }
+                  ]
+                },
+                {
+                  "op": "prompt",
+                  "name": "inner",
+                  "expect": {
+                    "version": 3
+                  },
+                  "steps": [
+                    {
+                      "op": "defer",
+                      "steps": [
+                        {
+                          "op": "span",
+                          "name": "started-in-inner",
+                          "steps": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "op": "span",
+              "name": "after-the-blocks",
+              "steps": []
+            },
+            {
+              "op": "resume"
+            },
+            {
+              "op": "span",
+              "name": "after-the-work",
+              "steps": []
+            }
+          ]
+        }
+      ],
+      "warnings": 0,
+      "spans": {
+        "request": {},
+        "after-the-blocks": {},
+        "after-the-work": {},
+        "started-in-outer": {
+          "ctxflow.prompt.name": "outer",
+          "ctxflow.prompt.version": 7
+        },
+        "started-in-inner": {
+          "ctxflow.prompt.name": "inner",
+          "ctxflow.prompt.version": 3
         }
       }
     }

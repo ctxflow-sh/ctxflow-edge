@@ -1655,9 +1655,13 @@ def _body(name: str, body: str, accepted: bool = False, **extra: object) -> Json
 def _prompt_bodies() -> list[Json]:
     """Answers of the download: a refused one leaves the fallback."""
     other_name = json.dumps({**json.loads(_answer()), "name": "another-prompt"})
+    other_fields = json.dumps({**json.loads(_answer()), "updatedAt": None, "tags": ["a"]})
     return [
         _body("the shape of the contract", _answer(), accepted=True),
         _body("the name is not compared", other_name, accepted=True),
+        _body("no name", _without("name"), accepted=True),
+        _body("other fields", _answer(extra={"a": 1}, label="x"), accepted=True),
+        _body("other fields at the top", other_fields, accepted=True),
         _body("empty body", ""),
         _body("not JSON", "<html>oops</html>"),
         _body("cut JSON", _answer()[:-2]),

@@ -9,7 +9,7 @@ import logging
 import sys
 import time
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -73,7 +73,12 @@ def _error(exc: Exception) -> Step:
     return {"error": kind, "message": str(exc)}
 
 
-async def _prompt(control: str, step: Step, results: list[Step]) -> None:
+Body = Callable[[], Awaitable[None]]
+
+
+async def _prompt(
+    control: str, step: Step, results: list[Step], inside: Body | None = None
+) -> None:
     """A `prompt` step: its result takes its place before the results of its children."""
     result: Step = {}
     results.append(result)
@@ -87,7 +92,10 @@ async def _prompt(control: str, step: Step, results: list[Step]) -> None:
                 result["rendered"] = value.render(**step["render"])
             except (TypeError, ValueError) as exc:
                 result.update(_error(exc))
-        await _run(control, step.get("steps", []), results)
+        if inside:
+            await inside()
+        else:
+            await _run(control, step.get("steps", []), results)
 
     started = _clock()
     try:
@@ -102,6 +110,29 @@ async def _prompt(control: str, step: Step, results: list[Step]) -> None:
     except Exception as exc:  # reported, and judged by the harness
         result.setdefault("ms", (_clock() - started) * 1000)
         result.update(_error(exc))
+
+
+async def _overlap(control: str, blocks: list[Step], results: list[Step]) -> None:
+    """Two sibling blocks open at the same time; the first one runs its steps and ends first."""
+    first, second = blocks
+    second_open, first_ended = asyncio.Event(), asyncio.Event()
+
+    async def one() -> None:
+        await second_open.wait()
+        await _run(control, first.get("steps", []), results)
+
+    async def two() -> None:
+        second_open.set()
+        await first_ended.wait()
+        await _run(control, second.get("steps", []), results)
+
+    async def ending(step: Step, inside: Body, ended: asyncio.Event) -> None:
+        try:
+            await _prompt(control, step, results, inside)
+        finally:
+            ended.set()
+
+    await asyncio.gather(ending(first, one, first_ended), ending(second, two, second_open))
 
 
 def _count(control: str) -> int:
@@ -120,6 +151,16 @@ def _until(step: Step) -> Step:
         time.sleep(0.05)
 
 
+# Work started by `defer`, and what lets it go on.
+_deferred: list[asyncio.Task[None]] = []
+_resumed = asyncio.Event()
+
+
+async def _later(gate: asyncio.Event, control: str, steps: list[Step], results: list[Step]) -> None:
+    await gate.wait()
+    await _run(control, steps, results)
+
+
 async def _run(control: str, steps: list[Step], results: list[Step]) -> None:
     tracer = trace.get_tracer("ctxflow-conformance")
     for step in steps:
@@ -127,6 +168,16 @@ async def _run(control: str, steps: list[Step], results: list[Step]) -> None:
         children = step.get("steps", [])
         if op == "prompt":
             await _prompt(control, step, results)
+        elif op == "overlap":
+            await _overlap(control, step["blocks"], results)
+        elif op == "defer":
+            # A task copies the context of the point where it is made.
+            _deferred.append(asyncio.create_task(_later(_resumed, control, children, results)))
+        elif op == "resume":
+            _resumed.set()
+            await asyncio.gather(*_deferred)
+            _deferred.clear()
+            _resumed.clear()
         elif op == "advance":
             global _offset
             _offset += step["seconds"]

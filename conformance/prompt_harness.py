@@ -23,6 +23,14 @@ Steps of the script (`expect` is for the harness; a driver ignores it):
 - `{op: span, name, steps}`, `{op: conversation, id, steps}`, `{op: baggage, entries, steps}`
   (incoming baggage), `{op: raise}` (an error of the application).
 - `{op: headers}`: result: `headers`, what the propagators inject, and `baggage`, its entries.
+- `{op: overlap, blocks: [first, second]}`: two `prompt` steps, siblings, open at the same time.
+  Both enter; then `first` runs its steps and ends; then `second` runs its steps and ends. Their
+  steps are only `span`. Results: `first`, then `second`.
+- `{op: defer, steps}`: start work here, in the context of this point (a task, a promise chain),
+  that runs `steps` (only `span`) at the next `{op: resume}`, which also waits for it.
+
+A case with `refresh` (`background` or `inline`) is only for a driver whose `prompt_refresh`
+(`driver.json`: how an old copy is refreshed) is the same.
 
 Usage: `python conformance/prompt_harness.py [driver]` plays the behaviour cases and the vectors.
 """
@@ -42,6 +50,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Final
 
+from harness import read_chunked
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
 ROOT: Final = Path(__file__).resolve().parents[1]
@@ -72,7 +81,7 @@ class Observed:
     """What one driver run did, as the driver and the server saw it."""
 
     output: Json
-    stderr: str
+    printed: str
     requests: list[Json] = field(default_factory=list)
     spans: list[Json] = field(default_factory=list)
 
@@ -129,7 +138,10 @@ class _Server:
                     self.close_connection = True
 
             def do_POST(self) -> None:
-                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
+                    body = read_chunked(self.rfile)
+                else:
+                    body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 if self.path.endswith("/v1/traces") or self.path.endswith("/intake"):
                     export = ExportTraceServiceRequest.FromString(body)
                     with lock:
@@ -170,7 +182,7 @@ class _Server:
 def play(case: Json, driver: str = "python") -> Observed:
     """Run the steps of `case` with `drivers/<driver>` against a fresh server."""
     directory = DRIVERS / driver
-    config = json.loads((directory / "driver.json").read_text(encoding="utf-8"))
+    config = driver_config(driver)
     command = [sys.executable if c == "{python}" else c for c in config["prompt_command"]]
     env = {
         k: v
@@ -197,7 +209,20 @@ def play(case: Json, driver: str = "python") -> Observed:
         if done.returncode != 0:
             raise RuntimeError(f"driver {driver} failed:\n{done.stderr[-3000:]}")
         output = json.loads(done.stdout.splitlines()[-1])
-        return Observed(output, done.stderr, server.requests, server.spans)
+        printed = done.stdout + done.stderr
+        return Observed(output, printed, server.requests, server.spans)
+
+
+def driver_config(driver: str) -> Json:
+    """The `driver.json` of a driver."""
+    config: Json = json.loads((DRIVERS / driver / "driver.json").read_text(encoding="utf-8"))
+    return config
+
+
+def applies(case: Json, driver: str) -> bool:
+    """Whether `case` is for the refresh mode of `driver`."""
+    mode = case.get("refresh")
+    return mode is None or bool(mode == driver_config(driver)["prompt_refresh"])
 
 
 def expectations(steps: list[Json]) -> list[Json]:
@@ -206,7 +231,7 @@ def expectations(steps: list[Json]) -> list[Json]:
     for step in steps:
         if step["op"] in _RECORDED:
             found.append(step)
-        found.extend(expectations(step.get("steps", [])))
+        found.extend(expectations(step.get("blocks", []) + step.get("steps", [])))
     return found
 
 
@@ -265,7 +290,7 @@ def check(case: Json, seen: Observed) -> list[str]:
     warnings = seen.output["warnings"]
     if "warnings" in case and len(warnings) != case["warnings"]:
         problems.append(f"expected {case['warnings']} warnings, got {warnings}")
-    everything = seen.output["log"] + seen.stderr + json.dumps(seen.output["results"])
+    everything = seen.output["log"] + seen.printed
     for name in (_KEY, "test-otlp-key"):
         if name in everything:
             problems.append(f"the key {name} is in a log, a warning or an error")
@@ -367,6 +392,9 @@ def main(argv: list[str]) -> int:
     scripts = behaviour_cases() + [vector_case(g, vectors()[g]) for g in VECTOR_GROUPS]
     failed = 0
     for script in scripts:
+        if not applies(script, driver):
+            print(f"skip {script['name']} ({driver} has another refresh mode)")
+            continue
         problems = check(script, play(script, driver))
         failed += bool(problems)
         print(f"{'FAIL' if problems else 'ok  '} {script['name']} ({driver})")

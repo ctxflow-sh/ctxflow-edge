@@ -1,6 +1,7 @@
 {
   "command": ["{python}", "run.py"],
   "prompt_command": ["{python}", "prompt_run.py"],
+  "prompt_refresh": "background",
   "distro": "ctxflow-otel",
   "scope": "ctxflow_otel",
   "profile": "full"
