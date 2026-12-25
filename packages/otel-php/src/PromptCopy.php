@@ -28,6 +28,9 @@ final class PromptCopy
     /** No download before this time. */
     public float $retryAt = 0.0;
 
+    /** A pause was forgiven and no download has succeeded since: the next one is a failure. */
+    public bool $pauseForgiven = false;
+
     /** Why the last download failed. */
     public string $cause = 'no answer';
 

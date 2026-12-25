@@ -308,6 +308,7 @@ Arguments. `name` matches `^[a-z0-9][a-z0-9._-]{0,127}$`. `key` follows the rule
 - PSR-16 has no lock: the process that refreshes first writes the time of the next try in the cache, and the few that read before that write refresh too. Processes with no copy each make their own first download.
 - The download goes over a PHP stream, not the HTTP client of the exporter, so that no auto-instrumentation traces it and the time limit covers the whole answer. The name lookup of the system is outside that limit. It honours `HTTPS_PROXY`, `NO_PROXY` and, on the command line, `HTTP_PROXY`, and the OTLP TLS files. The proxy has to be an `http://` one: with an `https://` or `socks5://` proxy the download fails with the cause "proxy scheme not supported".
 - A copy stays in the cache for 30 days after its last write.
+- A refresh that a pause of the process cuts (the time is seen more than 500 ms late, or a connection error comes just after a gap of that size) is no failure when there is a copy: no 60 s wait and no warning. A busy process gives the same signal, so only one is forgiven until a download succeeds; the count is kept with the copy in the cache.
 - A block that ends out of order (before a block or a scope that was opened after it) takes its mark out of the contexts opened after it, also the ones that work started inside the block still holds: its later spans have the mark of the block around, or none. After an end in order, that work keeps the mark.
 
 ## 5. Export
