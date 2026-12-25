@@ -35,6 +35,8 @@ function record(level) {
 
 const tracer = () => trace.getTracer("ctxflow-conformance");
 const results = [];
+// Contexts kept by `capture`.
+const captured = new Map();
 // Work started by `defer`, and what lets it go on.
 const deferred = [];
 let resume = () => undefined;
@@ -134,6 +136,12 @@ async function runStep(control, step) {
   switch (step.op) {
     case "prompt":
       await runPrompt(control, step);
+      break;
+    case "capture":
+      captured.set(step.id, context.active());
+      break;
+    case "attach":
+      await context.with(captured.get(step.id), children);
       break;
     case "overlap":
       await runOverlap(control, step.blocks);

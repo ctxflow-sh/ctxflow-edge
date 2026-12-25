@@ -2,6 +2,7 @@
   "command": ["node", "run.mjs"],
   "prompt_command": ["node", "prompt_run.mjs"],
   "prompt_refresh": "background",
+  "prompt_skips": { "open-close": "a block is a callback; it cannot be ended by hand" },
   "distro": "@ctxflow/otel",
   "scope": "@ctxflow/otel",
   "profile": "common"

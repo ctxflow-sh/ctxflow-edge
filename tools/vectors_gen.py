@@ -39,6 +39,7 @@ import argparse
 import hashlib
 import json
 import logging
+import re
 import sys
 from pathlib import Path
 from typing import Any, cast
@@ -1455,7 +1456,8 @@ def step_vectors() -> Json:
 
 def _prompt_bucket(seed: str, key: str) -> int:
     """The bucket (0 to 99) of a key: first 4 bytes, big endian, of SHA-256 of `seed:key`."""
-    digest = hashlib.sha256(f"{seed}:{key}".encode()).digest()
+    text = re.sub("[\ud800-\udfff]", "\ufffd", f"{seed}:{key}")  # one for each lone surrogate
+    digest = hashlib.sha256(text.encode()).digest()
     return int.from_bytes(digest[:4], "big", signed=False) % 100
 
 
@@ -1518,6 +1520,15 @@ def _prompt_assignments() -> list[Json]:
     return cases
 
 
+def _prompt_surrogates() -> list[Json]:
+    """Keys that are not valid Unicode. A group apart: some JSON readers refuse the escapes."""
+    spread = [(v, 10) for v in range(1, 11)]
+    return [
+        _assignment("a lone surrogate is U+FFFD", "job-0\ud800", spread),
+        _assignment("each lone surrogate is one U+FFFD", "job-0\udc00\ud800", spread),
+    ]
+
+
 def _rendered(name: str, text: str, variables: dict[str, object], rendered: str) -> Json:
     return {"name": name, "text": text, "variables": variables, "expected": {"rendered": rendered}}
 
@@ -1569,6 +1580,10 @@ PROMPT_TEXT_CASES: list[Json] = [
     _rendered("line ends are kept", "a\r\n{{a}}\n\n", {"a": "b"}, "a\r\nb\n\n"),
     _unrendered(
         "a missing variable", "{{here}} {{gone_var}}", {"here": "1"}, "missing", "gone_var"
+    ),
+    *(
+        _unrendered(f"{name} without a value is missing", "{{" + name + "}}", {}, "missing", name)
+        for name in ("constructor", "toString", "__proto__")
     ),
     _unrendered("names are case sensitive", "{{Country}}", {"country": "es"}, "missing", "Country"),
     _unrendered("a number is not text", "{{amount}}", {"amount": 5}, "type", "amount"),
@@ -1647,8 +1662,8 @@ def _without(field: str) -> str:
     return json.dumps(body)
 
 
-def _body(name: str, body: str, accepted: bool = False, **extra: object) -> Json:
-    expected: Json = {"version": 1, "text": "server text"} if accepted else {"refused": True}
+def _body(name: str, body: str, accepted: bool = False, version: int = 1, **extra: object) -> Json:
+    expected: Json = {"version": version, "text": "server text"} if accepted else {"refused": True}
     return {"name": name, "status": 200, "body": body, **extra, "expected": expected}
 
 
@@ -1680,6 +1695,13 @@ def _prompt_bodies() -> list[Json]:
         _body("version as text", _answer(version="1")),
         _body("fractional version", _answer(version=1.5)),
         _body("boolean version", _answer(version=True)),
+        _body(
+            "the highest version",
+            _answer(version=2**31 - 1),
+            accepted=True,
+            version=2**31 - 1,
+        ),
+        _body("version over the highest", _answer(version=2**31)),
         _body("repeated version", _two(50, 50, versions=(1, 1))),
         _body("no weight", _without("weight")),
         _body("weight as text", _answer(weight="100")),
@@ -1711,6 +1733,9 @@ def prompt_vectors() -> Json:
             "answers and plays the cases with a driver of each language.",
             "`assignment`: a download with `seed` and `variants` (in the order given), then "
             "`prompt(name, key=key)` gives `version`.",
+            "`surrogates`: as `assignment`, with a `key` that holds lone surrogates (escaped in "
+            "the file): each one is hashed as U+FFFD. PHP `json_decode` refuses such a document; "
+            "its strings are bytes, where a lone surrogate is its three bytes `ED xx xx`.",
             "`text`: the only variant has `text`; `render(**variables)` gives `rendered`, or an "
             "error that names `variable`: `missing`, or `type` for a value that is not text.",
             "`arguments`: `prompt(**args)` is accepted, or raises an argument error that names "
@@ -1719,6 +1744,7 @@ def prompt_vectors() -> Json:
             "accepted, or is a failed download (the block takes the fallback).",
         ],
         "assignment": _prompt_assignments(),
+        "surrogates": _prompt_surrogates(),
         "text": PROMPT_TEXT_CASES,
         "arguments": _prompt_arguments(),
         "bodies": _prompt_bodies(),
@@ -1750,6 +1776,8 @@ def main() -> int:
     stale = False
     for name, build in FILES.items():
         text = json.dumps(build(), indent=2, ensure_ascii=False) + "\n"
+        # A lone surrogate has no UTF-8 form: it stays an escape.
+        text = re.sub("[\ud800-\udfff]", lambda m: f"\\u{ord(m[0]):04x}", text)
         path = OUT / name
         if args.check:
             if not path.exists() or path.read_text(encoding="utf-8") != text:

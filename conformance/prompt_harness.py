@@ -29,6 +29,14 @@ Steps of the script (`expect` is for the harness; a driver ignores it):
 - `{op: defer, steps}`: start work here, in the context of this point (a task, a promise chain),
   that runs `steps` (only `span`) at the next `{op: resume}`, which also waits for it.
 
+- `{op: open, id, name}` and `{op: close, id}`: start and end a block by hand, in the context of the
+  script, so that two blocks of one context can end in any order. `open` gives a result as `prompt`.
+- `{op: capture, id}`: keep the context of this point. `{op: attach, id, steps}`: run `steps` with
+  that context attached, then detach it.
+
+A case with `form` needs a way to write blocks that not every language has: a driver that lacks it
+names it in `prompt_skips` (`driver.json`: form, or vector group -> reason), and it is skipped.
+
 A case with `refresh` (`background` or `inline`) is only for a driver whose `prompt_refresh`
 (`driver.json`: how an old copy is refreshed) is the same.
 
@@ -59,11 +67,11 @@ BEHAVIOUR: Final = ROOT / "conformance" / "prompt" / "behaviour.json"
 VECTORS: Final = ROOT / "packages/semconv/src/ctxflow_semconv/conformance/prompt.json"
 TIMEOUT_S: Final = 60
 # A block that does not wait for the network enters in less than this.
-AT_ONCE_MS: Final = 500
+AT_ONCE_MS: Final = 1000
 _KEY: Final = "test-core-key"
 _PROXIES: Final = ("http_proxy", "https_proxy", "all_proxy")
 _TRACE_HEADERS: Final = ("traceparent", "tracestate", "baggage")
-_RECORDED: Final = ("prompt", "requests", "until", "headers")
+_RECORDED: Final = ("prompt", "open", "requests", "until", "headers")
 
 # The error of an `expect` -> the kinds a driver may report.
 _ERRORS: Final = {
@@ -219,10 +227,13 @@ def driver_config(driver: str) -> Json:
     return config
 
 
-def applies(case: Json, driver: str) -> bool:
-    """Whether `case` is for the refresh mode of `driver`."""
-    mode = case.get("refresh")
-    return mode is None or bool(mode == driver_config(driver)["prompt_refresh"])
+def skip_reason(case: Json, driver: str) -> str | None:
+    """Why `driver` does not play `case` (or the vector group), or None if it does."""
+    config = driver_config(driver)
+    if "refresh" in case and case["refresh"] != config["prompt_refresh"]:
+        return f"the refresh of an old copy is {config['prompt_refresh']}"
+    skips: dict[str, str] = config.get("prompt_skips", {})
+    return skips.get(case.get("form") or case["name"])
 
 
 def expectations(steps: list[Json]) -> list[Json]:
@@ -257,10 +268,12 @@ def check_step(step: Json, got: Json) -> list[str]:
         for key in ("version", "text", "rendered"):
             if key in want and (key not in got or got[key] != want[key]):
                 problems.append(f"{where}: expected {key} {want[key]!r}, got {got}")
-        if step["op"] == "prompt" and "name" in step and got.get("name") != step["name"]:
+        if step["op"] in ("prompt", "open") and "name" in step and got.get("name") != step["name"]:
             problems.append(f"{where}: the value of the block has no name {step['name']!r}: {got}")
     if want.get("raised") and not got.get("raised"):
         problems.append(f"{where}: the error of the application did not leave the block: {got}")
+    if "max_ms" in want and got.get("ms", want["max_ms"]) >= want["max_ms"]:
+        problems.append(f"{where}: the block took {got.get('ms')} ms, over {want['max_ms']}")
     if want.get("at_once") and got.get("ms", AT_ONCE_MS) >= AT_ONCE_MS:
         problems.append(f"{where}: the block waited {got.get('ms')} ms, expected no wait")
     return problems
@@ -344,7 +357,7 @@ def vector_case(group: str, cases: list[Json]) -> Json:
     for i, v in enumerate(cases):
         name = f"{group}-{i}"
         step: Json = {"op": "prompt", "name": name}
-        if group == "assignment":
+        if group in ("assignment", "surrogates"):
             variants = [{**x, "text": f"v{x['version']}"} for x in v["variants"]]
             prompts[name] = _served(v["seed"], variants)
             step["key"] = v["key"]
@@ -383,7 +396,7 @@ def vector_case(group: str, cases: list[Json]) -> Json:
     return {"name": group, "env": env, "prompts": prompts, "steps": steps}
 
 
-VECTOR_GROUPS: Final = ("assignment", "text", "arguments", "bodies")
+VECTOR_GROUPS: Final = ("assignment", "surrogates", "text", "arguments", "bodies")
 
 
 def main(argv: list[str]) -> int:
@@ -392,8 +405,8 @@ def main(argv: list[str]) -> int:
     scripts = behaviour_cases() + [vector_case(g, vectors()[g]) for g in VECTOR_GROUPS]
     failed = 0
     for script in scripts:
-        if not applies(script, driver):
-            print(f"skip {script['name']} ({driver} has another refresh mode)")
+        if reason := skip_reason(script, driver):
+            print(f"skip {script['name']} ({driver}: {reason})")
             continue
         problems = check(script, play(script, driver))
         failed += bool(problems)

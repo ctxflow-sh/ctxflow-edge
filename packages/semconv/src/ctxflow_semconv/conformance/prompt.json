@@ -4,6 +4,7 @@
     "Rules: docs/sdk-spec.md, section 4.11. The expected values are computed by a reference function in the generator that does not import any SDK.",
     "Every case goes through `prompt()`: `conformance/prompt_harness.py` serves the answers and plays the cases with a driver of each language.",
     "`assignment`: a download with `seed` and `variants` (in the order given), then `prompt(name, key=key)` gives `version`.",
+    "`surrogates`: as `assignment`, with a `key` that holds lone surrogates (escaped in the file): each one is hashed as U+FFFD. PHP `json_decode` refuses such a document; its strings are bytes, where a lone surrogate is its three bytes `ED xx xx`.",
     "`text`: the only variant has `text`; `render(**variables)` gives `rendered`, or an error that names `variable`: `missing`, or `type` for a value that is not text.",
     "`arguments`: `prompt(**args)` is accepted, or raises an argument error that names `error`, also with a fallback.",
     "`bodies`: the answer `status` and `body` (followed by `padding_bytes` spaces) is accepted, or is a failed download (the block takes the fallback)."
@@ -732,6 +733,106 @@
       "version": 4
     }
   ],
+  "surrogates": [
+    {
+      "name": "a lone surrogate is U+FFFD",
+      "seed": "r7k2",
+      "key": "job-0\ud800",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 10
+        },
+        {
+          "version": 2,
+          "weight": 10
+        },
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 4,
+          "weight": 10
+        },
+        {
+          "version": 5,
+          "weight": 10
+        },
+        {
+          "version": 6,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 10
+        },
+        {
+          "version": 8,
+          "weight": 10
+        },
+        {
+          "version": 9,
+          "weight": 10
+        },
+        {
+          "version": 10,
+          "weight": 10
+        }
+      ],
+      "bucket": 96,
+      "version": 10
+    },
+    {
+      "name": "each lone surrogate is one U+FFFD",
+      "seed": "r7k2",
+      "key": "job-0\udc00\ud800",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 10
+        },
+        {
+          "version": 2,
+          "weight": 10
+        },
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 4,
+          "weight": 10
+        },
+        {
+          "version": 5,
+          "weight": 10
+        },
+        {
+          "version": 6,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 10
+        },
+        {
+          "version": 8,
+          "weight": 10
+        },
+        {
+          "version": 9,
+          "weight": 10
+        },
+        {
+          "version": 10,
+          "weight": 10
+        }
+      ],
+      "bucket": 67,
+      "version": 7
+    }
+  ],
   "text": [
     {
       "name": "no variables",
@@ -935,6 +1036,33 @@
       "expected": {
         "error": "missing",
         "variable": "gone_var"
+      }
+    },
+    {
+      "name": "constructor without a value is missing",
+      "text": "{{constructor}}",
+      "variables": {},
+      "expected": {
+        "error": "missing",
+        "variable": "constructor"
+      }
+    },
+    {
+      "name": "toString without a value is missing",
+      "text": "{{toString}}",
+      "variables": {},
+      "expected": {
+        "error": "missing",
+        "variable": "toString"
+      }
+    },
+    {
+      "name": "__proto__ without a value is missing",
+      "text": "{{__proto__}}",
+      "variables": {},
+      "expected": {
+        "error": "missing",
+        "variable": "__proto__"
       }
     },
     {
@@ -1452,6 +1580,23 @@
       "name": "boolean version",
       "status": 200,
       "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": true, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "the highest version",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 2147483647, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "version": 2147483647,
+        "text": "server text"
+      }
+    },
+    {
+      "name": "version over the highest",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 2147483648, \"weight\": 100, \"text\": \"server text\"}]}",
       "expected": {
         "refused": true
       }

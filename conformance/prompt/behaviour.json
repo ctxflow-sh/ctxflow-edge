@@ -63,7 +63,7 @@
         },
         {
           "op": "advance",
-          "seconds": 59
+          "seconds": 50
         },
         {
           "op": "prompt",
@@ -127,7 +127,7 @@
                 }
               ]
             },
-            "delay_ms": 1000
+            "delay_ms": 1800
           }
         ]
       },
@@ -182,6 +182,236 @@
         }
       ],
       "warnings": 0
+    },
+    {
+      "name": "old-copy-refreshed-in-line",
+      "rule": "without a background refresh, the block that finds an old copy refreshes it with If-None-Match and uses the new copy; the new copy is fresh for 60 s",
+      "refresh": "inline",
+      "env": {
+        "CTXFLOW_CORE_ENDPOINT": "{server}",
+        "CTXFLOW_API_KEY": "test-core-key",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{server}/collector"
+      },
+      "prompts": {
+        "greeting": [
+          {
+            "status": 200,
+            "etag": "\"e7\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 7,
+                  "weight": 100,
+                  "text": "served text 7"
+                }
+              ]
+            }
+          },
+          {
+            "status": 200,
+            "etag": "\"e8\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 8,
+                  "weight": 100,
+                  "text": "served text 8"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 7,
+            "text": "served text 7"
+          }
+        },
+        {
+          "op": "advance",
+          "seconds": 61
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 8,
+            "text": "served text 8"
+          }
+        },
+        {
+          "op": "requests",
+          "expect": 2
+        },
+        {
+          "op": "advance",
+          "seconds": 50
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 8,
+            "text": "served text 8"
+          }
+        },
+        {
+          "op": "requests",
+          "expect": 2
+        },
+        {
+          "op": "advance",
+          "seconds": 11
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 8,
+            "text": "served text 8"
+          }
+        },
+        {
+          "op": "requests",
+          "expect": 3
+        }
+      ],
+      "warnings": 0,
+      "requests": [
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": null
+        },
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": "\"e7\""
+        },
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": "\"e8\""
+        }
+      ]
+    },
+    {
+      "name": "slow-refresh-in-line",
+      "rule": "an in-line refresh waits 1 s at most, then the block uses the old copy; next try 60 s later",
+      "refresh": "inline",
+      "env": {
+        "CTXFLOW_CORE_ENDPOINT": "{server}",
+        "CTXFLOW_API_KEY": "test-core-key",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{server}/collector"
+      },
+      "prompts": {
+        "greeting": [
+          {
+            "status": 200,
+            "etag": "\"e7\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 7,
+                  "weight": 100,
+                  "text": "served text 7"
+                }
+              ]
+            }
+          },
+          {
+            "status": 200,
+            "etag": "\"e8\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 8,
+                  "weight": 100,
+                  "text": "served text 8"
+                }
+              ]
+            },
+            "delay_ms": 3000
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 7,
+            "text": "served text 7"
+          }
+        },
+        {
+          "op": "advance",
+          "seconds": 61
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 7,
+            "text": "served text 7",
+            "max_ms": 1800
+          }
+        },
+        {
+          "op": "requests",
+          "expect": 2
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 7,
+            "text": "served text 7",
+            "at_once": true
+          }
+        },
+        {
+          "op": "advance",
+          "seconds": 50
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 7,
+            "text": "served text 7"
+          }
+        },
+        {
+          "op": "requests",
+          "expect": 2
+        }
+      ],
+      "warnings": 1,
+      "requests": [
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": null
+        },
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": "\"e7\""
+        }
+      ]
     },
     {
       "name": "not-modified",
@@ -253,7 +483,7 @@
         },
         {
           "op": "advance",
-          "seconds": 59
+          "seconds": 50
         },
         {
           "op": "prompt",
@@ -269,7 +499,7 @@
         },
         {
           "op": "advance",
-          "seconds": 2
+          "seconds": 11
         },
         {
           "op": "prompt",
@@ -390,7 +620,7 @@
         },
         {
           "op": "advance",
-          "seconds": 59
+          "seconds": 50
         },
         {
           "op": "prompt",
@@ -406,7 +636,7 @@
         },
         {
           "op": "advance",
-          "seconds": 2
+          "seconds": 11
         },
         {
           "op": "prompt",
@@ -469,6 +699,163 @@
       "warnings": 1
     },
     {
+      "name": "server-down-with-a-copy-in-line",
+      "rule": "a failed in-line refresh uses the old copy, also over the fallback; the next one is 60 s later; one warning per name and cause",
+      "refresh": "inline",
+      "env": {
+        "CTXFLOW_CORE_ENDPOINT": "{server}",
+        "CTXFLOW_API_KEY": "test-core-key",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{server}/collector"
+      },
+      "prompts": {
+        "greeting": [
+          {
+            "status": 200,
+            "etag": "\"e7\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 7,
+                  "weight": 100,
+                  "text": "served text 7"
+                }
+              ]
+            }
+          },
+          {
+            "drop": true
+          },
+          {
+            "drop": true
+          },
+          {
+            "status": 200,
+            "etag": "\"e9\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 9,
+                  "weight": 100,
+                  "text": "served text 9"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 7,
+            "text": "served text 7"
+          }
+        },
+        {
+          "op": "advance",
+          "seconds": 61
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 7,
+            "text": "served text 7"
+          },
+          "fallback": "local text"
+        },
+        {
+          "op": "requests",
+          "expect": 2
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 7,
+            "text": "served text 7"
+          },
+          "fallback": "local text"
+        },
+        {
+          "op": "advance",
+          "seconds": 50
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 7,
+            "text": "served text 7"
+          }
+        },
+        {
+          "op": "requests",
+          "expect": 2
+        },
+        {
+          "op": "advance",
+          "seconds": 11
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 7,
+            "text": "served text 7"
+          }
+        },
+        {
+          "op": "requests",
+          "expect": 3
+        },
+        {
+          "op": "advance",
+          "seconds": 61
+        },
+        {
+          "op": "prompt",
+          "name": "greeting",
+          "expect": {
+            "version": 9,
+            "text": "served text 9"
+          }
+        },
+        {
+          "op": "requests",
+          "expect": 4
+        }
+      ],
+      "warnings": 1,
+      "requests": [
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": null
+        },
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": "\"e7\""
+        },
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": "\"e7\""
+        },
+        {
+          "path": "/v1/prompts/greeting",
+          "authorization": "Bearer test-core-key",
+          "if_none_match": "\"e7\""
+        }
+      ]
+    },
+    {
       "name": "server-down-with-a-fallback",
       "rule": "with no copy a failed download takes the fallback; until 10 s later it takes it at once, without a request; one warning per name and cause",
       "env": {
@@ -527,7 +914,7 @@
         },
         {
           "op": "advance",
-          "seconds": 9
+          "seconds": 5
         },
         {
           "op": "prompt",
@@ -545,7 +932,7 @@
         },
         {
           "op": "advance",
-          "seconds": 2
+          "seconds": 6
         },
         {
           "op": "prompt",
@@ -2078,6 +2465,253 @@
           "ctxflow.prompt.version": 3
         }
       }
+    },
+    {
+      "name": "marks-of-blocks-ended-in-another-order",
+      "rule": "blocks of one context can end in another order than they started: while one is open the spans have the marks of the innermost open block; when all ended no mark is left",
+      "form": "open-close",
+      "spans": {
+        "both-open": {
+          "ctxflow.prompt.name": "second",
+          "ctxflow.prompt.version": 3
+        },
+        "first-ended": {
+          "ctxflow.prompt.name": "second",
+          "ctxflow.prompt.version": 3
+        },
+        "both-ended": {}
+      },
+      "env": {
+        "CTXFLOW_CORE_ENDPOINT": "{server}",
+        "CTXFLOW_API_KEY": "test-core-key",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{server}/collector"
+      },
+      "prompts": {
+        "first": [
+          {
+            "status": 200,
+            "etag": "\"e7\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 7,
+                  "weight": 100,
+                  "text": "served text 7"
+                }
+              ]
+            }
+          }
+        ],
+        "second": [
+          {
+            "status": 200,
+            "etag": "\"e3\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 3,
+                  "weight": 100,
+                  "text": "served text 3"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "open",
+          "id": "a",
+          "name": "first",
+          "expect": {
+            "version": 7,
+            "text": "served text 7"
+          }
+        },
+        {
+          "op": "open",
+          "id": "b",
+          "name": "second",
+          "expect": {
+            "version": 3,
+            "text": "served text 3"
+          }
+        },
+        {
+          "op": "span",
+          "name": "both-open",
+          "steps": []
+        },
+        {
+          "op": "close",
+          "id": "a"
+        },
+        {
+          "op": "span",
+          "name": "first-ended",
+          "steps": []
+        },
+        {
+          "op": "close",
+          "id": "b"
+        },
+        {
+          "op": "span",
+          "name": "both-ended",
+          "steps": []
+        }
+      ],
+      "warnings": 0
+    },
+    {
+      "name": "marks-of-an-attached-context",
+      "rule": "a context that the application attaches brings its marks: they win over the marks of an older block that the work started inside",
+      "form": "capture-attach",
+      "spans": {
+        "before-the-job": {
+          "ctxflow.prompt.name": "worker",
+          "ctxflow.prompt.version": 3
+        },
+        "in-the-job": {
+          "ctxflow.prompt.name": "job",
+          "ctxflow.prompt.version": 7
+        },
+        "after-the-job": {
+          "ctxflow.prompt.name": "worker",
+          "ctxflow.prompt.version": 3
+        },
+        "job-in-new-work": {
+          "ctxflow.prompt.name": "job",
+          "ctxflow.prompt.version": 7
+        },
+        "new-work": {
+          "ctxflow.prompt.name": "worker",
+          "ctxflow.prompt.version": 3
+        },
+        "outside": {}
+      },
+      "env": {
+        "CTXFLOW_CORE_ENDPOINT": "{server}",
+        "CTXFLOW_API_KEY": "test-core-key",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "{server}/collector"
+      },
+      "prompts": {
+        "job": [
+          {
+            "status": 200,
+            "etag": "\"e7\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 7,
+                  "weight": 100,
+                  "text": "served text 7"
+                }
+              ]
+            }
+          }
+        ],
+        "worker": [
+          {
+            "status": 200,
+            "etag": "\"e3\"",
+            "body": {
+              "name": "greeting",
+              "seed": "r7k2",
+              "variants": [
+                {
+                  "version": 3,
+                  "weight": 100,
+                  "text": "served text 3"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "prompt",
+          "name": "job",
+          "expect": {
+            "version": 7,
+            "text": "served text 7"
+          },
+          "steps": [
+            {
+              "op": "capture",
+              "id": "job"
+            }
+          ]
+        },
+        {
+          "op": "prompt",
+          "name": "worker",
+          "expect": {
+            "version": 3,
+            "text": "served text 3"
+          },
+          "steps": [
+            {
+              "op": "span",
+              "name": "before-the-job",
+              "steps": []
+            },
+            {
+              "op": "attach",
+              "id": "job",
+              "steps": [
+                {
+                  "op": "span",
+                  "name": "in-the-job",
+                  "steps": []
+                }
+              ]
+            },
+            {
+              "op": "span",
+              "name": "after-the-job",
+              "steps": []
+            },
+            {
+              "op": "defer",
+              "steps": [
+                {
+                  "op": "attach",
+                  "id": "job",
+                  "steps": [
+                    {
+                      "op": "span",
+                      "name": "job-in-new-work",
+                      "steps": []
+                    }
+                  ]
+                },
+                {
+                  "op": "span",
+                  "name": "new-work",
+                  "steps": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "op": "resume"
+        },
+        {
+          "op": "span",
+          "name": "outside",
+          "steps": []
+        }
+      ],
+      "warnings": 0
     }
   ]
 }

@@ -10,6 +10,7 @@ import sys
 import time
 import urllib.request
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
@@ -151,6 +152,9 @@ def _until(step: Step) -> Step:
         time.sleep(0.05)
 
 
+# Blocks open by `open`, and contexts kept by `capture`.
+_opened: dict[str, AbstractContextManager[ctxflow_otel.Prompt]] = {}
+_captured: dict[str, context.Context] = {}
 # Work started by `defer`, and what lets it go on.
 _deferred: list[asyncio.Task[None]] = []
 _resumed = asyncio.Event()
@@ -168,6 +172,21 @@ async def _run(control: str, steps: list[Step], results: list[Step]) -> None:
         children = step.get("steps", [])
         if op == "prompt":
             await _prompt(control, step, results)
+        elif op == "open":
+            manager = ctxflow_otel.prompt(step["name"])
+            value = manager.__enter__()
+            _opened[step["id"]] = manager
+            results.append({"name": value.name, "version": value.version, "text": value.text})
+        elif op == "close":
+            _opened.pop(step["id"]).__exit__(None, None, None)
+        elif op == "capture":
+            _captured[step["id"]] = context.get_current()
+        elif op == "attach":
+            token = context.attach(_captured[step["id"]])
+            try:
+                await _run(control, children, results)
+            finally:
+                context.detach(token)
         elif op == "overlap":
             await _overlap(control, step["blocks"], results)
         elif op == "defer":

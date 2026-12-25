@@ -11,23 +11,25 @@ import pytest
 from prompt_harness import (
     VECTOR_GROUPS,
     Observed,
-    applies,
     behaviour_cases,
     check,
     check_step,
     play,
+    skip_reason,
     vector_case,
     vectors,
 )
 
 Json = dict[str, Any]
-CASES = [c for c in behaviour_cases() if applies(c, "python")]
+CASES = behaviour_cases()
 VECTORS = vectors()
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["name"])
 def test_behaviour(case: Json) -> None:
     """The requests, the values, the warnings and the spans are the ones of the case."""
+    if reason := skip_reason(case, "python"):
+        pytest.skip(reason)
     problems = check(case, play(case))
     assert not problems, "\n".join([case["rule"], *problems])
 
