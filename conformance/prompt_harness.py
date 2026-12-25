@@ -14,7 +14,8 @@ Steps of the script (`expect` is for the harness; a driver ignores it):
   `key` and `fallback` (the arguments as they are). The block runs `render(**render)` if given,
   then `steps`. Result: `name`, `version`, `text`, `rendered`, `ms` (time to enter the block),
   `raised` (the `raise` step left the block), or `error` (`unavailable`: the error of a failed
-  download; `value` or `type`: a bad value or a bad type) with `message`.
+  download; `value` or `type`: a bad value or a bad type; `argument`: a language with one error
+  for both) with `message`.
 - `{op: advance, seconds}`: move forward the clock that the SDK reads. Nothing waits.
 - `{op: requests}`: wait until `GET {control}/_control/requests` is at least `expect` (5 s at most),
   then 0.3 s more. Result: `count`.
@@ -76,9 +77,9 @@ _RECORDED: Final = ("prompt", "open", "requests", "until", "headers")
 # The error of an `expect` -> the kinds a driver may report.
 _ERRORS: Final = {
     "unavailable": ("unavailable",),
-    "argument": ("value", "type"),
-    "missing": ("value",),
-    "type": ("type",),
+    "argument": ("value", "type", "argument"),
+    "missing": ("value", "argument"),
+    "type": ("type", "argument"),
 }
 
 Json = dict[str, Any]
