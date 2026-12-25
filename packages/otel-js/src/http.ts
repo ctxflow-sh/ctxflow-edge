@@ -32,27 +32,24 @@ function parsedUrl(url: string): URL | undefined {
   }
 }
 
-/** Percent-decode the valid escapes of `text`; anything else stays as it is. */
-function unquote(text: string): string {
-  return text.replace(/(?:%[0-9a-fA-F]{2})+/g, (escapes) => {
-    try {
-      return decodeURIComponent(escapes);
-    } catch {
-      return escapes;
-    }
-  });
-}
-
 /**
- * `Authorization` as the OTLP exporter sends it with these header lists (URL-encoded `k=v,k2=v2`,
- * the generic one first): per name, a later list wins; an empty value counts as absent.
+ * `Authorization` as the OTLP exporter reads it from these header lists (`k=v;metadata,k2=v2`,
+ * URL-encoded, the generic one first): per name a later entry wins; an entry with an empty value or
+ * an invalid escape is dropped.
  */
 function authorizationOf(...lists: string[]): string {
   let found = "";
   for (const entry of lists.flatMap((list) => list.split(","))) {
-    const at = entry.indexOf("=");
-    if (at < 0 || pyTrim(unquote(entry.slice(0, at))).toLowerCase() !== "authorization") continue;
-    found = pyTrim(unquote(entry.slice(at + 1))) || found;
+    const [pair = ""] = entry.split(";", 1);
+    const at = pair.indexOf("=");
+    if (at < 0) continue;
+    try {
+      const name = decodeURIComponent(pair.slice(0, at).trim()).toLowerCase();
+      const value = decodeURIComponent(pair.slice(at + 1).trim());
+      if (name === "authorization" && value !== "") found = value;
+    } catch {
+      // Not valid URL encoding: the exporter leaves the entry out too.
+    }
   }
   return found;
 }
