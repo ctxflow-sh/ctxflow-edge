@@ -88,6 +88,12 @@ export const USER_ID = "user.id";
 /** Readable title of the conversation, set by the application. Optional text, at most 256 characters; not an id, and never sent in baggage. */
 export const CONVERSATION_TITLE = "ctxflow.conversation.title";
 
+/** Name of the prompt the application used, set on the spans it applies to. An identifier: the text of a prompt never goes in a ctxflow.* attribute. Never sent in baggage. */
+export const PROMPT_NAME = "ctxflow.prompt.name";
+
+/** Version of the prompt named by ctxflow.prompt.name, a positive integer. Absent when the application used its own fallback text. Never sent in baggage. */
+export const PROMPT_VERSION = "ctxflow.prompt.version";
+
 /** Deprecated: the turn index is the rank of the turn by start time inside the conversation, and the SDKs do not write this key. */
 export const TURN = "ctxflow.turn";
 
@@ -796,6 +802,8 @@ export const FILTER_ALLOWED_KEYS: readonly string[] = [
   "ctxflow.pipeline.id",
   "ctxflow.pipeline.name",
   "ctxflow.pipeline.parent_id",
+  "ctxflow.prompt.name",
+  "ctxflow.prompt.version",
   "ctxflow.reingest",
   "ctxflow.retrieval.item_hashes",
   "ctxflow.retrieval.item_metadata",
