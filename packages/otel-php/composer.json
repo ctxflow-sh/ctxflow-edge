@@ -29,6 +29,7 @@
         "neuron-core/neuron-ai": "^4.0",
         "openai-php/client": "^0.19.2 || ^0.20 || ^0.21 || ^0.22",
         "phpstan/phpstan": "^2.1",
+        "psr/simple-cache": "^1.0 || ^2.0 || ^3.0",
         "spatie/fork": "^1.2",
         "theodo-group/llphant": "^1.10.11"
     },
@@ -58,6 +59,7 @@
         "ext-intl": "Faster NFC normalization for textHash() and normalizeText() than the bundled polyfill",
         "ext-protobuf": "Faster OTLP encoding than the pure PHP protobuf library",
         "ctxflow/otel-prism": "Traced text and structured calls of Laravel Prism (ctxflow for Laravel/Prism)",
+        "psr/simple-cache": "A PSR-16 cache keeps the prompts of prompt() between PHP-FPM requests (1.x to 3.x); frameworks already bring it",
         "neuron-core/neuron-ai": "Traced Neuron AI 4.x agents: agent runs, model calls and tool calls (Ctxflow\\Otel\\Instrumentation\\Neuron\\NeuronInstrumentation)",
         "openai-php/client": "Traced chat completions and Responses API calls (Ctxflow\\Otel\\Instrumentation\\OpenAI\\OpenAiInstrumentation)",
         "theodo-group/llphant": "Traced LLPhant chats (OpenAI, Mistral, Gemini, Anthropic, Ollama), embeddings and tool calls (Ctxflow\\Otel\\Instrumentation\\LLPhant\\LlphantInstrumentation); needs openai-php/client too"

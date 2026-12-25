@@ -80,6 +80,16 @@ final class Conversation
     }
 
     /**
+     * The id of the enclosing conversation: the process-local mark, else the baggage.
+     *
+     * @internal Used by `Prompt`; not part of the public API.
+     */
+    public static function currentId(): ?string
+    {
+        return self::enclosing(Context::getCurrent())[0];
+    }
+
+    /**
      * The `[id, end user]` of the conversation around `$context`: the process-local mark, else the baggage.
      *
      * @return array{?string, ?string}
