@@ -18,6 +18,10 @@ use Throwable;
  * no lock: the process that refreshes first writes the time of the next try in the cache, which keeps the others away
  * except for the few that read before that write. Without a copy every process waits for its own download.
  *
+ * A refresh that a pause of the process cuts (a serverless freeze) is no failure: its turn is released, with no warning,
+ * and a later block tries again. A busy process or a slow name lookup give the same signal, so only one is forgiven
+ * until a download succeeds; the count is kept with the copy in the cache.
+ *
  * Nothing here raises: a failure of the download or of the cache leaves the copy that there is.
  *
  * @internal Not part of the public API.
@@ -147,10 +151,16 @@ final class PromptCache
                 throw new PromptFailure('invalid answer');
             }
             $copy->retryAt = 0.0;
+            $copy->pauseForgiven = false;
             self::write($copy, $cache);
         } catch (Throwable $e) {
             if ($shared !== null && hrtime(true) / 1e9 >= $shared) {
                 return false;
+            }
+            if ($e instanceof PromptFailure && $e->paused && $copy->answer !== null && !$copy->pauseForgiven) {
+                self::release($copy, $cache, true);
+
+                return true;
             }
             $copy->retryAt = self::now() + ($copy->answer === null ? self::FIRST_RETRY_S : self::REFRESH_RETRY_S);
             $cause = $e instanceof PromptFailure ? $e->getMessage() : 'no answer';
@@ -161,6 +171,15 @@ final class PromptCache
         }
 
         return true;
+    }
+
+    /** Give the turn back, also in the shared cache: the next block that finds the old copy refreshes it. */
+    private static function release(PromptCopy $copy, ?CacheInterface $cache, bool $forgivenPause = false): void
+    {
+        self::read($copy, $cache);
+        $copy->retryAt = 0.0; // after the read, which has the claim
+        $copy->pauseForgiven = $copy->pauseForgiven || $forgivenPause;
+        self::write($copy, $cache);
     }
 
     /** Note `$cause` and log it, once per name and cause. */
@@ -206,9 +225,7 @@ final class PromptCache
             // not tried in full, so it keeps its copy and the next request tries it again.
             if ($left < self::MIN_TIMEOUT_S
                 || !self::download($copy, $name, $request, $cache, $left, $index === 0 ? null : $deadline)) {
-                self::read($copy, $cache);
-                $copy->retryAt = 0.0; // after the read, which has the claim
-                self::write($copy, $cache);
+                self::release($copy, $cache);
             }
         }
     }
@@ -246,6 +263,7 @@ final class PromptCache
             $newer = is_string($body) && is_float($fetchedAt) && $fetchedAt > $copy->fetchedAt
                 && $copy->take($body, is_string($etag) ? $etag : null, $fetchedAt);
             $copy->retryAt = $newer ? $retry : max($copy->retryAt, $retry);
+            $copy->pauseForgiven = ($record['pause_forgiven'] ?? null) === true;
             if (is_string($cause) && $copy->answer === null) {
                 $copy->cause = $cause;
             }
@@ -266,6 +284,7 @@ final class PromptCache
                 'fetched_at' => $copy->fetchedAt,
                 'retry_at' => $copy->retryAt,
                 'cause' => $copy->cause,
+                'pause_forgiven' => $copy->pauseForgiven,
             ], $copy->body === null ? (int) self::FIRST_RETRY_S : self::CACHE_TTL_S);
         } catch (Throwable) {
             // A cache that fails keeps no copy.

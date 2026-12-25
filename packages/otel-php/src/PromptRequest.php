@@ -21,6 +21,7 @@ final readonly class PromptRequest
 {
     private const NOT_CONFIGURED = 'not configured: set CTXFLOW_CORE_ENDPOINT and CTXFLOW_API_KEY, or an OTLP traces endpoint ending in /v1/traces with its Authorization header';
     private const PATH = 'v1/prompts/';
+    private const NO_ANSWER = 'no answer';
     private const TRACES_PATH = '/v1/traces';
     private const BODY_LIMIT = 16 * 1024 * 1024;
     private const HEAD_LIMIT = 65536;
@@ -96,7 +97,20 @@ final readonly class PromptRequest
      */
     public function send(?string $etag, float $timeout): array
     {
-        $deadline = self::monotonic() + $timeout;
+        $deadline = new PromptDeadline($timeout);
+        try {
+            return $this->exchange($etag, $timeout, $deadline);
+        } catch (PromptFailure $e) {
+            if ($e->getMessage() === self::NO_ANSWER && $deadline->paused()) {
+                throw new PromptFailure(self::NO_ANSWER, true);
+            }
+            throw $e;
+        }
+    }
+
+    /** @return array{int, ?string, string} */
+    private function exchange(?string $etag, float $timeout, PromptDeadline $deadline): array
+    {
         $secure = self::part($this->url, 'scheme') === 'https';
         $host = self::part($this->url, 'host');
         $port = self::port($this->url);
@@ -105,8 +119,9 @@ final readonly class PromptRequest
         $address = $proxy === null ? "$host:$port" : $proxy[0];
         $stream = @stream_socket_client("tcp://$address", $code, $message, $timeout, STREAM_CLIENT_CONNECT, $context);
         if ($stream === false) {
-            throw new PromptFailure('no answer');
+            throw new PromptFailure(self::NO_ANSWER);
         }
+        $deadline->connected();
         stream_set_blocking($stream, false);
         $path = self::part($this->url, 'path');
         $query = self::part($this->url, 'query');
@@ -115,7 +130,7 @@ final readonly class PromptRequest
             self::write($stream, "CONNECT $host:$port HTTP/1.1\r\nHost: $host:$port\r\n{$proxy[1]}\r\n", $deadline);
             $buffer = '';
             if (self::head($stream, $buffer, $deadline)[0] !== 200) {
-                throw new PromptFailure('no answer');
+                throw new PromptFailure(self::NO_ANSWER);
             }
         }
         if ($secure) {
@@ -205,7 +220,7 @@ final readonly class PromptRequest
         }
         $parts = parse_url(str_contains($proxy, '://') ? $proxy : "http://$proxy");
         if ($parts === false || !isset($parts['host'])) {
-            throw new PromptFailure('no answer');
+            throw new PromptFailure(self::NO_ANSWER);
         }
         if (($parts['scheme'] ?? '') !== 'http') {
             throw new PromptFailure('proxy scheme not supported');
@@ -229,21 +244,16 @@ final readonly class PromptRequest
         return is_int($url['port'] ?? null) ? $url['port'] : (self::part($url, 'scheme') === 'https' ? 443 : 80);
     }
 
-    private static function monotonic(): float
-    {
-        return hrtime(true) / 1e9;
-    }
-
     /**
      * Wait a moment for `$stream`; the failure when the time is over.
      *
      * @param resource $stream
      */
-    private static function wait($stream, bool $forWrite, float $deadline): void
+    private static function wait($stream, bool $forWrite, PromptDeadline $deadline): void
     {
-        $left = (int) (($deadline - self::monotonic()) * 1e6);
+        $left = (int) ($deadline->left() * 1e6);
         if ($left <= 0) {
-            throw new PromptFailure('no answer');
+            throw new PromptFailure(self::NO_ANSWER);
         }
         $read = $forWrite ? null : [$stream];
         $write = $forWrite ? [$stream] : null;
@@ -254,24 +264,24 @@ final readonly class PromptRequest
     }
 
     /** @param resource $stream */
-    private static function encrypt($stream, float $deadline): void
+    private static function encrypt($stream, PromptDeadline $deadline): void
     {
         while (($done = @stream_socket_enable_crypto($stream, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) !== true) {
             if ($done === false) {
-                throw new PromptFailure('no answer');
+                throw new PromptFailure(self::NO_ANSWER);
             }
             self::wait($stream, false, $deadline);
         }
     }
 
     /** @param resource $stream */
-    private static function write($stream, #[SensitiveParameter] string $data, float $deadline): void
+    private static function write($stream, #[SensitiveParameter] string $data, PromptDeadline $deadline): void
     {
         while ($data !== '') {
             // `fputs`, not `fwrite`: the auto-instrumentation of PHP I/O gives `fwrite` a span.
             $written = @fputs($stream, $data);
             if ($written === false) {
-                throw new PromptFailure('no answer');
+                throw new PromptFailure(self::NO_ANSWER);
             }
             $data = substr($data, $written);
             if ($data !== '') {
@@ -285,11 +295,11 @@ final readonly class PromptRequest
      *
      * @param resource $stream
      */
-    private static function receive($stream, string &$buffer, float $deadline): bool
+    private static function receive($stream, string &$buffer, PromptDeadline $deadline): bool
     {
         while (true) {
-            if (self::monotonic() >= $deadline) {
-                throw new PromptFailure('no answer');
+            if ($deadline->left() <= 0) {
+                throw new PromptFailure(self::NO_ANSWER);
             }
             $chunk = @stream_get_contents($stream, self::CHUNK);
             if ($chunk !== false && $chunk !== '') {
@@ -310,17 +320,17 @@ final readonly class PromptRequest
      * @param resource $stream
      * @return array{int, array<string, string>}
      */
-    private static function head($stream, string &$buffer, float $deadline): array
+    private static function head($stream, string &$buffer, PromptDeadline $deadline): array
     {
         while (($end = strpos($buffer, "\r\n\r\n")) === false) {
             if (strlen($buffer) > self::HEAD_LIMIT || !self::receive($stream, $buffer, $deadline)) {
-                throw new PromptFailure('no answer');
+                throw new PromptFailure(self::NO_ANSWER);
             }
         }
         $lines = explode("\r\n", substr($buffer, 0, $end));
         $buffer = substr($buffer, $end + 4);
         if (preg_match('#\AHTTP/1\.[01] (\d{3})#', $lines[0], $match) !== 1) {
-            throw new PromptFailure('no answer');
+            throw new PromptFailure(self::NO_ANSWER);
         }
         $headers = [];
         foreach (array_slice($lines, 1) as $line) {
@@ -337,7 +347,7 @@ final readonly class PromptRequest
      * @param resource $stream
      * @param array<string, string> $headers
      */
-    private static function body($stream, string $buffer, array $headers, float $deadline): string
+    private static function body($stream, string $buffer, array $headers, PromptDeadline $deadline): string
     {
         $chunked = str_contains(strtolower($headers['transfer-encoding'] ?? ''), 'chunked');
         $length = !$chunked && ctype_digit($headers['content-length'] ?? '') ? (int) $headers['content-length'] : null;
@@ -355,7 +365,7 @@ final readonly class PromptRequest
             }
             if (!self::receive($stream, $buffer, $deadline)) {
                 if ($chunked || $length !== null) {
-                    throw new PromptFailure('no answer'); // cut short
+                    throw new PromptFailure(self::NO_ANSWER); // cut short
                 }
 
                 return $buffer;
