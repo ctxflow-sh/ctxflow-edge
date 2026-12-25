@@ -84,11 +84,13 @@ class Wait:
 
 class _Failed(Exception):
     """A download that gave nothing. `cause` groups the warnings (not configured, no answer, each
-    HTTP status, body not valid); the message is the detail. Neither holds a key."""
+    HTTP status, body not valid); the message is the detail. Neither holds a key. `paused`: the
+    process could not run while it waited (a freeze, or a busy process)."""
 
-    def __init__(self, cause: str, detail: str | None = None) -> None:
+    def __init__(self, cause: str, detail: str | None = None, *, paused: bool = False) -> None:
         super().__init__(detail or cause)
         self.cause = cause
+        self.paused = paused
 
 
 class State:
@@ -101,6 +103,7 @@ class State:
         self.pending: Future[None] | None = None
         self.deadline = 0.0  # of the pending download
         self.cause = ""  # of the last failed download
+        self.forgiven = False  # a pause, since the last good download
         self.warned: set[str] = set()  # causes already logged (`_Failed.cause`)
 
 
@@ -180,14 +183,17 @@ def _download(name: str, copy: Answer | None) -> Answer:
     """The live answer of `name` (`copy` itself if it has not changed), or `_Failed`."""
     etag = copy.etag if copy is not None else None
     cutoff = Cutoff()
-    reply = within_deadline(lambda: _get(name, etag, cutoff), _TIMEOUT_S, "ctxflow-prompt-request")
+    paused = threading.Event()
+    reply = within_deadline(
+        lambda: _get(name, etag, cutoff), _TIMEOUT_S, "ctxflow-prompt-request", paused
+    )
     if reply is None:
         cutoff.cut()
-        raise _Failed("no answer", "timed out")
+        raise _Failed("no answer", "timed out", paused=paused.is_set())
     if isinstance(reply, _Failed):
         raise reply
     if isinstance(reply, Exception):
-        raise _Failed("no answer", error_reason(reply))
+        raise _Failed("no answer", error_reason(reply), paused=paused.is_set())
     if reply.status == _NOT_MODIFIED and copy is not None:
         return copy
     if reply.status != _OK:
@@ -275,7 +281,10 @@ class PromptCache:
             now = self._clock()
             if isinstance(outcome, Answer):
                 state.answer, state.fetched_at, state.retry_at = outcome, now, 0.0
-                state.cause = ""
+                state.cause, state.forgiven = "", False
+            elif outcome.paused and state.answer is not None and not state.forgiven:
+                # No wait and no warning, once: a busy process looks the same as a freeze.
+                state.cause, state.forgiven = str(outcome), True
             else:
                 state.cause = str(outcome)
                 first = state.answer is None

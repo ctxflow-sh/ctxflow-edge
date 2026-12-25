@@ -285,6 +285,7 @@ Arguments. `name` matches `^[a-z0-9][a-z0-9._-]{0,127}$`. `key` follows the rule
 - With no copy, the first use waits for the download, 2 seconds at most; many first uses at the same time make one download. In an async runtime (`async with`) the wait does not block the event loop.
 - A failed download leaves the last copy. With no copy the block takes `fallback`; with no `fallback` it raises an error.
 - After a failed first download the next one is tried 10 seconds later at the earliest, and until then a block takes the fallback (or the error) at once. After a failed refresh the next one is 60 seconds later.
+- A refresh cut by a pause of the process (a serverless freeze: the process did not run for more than 500 ms while it waited) is not a failure: no wait and no warning, and the next block tries again. A busy process gives the same signal, so this counts only when there is a copy and once in a row (a good download resets it); a first download, or the second pause in a row, is a failure.
 - One warning per prompt name and cause, through the logger of the SDK; it never holds the key. A cause is: not configured, no answer (refused, host not found, TLS error and timed out are this one), each HTTP status, or a body that is not valid. The text of the warning has the detail.
 - At most 1,000 names are kept; the one used longest ago leaves first, with its copy and its warnings.
 

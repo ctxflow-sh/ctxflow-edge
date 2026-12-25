@@ -11,6 +11,7 @@ import http.client
 import socket
 import ssl
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -41,6 +42,8 @@ __all__ = [
 
 TRACES_PATH: Final = "v1/traces"
 _DEFAULT_ENDPOINT: Final = "http://localhost:4318/"
+_STEP_S: Final = 0.1  # of the wait for a request
+_PAUSE_S: Final = 0.5  # a step that ends this late: the process could not run
 
 
 def _user_agent() -> str:
@@ -381,10 +384,14 @@ _T = TypeVar("_T")
 
 
 def within_deadline(
-    call: Callable[[], _T], deadline_s: float, thread_name: str
+    call: Callable[[], _T],
+    deadline_s: float,
+    thread_name: str,
+    paused: threading.Event | None = None,
 ) -> _T | Exception | None:
     """`call()` in a daemon thread: its result, the exception it raised, or None if it did not
-    finish within `deadline_s` in total (DNS and a slow server included)."""
+    finish within `deadline_s` in total (DNS and a slow server included). `paused` is set when the
+    process could not run for a while during the wait (a serverless freeze)."""
     outcome: list[_T | Exception] = []
 
     def run() -> None:
@@ -394,6 +401,15 @@ def within_deadline(
             outcome.append(exc)
 
     worker = threading.Thread(target=run, name=thread_name, daemon=True)
+    # Its own clock, in short steps: a step that ends late shows the pause, also before the limit.
+    now = time.monotonic()
+    end = now + deadline_s
     worker.start()
-    worker.join(deadline_s)
+    while worker.is_alive() and now < end:
+        step = min(end - now, _STEP_S)
+        worker.join(step)
+        woke = time.monotonic()
+        if paused is not None and woke - now - step > _PAUSE_S:
+            paused.set()
+        now = woke
     return outcome[0] if outcome else None
