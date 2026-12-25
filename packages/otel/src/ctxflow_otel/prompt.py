@@ -16,7 +16,12 @@ from opentelemetry.context import Context
 from ctxflow_otel._prompt_cache import State, Variant, cache
 from ctxflow_otel._scope import check_text
 from ctxflow_otel.conversation import current_conversation_id
-from ctxflow_otel.identity import _PROMPT_CONTEXT_KEY
+from ctxflow_otel.identity import (
+    _PROMPT_CONTEXT_KEY,
+    PromptMark,
+    open_prompt_marks,
+    prompt_marks,
+)
 
 __all__ = ["Prompt", "prompt"]
 
@@ -24,10 +29,7 @@ _NAME: Final = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
 _VARIABLE: Final = re.compile(r"\{\{[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*\}\}")
 _BUCKETS: Final = 100
 
-# The open blocks of the execution context, the innermost last: the block, the token of its marks
-# and a token of `_here`, which only resets in the context that the block started in.
-_Entry = tuple[object, Token[Context], Token[None]]
-_entries: ContextVar[tuple[_Entry, ...]] = ContextVar("ctxflow_prompt_entries")
+# Its tokens only reset in the context that made them: how a block knows where it started.
 _here: ContextVar[None] = ContextVar("ctxflow_prompt_here")
 
 
@@ -54,6 +56,26 @@ class Prompt:
             return found
 
         return _VARIABLE.sub(value, self.text)
+
+
+@dataclass(eq=False)
+class _Block(PromptMark):
+    """An open block: its mark and what its end needs."""
+
+    owner: object = None
+    here: Token[None] | None = None
+    carried: Context | None = None  # the OpenTelemetry context that the block attached
+    token: Token[Context] | None = None
+
+    def started_here(self) -> bool:
+        """Whether this is the execution context that the block started in."""
+        if self.here is None:
+            return False
+        try:
+            _here.reset(self.here)
+        except ValueError:
+            return False
+        return True
 
 
 def _assign(seed: str, key: str, variants: tuple[Variant, ...]) -> Variant:
@@ -95,6 +117,7 @@ class prompt:
         self._name = name
         self._key = check_text("key", key) if key is not None else None
         self._fallback = fallback
+        self._blocks: list[_Block] = []  # open ones, from every context
 
     def __enter__(self) -> Prompt:
         """Choose the version and make its marks current; waits for a first download."""
@@ -124,9 +147,12 @@ class prompt:
             raise RuntimeError(
                 f"prompt {self._name!r} is not available and has no fallback: {cause}"
             )
-        marked = context.set_value(_PROMPT_CONTEXT_KEY, (chosen.name, chosen.version))
-        entry = (self, context.attach(marked), _here.set(None))
-        _entries.set((*_entries.get(()), entry))
+        block = _Block(chosen.name, chosen.version, owner=self, here=_here.set(None))
+        marks = (*open_prompt_marks(), block)
+        prompt_marks.set(marks)
+        block.carried = context.set_value(_PROMPT_CONTEXT_KEY, marks)
+        block.token = context.attach(block.carried)
+        self._blocks.append(block)
         return chosen
 
     def __exit__(
@@ -135,18 +161,27 @@ class prompt:
         error: BaseException | None,
         trace_back: TracebackType | None,
     ) -> None:
-        """Put the outer marks back. A block that ends in another context than its start (a
-        generator of a streamed response) has nothing to put back there; it never raises."""
-        entries = _entries.get(())
-        if not entries or entries[-1][0] is not self:
-            return
-        _, marks, here = entries[-1]
-        _entries.set(entries[:-1])
-        try:
-            _here.reset(here)
-        except ValueError:  # a copy of the context of the start: it is dropped with its marks
-            return
-        context.detach(marks)
+        """End the mark of the block, in any order; it never raises. The OpenTelemetry context is
+        put back only when nothing was attached over it, so no other block is undone."""
+        for block in reversed(prompt_marks.get(())):
+            if (
+                isinstance(block, _Block)
+                and block.owner is self
+                and not block.ended
+                and block.started_here()
+            ):
+                self._end(block)
+                if block.token is not None and context.get_current() is block.carried:
+                    context.detach(block.token)
+                return
+        # Another context than the start: end the block only if there is no doubt which one it is.
+        if len(self._blocks) == 1:
+            self._end(self._blocks[0])
+
+    def _end(self, block: _Block) -> None:
+        block.ended = True
+        self._blocks.remove(block)
+        prompt_marks.set(tuple(mark for mark in prompt_marks.get(()) if not mark.ended))
 
     async def __aexit__(
         self,

@@ -299,7 +299,9 @@ Arguments. `name` matches `^[a-z0-9][a-z0-9._-]{0,127}$`. `key` follows the rule
 
 **The end of a block** never raises an error of its own and never hides an exception of the application, also when it runs in another context than its start (a generator of a streamed response, an async generator closed from another task). There is nothing to put back there.
 
-**Marks.** Every span that starts inside the block has `ctxflow.prompt.name` (string) and `ctxflow.prompt.version` (int); with the fallback, only the name. The identity processor copies them (section 4.2). The inner block wins as a whole, and the outer marks are back after it, also after an exception. They are local to the process and never go in the baggage. The block opens no span and does not mark the span that is active when it starts. The text of the prompt never goes in a `ctxflow.*` attribute.
+**Order of the ends.** Blocks of one context can end in another order than they started (two generators read in turns). While a block is open, a span has the marks of the innermost open one; when all have ended no mark is left. The end of a `prompt()` block changes no mark of `conversation()` or `pipeline()`, and the end of one of those does not remove the mark of an open `prompt()` block. In Python, a task or a thread that was started in a block and still runs after it has no mark of it.
+
+**Marks.** Every span that starts inside the block has `ctxflow.prompt.name` (string) and `ctxflow.prompt.version` (int); with the fallback, only the name. The identity processor copies them (section 4.2). The inner block wins as a whole, and the marks of the outer open block are back after it, also after an exception. They are local to the process and never go in the baggage. The block opens no span and does not mark the span that is active when it starts. The text of the prompt never goes in a `ctxflow.*` attribute.
 
 ## 5. Export
 

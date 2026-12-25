@@ -2,6 +2,8 @@
 
 import logging
 import threading
+from contextvars import ContextVar
+from dataclasses import dataclass
 
 from ctxflow_semconv import (
     BAGGAGE_KEYS,
@@ -41,9 +43,36 @@ _PIPELINE_CONTEXT_KEY: str = context.create_key("ctxflow.pipeline")
 # span started inside; it is never in the baggage, so it does not cross a service boundary.
 _CONVERSATION_CONTEXT_KEY: str = context.create_key("ctxflow.conversation")
 
-# Process-local context key of the enclosing `prompt()` block: `(name, version)`, the version None
-# with the fallback. Never in the baggage.
+
+@dataclass(eq=False)
+class PromptMark:
+    """The mark of one `prompt()` block; the version is None with the fallback. `ended` is set
+    when the block ends, and is seen from every context that holds the mark."""
+
+    name: str
+    version: int | None
+    ended: bool = False
+
+
+# The marks of the open `prompt()` blocks, the innermost last. Blocks can end in another order than
+# they started, so they are not restored with a context: an ended mark is skipped. The variable of
+# the execution context is not undone by the end of a `conversation()` or `pipeline()` block; the
+# context key follows the OpenTelemetry context to where it is carried (an instrumented thread).
+# Never in the baggage.
+prompt_marks: ContextVar[tuple[PromptMark, ...]] = ContextVar("ctxflow_prompt_marks")
 _PROMPT_CONTEXT_KEY: str = context.create_key("ctxflow.prompt")
+
+
+def open_prompt_marks(ctx: Context | None = None) -> tuple[PromptMark, ...]:
+    """The marks of the open blocks: those of this execution context, else those of `ctx`."""
+    local = tuple(mark for mark in prompt_marks.get(()) if not mark.ended)
+    if local:
+        return local
+    carried = context.get_value(_PROMPT_CONTEXT_KEY, ctx)
+    if not isinstance(carried, tuple):
+        return ()
+    return tuple(mark for mark in carried if isinstance(mark, PromptMark) and not mark.ended)
+
 
 _MARK_KEYS = (PIPELINE_ID, PIPELINE_NAME, PIPELINE_PARENT_ID)
 
@@ -98,14 +127,13 @@ def current_pipeline_mark(parent_context: Context | None = None) -> dict[str, At
 
 
 def _local_prompt_marks(ctx: Context | None) -> dict[str, AttributeValue]:
-    """Name and version of the enclosing `prompt()` block; empty outside one."""
-    value = context.get_value(_PROMPT_CONTEXT_KEY, ctx)
-    if not isinstance(value, tuple):
+    """Name and version of the innermost open `prompt()` block; empty outside one."""
+    blocks = open_prompt_marks(ctx)
+    if not blocks:
         return {}
-    name, version = value
-    marks: dict[str, AttributeValue] = {PROMPT_NAME: name}
-    if version is not None:
-        marks[PROMPT_VERSION] = version
+    marks: dict[str, AttributeValue] = {PROMPT_NAME: blocks[-1].name}
+    if blocks[-1].version is not None:
+        marks[PROMPT_VERSION] = blocks[-1].version
     return marks
 
 
