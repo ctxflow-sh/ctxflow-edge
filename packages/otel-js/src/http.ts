@@ -1,11 +1,14 @@
 /** One bounded GET to a ctxflow endpoint, and where it goes: the variables of the OTLP exporter. */
 import { readFileSync } from "node:fs";
-import { request as httpRequest, type IncomingMessage } from "node:http";
+import { request as httpRequest, type ClientRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
+import { warnOnce } from "./active-span.js";
 import { pyTrim, type Env } from "./config.js";
 
 const TRACES_PATH = "v1/traces";
 const DEFAULT_ENDPOINT = "http://localhost:4318/";
+// A timer that fires this much after its time: the process was frozen or its event loop blocked.
+const LATE_MS = 500;
 
 /** TLS files of a request, read as the OTLP exporter reads them. */
 export interface Tls {
@@ -40,23 +43,36 @@ function unquote(text: string): string {
   });
 }
 
-/** `Authorization` of `k=v,k2=v2` (URL-encoded, as `OTEL_EXPORTER_OTLP_HEADERS`), or `""`. */
-function authorizationOf(headers: string): string {
+/**
+ * `Authorization` as the OTLP exporter sends it with these header lists (URL-encoded `k=v,k2=v2`,
+ * the generic one first): per name, a later list wins; an empty value counts as absent.
+ */
+function authorizationOf(...lists: string[]): string {
   let found = "";
-  for (const entry of headers.split(",")) {
+  for (const entry of lists.flatMap((list) => list.split(","))) {
     const at = entry.indexOf("=");
     if (at < 0 || pyTrim(unquote(entry.slice(0, at))).toLowerCase() !== "authorization") continue;
-    found = pyTrim(unquote(entry.slice(at + 1)));
+    found = pyTrim(unquote(entry.slice(at + 1))) || found;
   }
   return found;
 }
 
+/** The TLS files of the exporter. As it does, warn about one that cannot be read and go on. */
 function tlsFiles(env: Env): Tls {
   const read = (name: string): Buffer | undefined => {
-    const path = pyTrim(
-      env[`OTEL_EXPORTER_OTLP_TRACES_${name}`] || env[`OTEL_EXPORTER_OTLP_${name}`] || "",
-    );
-    return path === "" ? undefined : readFileSync(path);
+    const path =
+      pyTrim(env[`OTEL_EXPORTER_OTLP_TRACES_${name}`] ?? "") ||
+      pyTrim(env[`OTEL_EXPORTER_OTLP_${name}`] ?? "");
+    if (path === "") return undefined;
+    try {
+      return readFileSync(path);
+    } catch {
+      warnOnce(
+        `tls:${name}`,
+        `ctxflow: the file of OTEL_EXPORTER_OTLP_${name} (or its TRACES variable) cannot be read; prompts are downloaded without it.`,
+      );
+      return undefined;
+    }
   };
   const ca = read("CERTIFICATE");
   const cert = read("CLIENT_CERTIFICATE");
@@ -91,9 +107,11 @@ export function coreTarget(env: Env, path: string): Target {
     url = undefined;
   }
   const authorization = authorizationOf(
-    env["OTEL_EXPORTER_OTLP_TRACES_HEADERS"] || env["OTEL_EXPORTER_OTLP_HEADERS"] || "",
+    env["OTEL_EXPORTER_OTLP_HEADERS"] ?? "",
+    env["OTEL_EXPORTER_OTLP_TRACES_HEADERS"] ?? "",
   );
-  return { url, authorization, tls: () => tlsFiles(env) };
+  const secure = url?.protocol === "https:";
+  return { url, authorization, tls: () => (secure ? tlsFiles(env) : {}) };
 }
 
 /** What a server answered; `body` is read for a 200 only. */
@@ -117,6 +135,22 @@ export interface GetOptions {
 /** A request that gave no usable reply; the message is fixed text and never holds a header. */
 export class RequestError extends Error {}
 
+/** The time of a request passed while the process could not run: it says nothing of the server. */
+export class LateTimeoutError extends RequestError {}
+
+/**
+ * Let the process exit while `request` goes on. With more than one address each attempt has a new
+ * handle, and unref of the socket holds only for the current one.
+ */
+function unrefSocket(request: ClientRequest): void {
+  request.once("socket", (socket) => {
+    const unref = (): void => void socket.unref();
+    unref();
+    socket.on("connectionAttempt", unref);
+    socket.once("connect", unref);
+  });
+}
+
 /**
  * One GET on its own connection, which is closed when this settles. A redirect is never followed:
  * the key must not reach another host. Rejects with `RequestError` or the error of Node.js.
@@ -129,6 +163,7 @@ export function get(url: URL, options: GetOptions): Promise<Reply> {
       agent: false,
       headers: options.headers,
       ...options.tls,
+      rejectUnauthorized: true,
     });
     let settled = false;
     let response: IncomingMessage | undefined;
@@ -140,12 +175,15 @@ export function get(url: URL, options: GetOptions): Promise<Reply> {
       if (outcome instanceof Error) reject(outcome);
       else resolve(outcome);
     };
+    const [startedS, startedNs] = process.hrtime();
     const timer = setTimeout(() => {
-      settle(new RequestError("timed out"));
+      const [seconds, nanoseconds] = process.hrtime([startedS, startedNs]);
+      const late = seconds * 1e3 + nanoseconds / 1e6 - options.timeoutMs > LATE_MS;
+      settle(late ? new LateTimeoutError("timed out") : new RequestError("timed out"));
     }, options.timeoutMs);
     if (options.background) {
       timer.unref();
-      request.once("socket", (socket) => socket.unref());
+      unrefSocket(request);
     }
     request.on("error", settle);
     request.once("close", () => {

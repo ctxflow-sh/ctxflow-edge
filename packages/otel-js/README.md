@@ -68,7 +68,7 @@ Flush: `--import` flushes when the event loop drains and on `SIGTERM` or `SIGINT
 import { conversation, prompt } from "@ctxflow/otel";
 
 await conversation("conv-42", () =>
-  prompt("support-answer", { fallback: LOCAL_TEXT }, async (p) => {
+  prompt("support-answer", { fallback: "You answer questions about {{product}}." }, async (p) => {
     const system = p.render({ product: "Acme" });
     // call your model here
   }),

@@ -5,7 +5,7 @@
  * download runs with no context of the application and never rejects.
  */
 import { context, createContextKey, diag, ROOT_CONTEXT } from "@opentelemetry/api";
-import { coreTarget, get, RequestError } from "./http.js";
+import { coreTarget, get, LateTimeoutError, RequestError } from "./http.js";
 import { VERSION } from "./version.js";
 
 const FRESH_MS = 60_000;
@@ -31,7 +31,6 @@ const ERROR_CAUSES: ReadonlyMap<string, string> = new Map([
   ["EAI_AGAIN", "host not found"],
   ["ECONNREFUSED", "connection refused"],
   ["ECONNRESET", "connection reset"],
-  ["ENOENT", "TLS file not found"],
   ["DEPTH_ZERO_SELF_SIGNED_CERT", "TLS certificate not trusted"],
   ["SELF_SIGNED_CERT_IN_CHAIN", "TLS certificate not trusted"],
   ["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "TLS certificate not trusted"],
@@ -199,7 +198,9 @@ function refresh(name: string, state: State): Promise<void> {
       state.fetchedAt = performance.now();
       state.retryAt = 0;
     } catch (error) {
-      fail(name, state, causeOf(error));
+      // A late timeout is not remembered: the next block tries again.
+      if (error instanceof LateTimeoutError) state.cause = error.message;
+      else fail(name, state, causeOf(error));
     } finally {
       state.pending = undefined;
     }
