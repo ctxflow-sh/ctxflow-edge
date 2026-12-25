@@ -76,11 +76,15 @@ build-js:
 test-js: build-js
 	npm test --workspace @ctxflow/otel
 
-# Tier 3: every scenario with every driver in conformance/drivers/*/driver.json against its golden.
+# Tier 3: every scenario with every driver in conformance/drivers/*/driver.json against its golden, and the
+# prompt() cases and vectors with every driver that has a prompt_command.
 # A difference prints a diff and fails the target (after all the drivers ran).
 conformance-compare: build-js
 	@status=0; for dir in conformance/drivers/*/; do \
 		uv run python conformance/harness.py compare $$(basename $$dir) || status=1; \
+		if grep -q '"prompt_command"' $$dir/driver.json; then \
+			uv run python conformance/prompt_harness.py $$(basename $$dir) || status=1; \
+		fi; \
 	done; exit $$status
 
 # The npm packages @ctxflow/semconv and @ctxflow/otel as tarballs in dist/ (never published from here).

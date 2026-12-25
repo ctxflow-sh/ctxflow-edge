@@ -1,5 +1,7 @@
 {
   "command": ["node", "run.mjs"],
+  "prompt_command": ["node", "prompt_run.mjs"],
+  "prompt_refresh": "background",
   "distro": "@ctxflow/otel",
   "scope": "@ctxflow/otel",
   "profile": "common"
