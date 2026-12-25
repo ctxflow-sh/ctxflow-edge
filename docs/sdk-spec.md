@@ -15,6 +15,7 @@ Words: MUST, SHOULD and MAY are used as in RFC 2119. A ctxflow *pipeline* (secti
 | Resource | Adds `telemetry.distro.name`, `telemetry.distro.version` and `ctxflow.semconv.version` (section 3) | MUST | `CtxflowConfigurator` |
 | Identity processor | Copies the identity and pipeline keys (`BAGGAGE_KEYS`) from the baggage to every span at start (section 4.2) | MUST | `IdentityProcessor` |
 | `conversation()` | Marks the active span and the spans started in a block with the identity keys, and, with `propagate`, puts them in the baggage; it opens no span (section 4.3) | MUST | `conversation` |
+| `prompt()` | Runs a block with the live version of a prompt downloaded from ctxflow, renders its text and marks the spans of the block; it opens no span (section 4.11) | MAY | `prompt`, `Prompt::start` (PHP) |
 | Exporter | Sends the spans by OTLP/HTTP protobuf, batched (section 5) | MUST | `init`, `attach`, `ctxflow-instrument` |
 | Baggage propagation | The W3C `baggage` propagator is on, so the identity crosses service boundaries (section 4.4) | MUST | `OTEL_PROPAGATORS` warning |
 | MCP propagation | Trace context and baggage travel in MCP `params._meta` | MAY | `[mcp]` extra |
@@ -35,13 +36,13 @@ An `ingest.*` span is a step with a known name that handles one document. The ge
 
 Instrumentation of third-party libraries (an LLM client, a vector store, a framework) is outside this document: each SDK decides which libraries it covers. It MUST emit the attributes of `packages/semconv/registry` and MUST NOT invent attribute names.
 
-An SDK reads a value of the wire (a baggage entry, an environment variable) with the rules of this document. It never throws from inside a span start or an export: a bad value there is dropped with a warning (section 4.2). Only the `conversation()`, `pipeline()`, `tool()`, `artifact()` and `output()` helpers and start-up conflicts (for example a tracer provider that is already registered) fail loudly, because the developer wrote those calls.
+An SDK reads a value of the wire (a baggage entry, an environment variable) with the rules of this document. It never throws from inside a span start or an export: a bad value there is dropped with a warning (section 4.2). Only the `conversation()`, `pipeline()`, `tool()`, `artifact()`, `output()` and `prompt()` helpers and start-up conflicts (for example a tracer provider that is already registered) fail loudly, because the developer wrote those calls.
 
 ## 2. Configuration
 
 ### 2.1 `CTXFLOW_*` variables
 
-The SDK reads the variables once, when it starts. A value is trimmed of surrounding Unicode white space (Python `str.strip()`, so U+00A0 is trimmed too; ASCII-only trims such as PHP `trim()` are not enough) before it is read. The ingestion extras of the Python SDK also read `CTXFLOW_SOURCE_VERSION` and `CTXFLOW_SOURCE_ROOT`, at call time (see the package README). Any other `CTXFLOW_*` variable is ignored.
+The SDK reads the variables once, when it starts. A value is trimmed of surrounding Unicode white space (Python `str.strip()`, so U+00A0 is trimmed too; ASCII-only trims such as PHP `trim()` are not enough) before it is read. The ingestion extras of the Python SDK also read `CTXFLOW_SOURCE_VERSION` and `CTXFLOW_SOURCE_ROOT`, at call time (see the package README). `prompt()` reads `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` at each download (section 4.11). Any other `CTXFLOW_*` variable is ignored.
 
 | Variable | Type | Default | Rule |
 |---|---|---|---|
@@ -49,7 +50,7 @@ The SDK reads the variables once, when it starts. A value is trimmed of surround
 
 `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` configured the usage scorer, which was removed in 0.2.2. No SDK reads them any more, whatever the value (never an error); the Python SDK logs one warning if one is set. The vectors in `config.json` include a case with all three set.
 
-`CTXFLOW_DETERMINISTIC_IDS`, `CTXFLOW_SOURCE_VERSION` and `CTXFLOW_SOURCE_ROOT` are the only `CTXFLOW_*` variables an SDK reads (the last two only by the Python ingestion extras). The collector and `ctxflow-otel check` read `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`; they are not SDK configuration (the SDK sends the key as an OTLP header, section 5).
+`CTXFLOW_DETERMINISTIC_IDS`, `CTXFLOW_SOURCE_VERSION`, `CTXFLOW_SOURCE_ROOT`, `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` are the only `CTXFLOW_*` variables an SDK reads (`CTXFLOW_SOURCE_VERSION` and `CTXFLOW_SOURCE_ROOT` only by the Python ingestion extras, the last two only by `prompt()`). The collector and `ctxflow-otel check` also read `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`. The export does not use them: the SDK sends the key as an OTLP header (section 5).
 
 ### 2.2 `OTEL_*` variables
 
@@ -105,7 +106,7 @@ A span processor. On the provider the SDK creates it is installed before every o
 - Every key is a string and is copied as it is: no trim, empty strings are kept. A value longer than 256 characters is not copied.
 - The length is counted in Unicode code points, not in bytes or in UTF-16 units. A value of 256 emoji is valid in every language.
 - Other baggage keys are never copied.
-- After the baggage, the processor copies the process-local marks of a block (by default; the conversation keys and the pipeline keys, sections 4.3 and 4.8) and the process-local title. They win over the baggage values of the same key; the pipeline mark replaces the three pipeline keys as a whole.
+- After the baggage, the processor copies the process-local marks of a block (by default; the conversation keys, the pipeline keys and the prompt keys, sections 4.3, 4.8 and 4.11) and the process-local title. They win over the baggage values of the same key; the pipeline mark replaces the three pipeline keys as a whole.
 - A rejected value does not affect the other keys.
 - A rejected value logs one warning per key and per identity processor instance (not one per span) that names the key and the reason, and shows the value cut to 64 characters.
 
@@ -256,6 +257,75 @@ A helper for any step of the application that receives retrieved items and passe
 - An exception is recorded as in section 4.9 and propagates unchanged; the span has no `ctxflow.retrieval.item_*`. The helper never changes what the function gets or returns, and a failure to read the items never breaks the application.
 - An SDK may make the same span for the steps of a library, with no code of the application. Python does it for the LlamaIndex node postprocessors (name: the class of the postprocessor). That span is added after the call, with the times of the call, and is never current; the step of a postprocessor called inside another one is its child, while the outer call runs and in the same trace; a call gets none only when another exported span is known to hold it (an instrumented reranker with exactly those input and output documents, a `selection` of the application inside the call with the same input and the same kept items, or one around the call with the same input; same text hashes or ids in the same order).
 
+### 4.11 Prompts (`prompt`)
+
+`prompt(name, key=None, fallback=None)` runs a block with the live version of a prompt that is managed in ctxflow. A prompt can have several live versions, each with a share of the conversations. The server has to support prompt download. The block receives an object with `name`, `version` (null with the fallback), `text` and `render(**variables)`.
+
+```python
+with ctxflow_otel.conversation("conv-42"):
+    with ctxflow_otel.prompt("support-answer", fallback=LOCAL_TEXT) as p:
+        client.chat.completions.create(
+            model="gpt-5", messages=[{"role": "system", "content": p.render(product="Acme")}]
+        )
+```
+
+`name` matches `^[a-z0-9][a-z0-9._-]{0,127}$`. `key` follows the rules of the strings of `conversation()`. `fallback` is text. A bad argument is an error that names it, also with a fallback.
+
+**Where it downloads from.** The same variables as `ctxflow-otel check`:
+
+- `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`, when both are set (an app that exports through a collector needs them): `GET {endpoint}/v1/prompts/{name}` with `Authorization: Bearer {key}`. A query string of the endpoint stays, as in `check`.
+- Else the OTLP traces endpoint and its `Authorization` header (section 2.2), when the URL ends in `/v1/traces`, which becomes `/v1/prompts/{name}`. The OTLP TLS files apply.
+- With neither, the download has failed.
+
+**The request** makes no span and carries no trace header and no baggage of the application. A redirect is never followed, so the key does not go to another host. The answer is `{"name", "seed", "variants": [{"version", "weight", "text"}]}` with an `ETag`; a later request sends it in `If-None-Match`, and `304` keeps the copy.
+
+**A failed download** is: no answer in time; any status other than 200 and 304; a `304` when there is no copy; a body over 16 MiB; or a body that is not a JSON object with a text `seed` and at least one variant, where each variant has a text `text`, an integer `version` from 1 to 2147483647 that is not repeated and an integer `weight` from 1 to 100, and the weights sum 100. The `name` of the body is not compared.
+
+**The copy** is kept in memory per process and name for 60 seconds. At most 1,000 names are kept; the one used longest ago leaves first, with its copy and its warnings.
+
+- A fresh copy makes no request. An older one is served at once and refreshed in the background, one request at a time per name, only because the application asked for the prompt. The refresh does not delay or break the application, does not keep the process alive and works after a fork.
+- With no copy, the first use waits for the download, 2 seconds at most. Many first uses at the same time make one download. In an async runtime (`async with`) the wait does not block the event loop.
+- The 2 seconds are for the whole download, a slow body included. After them the connection is closed and nothing of that download stays alive (the name resolution of the system cannot be stopped; it ends by itself).
+- A failed download leaves the last copy. With no copy the block takes `fallback`, or raises an error without one.
+- After a failed first download the next one is tried 10 seconds later at the earliest; until then a block takes the fallback (or the error) at once. After a failed refresh the next one is 60 seconds later.
+- A refresh cut by a pause of the process (a serverless freeze: the process did not run for more than 500 ms while it waited) is not a failure: no wait, no warning, and the next block tries again. A busy process gives the same signal, so this counts only when there is a copy and once in a row (a good download resets it). A first download, or the second pause in a row, is a failure.
+- One warning per prompt name and cause, through the logger of the SDK; it never holds the key. A cause is: not configured, no answer (refused, host not found, TLS error, timed out), each HTTP status, or a body that is not valid. The text of the warning has the detail.
+
+**Which version.** It is chosen when the block starts and does not change inside it. Every SDK MUST compute the same one:
+
+1. The key is the `key` argument, else the id of the enclosing conversation (the process-local mark, else the incoming baggage), else a random value for this block.
+2. `n` is the first 4 bytes, big endian, of SHA-256 of the UTF-8 bytes of `seed + ":" + key`, as an unsigned integer. Text that is not valid Unicode is hashed with U+FFFD in the place of each lone surrogate.
+3. The bucket is `n mod 100`.
+4. Walk the variants in ascending version, adding weights. The first one whose running sum is greater than the bucket is the version.
+
+**Text.** A variable is `{{name}}`, with `name` = `[A-Za-z_][A-Za-z0-9_]*` and optional spaces or tabs inside the braces. Any other brace text stays as it is. Rendering is one pass: a value that holds `{{x}}` is not expanded. A missing variable is an error that names it; an extra argument is ignored. A value MUST be text; another type is an error that names the variable.
+
+**Marks.** Every span that starts inside the block has `ctxflow.prompt.name` (string) and `ctxflow.prompt.version` (int); with the fallback, only the name. The identity processor copies them (section 4.2). The inner block wins as a whole, and the marks of the outer open block are back after it, also after an exception. They are local to the process and never go in the baggage. The block opens no span and does not mark the span that is active when it starts. The text of the prompt never goes in a `ctxflow.*` attribute.
+
+**The end of a block** never raises an error of its own and never hides an exception of the application, also when it runs in another context than its start (a generator of a streamed response, an async generator closed from another task).
+
+- It takes the mark from the context the block ran in, not from the copies made before. So work that starts inside the block keeps its mark after the block has ended, as with `conversation()`: a task, a thread that carries the context, a call still running. When a block ends in another context than it started in, it ends for all of them.
+- Blocks of one context can end in another order than they started (two generators read in turns). While a block is open, a span has the marks of the innermost open one; when all have ended no mark is left. The end of a `prompt()` block changes no mark of `conversation()` or `pipeline()`, and the end of one of those does not remove the mark of an open `prompt()` block.
+- One exception: when a current span (`start_as_current_span`), a `conversation()` or a `pipeline()` ends out of order in one context (two generators read in turns, one of them without a `prompt()`), an old OpenTelemetry context can come back. Its ended span, conversation or pipeline is then current again, and the mark of an ended `prompt()` block can come back with it, also over a block that is still open.
+
+**An attached context** brings its marks with it (a worker that takes the context of a job): they win over the marks of a block that the worker started inside, also when the context of the job is older. A context without a mark brings none, so the span keeps the mark of the block around the worker. A context captured inside a block and attached after it has ended still brings its marks, also in the same thread (a synchronous queue, a task created later). The exception is a block that ended out of order (another block, also of `conversation()` or `pipeline()`, was still open over it): the execution context where it ended, and the tasks created from it later, do not get that mark again.
+
+**One `prompt()` per block.** One object for blocks that overlap is not supported: the end of one may take the mark of another. It raises no error and keeps no block.
+
+**Python.** A new thread carries the context only when threading is instrumented (`opentelemetry-instrumentation-threading`); `asyncio` tasks and `asyncio.to_thread` always do. A generator runs in the context of the code that reads it: one that is first read after the block ended has no mark from it, so open the block inside the generator.
+
+**Node.js** differs in shape. `prompt(name, fn)` or `prompt(name, { key, fallback }, fn)` runs `fn(p)` and returns a promise of its result; a bad argument rejects with a `TypeError`, and no copy with no fallback rejects with an `Error`. `p.render({ name: value })` takes one object: a missing variable is an `Error`, a value that is not a string a `TypeError`. A warning goes to `diag.warn` (`init()` sets a diagnostics logger when the application has none). The marks follow the async context, as those of `conversation()`; the body of a generator runs with the marks of the code that reads it, so read it inside `fn` to mark its spans. There is no fork to handle; each worker thread has its own copies. A pause is seen when the 2 seconds run out late (a freeze, a busy event loop). If no address of the server answers the connection, a refresh in progress can delay the end of the process, 2 seconds at most.
+
+**PHP.** `prompt(callable $block, string $name, ?string $key = null, ?string $fallback = null, ?CacheInterface $cache = null)` runs `$block(Prompt $prompt)`; `Prompt::start()` and `end()` are the same without a closure. `render()` takes named arguments. A PHP process often lives for one request and has no threads, so:
+
+- The copy is also kept in the PSR-16 cache the app passes (to the call, or once with `Ctxflow::setPromptCache()`) for 30 days after its last write, under a key that depends on the endpoint and the API key and holds neither in clear. A failed download is remembered there too. A cache that throws or returns something else counts as no copy.
+- In PHP-FPM an old copy is served at once and refreshed in a shutdown function, after `fastcgi_finish_request()`, within 2 seconds for all the prompts of the request; an open native session is closed first, so that the next request of the user does not wait. The prompts are refreshed in the order of their last try, the oldest first; one that there is no time for keeps its copy and is tried by a later request.
+- In any other SAPI (CLI, Octane, FrankenPHP, RoadRunner, Swoole) the block that finds the old copy refreshes it in line, within 1 second.
+- PSR-16 has no lock: the process that refreshes first writes the time of the next try in the cache, and the few that read before that write refresh too. Processes with no copy each make their own first download.
+- The download goes over a PHP stream, not the HTTP client of the exporter, so that no auto-instrumentation traces it and the time limit covers the whole answer. The name lookup of the system is outside that limit. It honours `HTTPS_PROXY`, `NO_PROXY` and, on the command line, `HTTP_PROXY`, and the OTLP TLS files. The proxy has to be an `http://` one: with an `https://` or `socks5://` proxy the download fails with the cause "proxy scheme not supported".
+- A pause is also a connection error that comes just after a gap of more than 500 ms. The count of forgiven pauses is kept with the copy in the cache.
+- A block that ends out of order (before a block or a scope that was opened after it) takes its mark out of the contexts opened after it, also the ones that work started inside the block still holds: its later spans have the mark of the block around, or none. After an end in order, that work keeps the mark.
+
 ## 5. Export
 
 The SDK offers three levels of integration. A language offers the ones that fit it; all share one code path.
@@ -307,6 +377,8 @@ An SDK is conformant when it passes:
    | `step.json` | `step_attributes()` arguments to the C8 attributes of a step, or the invalid argument | `step_attributes`, `pipeline(step=...)` |
    | `text-hash.json`, `source-hash.json`, `chunk-id.json` | Hashes and ids | Ingestion extras, collector |
    | `as-id.json`, `chunk-text-hashes.json` | A chunk id field to the id; chunk texts to their text hashes | Hash helpers (`as_id`, `chunk_text_hashes`) |
+
+   `prompt()` (section 4.11) has `prompt.json` (assignment, text, arguments and download answers; its expected values do not come from an SDK) and the behaviour cases `conformance/prompt/behaviour.json`. Both are played by `conformance/prompt_harness.py` with a driver of each language (its docstring has the format).
 
    JSON readers MUST decode integers beyond 2^53 without loss (the integers of `plain-value.json` and `step.json`): JavaScript with a `BigInt` reviver or the source text, PHP with `JSON_BIGINT_AS_STRING`. A case of `plain-value.json` marked `beyond_int64` has an integer that a PHP `int` cannot hold: PHP skips it. Cases marked `int64_only` are the ones an SDK without int64 attributes drops (section 4.2). The `notes` of each file say what is not obvious.
 

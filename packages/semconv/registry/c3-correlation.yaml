@@ -31,6 +31,14 @@ attributes:
     type: string
     gated: true
     brief: Readable title of the conversation, set by the application. Optional text, at most 256 characters; not an id, and never sent in baggage.
+  - name: PROMPT_NAME
+    key: ctxflow.prompt.name
+    type: string
+    brief: "Name of the prompt the application used, set on the spans it applies to. An identifier: the text of a prompt never goes in a ctxflow.* attribute. Never sent in baggage."
+  - name: PROMPT_VERSION
+    key: ctxflow.prompt.version
+    type: int
+    brief: "Version of the prompt named by ctxflow.prompt.name, a positive integer. Absent when the application used its own fallback text. Never sent in baggage."
   - name: TURN
     key: ctxflow.turn
     type: int

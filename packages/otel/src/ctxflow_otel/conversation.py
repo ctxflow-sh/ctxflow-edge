@@ -52,6 +52,11 @@ def _check_title(value: str) -> str:
     return title
 
 
+def current_conversation_id(ctx: Context | None = None) -> str | None:
+    """The id of the enclosing conversation of `ctx`: the local mark, else the baggage."""
+    return conversation._outer(context.get_current() if ctx is None else ctx)[0]
+
+
 class conversation(AsyncScope):  # noqa: N801
     """Context manager: marks the active span and the block's spans with the conversation.
 

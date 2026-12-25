@@ -40,6 +40,7 @@ from ctxflow_otel.pipeline import (
     step,
     step_attributes,
 )
+from ctxflow_otel.prompt import Prompt, prompt
 from ctxflow_otel.selection import selection
 from ctxflow_otel.tool import tool
 
@@ -48,6 +49,7 @@ __all__ = [
     "Config",
     "IdentityProcessor",
     "PlainValue",
+    "Prompt",
     "agent_turn",
     "artifact",
     "attach",
@@ -63,6 +65,7 @@ __all__ = [
     "init",
     "pipeline",
     "plain_value_id",
+    "prompt",
     "selection",
     "source_hash",
     "step",

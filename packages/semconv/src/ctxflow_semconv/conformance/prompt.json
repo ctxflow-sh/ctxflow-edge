@@ -1,0 +1,1728 @@
+{
+  "algorithm": "n = first 4 bytes, big endian, unsigned, of SHA-256(UTF-8(seed:key)); bucket = n mod 100; the first variant, by ascending version, whose running sum of weights is greater than the bucket",
+  "notes": [
+    "Rules: docs/sdk-spec.md, section 4.11. The expected values are computed by a reference function in the generator that does not import any SDK.",
+    "Every case goes through `prompt()`: `conformance/prompt_harness.py` serves the answers and plays the cases with a driver of each language.",
+    "`assignment`: a download with `seed` and `variants` (in the order given), then `prompt(name, key=key)` gives `version`.",
+    "`surrogates`: as `assignment`, with a `key` that holds lone surrogates (escaped in the file): each one is hashed as U+FFFD. PHP `json_decode` refuses such a document; its strings are bytes, where a lone surrogate is its three bytes `ED xx xx`.",
+    "`text`: the only variant has `text`; `render(**variables)` gives `rendered`, or an error that names `variable`: `missing`, or `type` for a value that is not text.",
+    "`arguments`: `prompt(**args)` is accepted, or raises an argument error that names `error`, also with a fallback.",
+    "`bodies`: the answer `status` and `body` (followed by `padding_bytes` spaces) is accepted, or is a failed download (the block takes the fallback)."
+  ],
+  "assignment": [
+    {
+      "name": "50/50, bucket 0",
+      "seed": "r7k2",
+      "key": "user-134",
+      "variants": [
+        {
+          "version": 12,
+          "weight": 50
+        },
+        {
+          "version": 13,
+          "weight": 50
+        }
+      ],
+      "bucket": 0,
+      "version": 12
+    },
+    {
+      "name": "50/50, bucket 49",
+      "seed": "r7k2",
+      "key": "user-75",
+      "variants": [
+        {
+          "version": 12,
+          "weight": 50
+        },
+        {
+          "version": 13,
+          "weight": 50
+        }
+      ],
+      "bucket": 49,
+      "version": 12
+    },
+    {
+      "name": "50/50, bucket 50",
+      "seed": "r7k2",
+      "key": "user-3",
+      "variants": [
+        {
+          "version": 12,
+          "weight": 50
+        },
+        {
+          "version": 13,
+          "weight": 50
+        }
+      ],
+      "bucket": 50,
+      "version": 13
+    },
+    {
+      "name": "50/50, bucket 99",
+      "seed": "r7k2",
+      "key": "user-7",
+      "variants": [
+        {
+          "version": 12,
+          "weight": 50
+        },
+        {
+          "version": 13,
+          "weight": 50
+        }
+      ],
+      "bucket": 99,
+      "version": 13
+    },
+    {
+      "name": "1/99, bucket 0",
+      "seed": "r7k2",
+      "key": "user-134",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 1
+        },
+        {
+          "version": 2,
+          "weight": 99
+        }
+      ],
+      "bucket": 0,
+      "version": 1
+    },
+    {
+      "name": "1/99, bucket 1",
+      "seed": "r7k2",
+      "key": "user-77",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 1
+        },
+        {
+          "version": 2,
+          "weight": 99
+        }
+      ],
+      "bucket": 1,
+      "version": 2
+    },
+    {
+      "name": "1/99, bucket 99",
+      "seed": "r7k2",
+      "key": "user-7",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 1
+        },
+        {
+          "version": 2,
+          "weight": 99
+        }
+      ],
+      "bucket": 99,
+      "version": 2
+    },
+    {
+      "name": "99/1, bucket 0",
+      "seed": "r7k2",
+      "key": "user-134",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 99
+        },
+        {
+          "version": 2,
+          "weight": 1
+        }
+      ],
+      "bucket": 0,
+      "version": 1
+    },
+    {
+      "name": "99/1, bucket 98",
+      "seed": "r7k2",
+      "key": "user-66",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 99
+        },
+        {
+          "version": 2,
+          "weight": 1
+        }
+      ],
+      "bucket": 98,
+      "version": 1
+    },
+    {
+      "name": "99/1, bucket 99",
+      "seed": "r7k2",
+      "key": "user-7",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 99
+        },
+        {
+          "version": 2,
+          "weight": 1
+        }
+      ],
+      "bucket": 99,
+      "version": 2
+    },
+    {
+      "name": "10/20/70, bucket 0",
+      "seed": "r7k2",
+      "key": "user-134",
+      "variants": [
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 20
+        },
+        {
+          "version": 12,
+          "weight": 70
+        }
+      ],
+      "bucket": 0,
+      "version": 3
+    },
+    {
+      "name": "10/20/70, bucket 9",
+      "seed": "r7k2",
+      "key": "user-338",
+      "variants": [
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 20
+        },
+        {
+          "version": 12,
+          "weight": 70
+        }
+      ],
+      "bucket": 9,
+      "version": 3
+    },
+    {
+      "name": "10/20/70, bucket 10",
+      "seed": "r7k2",
+      "key": "user-104",
+      "variants": [
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 20
+        },
+        {
+          "version": 12,
+          "weight": 70
+        }
+      ],
+      "bucket": 10,
+      "version": 7
+    },
+    {
+      "name": "10/20/70, bucket 29",
+      "seed": "r7k2",
+      "key": "user-10",
+      "variants": [
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 20
+        },
+        {
+          "version": 12,
+          "weight": 70
+        }
+      ],
+      "bucket": 29,
+      "version": 7
+    },
+    {
+      "name": "10/20/70, bucket 30",
+      "seed": "r7k2",
+      "key": "user-6",
+      "variants": [
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 20
+        },
+        {
+          "version": 12,
+          "weight": 70
+        }
+      ],
+      "bucket": 30,
+      "version": 12
+    },
+    {
+      "name": "10/20/70, bucket 99",
+      "seed": "r7k2",
+      "key": "user-7",
+      "variants": [
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 20
+        },
+        {
+          "version": 12,
+          "weight": 70
+        }
+      ],
+      "bucket": 99,
+      "version": 12
+    },
+    {
+      "name": "ten variants, ascii",
+      "seed": "r7k2",
+      "key": "conv-42",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 10
+        },
+        {
+          "version": 2,
+          "weight": 10
+        },
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 4,
+          "weight": 10
+        },
+        {
+          "version": 5,
+          "weight": 10
+        },
+        {
+          "version": 6,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 10
+        },
+        {
+          "version": 8,
+          "weight": 10
+        },
+        {
+          "version": 9,
+          "weight": 10
+        },
+        {
+          "version": 10,
+          "weight": 10
+        }
+      ],
+      "bucket": 52,
+      "version": 6
+    },
+    {
+      "name": "ten variants, precomposed accent",
+      "seed": "r7k2",
+      "key": "andré",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 10
+        },
+        {
+          "version": 2,
+          "weight": 10
+        },
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 4,
+          "weight": 10
+        },
+        {
+          "version": 5,
+          "weight": 10
+        },
+        {
+          "version": 6,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 10
+        },
+        {
+          "version": 8,
+          "weight": 10
+        },
+        {
+          "version": 9,
+          "weight": 10
+        },
+        {
+          "version": 10,
+          "weight": 10
+        }
+      ],
+      "bucket": 83,
+      "version": 9
+    },
+    {
+      "name": "ten variants, the same word decomposed: no normalization",
+      "seed": "r7k2",
+      "key": "andré",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 10
+        },
+        {
+          "version": 2,
+          "weight": 10
+        },
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 4,
+          "weight": 10
+        },
+        {
+          "version": 5,
+          "weight": 10
+        },
+        {
+          "version": 6,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 10
+        },
+        {
+          "version": 8,
+          "weight": 10
+        },
+        {
+          "version": 9,
+          "weight": 10
+        },
+        {
+          "version": 10,
+          "weight": 10
+        }
+      ],
+      "bucket": 66,
+      "version": 7
+    },
+    {
+      "name": "ten variants, cjk",
+      "seed": "r7k2",
+      "key": "会話-7",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 10
+        },
+        {
+          "version": 2,
+          "weight": 10
+        },
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 4,
+          "weight": 10
+        },
+        {
+          "version": 5,
+          "weight": 10
+        },
+        {
+          "version": 6,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 10
+        },
+        {
+          "version": 8,
+          "weight": 10
+        },
+        {
+          "version": 9,
+          "weight": 10
+        },
+        {
+          "version": 10,
+          "weight": 10
+        }
+      ],
+      "bucket": 55,
+      "version": 6
+    },
+    {
+      "name": "ten variants, astral characters",
+      "seed": "r7k2",
+      "key": "😀🚀",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 10
+        },
+        {
+          "version": 2,
+          "weight": 10
+        },
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 4,
+          "weight": 10
+        },
+        {
+          "version": 5,
+          "weight": 10
+        },
+        {
+          "version": 6,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 10
+        },
+        {
+          "version": 8,
+          "weight": 10
+        },
+        {
+          "version": 9,
+          "weight": 10
+        },
+        {
+          "version": 10,
+          "weight": 10
+        }
+      ],
+      "bucket": 74,
+      "version": 8
+    },
+    {
+      "name": "ten variants, a colon and inner spaces",
+      "seed": "r7k2",
+      "key": "tenant: 7 : user",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 10
+        },
+        {
+          "version": 2,
+          "weight": 10
+        },
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 4,
+          "weight": 10
+        },
+        {
+          "version": 5,
+          "weight": 10
+        },
+        {
+          "version": 6,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 10
+        },
+        {
+          "version": 8,
+          "weight": 10
+        },
+        {
+          "version": 9,
+          "weight": 10
+        },
+        {
+          "version": 10,
+          "weight": 10
+        }
+      ],
+      "bucket": 1,
+      "version": 1
+    },
+    {
+      "name": "ten variants, 256 characters",
+      "seed": "r7k2",
+      "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 10
+        },
+        {
+          "version": 2,
+          "weight": 10
+        },
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 4,
+          "weight": 10
+        },
+        {
+          "version": 5,
+          "weight": 10
+        },
+        {
+          "version": 6,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 10
+        },
+        {
+          "version": 8,
+          "weight": 10
+        },
+        {
+          "version": 9,
+          "weight": 10
+        },
+        {
+          "version": 10,
+          "weight": 10
+        }
+      ],
+      "bucket": 31,
+      "version": 4
+    },
+    {
+      "name": "unicode seed",
+      "seed": "séed-漢",
+      "key": "conv-42",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 10
+        },
+        {
+          "version": 2,
+          "weight": 10
+        },
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 4,
+          "weight": 10
+        },
+        {
+          "version": 5,
+          "weight": 10
+        },
+        {
+          "version": 6,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 10
+        },
+        {
+          "version": 8,
+          "weight": 10
+        },
+        {
+          "version": 9,
+          "weight": 10
+        },
+        {
+          "version": 10,
+          "weight": 10
+        }
+      ],
+      "bucket": 50,
+      "version": 6
+    },
+    {
+      "name": "one variant",
+      "seed": "r7k2",
+      "key": "anyone",
+      "variants": [
+        {
+          "version": 5,
+          "weight": 100
+        }
+      ],
+      "bucket": 17,
+      "version": 5
+    },
+    {
+      "name": "listed out of order: walked ascending",
+      "seed": "r7k2",
+      "key": "user-1",
+      "variants": [
+        {
+          "version": 9,
+          "weight": 30
+        },
+        {
+          "version": 2,
+          "weight": 30
+        },
+        {
+          "version": 4,
+          "weight": 40
+        }
+      ],
+      "bucket": 37,
+      "version": 4
+    }
+  ],
+  "surrogates": [
+    {
+      "name": "a lone surrogate is U+FFFD",
+      "seed": "r7k2",
+      "key": "job-0\ud800",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 10
+        },
+        {
+          "version": 2,
+          "weight": 10
+        },
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 4,
+          "weight": 10
+        },
+        {
+          "version": 5,
+          "weight": 10
+        },
+        {
+          "version": 6,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 10
+        },
+        {
+          "version": 8,
+          "weight": 10
+        },
+        {
+          "version": 9,
+          "weight": 10
+        },
+        {
+          "version": 10,
+          "weight": 10
+        }
+      ],
+      "bucket": 96,
+      "version": 10
+    },
+    {
+      "name": "each lone surrogate is one U+FFFD",
+      "seed": "r7k2",
+      "key": "job-0\udc00\ud800",
+      "variants": [
+        {
+          "version": 1,
+          "weight": 10
+        },
+        {
+          "version": 2,
+          "weight": 10
+        },
+        {
+          "version": 3,
+          "weight": 10
+        },
+        {
+          "version": 4,
+          "weight": 10
+        },
+        {
+          "version": 5,
+          "weight": 10
+        },
+        {
+          "version": 6,
+          "weight": 10
+        },
+        {
+          "version": 7,
+          "weight": 10
+        },
+        {
+          "version": 8,
+          "weight": 10
+        },
+        {
+          "version": 9,
+          "weight": 10
+        },
+        {
+          "version": 10,
+          "weight": 10
+        }
+      ],
+      "bucket": 67,
+      "version": 7
+    }
+  ],
+  "text": [
+    {
+      "name": "no variables",
+      "text": "Hello.",
+      "variables": {},
+      "expected": {
+        "rendered": "Hello."
+      }
+    },
+    {
+      "name": "one variable",
+      "text": "Hi {{who}}.",
+      "variables": {
+        "who": "Ada"
+      },
+      "expected": {
+        "rendered": "Hi Ada."
+      }
+    },
+    {
+      "name": "spaces inside the braces",
+      "text": "[{{  who  }}]",
+      "variables": {
+        "who": "Ada"
+      },
+      "expected": {
+        "rendered": "[Ada]"
+      }
+    },
+    {
+      "name": "tabs inside the braces",
+      "text": "[{{\twho \t}}]",
+      "variables": {
+        "who": "Ada"
+      },
+      "expected": {
+        "rendered": "[Ada]"
+      }
+    },
+    {
+      "name": "repeated and adjacent",
+      "text": "{{a}}{{b}}-{{a}}",
+      "variables": {
+        "a": "1",
+        "b": "2"
+      },
+      "expected": {
+        "rendered": "12-1"
+      }
+    },
+    {
+      "name": "underscore, digits and capitals",
+      "text": "{{_x}} {{A1}} {{b_2}}",
+      "variables": {
+        "_x": "x",
+        "A1": "y",
+        "b_2": "z"
+      },
+      "expected": {
+        "rendered": "x y z"
+      }
+    },
+    {
+      "name": "a variable named self",
+      "text": "{{self}}",
+      "variables": {
+        "self": "me"
+      },
+      "expected": {
+        "rendered": "me"
+      }
+    },
+    {
+      "name": "a variable named name",
+      "text": "{{name}}",
+      "variables": {
+        "name": "n"
+      },
+      "expected": {
+        "rendered": "n"
+      }
+    },
+    {
+      "name": "one pass",
+      "text": "{{a}} {{b}}",
+      "variables": {
+        "a": "{{b}}",
+        "b": "B"
+      },
+      "expected": {
+        "rendered": "{{b}} B"
+      }
+    },
+    {
+      "name": "one pass, a value that names no argument",
+      "text": "{{a}}",
+      "variables": {
+        "a": "{{zz}}"
+      },
+      "expected": {
+        "rendered": "{{zz}}"
+      }
+    },
+    {
+      "name": "an empty value",
+      "text": "<{{a}}>",
+      "variables": {
+        "a": ""
+      },
+      "expected": {
+        "rendered": "<>"
+      }
+    },
+    {
+      "name": "an extra argument is ignored",
+      "text": "{{a}}",
+      "variables": {
+        "a": "1",
+        "unused": "2"
+      },
+      "expected": {
+        "rendered": "1"
+      }
+    },
+    {
+      "name": "other braces stay",
+      "text": "{a} {{1a}} {{a-b}} {{a b}} {{}} {{ }} {{a.b}} {{é}} {{a!}} {{\na\n}} {{ a}} { {a} } {{a} {a}} {{a a}}",
+      "variables": {
+        "a": "X"
+      },
+      "expected": {
+        "rendered": "{a} {{1a}} {{a-b}} {{a b}} {{}} {{ }} {{a.b}} {{é}} {{a!}} {{\na\n}} {{ a}} { {a} } {{a} {a}} {{a a}}"
+      }
+    },
+    {
+      "name": "unclosed braces stay",
+      "text": "{{a and a}} {{",
+      "variables": {
+        "a": "X"
+      },
+      "expected": {
+        "rendered": "{{a and a}} {{"
+      }
+    },
+    {
+      "name": "a variable inside one more pair of braces",
+      "text": "{{{a}}}",
+      "variables": {
+        "a": "X"
+      },
+      "expected": {
+        "rendered": "{X}"
+      }
+    },
+    {
+      "name": "regex characters in the text",
+      "text": "(.*)+ [a-z]? ^$ | \\d \\1 \\g<0> $1 $& %s %(a)s {{a}}",
+      "variables": {
+        "a": "X"
+      },
+      "expected": {
+        "rendered": "(.*)+ [a-z]? ^$ | \\d \\1 \\g<0> $1 $& %s %(a)s X"
+      }
+    },
+    {
+      "name": "regex characters in the value",
+      "text": "<{{a}}>",
+      "variables": {
+        "a": "(.*)+ [a-z]? ^$ | \\d \\1 \\g<0> $1 $& %s %(a)s"
+      },
+      "expected": {
+        "rendered": "<(.*)+ [a-z]? ^$ | \\d \\1 \\g<0> $1 $& %s %(a)s>"
+      }
+    },
+    {
+      "name": "unicode around and inside",
+      "text": "é😀 {{a}}",
+      "variables": {
+        "a": "漢"
+      },
+      "expected": {
+        "rendered": "é😀 漢"
+      }
+    },
+    {
+      "name": "line ends are kept",
+      "text": "a\r\n{{a}}\n\n",
+      "variables": {
+        "a": "b"
+      },
+      "expected": {
+        "rendered": "a\r\nb\n\n"
+      }
+    },
+    {
+      "name": "a missing variable",
+      "text": "{{here}} {{gone_var}}",
+      "variables": {
+        "here": "1"
+      },
+      "expected": {
+        "error": "missing",
+        "variable": "gone_var"
+      }
+    },
+    {
+      "name": "constructor without a value is missing",
+      "text": "{{constructor}}",
+      "variables": {},
+      "expected": {
+        "error": "missing",
+        "variable": "constructor"
+      }
+    },
+    {
+      "name": "toString without a value is missing",
+      "text": "{{toString}}",
+      "variables": {},
+      "expected": {
+        "error": "missing",
+        "variable": "toString"
+      }
+    },
+    {
+      "name": "__proto__ without a value is missing",
+      "text": "{{__proto__}}",
+      "variables": {},
+      "expected": {
+        "error": "missing",
+        "variable": "__proto__"
+      }
+    },
+    {
+      "name": "names are case sensitive",
+      "text": "{{Country}}",
+      "variables": {
+        "country": "es"
+      },
+      "expected": {
+        "error": "missing",
+        "variable": "Country"
+      }
+    },
+    {
+      "name": "a number is not text",
+      "text": "{{amount}}",
+      "variables": {
+        "amount": 5
+      },
+      "expected": {
+        "error": "type",
+        "variable": "amount"
+      }
+    },
+    {
+      "name": "null is not text",
+      "text": "{{amount}}",
+      "variables": {
+        "amount": null
+      },
+      "expected": {
+        "error": "type",
+        "variable": "amount"
+      }
+    },
+    {
+      "name": "a boolean is not text",
+      "text": "{{amount}}",
+      "variables": {
+        "amount": true
+      },
+      "expected": {
+        "error": "type",
+        "variable": "amount"
+      }
+    },
+    {
+      "name": "a list is not text",
+      "text": "{{amount}}",
+      "variables": {
+        "amount": [
+          "a"
+        ]
+      },
+      "expected": {
+        "error": "type",
+        "variable": "amount"
+      }
+    }
+  ],
+  "arguments": [
+    {
+      "name": "one letter",
+      "args": {
+        "name": "a",
+        "fallback": "f"
+      },
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "one digit",
+      "args": {
+        "name": "0",
+        "fallback": "f"
+      },
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "dots, dashes and underscores",
+      "args": {
+        "name": "a.b_c-d",
+        "fallback": "f"
+      },
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "name of 128 characters",
+      "args": {
+        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "fallback": "f"
+      },
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "empty name",
+      "args": {
+        "name": "",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "name of 129 characters",
+      "args": {
+        "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "capital letter",
+      "args": {
+        "name": "Support",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "leading dot",
+      "args": {
+        "name": ".a",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "leading dash",
+      "args": {
+        "name": "-a",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "leading underscore",
+      "args": {
+        "name": "_a",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "space",
+      "args": {
+        "name": "a b",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "slash",
+      "args": {
+        "name": "a/b",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "non ascii letter",
+      "args": {
+        "name": "café",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "trailing line end",
+      "args": {
+        "name": "a\n",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "name that is not text",
+      "args": {
+        "name": 5,
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "name"
+      }
+    },
+    {
+      "name": "key of one character",
+      "args": {
+        "name": "p",
+        "key": "k",
+        "fallback": "f"
+      },
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "key of 256 characters",
+      "args": {
+        "name": "p",
+        "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        "fallback": "f"
+      },
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "key of 256 astral characters",
+      "args": {
+        "name": "p",
+        "key": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "fallback": "f"
+      },
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "empty key",
+      "args": {
+        "name": "p",
+        "key": "",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "key"
+      }
+    },
+    {
+      "name": "key of spaces",
+      "args": {
+        "name": "p",
+        "key": "  ",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "key"
+      }
+    },
+    {
+      "name": "leading space in the key",
+      "args": {
+        "name": "p",
+        "key": " k",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "key"
+      }
+    },
+    {
+      "name": "trailing line end in the key",
+      "args": {
+        "name": "p",
+        "key": "k\n",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "key"
+      }
+    },
+    {
+      "name": "key of 257 characters",
+      "args": {
+        "name": "p",
+        "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "key"
+      }
+    },
+    {
+      "name": "key that is not text",
+      "args": {
+        "name": "p",
+        "key": 5,
+        "fallback": "f"
+      },
+      "expected": {
+        "error": "key"
+      }
+    },
+    {
+      "name": "empty fallback",
+      "args": {
+        "name": "p",
+        "fallback": ""
+      },
+      "expected": {
+        "accepted": true
+      }
+    },
+    {
+      "name": "fallback that is not text",
+      "args": {
+        "name": "p",
+        "fallback": 5
+      },
+      "expected": {
+        "error": "fallback"
+      }
+    }
+  ],
+  "bodies": [
+    {
+      "name": "the shape of the contract",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "version": 1,
+        "text": "server text"
+      }
+    },
+    {
+      "name": "the name is not compared",
+      "status": 200,
+      "body": "{\"name\": \"another-prompt\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "version": 1,
+        "text": "server text"
+      }
+    },
+    {
+      "name": "no name",
+      "status": 200,
+      "body": "{\"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "version": 1,
+        "text": "server text"
+      }
+    },
+    {
+      "name": "other fields",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\", \"extra\": {\"a\": 1}, \"label\": \"x\"}]}",
+      "expected": {
+        "version": 1,
+        "text": "server text"
+      }
+    },
+    {
+      "name": "other fields at the top",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}], \"updatedAt\": null, \"tags\": [\"a\"]}",
+      "expected": {
+        "version": 1,
+        "text": "server text"
+      }
+    },
+    {
+      "name": "empty body",
+      "status": 200,
+      "body": "",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "not JSON",
+      "status": 200,
+      "body": "<html>oops</html>",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "cut JSON",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "an array",
+      "status": 200,
+      "body": "[{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}]}]",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a string",
+      "status": 200,
+      "body": "\"text\"",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "null",
+      "status": 200,
+      "body": "null",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "no seed",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "seed that is not text",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": 7, \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "no variants field",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\"}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "no variants",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": []}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "variants that are not a list",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": {\"version\": 1}}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a variant that is not an object",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [1]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "no version",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "version 0",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 0, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "negative version",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": -1, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "version as text",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": \"1\", \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "fractional version",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1.5, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "boolean version",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": true, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "the highest version",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 2147483647, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "version": 2147483647,
+        "text": "server text"
+      }
+    },
+    {
+      "name": "version over the highest",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 2147483648, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "repeated version",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 50, \"text\": \"server text\"}, {\"version\": 1, \"weight\": 50, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "no weight",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "weight as text",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": \"100\", \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "weight 0",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}, {\"version\": 2, \"weight\": 0, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "weight 101",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 101, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "negative weight",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 101, \"text\": \"server text\"}, {\"version\": 2, \"weight\": -1, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "weights sum 99",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 50, \"text\": \"server text\"}, {\"version\": 2, \"weight\": 49, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "weights sum 101",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 50, \"text\": \"server text\"}, {\"version\": 2, \"weight\": 51, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "no text",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "text that is not text",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": 5}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "under 16 MiB",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}]}",
+      "padding_bytes": 15728640,
+      "expected": {
+        "version": 1,
+        "text": "server text"
+      }
+    },
+    {
+      "name": "over 16 MiB",
+      "status": 200,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}]}",
+      "padding_bytes": 17825792,
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "status 201",
+      "status": 201,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "status 500",
+      "status": 500,
+      "body": "{\"name\": \"p\", \"seed\": \"s\", \"variants\": [{\"version\": 1, \"weight\": 100, \"text\": \"server text\"}]}",
+      "expected": {
+        "refused": true
+      }
+    },
+    {
+      "name": "304 without a copy",
+      "status": 304,
+      "body": "",
+      "expected": {
+        "refused": true
+      }
+    }
+  ]
+}

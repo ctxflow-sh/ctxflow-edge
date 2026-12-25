@@ -18,7 +18,8 @@ use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
 /**
  * On span start, copies the keys of `Semconv::BAGGAGE_KEYS` (the identity and pipeline keys) from the baggage of
  * the parent context to the span (sdk-spec 4.2), then the process-local marks of the
- * enclosing `conversation()` and `pipeline()` blocks (each replaces the keys of its kind as a whole). Never throws: a bad value is dropped, with one warning per key and instance.
+ * enclosing `conversation()` and `pipeline()` blocks (each replaces the keys of its kind as a whole), and the name
+ * and version of the enclosing `prompt()` block. Never throws: a bad value is dropped, with one warning per key and instance.
  */
 final class IdentityProcessor implements SpanProcessorInterface
 {
@@ -101,6 +102,21 @@ final class IdentityProcessor implements SpanProcessorInterface
         }
 
         return $attributes;
+    }
+
+    /** @var ContextKeyInterface<mixed>|null */
+    private static ?ContextKeyInterface $promptKey = null;
+
+    /**
+     * Process-local context key of the enclosing `prompt()` block: its `PromptMark`. Never in the baggage.
+     *
+     * @internal Used by `Prompt`; not part of the public API.
+     *
+     * @return ContextKeyInterface<mixed>
+     */
+    public static function promptKey(): ContextKeyInterface
+    {
+        return self::$promptKey ??= Context::createKey('ctxflow.prompt');
     }
 
     /** @var ContextKeyInterface<mixed>|null */
@@ -210,6 +226,20 @@ final class IdentityProcessor implements SpanProcessorInterface
             $this->setMissing($span, $key, $value);
         }
         $this->copyTitle($span, $parentContext);
+        $this->copyPrompt($span, $parentContext);
+    }
+
+    private function copyPrompt(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
+    {
+        $prompt = $parentContext->get(self::promptKey());
+        $mark = $prompt instanceof PromptMark ? $prompt->live() : null;
+        if ($mark === null) {
+            return;
+        }
+        $this->setMissing($span, Semconv::PROMPT_NAME, $mark->name);
+        if ($mark->version !== null) {
+            $this->setMissing($span, Semconv::PROMPT_VERSION, $mark->version);
+        }
     }
 
     /**
@@ -246,7 +276,7 @@ final class IdentityProcessor implements SpanProcessorInterface
      *
      * @param non-empty-string $key
      */
-    private function setMissing(ReadWriteSpanInterface $span, string $key, string $value): void
+    private function setMissing(ReadWriteSpanInterface $span, string $key, string|int $value): void
     {
         if ($span->getAttribute($key) === null) {
             $span->setAttribute($key, $value);

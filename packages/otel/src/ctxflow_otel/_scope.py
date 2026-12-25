@@ -3,6 +3,7 @@
 import functools
 import inspect
 import logging
+import os
 import threading
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import Token
@@ -188,6 +189,16 @@ def record_failure(span: Span, exc: BaseException, timestamp: int | None = None)
 _owners: dict[str, WeakKeyDictionary[Span, str]] = {}
 _warned: set[str] = set()
 _lock = threading.Lock()
+
+
+def _reset_lock() -> None:
+    """In the child of a fork: the thread that held the lock is not there to release it."""
+    global _lock  # noqa: PLW0603 - one lock per process
+    _lock = threading.Lock()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_lock)
 
 
 def mark_active_span(

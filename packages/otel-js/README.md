@@ -60,6 +60,37 @@ await pipeline("sync-2026-12-03", { name: "crm-sync" }, async () => {
 Flush: `--import` flushes when the event loop drains and on `SIGTERM` or `SIGINT` (when the app has no handler of its own; the signal then takes its default effect). `process.exit()` and an uncaught crash lose the last batch: `await shutdown()` (exported) or `sdk.shutdown()` before calling it. Export errors are shown as warnings of the OpenTelemetry diagnostics logger (set `OTEL_LOG_LEVEL` or your own logger to change that). `OTEL_BSP_*` and `OTEL_TRACES_EXPORTER` (`none`, `console`) are honoured.
 
 
+## Prompts
+
+`prompt()` runs a function with the live version of a prompt that you manage in ctxflow. Your ctxflow server has to support prompt download.
+
+```ts
+import { conversation, init, prompt } from "@ctxflow/otel";
+import { trace } from "@opentelemetry/api";
+
+const sdk = init();
+const tracer = trace.getTracer("my-app");
+
+await conversation("conv-42", () =>
+  prompt("support-answer", { fallback: "You answer questions about {{product}}." }, (p) =>
+    tracer.startActiveSpan("chat", { attributes: { "gen_ai.operation.name": "chat" } }, (span) => {
+      const system = p.render({ product: "Acme" }); // call your model here
+      span.end();
+    }),
+  ),
+);
+
+await sdk.shutdown(); // flush the spans before the process exits
+```
+
+`p.text` is the text, `p.render(values)` fills its `{{name}}` variables (values are strings), and `p.version` is `null` with the fallback. The spans that start inside the function carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. ctxflow shows the prompt of a turn from its model-call spans: an instrumentor makes them; a span that you make by hand needs `gen_ai.operation.name` (`chat`, `text_completion` or `generate_content`), as above. A prompt can have several live versions, each with a share of the conversations. One conversation keeps one version; without a conversation, pass the same `{ key }` to keep it.
+
+The download uses `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (set them if you export through a collector), else your OTLP traces endpoint and its `Authorization` header. The copy is fresh for 60 seconds, then refreshed in the background. Only the first use waits, 2 seconds at most. With no copy and a failed download, the block takes `fallback`, or rejects with an `Error` without one. Full rules: [SDK specification, section 4.11](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md#411-prompts-prompt).
+
+The download always verifies the server certificate, also with `NODE_TLS_REJECT_UNAUTHORIZED=0`: for a private CA set `OTEL_EXPORTER_OTLP_CERTIFICATE`, or `NODE_EXTRA_CA_CERTS` when you use `CTXFLOW_CORE_ENDPOINT`.
+
+For a streamed response, read the stream inside the function: its spans have the marks of the code that reads it.
+
 ## Record reads
 
 A tool that returns records declares which ones, by id and version and never by content:
@@ -202,7 +233,7 @@ A streamed OpenAI-compatible chat completion reports token usage only when the r
 
 ## Settings
 
-The only `CTXFLOW_*` variable the SDK reads is `CTXFLOW_DETERMINISTIC_IDS`. `OTEL_*` variables are read by the OpenTelemetry SDK. The SDK sets `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none` when you did not. See section 2 of the specification.
+The SDK reads `CTXFLOW_DETERMINISTIC_IDS` and, only in `prompt()`, `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`. `OTEL_*` variables are read by the OpenTelemetry SDK. The SDK sets `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none` when you did not. See section 2 of the specification.
 
 The resource has `service.name` (`unknown_service` when you set none, as in Python), your `OTEL_RESOURCE_ATTRIBUTES`, `telemetry.sdk.*`, `telemetry.distro.name` (`@ctxflow/otel`), `telemetry.distro.version` and `ctxflow.semconv.version`, and nothing else.
 

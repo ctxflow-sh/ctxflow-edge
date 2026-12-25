@@ -123,6 +123,8 @@ __all__ = [
     "PIPELINE_ID",
     "PIPELINE_NAME",
     "PIPELINE_PARENT_ID",
+    "PROMPT_NAME",
+    "PROMPT_VERSION",
     "REINGEST",
     "RESOURCE_SEMCONV_VERSION",
     "RETRIEVAL_DOC_ID_FMT",
@@ -273,6 +275,12 @@ USER_ID: Final[str] = "user.id"
 # Readable title of the conversation, set by the application. Optional text, at most 256
 # characters; not an id, and never sent in baggage.
 CONVERSATION_TITLE: Final[str] = "ctxflow.conversation.title"
+# Name of the prompt the application used, set on the spans it applies to. An identifier: the
+# text of a prompt never goes in a ctxflow.* attribute. Never sent in baggage.
+PROMPT_NAME: Final[str] = "ctxflow.prompt.name"
+# Version of the prompt named by ctxflow.prompt.name, a positive integer. Absent when the
+# application used its own fallback text. Never sent in baggage.
+PROMPT_VERSION: Final[str] = "ctxflow.prompt.version"
 # Deprecated: the turn index is the rank of the turn by start time inside the conversation, and
 # the SDKs do not write this key.
 TURN: Final[str] = "ctxflow.turn"
@@ -1017,6 +1025,8 @@ FILTER_ALLOWED_KEYS: Final[tuple[str, ...]] = (
     "ctxflow.pipeline.id",
     "ctxflow.pipeline.name",
     "ctxflow.pipeline.parent_id",
+    "ctxflow.prompt.name",
+    "ctxflow.prompt.version",
     "ctxflow.reingest",
     "ctxflow.retrieval.item_hashes",
     "ctxflow.retrieval.item_metadata",

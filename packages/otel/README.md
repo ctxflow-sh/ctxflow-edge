@@ -78,6 +78,41 @@ Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `c
 
 `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup. Hashes in the ingestion sections below are plain sha256.
 
+## Prompts
+
+`prompt()` runs a block with the live version of a prompt that you manage in ctxflow. Your ctxflow server has to support prompt download.
+
+```python
+import ctxflow_otel
+from opentelemetry import trace
+
+ctxflow_otel.init()
+tracer = trace.get_tracer("my-app")
+LOCAL_TEXT = "You answer questions about {{product}}."
+
+with ctxflow_otel.conversation("conv-42"):
+    with ctxflow_otel.prompt("support-answer", fallback=LOCAL_TEXT) as p:
+        with tracer.start_as_current_span("chat", attributes={"gen_ai.operation.name": "chat"}):
+            system = p.render(product="Acme")  # call your model here
+```
+
+`p.text` is the text, `p.render(...)` fills its `{{name}}` variables (values are `str`), and `p.version` is `None` with the fallback. The spans that start inside the block carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. ctxflow shows the prompt of a turn from its model-call spans: an instrumentor makes them; a span that you make by hand needs `gen_ai.operation.name` (`chat`, `text_completion` or `generate_content`), as above. A prompt can have several live versions, each with a share of the conversations. One conversation keeps one version; without a conversation, pass the same `key=` to keep it.
+
+The download uses `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (set them if you export through a collector), else your OTLP traces endpoint and its `Authorization` header. The copy is fresh for 60 seconds, then refreshed in the background. Only the first use waits, 2 seconds at most; in async code use `async with` so that the event loop is not blocked. With no copy and a failed download, the block takes `fallback`, or raises `RuntimeError` without one. Full rules: [SDK specification, section 4.11](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md#411-prompts-prompt).
+
+Use one `prompt()` per block: one object shared by blocks that overlap is not supported.
+
+For a streamed response, open the block inside the generator: a generator that is first read after the block has ended has no mark. With the names of the example above:
+
+```python
+def answer():
+    with ctxflow_otel.prompt("support-answer", fallback=LOCAL_TEXT) as p:
+        yield p.render(product="Acme")  # yield what your model streams
+
+
+print("".join(answer()))  # or return StreamingResponse(answer())
+```
+
 ## Tool calls
 
 When no instrumentation makes a span for the tool calls of your agent (Haystack is one case), mark them yourself with `tool(name, call_id=None)`. It opens the span `execute_tool <name>` with `ctxflow.tool.kind` `tool`, `ctxflow.tool.name` and, if you pass it, `ctxflow.tool.call_id` (the id the model gave to the call). The status stays unset when the tool returns (ctxflow shows a finished span with no error as ok); an exception is recorded (`exception` event, `error.type`, ERROR status) and propagates. It works as a decorator of a plain sync or async function (a generator or an object with an async `__call__` raises `TypeError`; one span per call; the name, signature and docstring of the function stay) and as a context manager (`with` or `async with`, used once):

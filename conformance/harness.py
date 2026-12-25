@@ -65,7 +65,7 @@ SDK_SCOPE: Final = "ctxflow/otel"
 Json = dict[str, Any]
 
 
-def _read_chunked(stream: BufferedIOBase) -> bytes:
+def read_chunked(stream: BufferedIOBase) -> bytes:
     """The body of a chunked request (chunk extensions and trailers are ignored)."""
     body = bytearray()
     while True:
@@ -90,7 +90,7 @@ class OtlpStub:
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
                 if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
-                    body = _read_chunked(self.rfile)
+                    body = read_chunked(self.rfile)
                 elif "Content-Length" in self.headers:
                     body = self.rfile.read(int(self.headers["Content-Length"]))
                 else:

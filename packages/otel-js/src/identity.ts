@@ -15,6 +15,8 @@ import {
   PIPELINE_ID,
   PIPELINE_NAME,
   PIPELINE_PARENT_ID,
+  PROMPT_NAME,
+  PROMPT_VERSION,
 } from "@ctxflow/semconv";
 import { pyTrim } from "./config.js";
 
@@ -39,6 +41,32 @@ export const CONVERSATION_CONTEXT_KEY = createContextKey("ctxflow.conversation")
  * `dataWriteSpan` do not depend on the baggage.
  */
 export const PIPELINE_CONTEXT_KEY = createContextKey("ctxflow.pipeline");
+
+/**
+ * Process-local context key of the enclosing `prompt()` block: a `PromptMark`. It is never in the
+ * baggage.
+ */
+export const PROMPT_CONTEXT_KEY = createContextKey("ctxflow.prompt");
+
+/** The prompt of a `prompt()` block; `version` is `null` with the fallback of the app. */
+export interface PromptMark {
+  readonly name: string;
+  readonly version: number | null;
+}
+
+function isPromptMark(value: unknown): value is PromptMark {
+  return typeof value === "object" && value !== null && "name" in value && "version" in value;
+}
+
+/** Name and version of the enclosing `prompt()` block in `base`; empty outside one. */
+function promptAttributes(base: Context): Attributes {
+  const mark: unknown = base.getValue(PROMPT_CONTEXT_KEY);
+  if (!isPromptMark(mark)) return {};
+  return {
+    [PROMPT_NAME]: mark.name,
+    ...(mark.version === null ? {} : { [PROMPT_VERSION]: mark.version }),
+  };
+}
 
 /** Whether a `conversation()` / `pipeline()` block marked a span; see `touch`. */
 export interface MarkUse {
@@ -141,7 +169,7 @@ export function conversationAttributes(base: Context): Attributes {
 
 /**
  * On span start, copies the identity keys from the baggage to the span, then the process-local marks
- * of the enclosing `conversation()` and `pipeline()` blocks (each replaces the keys of its kind as a whole). Never throws.
+ * of the enclosing `conversation()`, `pipeline()` and `prompt()` blocks (each replaces the keys of its kind as a whole). Never throws.
  */
 export class IdentityProcessor implements SpanProcessor {
   private readonly warned = new Set<string>();
@@ -207,7 +235,10 @@ export class IdentityProcessor implements SpanProcessor {
     }
     // A key the span has at start (the mark of a wrapper) is never overwritten by the baggage.
     const missing: Attributes = {};
-    for (const [key, value] of Object.entries(this.withLocalMarks(attributes, parentContext))) {
+    const marks = this.withLocalMarks(attributes, parentContext);
+    // The two prompt keys go together: a name the span already has keeps its own version.
+    if (!(PROMPT_NAME in span.attributes)) Object.assign(marks, promptAttributes(parentContext));
+    for (const [key, value] of Object.entries(marks)) {
       if (!(key in span.attributes) && value !== undefined) missing[key] = value;
     }
     span.setAttributes(missing);

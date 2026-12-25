@@ -25,6 +25,12 @@ Files:
   arguments of `artifact()` -> the artifact, or the argument that is invalid.
 - `step.json`: the arguments of `step_attributes()` -> the C8 attributes of a step, or the argument
   that is invalid.
+- `prompt.json`: `prompt()`: seed, key and variants -> version; prompt text and variables ->
+  rendered text; arguments and download answers that are refused.
+
+`prompt.json` is the exception to "computed by the reference implementation": its expected values
+are written here or computed by `_prompt_bucket` and `_prompt_version`, which follow the rules of
+`docs/sdk-spec.md` section 4.11 and do not import the SDK.
 """
 
 from __future__ import annotations
@@ -33,6 +39,7 @@ import argparse
 import hashlib
 import json
 import logging
+import re
 import sys
 from pathlib import Path
 from typing import Any, cast
@@ -1441,6 +1448,309 @@ def step_vectors() -> Json:
     }
 
 
+# --- prompt.json -----------------------------------------------------------------------------
+# Nothing here imports the SDK: an expected value that came from the code under test would prove
+# nothing. A few buckets were also checked by hand, for example:
+# `printf %s 'r7k2:user-1' | sha256sum`, first 8 hex digits as a number, modulo 100.
+
+
+def _prompt_bucket(seed: str, key: str) -> int:
+    """The bucket (0 to 99) of a key: first 4 bytes, big endian, of SHA-256 of `seed:key`."""
+    text = re.sub("[\ud800-\udfff]", "\ufffd", f"{seed}:{key}")  # one for each lone surrogate
+    digest = hashlib.sha256(text.encode()).digest()
+    return int.from_bytes(digest[:4], "big", signed=False) % 100
+
+
+def _prompt_version(bucket: int, weights: list[tuple[int, int]]) -> int:
+    """The first version, ascending, whose running sum of weights is greater than the bucket."""
+    total = 0
+    for version, weight in sorted(weights):
+        total += weight
+        if total > bucket:
+            return version
+    raise ValueError("the weights do not reach the bucket")
+
+
+def _prompt_key(seed: str, bucket: int) -> str:
+    """The first key `user-<i>` that falls in `bucket` with `seed`."""
+    return next(f"user-{i}" for i in range(100_000) if _prompt_bucket(seed, f"user-{i}") == bucket)
+
+
+def _assignment(name: str, key: str, weights: list[tuple[int, int]], seed: str = "r7k2") -> Json:
+    bucket = _prompt_bucket(seed, key)
+    return {
+        "name": name,
+        "seed": seed,
+        "key": key,
+        "variants": [{"version": v, "weight": w} for v, w in weights],
+        "bucket": bucket,
+        "version": _prompt_version(bucket, weights),
+    }
+
+
+def _prompt_assignments() -> list[Json]:
+    """Edges of the running sum, then keys of several alphabets."""
+    edges: list[tuple[str, list[tuple[int, int]], list[int]]] = [
+        ("50/50", [(12, 50), (13, 50)], [0, 49, 50, 99]),
+        ("1/99", [(1, 1), (2, 99)], [0, 1, 99]),
+        ("99/1", [(1, 99), (2, 1)], [0, 98, 99]),
+        ("10/20/70", [(3, 10), (7, 20), (12, 70)], [0, 9, 10, 29, 30, 99]),
+    ]
+    cases = [
+        _assignment(f"{label}, bucket {bucket}", _prompt_key("r7k2", bucket), weights)
+        for label, weights, buckets in edges
+        for bucket in buckets
+    ]
+    spread = [(v, 10) for v in range(1, 11)]
+    keys = [
+        ("ascii", "conv-42"),
+        ("precomposed accent", "andr\u00e9"),
+        ("the same word decomposed: no normalization", "andre\u0301"),
+        ("cjk", "\u4f1a\u8a71-7"),
+        ("astral characters", "\U0001f600\U0001f680"),
+        ("a colon and inner spaces", "tenant: 7 : user"),
+        ("256 characters", "k" * 256),
+    ]
+    cases += [_assignment(f"ten variants, {label}", key, spread) for label, key in keys]
+    cases.append(_assignment("unicode seed", "conv-42", spread, seed="s\u00e9ed-\u6f22"))
+    cases.append(_assignment("one variant", "anyone", [(5, 100)]))
+    cases.append(
+        _assignment("listed out of order: walked ascending", "user-1", [(9, 30), (2, 30), (4, 40)])
+    )
+    return cases
+
+
+def _prompt_surrogates() -> list[Json]:
+    """Keys that are not valid Unicode. A group apart: some JSON readers refuse the escapes."""
+    spread = [(v, 10) for v in range(1, 11)]
+    return [
+        _assignment("a lone surrogate is U+FFFD", "job-0\ud800", spread),
+        _assignment("each lone surrogate is one U+FFFD", "job-0\udc00\ud800", spread),
+    ]
+
+
+def _rendered(name: str, text: str, variables: dict[str, object], rendered: str) -> Json:
+    return {"name": name, "text": text, "variables": variables, "expected": {"rendered": rendered}}
+
+
+def _unrendered(
+    name: str, text: str, variables: dict[str, object], error: str, variable: str
+) -> Json:
+    expected = {"error": error, "variable": variable}
+    return {"name": name, "text": text, "variables": variables, "expected": expected}
+
+
+_BRACES = (
+    "{a} {{1a}} {{a-b}} {{a b}} {{}} {{ }} {{a.b}} {{\u00e9}} {{a!}} {{\na\n}} {{\u00a0a}} "
+    "{ {a} } {{a} {a}} {{a a}}"
+)
+_REGEX_TEXT = r"(.*)+ [a-z]? ^$ | \d \1 \g<0> $1 $& %s %(a)s"
+
+PROMPT_TEXT_CASES: list[Json] = [
+    _rendered("no variables", "Hello.", {}, "Hello."),
+    _rendered("one variable", "Hi {{who}}.", {"who": "Ada"}, "Hi Ada."),
+    _rendered("spaces inside the braces", "[{{  who  }}]", {"who": "Ada"}, "[Ada]"),
+    _rendered("tabs inside the braces", "[{{\twho \t}}]", {"who": "Ada"}, "[Ada]"),
+    _rendered("repeated and adjacent", "{{a}}{{b}}-{{a}}", {"a": "1", "b": "2"}, "12-1"),
+    _rendered(
+        "underscore, digits and capitals",
+        "{{_x}} {{A1}} {{b_2}}",
+        {"_x": "x", "A1": "y", "b_2": "z"},
+        "x y z",
+    ),
+    _rendered("a variable named self", "{{self}}", {"self": "me"}, "me"),
+    _rendered("a variable named name", "{{name}}", {"name": "n"}, "n"),
+    _rendered("one pass", "{{a}} {{b}}", {"a": "{{b}}", "b": "B"}, "{{b}} B"),
+    _rendered("one pass, a value that names no argument", "{{a}}", {"a": "{{zz}}"}, "{{zz}}"),
+    _rendered("an empty value", "<{{a}}>", {"a": ""}, "<>"),
+    _rendered("an extra argument is ignored", "{{a}}", {"a": "1", "unused": "2"}, "1"),
+    _rendered("other braces stay", _BRACES, {"a": "X"}, _BRACES),
+    _rendered("unclosed braces stay", "{{a and a}} {{", {"a": "X"}, "{{a and a}} {{"),
+    _rendered("a variable inside one more pair of braces", "{{{a}}}", {"a": "X"}, "{X}"),
+    _rendered(
+        "regex characters in the text", _REGEX_TEXT + " {{a}}", {"a": "X"}, _REGEX_TEXT + " X"
+    ),
+    _rendered("regex characters in the value", "<{{a}}>", {"a": _REGEX_TEXT}, f"<{_REGEX_TEXT}>"),
+    _rendered(
+        "unicode around and inside",
+        "\u00e9\U0001f600 {{a}}",
+        {"a": "\u6f22"},
+        "\u00e9\U0001f600 \u6f22",
+    ),
+    _rendered("line ends are kept", "a\r\n{{a}}\n\n", {"a": "b"}, "a\r\nb\n\n"),
+    _unrendered(
+        "a missing variable", "{{here}} {{gone_var}}", {"here": "1"}, "missing", "gone_var"
+    ),
+    *(
+        _unrendered(f"{name} without a value is missing", "{{" + name + "}}", {}, "missing", name)
+        for name in ("constructor", "toString", "__proto__")
+    ),
+    _unrendered("names are case sensitive", "{{Country}}", {"country": "es"}, "missing", "Country"),
+    _unrendered("a number is not text", "{{amount}}", {"amount": 5}, "type", "amount"),
+    _unrendered("null is not text", "{{amount}}", {"amount": None}, "type", "amount"),
+    _unrendered("a boolean is not text", "{{amount}}", {"amount": True}, "type", "amount"),
+    _unrendered("a list is not text", "{{amount}}", {"amount": ["a"]}, "type", "amount"),
+]
+
+
+def _argument(name: str, args: Json, error: str | None) -> Json:
+    expected: Json = {"accepted": True} if error is None else {"error": error}
+    return {"name": name, "args": args, "expected": expected}
+
+
+def _prompt_arguments() -> list[Json]:
+    """Arguments of `prompt(...)`. Every case has a fallback unless the fallback is the subject."""
+
+    def named(label: str, name: object, error: str | None = "name") -> Json:
+        return _argument(label, {"name": name, "fallback": "f"}, error)
+
+    def keyed(label: str, key: object, error: str | None = "key") -> Json:
+        return _argument(label, {"name": "p", "key": key, "fallback": "f"}, error)
+
+    return [
+        named("one letter", "a", None),
+        named("one digit", "0", None),
+        named("dots, dashes and underscores", "a.b_c-d", None),
+        named("name of 128 characters", "n" * 128, None),
+        named("empty name", ""),
+        named("name of 129 characters", "n" * 129),
+        named("capital letter", "Support"),
+        named("leading dot", ".a"),
+        named("leading dash", "-a"),
+        named("leading underscore", "_a"),
+        named("space", "a b"),
+        named("slash", "a/b"),
+        named("non ascii letter", "caf\u00e9"),
+        named("trailing line end", "a\n"),
+        named("name that is not text", 5),
+        keyed("key of one character", "k", None),
+        keyed("key of 256 characters", "k" * 256, None),
+        keyed("key of 256 astral characters", "\U0001f600" * 256, None),
+        keyed("empty key", ""),
+        keyed("key of spaces", "  "),
+        keyed("leading space in the key", " k"),
+        keyed("trailing line end in the key", "k\n"),
+        keyed("key of 257 characters", "k" * 257),
+        keyed("key that is not text", 5),
+        _argument("empty fallback", {"name": "p", "fallback": ""}, None),
+        _argument("fallback that is not text", {"name": "p", "fallback": 5}, "fallback"),
+    ]
+
+
+def _answer(seed: object = "s", variants: object = None, **variant: object) -> str:
+    """A download answer; `variant` changes the fields of its only variant."""
+    only = {"version": 1, "weight": 100, "text": "server text", **variant}
+    body = {"name": "p", "seed": seed, "variants": [only] if variants is None else variants}
+    return json.dumps(body)
+
+
+def _two(first: int, second: int, versions: tuple[int, int] = (1, 2)) -> str:
+    return _answer(
+        variants=[
+            {"version": v, "weight": w, "text": "server text"}
+            for v, w in zip(versions, (first, second), strict=True)
+        ]
+    )
+
+
+def _without(field: str) -> str:
+    body = json.loads(_answer())
+    if field in body:
+        del body[field]
+    else:
+        del body["variants"][0][field]
+    return json.dumps(body)
+
+
+def _body(name: str, body: str, accepted: bool = False, version: int = 1, **extra: object) -> Json:
+    expected: Json = {"version": version, "text": "server text"} if accepted else {"refused": True}
+    return {"name": name, "status": 200, "body": body, **extra, "expected": expected}
+
+
+def _prompt_bodies() -> list[Json]:
+    """Answers of the download: a refused one leaves the fallback."""
+    other_name = json.dumps({**json.loads(_answer()), "name": "another-prompt"})
+    other_fields = json.dumps({**json.loads(_answer()), "updatedAt": None, "tags": ["a"]})
+    return [
+        _body("the shape of the contract", _answer(), accepted=True),
+        _body("the name is not compared", other_name, accepted=True),
+        _body("no name", _without("name"), accepted=True),
+        _body("other fields", _answer(extra={"a": 1}, label="x"), accepted=True),
+        _body("other fields at the top", other_fields, accepted=True),
+        _body("empty body", ""),
+        _body("not JSON", "<html>oops</html>"),
+        _body("cut JSON", _answer()[:-2]),
+        _body("an array", "[" + _answer() + "]"),
+        _body("a string", '"text"'),
+        _body("null", "null"),
+        _body("no seed", _without("seed")),
+        _body("seed that is not text", _answer(seed=7)),
+        _body("no variants field", _without("variants")),
+        _body("no variants", _answer(variants=[])),
+        _body("variants that are not a list", _answer(variants={"version": 1})),
+        _body("a variant that is not an object", _answer(variants=[1])),
+        _body("no version", _without("version")),
+        _body("version 0", _answer(version=0)),
+        _body("negative version", _answer(version=-1)),
+        _body("version as text", _answer(version="1")),
+        _body("fractional version", _answer(version=1.5)),
+        _body("boolean version", _answer(version=True)),
+        _body(
+            "the highest version",
+            _answer(version=2**31 - 1),
+            accepted=True,
+            version=2**31 - 1,
+        ),
+        _body("version over the highest", _answer(version=2**31)),
+        _body("repeated version", _two(50, 50, versions=(1, 1))),
+        _body("no weight", _without("weight")),
+        _body("weight as text", _answer(weight="100")),
+        _body("weight 0", _two(100, 0)),
+        _body("weight 101", _answer(weight=101)),
+        _body("negative weight", _two(101, -1)),
+        _body("weights sum 99", _two(50, 49)),
+        _body("weights sum 101", _two(50, 51)),
+        _body("no text", _without("text")),
+        _body("text that is not text", _answer(text=5)),
+        _body("under 16 MiB", _answer(), accepted=True, padding_bytes=15 * 1024 * 1024),
+        _body("over 16 MiB", _answer(), padding_bytes=17 * 1024 * 1024),
+        _body("status 201", _answer()) | {"status": 201},
+        _body("status 500", _answer()) | {"status": 500},
+        _body("304 without a copy", "") | {"status": 304},
+    ]
+
+
+def prompt_vectors() -> Json:
+    """Assignment, text, arguments and download answers of `prompt()`."""
+    return {
+        "algorithm": "n = first 4 bytes, big endian, unsigned, of SHA-256(UTF-8(seed:key)); "
+        "bucket = n mod 100; the first variant, by ascending version, whose running sum of "
+        "weights is greater than the bucket",
+        "notes": [
+            "Rules: docs/sdk-spec.md, section 4.11. The expected values are computed by a "
+            "reference function in the generator that does not import any SDK.",
+            "Every case goes through `prompt()`: `conformance/prompt_harness.py` serves the "
+            "answers and plays the cases with a driver of each language.",
+            "`assignment`: a download with `seed` and `variants` (in the order given), then "
+            "`prompt(name, key=key)` gives `version`.",
+            "`surrogates`: as `assignment`, with a `key` that holds lone surrogates (escaped in "
+            "the file): each one is hashed as U+FFFD. PHP `json_decode` refuses such a document; "
+            "its strings are bytes, where a lone surrogate is its three bytes `ED xx xx`.",
+            "`text`: the only variant has `text`; `render(**variables)` gives `rendered`, or an "
+            "error that names `variable`: `missing`, or `type` for a value that is not text.",
+            "`arguments`: `prompt(**args)` is accepted, or raises an argument error that names "
+            "`error`, also with a fallback.",
+            "`bodies`: the answer `status` and `body` (followed by `padding_bytes` spaces) is "
+            "accepted, or is a failed download (the block takes the fallback).",
+        ],
+        "assignment": _prompt_assignments(),
+        "surrogates": _prompt_surrogates(),
+        "text": PROMPT_TEXT_CASES,
+        "arguments": _prompt_arguments(),
+        "bodies": _prompt_bodies(),
+    }
+
+
 FILES: dict[str, Any] = {
     "as-id.json": as_id_vectors,
     "chunk-text-hashes.json": chunk_text_hashes_vectors,
@@ -1451,6 +1761,7 @@ FILES: dict[str, Any] = {
     "data-write.json": data_write_vectors,
     "identity.json": identity_vectors,
     "plain-value.json": plain_value_vectors,
+    "prompt.json": prompt_vectors,
     "source-hash.json": source_vectors,
     "step.json": step_vectors,
     "text-hash.json": text_vectors,
@@ -1465,6 +1776,8 @@ def main() -> int:
     stale = False
     for name, build in FILES.items():
         text = json.dumps(build(), indent=2, ensure_ascii=False) + "\n"
+        # A lone surrogate has no UTF-8 form: it stays an escape.
+        text = re.sub("[\ud800-\udfff]", lambda m: f"\\u{ord(m[0]):04x}", text)
         path = OUT / name
         if args.check:
             if not path.exists() or path.read_text(encoding="utf-8") != text:
