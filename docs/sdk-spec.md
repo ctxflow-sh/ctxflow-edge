@@ -15,6 +15,7 @@ Words: MUST, SHOULD and MAY are used as in RFC 2119. A ctxflow *pipeline* (secti
 | Resource | Adds `telemetry.distro.name`, `telemetry.distro.version` and `ctxflow.semconv.version` (section 3) | MUST | `CtxflowConfigurator` |
 | Identity processor | Copies the identity and pipeline keys (`BAGGAGE_KEYS`) from the baggage to every span at start (section 4.2) | MUST | `IdentityProcessor` |
 | `conversation()` | Marks the active span and the spans started in a block with the identity keys, and, with `propagate`, puts them in the baggage; it opens no span (section 4.3) | MUST | `conversation` |
+| `prompt()` | Runs a block with the live version of a prompt downloaded from ctxflow, renders its text and marks the spans of the block; it opens no span (section 4.11) | MAY | `prompt` |
 | Exporter | Sends the spans by OTLP/HTTP protobuf, batched (section 5) | MUST | `init`, `attach`, `ctxflow-instrument` |
 | Baggage propagation | The W3C `baggage` propagator is on, so the identity crosses service boundaries (section 4.4) | MUST | `OTEL_PROPAGATORS` warning |
 | MCP propagation | Trace context and baggage travel in MCP `params._meta` | MAY | `[mcp]` extra |
@@ -35,13 +36,13 @@ An `ingest.*` span is a step with a known name that handles one document. The ge
 
 Instrumentation of third-party libraries (an LLM client, a vector store, a framework) is outside this document: each SDK decides which libraries it covers. It MUST emit the attributes of `packages/semconv/registry` and MUST NOT invent attribute names.
 
-An SDK reads a value of the wire (a baggage entry, an environment variable) with the rules of this document. It never throws from inside a span start or an export: a bad value there is dropped with a warning (section 4.2). Only the `conversation()`, `pipeline()`, `tool()`, `artifact()` and `output()` helpers and start-up conflicts (for example a tracer provider that is already registered) fail loudly, because the developer wrote those calls.
+An SDK reads a value of the wire (a baggage entry, an environment variable) with the rules of this document. It never throws from inside a span start or an export: a bad value there is dropped with a warning (section 4.2). Only the `conversation()`, `pipeline()`, `tool()`, `artifact()`, `output()` and `prompt()` helpers and start-up conflicts (for example a tracer provider that is already registered) fail loudly, because the developer wrote those calls.
 
 ## 2. Configuration
 
 ### 2.1 `CTXFLOW_*` variables
 
-The SDK reads the variables once, when it starts. A value is trimmed of surrounding Unicode white space (Python `str.strip()`, so U+00A0 is trimmed too; ASCII-only trims such as PHP `trim()` are not enough) before it is read. The ingestion extras of the Python SDK also read `CTXFLOW_SOURCE_VERSION` and `CTXFLOW_SOURCE_ROOT`, at call time (see the package README). Any other `CTXFLOW_*` variable is ignored.
+The SDK reads the variables once, when it starts. A value is trimmed of surrounding Unicode white space (Python `str.strip()`, so U+00A0 is trimmed too; ASCII-only trims such as PHP `trim()` are not enough) before it is read. The ingestion extras of the Python SDK also read `CTXFLOW_SOURCE_VERSION` and `CTXFLOW_SOURCE_ROOT`, at call time (see the package README). `prompt()` reads `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` at each download (section 4.11). Any other `CTXFLOW_*` variable is ignored.
 
 | Variable | Type | Default | Rule |
 |---|---|---|---|
@@ -49,7 +50,7 @@ The SDK reads the variables once, when it starts. A value is trimmed of surround
 
 `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` configured the usage scorer, which was removed in 0.2.2. No SDK reads them any more, whatever the value (never an error); the Python SDK logs one warning if one is set. The vectors in `config.json` include a case with all three set.
 
-`CTXFLOW_DETERMINISTIC_IDS`, `CTXFLOW_SOURCE_VERSION` and `CTXFLOW_SOURCE_ROOT` are the only `CTXFLOW_*` variables an SDK reads (the last two only by the Python ingestion extras). The collector and `ctxflow-otel check` read `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`; they are not SDK configuration (the SDK sends the key as an OTLP header, section 5).
+`CTXFLOW_DETERMINISTIC_IDS`, `CTXFLOW_SOURCE_VERSION`, `CTXFLOW_SOURCE_ROOT`, `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` are the only `CTXFLOW_*` variables an SDK reads (`CTXFLOW_SOURCE_VERSION` and `CTXFLOW_SOURCE_ROOT` only by the Python ingestion extras, the last two only by `prompt()`). The collector and `ctxflow-otel check` also read `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`. The export does not use them: the SDK sends the key as an OTLP header (section 5).
 
 ### 2.2 `OTEL_*` variables
 
@@ -105,7 +106,7 @@ A span processor. On the provider the SDK creates it is installed before every o
 - Every key is a string and is copied as it is: no trim, empty strings are kept. A value longer than 256 characters is not copied.
 - The length is counted in Unicode code points, not in bytes or in UTF-16 units. A value of 256 emoji is valid in every language.
 - Other baggage keys are never copied.
-- After the baggage, the processor copies the process-local marks of a block (by default; the conversation keys and the pipeline keys, sections 4.3 and 4.8) and the process-local title. They win over the baggage values of the same key; the pipeline mark replaces the three pipeline keys as a whole.
+- After the baggage, the processor copies the process-local marks of a block (by default; the conversation keys, the pipeline keys and the prompt keys, sections 4.3, 4.8 and 4.11) and the process-local title. They win over the baggage values of the same key; the pipeline mark replaces the three pipeline keys as a whole.
 - A rejected value does not affect the other keys.
 - A rejected value logs one warning per key and per identity processor instance (not one per span) that names the key and the reason, and shows the value cut to 64 characters.
 
@@ -255,6 +256,43 @@ A helper for any step of the application that receives retrieved items and passe
 - `keep()` may be called more than once and adds up. An empty list of `item_ids` means that the step kept nothing. Without `keep()`, or with a value that is not a list or a tuple of items (one with a list or a tuple among its entries that is not a pair, such as `(items, reason)`, is not, and neither is a named tuple as the whole value; a named tuple as an entry is an object, read by attribute. What was received then gives no `input_*`), the span has no `item_ids` and one warning is logged. A whole value of exactly two entries whose first is an object and whose second is a number is one pair and not a list of items (a document with its score must be inside a list); with a string, a number or null first it is a list of two entries.
 - An exception is recorded as in section 4.9 and propagates unchanged; the span has no `ctxflow.retrieval.item_*`. The helper never changes what the function gets or returns, and a failure to read the items never breaks the application.
 - An SDK may make the same span for the steps of a library, with no code of the application. Python does it for the LlamaIndex node postprocessors (name: the class of the postprocessor). That span is added after the call, with the times of the call, and is never current; the step of a postprocessor called inside another one is its child, while the outer call runs and in the same trace; a call gets none only when another exported span is known to hold it (an instrumented reranker with exactly those input and output documents, a `selection` of the application inside the call with the same input and the same kept items, or one around the call with the same input; same text hashes or ids in the same order).
+
+### 4.11 Prompts (`prompt`)
+
+`prompt(name, key=None, fallback=None)` runs a block with the live version of a prompt that is managed in ctxflow. The server has to support prompt download. The block receives an object with `name`, `version` (null with the fallback), `text` and `render(**variables)`.
+
+```python
+with ctxflow_otel.conversation("conv-42"):
+    with ctxflow_otel.prompt("support-answer", fallback=LOCAL_TEXT) as p:
+        client.chat.completions.create(
+            model="gpt-5", messages=[{"role": "system", "content": p.render(product="Acme")}]
+        )
+```
+
+Arguments. `name` matches `^[a-z0-9][a-z0-9._-]{0,127}$`. `key` follows the rules of the strings of `conversation()`. `fallback` is text. A bad argument is an error that names it, also with a fallback.
+
+**Where it downloads from.** The same variables as `ctxflow-otel check`: `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (an app that exports through a collector needs them), as `GET {endpoint}/v1/prompts/{name}` with `Authorization: Bearer {key}`. Else the OTLP traces endpoint and its `Authorization` header (section 2.2), when the URL ends in `/v1/traces`, which becomes `/v1/prompts/{name}`; the OTLP TLS files apply. With neither, the download has failed. A redirect is never followed, so the key does not go to another host.
+
+**The request** makes no span and carries no trace header and no baggage of the application. Its answer is `{"name", "seed", "variants": [{"version", "weight", "text"}]}` with an `ETag`; a later request sends it in `If-None-Match`, and `304` keeps the copy. An answer that is not JSON of this shape, with no variants, a repeated version, weights that do not sum 100 or a body over 16 MiB is a failed download.
+
+**The copy** is kept in memory per process and name for 60 seconds.
+
+- A fresh copy makes no request. An older one is served at once and refreshed in the background, one request at a time per name, only because the application asked for the prompt. The refresh does not delay or break the application, does not keep the process alive and works after a fork.
+- With no copy, the first use waits for the download, 2 seconds at most; many first uses at the same time make one download. In an async runtime (`async with`) the wait does not block the event loop.
+- A download that fails (network, any status other than 200 and 304, a bad answer) leaves the last copy. With no copy the block takes `fallback`; with no `fallback` it raises an error.
+- After a failed first download the next one is tried 10 seconds later at the earliest, and until then a block takes the fallback (or the error) at once. After a failed refresh the next one is 60 seconds later.
+- One warning per prompt name and cause, through the logger of the SDK; it never holds the key.
+
+**Which version.** It is chosen when the block starts and does not change inside it. Every SDK MUST compute the same one:
+
+1. The key is the `key` argument, else the id of the enclosing conversation (the process-local mark, else the incoming baggage), else a random value for this block.
+2. `n` is the first 4 bytes, big endian, of SHA-256 of the UTF-8 bytes of `seed + ":" + key`, as an unsigned integer.
+3. The bucket is `n mod 100`.
+4. Walk the variants in ascending version, adding weights. The first one whose running sum is greater than the bucket is the version.
+
+**Text.** A variable is `{{name}}`, with `name` = `[A-Za-z_][A-Za-z0-9_]*` and optional spaces or tabs inside the braces. Any other brace text stays as it is. Rendering is one pass: a value that holds `{{x}}` is not expanded. A missing variable is an error that names it; an extra argument is ignored. In Python a value MUST be a `str`.
+
+**Marks.** Every span that starts inside the block has `ctxflow.prompt.name` (string) and `ctxflow.prompt.version` (int); with the fallback, only the name. The identity processor copies them (section 4.2). The inner block wins as a whole, and the outer marks are back after it, also after an exception. They are local to the process and never go in the baggage. The block opens no span and does not mark the span that is active when it starts. The text of the prompt never goes in a `ctxflow.*` attribute.
 
 ## 5. Export
 
