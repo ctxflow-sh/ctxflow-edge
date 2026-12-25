@@ -77,15 +77,15 @@ function assign(seed: string, key: string, variants: readonly Variant[]): Varian
 export function prompt<T>(name: string, fn: (prompt: Prompt) => T | PromiseLike<T>): Promise<T>;
 export function prompt<T>(
   name: string,
-  options: PromptOptions,
+  options: PromptOptions | undefined,
   fn: (prompt: Prompt) => T | PromiseLike<T>,
 ): Promise<T>;
 export async function prompt<T>(
   name: string,
-  a: PromptOptions | ((prompt: Prompt) => T | PromiseLike<T>),
+  a: PromptOptions | undefined | ((prompt: Prompt) => T | PromiseLike<T>),
   b?: (prompt: Prompt) => T | PromiseLike<T>,
 ): Promise<T> {
-  const options = typeof a === "function" ? {} : a;
+  const options = typeof a === "function" ? {} : (a ?? {});
   const fn = typeof a === "function" ? a : b;
   if (typeof fn !== "function") throw new TypeError("prompt() needs a function to run");
   if (typeof name !== "string" || !NAME.test(name)) {
