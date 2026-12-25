@@ -259,7 +259,7 @@ A helper for any step of the application that receives retrieved items and passe
 
 ### 4.11 Prompts (`prompt`)
 
-`prompt(name, key=None, fallback=None)` runs a block with the live version of a prompt that is managed in ctxflow. The server has to support prompt download. The block receives an object with `name`, `version` (null with the fallback), `text` and `render(**variables)`.
+`prompt(name, key=None, fallback=None)` runs a block with the live version of a prompt that is managed in ctxflow. A prompt can have several live versions, each with a share of the conversations. The server has to support prompt download. The block receives an object with `name`, `version` (null with the fallback), `text` and `render(**variables)`.
 
 ```python
 with ctxflow_otel.conversation("conv-42"):
@@ -284,7 +284,7 @@ with ctxflow_otel.conversation("conv-42"):
 **The copy** is kept in memory per process and name for 60 seconds. At most 1,000 names are kept; the one used longest ago leaves first, with its copy and its warnings.
 
 - A fresh copy makes no request. An older one is served at once and refreshed in the background, one request at a time per name, only because the application asked for the prompt. The refresh does not delay or break the application, does not keep the process alive and works after a fork.
-- With no copy, the first use waits for the download. Many first uses at the same time make one download. In an async runtime (`async with`) the wait does not block the event loop.
+- With no copy, the first use waits for the download, 2 seconds at most. Many first uses at the same time make one download. In an async runtime (`async with`) the wait does not block the event loop.
 - The 2 seconds are for the whole download, a slow body included. After them the connection is closed and nothing of that download stays alive (the name resolution of the system cannot be stopped; it ends by itself).
 - A failed download leaves the last copy. With no copy the block takes `fallback`, or raises an error without one.
 - After a failed first download the next one is tried 10 seconds later at the earliest; until then a block takes the fallback (or the error) at once. After a failed refresh the next one is 60 seconds later.

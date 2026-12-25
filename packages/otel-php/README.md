@@ -57,7 +57,7 @@ conversation(function () use ($tracer) {
 }, 'conv-42');
 ```
 
-`$p->text` is the text, `$p->render(...)` fills its `{{name}}` variables (values are strings; named arguments, or a spread array), and `$p->version` is `null` with the fallback. The spans that start inside the block carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. ctxflow shows the prompt of a turn from its model-call spans: an instrumentor makes them; a span that you make by hand needs `gen_ai.operation.name` (`chat`, `text_completion` or `generate_content`), as above. One conversation keeps one version; without a conversation, pass the same `key:` to keep it. `prompt()` returns what the block returns. `Prompt::start(...)` and `end()` do the same without a closure (use them inside a generator).
+`$p->text` is the text, `$p->render(...)` fills its `{{name}}` variables (values are strings; named arguments, or a spread array), and `$p->version` is `null` with the fallback. The spans that start inside the block carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. ctxflow shows the prompt of a turn from its model-call spans: an instrumentor makes them; a span that you make by hand needs `gen_ai.operation.name` (`chat`, `text_completion` or `generate_content`), as above. A prompt can have several live versions, each with a share of the conversations. One conversation keeps one version; without a conversation, pass the same `key:` to keep it. `prompt()` returns what the block returns. `Prompt::start(...)` and `end()` do the same without a closure (use them inside a generator).
 
 The download uses `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (set them if you export through a collector), else your OTLP traces endpoint and its `Authorization` header. With no copy and a failed download, the block takes `fallback`, or throws `RuntimeException` without one. Full rules: [SDK specification, section 4.11](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md#411-prompts-prompt).
 
@@ -86,7 +86,7 @@ public function boot(): void
 }
 ```
 
-Only the first use waits, 2 seconds at most (the name lookup of the system is not bounded). In PHP-FPM an old copy is refreshed at the end of the request; anywhere else (CLI, queue workers, Octane, FrankenPHP, RoadRunner, Swoole) the block that finds it downloads in line, within 1 second, at most once a minute. The PHP-FPM refresh comes after the response and closes the session: in the request that refreshes, output of object destructors is lost, and so are their writes to `$_SESSION`.
+The first use of a prompt with no copy waits 2 seconds at most (the name lookup of the system is not bounded). In PHP-FPM an old copy is refreshed at the end of the request; anywhere else (CLI, queue workers, Octane, FrankenPHP, RoadRunner, Swoole) the block that finds it downloads in line, within 1 second, at most once a minute. The PHP-FPM refresh comes after the response and closes the session: in the request that refreshes, output of object destructors is lost, and so are their writes to `$_SESSION`.
 
 Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out, which link it to the conversations that read its output.
 
