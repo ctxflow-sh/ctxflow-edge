@@ -151,15 +151,17 @@ class Cutoff:
         for family, kind, protocol, _, target in socket.getaddrinfo(
             *address, 0, socket.SOCK_STREAM
         ):
-            sock = socket.socket(family, kind, protocol)
+            sock = None
             try:
+                sock = socket.socket(family, kind, protocol)
                 self._watch(sock)
                 sock.settimeout(timeout)
                 if source_address:
                     sock.bind(source_address)
                 sock.connect(target)
             except OSError as exc:
-                sock.close()
+                if sock:
+                    sock.close()
                 error = exc
             else:
                 return sock

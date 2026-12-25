@@ -64,9 +64,9 @@ class PromptMark:
 #   of a `conversation()` or `pipeline()` block does not undo it.
 # - the context key: the open marks, carried where the OpenTelemetry context goes (an instrumented
 #   thread, a job that keeps it). An app that attaches such a context brings its marks: one that no
-#   block of the execution context knew when it started wins. A context can also come back later,
-#   so `ended_marks` holds what ended here. Its references are weak: a mark that no context holds
-#   any more cannot come back.
+#   block of the execution context knew when it started wins. A context can also be put back over a
+#   block that ended out of order, so `ended_marks` holds those. Its references are weak: a mark
+#   that no context holds any more cannot come back.
 prompt_marks: ContextVar[tuple[PromptMark, ...]] = ContextVar("ctxflow_prompt_marks")
 ended_marks: ContextVar[tuple[ReferenceType[PromptMark], ...]] = ContextVar("ctxflow_prompt_ended")
 _PROMPT_CONTEXT_KEY: str = context.create_key("ctxflow.prompt")

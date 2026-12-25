@@ -94,6 +94,8 @@ with ctxflow_otel.conversation("conv-42"):
 
 The download uses `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (set them if you export through a collector), else your OTLP traces endpoint and its `Authorization` header. The copy is kept for 60 seconds and then refreshed in the background. Only the first use waits, 2 seconds at most; in async code use `async with` so the event loop is not blocked. When there is no copy and the download fails, the block takes `fallback`, or raises `RuntimeError` without one. Full rules: [SDK specification, section 4.11](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md#411-prompts-prompt).
 
+Use one `prompt()` per block: one object shared by blocks that overlap is not supported.
+
 For a streamed response, open the block inside the generator: a generator that is first read after the block has ended has no mark.
 
 ```python
