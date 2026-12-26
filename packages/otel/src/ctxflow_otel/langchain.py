@@ -53,6 +53,8 @@ _PLAIN_TEXT: Final = "text/plain"
 _JSON: Final = "application/json"
 # Where a serialized message has its tool calls (and `additional_kwargs`, for the older form).
 _CALL_KEYS: Final = ("tool_calls", "invalid_tool_calls", "tool_call_chunks")
+# The fields of a LangGraph `Command`, in the order OpenInference writes them.
+_COMMAND_KEYS: Final = ("graph", "update", "resume", "goto")
 _UNREADABLE: Final = "the messages of a LangChain run could not be read"
 _FAILED: Final = "a LangChain run could not be made an agent turn"
 _UNCHECKED: Final = "the output of a LangChain model call could not be checked"
@@ -191,6 +193,21 @@ def _write_question(attributes: dict[str, AnyValue], items: list[object]) -> Non
             return
 
 
+def _resume_text(attributes: Mapping[str, AnyValue]) -> str | None:
+    """The text a run was resumed with, if its input is a `Command(resume=...)` with a text."""
+    if attributes.get("input.mime_type") != _JSON:
+        return None
+    try:
+        command = _json(attributes.get("input.value"))
+    except ValueError:  # cut by a length limit
+        return None
+    # A state that only shares some of these names is not a command.
+    if tuple(command) != _COMMAND_KEYS or command["graph"] is not None:
+        return None
+    resume = command["resume"]
+    return resume if isinstance(resume, str) and resume.strip() else None
+
+
 def _complete(name: str, attributes: dict[str, AnyValue]) -> None:
     """Add the turn to the `attributes` of a root run, if it is one."""
     metadata = _metadata(attributes)
@@ -205,7 +222,9 @@ def _complete(name: str, attributes: dict[str, AnyValue]) -> None:
     # What the user set on the span wins.
     attributes.setdefault(AGENT_OPERATION, AgentOperation.INVOKE.value)
     attributes.setdefault(AGENT_NAME, name)
-    if asked is not None:
+    if (resumed := _resume_text(attributes)) is not None:
+        _write(attributes, "input", resumed)
+    elif asked is not None:
         try:
             _write_question(attributes, asked)
         except Exception as exc:

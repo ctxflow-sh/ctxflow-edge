@@ -291,7 +291,7 @@ What the turn has:
 - The agent name is the name of the agent or graph: `create_agent(name="billing")` or `StateGraph.compile(name="support")`. Without a name it is `LangGraph`.
 - The question is the text of the last human message of the input. If that message has no text (for example only an image), the turn has no question text, and ctxflow may show the raw input of the model call.
 - The answer is the text of the last AI message with text that comes after the last human message of the output. A run that fails, stops at an interrupt before it answers or ends with only tool calls has no answer.
-- When you resume an interrupted graph, the turn has the answer. The input stays as LangGraph wrote it.
+- When you resume an interrupted graph, the turn has the answer. If you resume with a text (`Command(resume="yes")`), that text is the question. With any other value, the input stays as LangGraph wrote it.
 - On this span, these two texts replace the message lists that OpenInference writes. The inner spans keep their messages.
 
 Other notes:
