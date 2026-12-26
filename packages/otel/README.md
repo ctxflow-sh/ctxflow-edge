@@ -294,7 +294,7 @@ What the turn has:
 
 Other notes:
 
-- Text leaves as the app wrote it. To hide it, set the `OPENINFERENCE_HIDE_*` variables (for example `OPENINFERENCE_HIDE_INPUTS=true`). Hidden text stays hidden in the turn. If you hide both inputs and outputs, an agent is still a turn with no text, and a `StateGraph` is not a turn.
+- Text leaves as the app wrote it. To hide it, set the `OPENINFERENCE_HIDE_*` variables (for example `OPENINFERENCE_HIDE_INPUTS=true`). Hidden text stays hidden in the turn. If you hide both inputs and outputs, an agent is still a turn, with `__REDACTED__` as its texts, and a `StateGraph` is not a turn.
 - If you limit the length of attributes (`OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT`), ctxflow cannot read a message list that the limit cuts, so that side of the turn stays as cut. If the limit cuts the `metadata` attribute, the run is not a turn.
 - The retriever spans get the read-side item identity, so you do not need a manual `retrieval` span around a LangChain retriever.
 - Streaming: `ChatOpenAI` asks for token usage on a streamed call by default only against the default OpenAI endpoint. With another endpoint, pass `stream_usage=True` (see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls)).
