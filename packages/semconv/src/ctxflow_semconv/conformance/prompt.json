@@ -1359,7 +1359,7 @@
         "fallback": "f"
       },
       "expected": {
-        "error": "key"
+        "accepted": true
       }
     },
     {

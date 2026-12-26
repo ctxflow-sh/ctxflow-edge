@@ -325,7 +325,7 @@ foreach (obj(vectors('step')['cases']) as $case) {
     }
     $name = 'step: ' . str($case['name']);
     try {
-        $actual = ['attributes' => Pipeline::attributes(str($args['name']), $inputs, $outputs, $args['attempt'] ?? null, $args['max_items'] ?? Pipeline::MAX_ITEMS)];
+        $actual = ['attributes' => Pipeline::attributes(str($args['name']), $inputs, $outputs, $args['attempt'] ?? null, $args['max_items'] ?? null)];
         ksort($actual['attributes']);
     } catch (InvalidArgumentException $e) {
         $actual = ['error' => argumentOf($e)];

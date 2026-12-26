@@ -12,6 +12,7 @@ that is too long or too large to be an id (`plain_value_id`); content never leav
 
 import logging
 import re
+import sys
 from collections.abc import Sequence
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
@@ -64,7 +65,6 @@ from ctxflow_otel.identity import (
 from ctxflow_otel.ingest.common import content_hash, source_hash
 
 __all__ = [
-    "MAX_STEP_ITEMS",
     "Artifact",
     "PlainValue",
     "artifact",
@@ -78,11 +78,6 @@ _log = logging.getLogger(__name__)
 
 _MARK_FIELDS: Final = 3  # `(id, name, parent)` of the pipeline context key
 
-# Items per list of a step. A larger `max_items` (up to `LIST_ITEMS_LIMIT`, the limit of the
-# receiver) is the caller's risk: a batch of spans over 5 MiB is refused as a whole.
-MAX_STEP_ITEMS: Final = 2_000
-LIST_ITEMS_LIMIT: Final = 10_000
-MAX_ARTIFACT_ID_LENGTH: Final = 1024
 _INT64_MIN: Final = -(2**63)
 _INT64_MAX: Final = 2**63 - 1
 _KIND: Final = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
@@ -110,18 +105,12 @@ class Artifact:
             raise ValueError("kind must match [a-z][a-z0-9_.-]{0,63}")
         if not isinstance(self.id, str) or not self.id:
             raise ValueError("id must be non-empty text or an integer")
-        if len(self.id) > MAX_ARTIFACT_ID_LENGTH:
-            raise ValueError(f"id is longer than {MAX_ARTIFACT_ID_LENGTH} characters")
-        if self.hash is not None and (
-            not isinstance(self.hash, str) or not self.hash or len(self.hash) > MAX_VALUE_LENGTH
-        ):
-            raise ValueError(
-                f"hash must be non-empty text of at most {MAX_VALUE_LENGTH} characters"
-            )
+        if self.hash is not None and (not isinstance(self.hash, str) or not self.hash):
+            raise ValueError("hash must be non-empty text")
 
 
 def artifact(kind: str, id: str | int, hash: str | None = None) -> Artifact:
-    """An artifact: `kind` (`[a-z][a-z0-9_.-]{0,63}`), `id` (text up to 1024 characters, or an int)
+    """An artifact: `kind` (`[a-z][a-z0-9_.-]{0,63}`), `id` (text, or an int)
     and an optional `hash` (its version). A bad argument is an error that names it."""
     if isinstance(id, int) and not isinstance(id, bool):
         id = _int_id("id", id)
@@ -271,24 +260,17 @@ def _lists(prefix: str, refs: Sequence[_Ref]) -> dict[str, AttributeValue]:
     return attrs
 
 
-def _fits(output: _Output, kept: Sequence[_Output], inputs: int, max_items: int) -> bool:
-    """Whether the output and its whole explicit derivation fit in the lists."""
-    derived = output.derived or []
-    used = sum(len(o.derived or ()) for o in kept)
-    return (
-        len(kept) < max_items
-        and used + len(derived) <= max_items
-        and all(p < inputs for p in derived)
-    )
-
-
 def _outputs_attributes(
     outputs: Sequence[_Output], inputs: int, max_items: int
 ) -> tuple[dict[str, AttributeValue], bool]:
     """The output lists and the derivation, and whether something was left out."""
     kept: list[_Output] = []
+    used = 0  # derivation entries of the kept outputs
     for output in outputs:
-        if not _fits(output, kept, inputs, max_items):
+        derived = output.derived or []
+        used += len(derived)
+        # An output goes with its whole explicit derivation or not at all.
+        if len(kept) >= max_items or used > max_items or any(p >= inputs for p in derived):
             break
         kept.append(output)
     attrs = _lists("output", [o.ref for o in kept])
@@ -300,7 +282,7 @@ def _outputs_attributes(
 
 
 def _attributes(
-    name: str, attempt: int | None, ledger: _Ledger, max_items: int
+    name: str, attempt: int | None, ledger: _Ledger, max_items: int = sys.maxsize
 ) -> dict[str, AttributeValue]:
     attrs: dict[str, AttributeValue] = {STEP_NAME: name}
     if attempt is not None:
@@ -325,10 +307,12 @@ def _check_attempt(attempt: object) -> int | None:
 
 
 def _check_max_items(max_items: object) -> int:
+    if max_items is None:
+        return sys.maxsize
     if isinstance(max_items, bool) or not isinstance(max_items, int):
         raise TypeError("max_items must be an integer")
-    if not 1 <= max_items <= LIST_ITEMS_LIMIT:
-        raise ValueError(f"max_items must be between 1 and {LIST_ITEMS_LIMIT}")
+    if max_items < 1:
+        raise ValueError("max_items must be at least 1")
     return max_items
 
 
@@ -338,13 +322,14 @@ def step_attributes(
     outputs: Sequence[tuple[PlainValue | Artifact, Sequence[PlainValue | Artifact] | None]],
     *,
     attempt: int | None = None,
-    max_items: int = MAX_STEP_ITEMS,
+    max_items: int | None = None,
 ) -> dict[str, AttributeValue]:
     """The C8 attributes of a step: `inputs` and `outputs` as `(value, derived_from)` pairs, pure.
 
-    `derived_from` is `None` (all inputs) or a non-empty list of inputs. A list over `max_items`
-    is cut and `ctxflow.step.truncated` set; an output goes with its whole derivation or not at
-    all. A bad value is an error that starts with the argument name."""
+    `derived_from` is `None` (all inputs) or a non-empty list of inputs. The lists are whole,
+    unless the caller gives `max_items`: a list over it is cut and `ctxflow.step.truncated` set;
+    an output goes with its whole derivation or not at all. A bad value is an error that starts
+    with the argument name."""
     ledger = _Ledger(inputs)
     for value, derived_from in outputs:
         ledger.add_output(value, derived_from)
@@ -499,7 +484,7 @@ class pipeline(AsyncScope):
                 if v is not None
             }
         )
-        attributes.update(_attributes(self._step, self._attempt, self._ledger, MAX_STEP_ITEMS))
+        attributes.update(_attributes(self._step, self._attempt, self._ledger))
         self._span, token = start_current_span(
             STEP_SPAN_FMT.format(name=self._step), attributes, ctx
         )
@@ -520,13 +505,7 @@ class pipeline(AsyncScope):
         try:
             if self._step is not None:
                 self._closed = True
-                attrs = _attributes(self._step, self._attempt, self._ledger, MAX_STEP_ITEMS)
-                if attrs.get(STEP_TRUNCATED):
-                    _log.warning(
-                        "step %s: a list reached %d items and the rest was left out",
-                        self._step,
-                        MAX_STEP_ITEMS,
-                    )
+                attrs = _attributes(self._step, self._attempt, self._ledger)
                 span.set_attributes({k: v for k, v in attrs.items() if k in _OUTPUT_KEYS})
             if exc is not None:
                 mark_error(span, exc)
@@ -590,7 +569,7 @@ class step(pipeline):
             "ctxflow: step opened outside a pipeline: it belongs to no run because there is no "
             "pipeline id. Call it inside pipeline(<id>).",
         )
-        attributes = _attributes(self._label, self._attempt, self._ledger, MAX_STEP_ITEMS)
+        attributes = _attributes(self._label, self._attempt, self._ledger)
         self._span, token = start_current_span(
             STEP_SPAN_FMT.format(name=self._label), attributes, _without_pipeline_baggage(current)
         )

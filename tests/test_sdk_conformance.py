@@ -30,7 +30,6 @@ from ctxflow_otel import (
     step_attributes,
 )
 from ctxflow_otel.distro import _ENV_DEFAULTS
-from ctxflow_otel.pipeline import MAX_STEP_ITEMS
 from ctxflow_semconv import conformance_vectors
 from opentelemetry import baggage, context, trace
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
@@ -268,7 +267,7 @@ def test_step_attributes(case: Case, monkeypatch: pytest.MonkeyPatch) -> None:
     expected = case["expected"]
     inputs, outputs = _step_arguments(args)
     attempt = args.get("attempt")
-    max_items = args.get("max_items", MAX_STEP_ITEMS)
+    max_items = args.get("max_items")
     if "error" in expected:
         with pytest.raises((ValueError, TypeError), match=expected["error"]):
             step_attributes(

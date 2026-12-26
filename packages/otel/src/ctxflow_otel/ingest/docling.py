@@ -140,7 +140,7 @@ def source_metadata(source: str | Path, *, title: str | None = None) -> dict[str
 
     For code that chunks Docling output itself: put it in the metadata of your chunks. The
     source id is the path relative to `CTXFLOW_SOURCE_ROOT`, else `h:<12 hex>` of the file hash.
-    `title` (optional, 1 to 256 characters) adds `ctxflow.source_title`; an invalid one is ignored.
+    `title` (optional, non-empty text) adds `ctxflow.source_title`; an invalid one is ignored.
     """
     found = _identity(source)
     if found is None:

@@ -43,9 +43,6 @@ _patched = {"server": False, "warned": False, "io_warned": False}
 _TOOL_ARGUMENTS: Final = "gen_ai.tool.call.arguments"
 _TOOL_RESULT: Final = "gen_ai.tool.call.result"
 _OTEL_MIDDLEWARE: Final = "OpenTelemetryMiddleware"  # the MCP server's span middleware (2.x)
-# Longest text kept per attribute: the core keeps 64 KiB of a stored text
-# (server side) and refuses a request body over 5 MiB (413, not retried).
-_MAX_TEXT_BYTES: Final = 64 * 1024
 
 
 def native_propagation() -> bool:
@@ -83,14 +80,6 @@ class _BaggageMiddleware:
 def _json(value: object) -> str:
     """Compact JSON of `value`; what JSON cannot encode is written with `str`."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
-
-
-def _cap(text: str) -> str:
-    """`text` cut to `_MAX_TEXT_BYTES` of UTF-8, on a code point boundary."""
-    raw = text.encode("utf-8", "surrogatepass")
-    if len(raw) <= _MAX_TEXT_BYTES:
-        return text
-    return raw[:_MAX_TEXT_BYTES].decode("utf-8", "ignore")
 
 
 def _block(block: object) -> object:
@@ -131,11 +120,11 @@ def _result_text(result: object) -> str | None:
     blocks = result.get("content")
     shown = [_block(b) for b in blocks] if isinstance(blocks, list) else []
     if shown and all(isinstance(t, str) for t in shown):
-        return _cap("\n".join(str(t) for t in shown))
+        return "\n".join(str(t) for t in shown)
     out: dict[str, object] = {"content": shown}
     if result.get("structuredContent") is not None:
         out["structuredContent"] = result["structuredContent"]
-    return _cap(_json(out))
+    return _json(out)
 
 
 def _record(span: Span, key: str, text: str | None) -> None:
@@ -153,9 +142,9 @@ class _ToolIOMiddleware:
     """MCP 2.x server middleware: record the arguments and result of `tools/call` on the span.
 
     It must run inside the MCP span middleware, so that the current span is the `execute_tool`
-    span. The text leaves as the tool got and returned it, except that binary payloads
-    (image, audio, blob) become a placeholder and each attribute is cut at `_MAX_TEXT_BYTES`. The
-    core stores the text or not according to the project's text setting.
+    span. The text leaves whole, as the tool got and returned it, except that binary payloads
+    (image, audio, blob) become a placeholder. The core stores the text or not according to the
+    project's text setting.
     """
 
     async def __call__(
@@ -166,7 +155,7 @@ class _ToolIOMiddleware:
             return await call_next(ctx)
         try:
             arguments = (ctx.params or {}).get("arguments")
-            _record(span, _TOOL_ARGUMENTS, None if arguments is None else _cap(_json(arguments)))
+            _record(span, _TOOL_ARGUMENTS, None if arguments is None else _json(arguments))
         except Exception:
             _record_failed()
         result = await call_next(ctx)

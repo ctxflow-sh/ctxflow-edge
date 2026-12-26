@@ -17,7 +17,6 @@ from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 from opentelemetry.util.types import Attributes, AttributeValue
 
 from ctxflow_otel._version import dist_version
-from ctxflow_otel.identity import MAX_VALUE_LENGTH
 
 _log = logging.getLogger(__name__)
 
@@ -159,14 +158,12 @@ def mark_error(span: Span, exc: BaseException, event_attributes: Attributes | No
 
 
 def check_text(name: str, value: object) -> str:
-    """`value` if it is text of 1 to 256 characters without surrounding whitespace, else an error
+    """`value` if it is non-empty text without surrounding whitespace, else an error
     that names the argument (`TypeError` for a non-string, `ValueError` for the rest)."""
     if not isinstance(value, str):
         raise TypeError(f"{name} must be text")
     if not value or value != value.strip():
         raise ValueError(f"{name} must be non-empty, without leading or trailing whitespace")
-    if len(value) > MAX_VALUE_LENGTH:
-        raise ValueError(f"{name} is longer than {MAX_VALUE_LENGTH} characters")
     return value
 
 

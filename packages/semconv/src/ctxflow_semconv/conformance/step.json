@@ -3,7 +3,7 @@
     "`args`: the arguments of `step_attributes(name, inputs, outputs, attempt, max_items)`; an absent key is not passed. `inputs` is a list of values (see `plain-value.json`); `outputs` is a list of `{value, derived_from?}`, where `derived_from` is a list of values that are inputs of the step (absent: every input). `expected` is `{attributes}` or `{error}`: the name of the argument that is invalid (`name`, `attempt`, `inputs`, `value` for an output, `derived_from`, `max_items`).",
     "Lists are parallel: position i of `*_ids`, `*_kinds`, `*_hashes` and `*_basis` is the same artifact. `*_ids` and `*_basis` are written when the list is not empty; `*_kinds` and `*_hashes` only when one entry has a value (an empty string is none). `ctxflow.step.output_derived_counts` and `output_derived_from` (indexes of the inputs, from 0, concatenated in the order of the outputs) are written only when an output names its inputs; a count of 0 is every input.",
     "Inside a step an artifact is its `(kind, id)`; a plain value has the empty kind. A repeated input keeps its first position (another hash is an error). A repeated output joins its derivation to the first one. An input is dropped only if some output has an explicit derivation and no output, explicit or by default, covers it; the receiver computes it. With `ctxflow.step.truncated` true it MUST NOT infer dropped inputs.",
-    "A list over `max_items` (default 2000, at most 10000) is cut: the entries after the limit are left out and `ctxflow.step.truncated` is true. An output whose whole derivation does not fit, or that derives from an input that was left out, is left out with every output after it: a derivation is never written in part.",
+    "The lists are whole. A list over `max_items`, if the caller gives one, is cut: the entries after the limit are left out and `ctxflow.step.truncated` is true. An output whose whole derivation does not fit, or that derives from an input that was left out, is left out with every output after it: a derivation is never written in part.",
     "A JSON reader MUST decode integers beyond 2^53 without loss."
   ],
   "cases": [
@@ -1049,12 +1049,14 @@
       }
     },
     {
-      "name": "a name of 257 characters is an error",
+      "name": "a name of 257 characters",
       "args": {
         "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
       },
       "expected": {
-        "error": "name"
+        "attributes": {
+          "ctxflow.step.name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+        }
       }
     },
     {
@@ -1436,13 +1438,24 @@
       }
     },
     {
-      "name": "max_items above 10000 is an error",
+      "name": "max_items above 10000",
       "args": {
         "name": "cut",
-        "max_items": 10001
+        "max_items": 10001,
+        "inputs": [
+          "a"
+        ]
       },
       "expected": {
-        "error": "max_items"
+        "attributes": {
+          "ctxflow.step.input_basis": [
+            "value"
+          ],
+          "ctxflow.step.input_ids": [
+            "a"
+          ],
+          "ctxflow.step.name": "cut"
+        }
       }
     },
     {

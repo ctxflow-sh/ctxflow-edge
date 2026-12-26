@@ -144,11 +144,11 @@ export function codePointLength(text: string): number {
   return Array.from(text).length;
 }
 
-/** `value` trimmed, if it is a string of 1 to 256 code points once trimmed (internal: not exported from the package). */
+/** `value` trimmed, if it is a string that is not empty once trimmed (internal: not exported from the package). */
 export function cleanTitle(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const text = pyTrim(value);
-  return text !== "" && codePointLength(text) <= MAX_VALUE_LENGTH ? text : undefined;
+  return text !== "" ? text : undefined;
 }
 
 /**
@@ -211,12 +211,7 @@ export class IdentityProcessor implements SpanProcessor {
     const attributes: Attributes = {};
     for (const key of STRING_KEYS) {
       const value = baggage?.getEntry(key)?.value;
-      if (value === undefined) continue;
-      if (codePointLength(value) > MAX_VALUE_LENGTH) {
-        this.reject(key, value, `longer than ${String(MAX_VALUE_LENGTH)} characters`);
-      } else {
-        attributes[key] = value;
-      }
+      if (value !== undefined) attributes[key] = value;
     }
     const rawTitle: unknown = parentContext.getValue(TITLE_CONTEXT_KEY);
     if (rawTitle !== undefined) {

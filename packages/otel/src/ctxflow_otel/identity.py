@@ -29,6 +29,8 @@ _log = logging.getLogger(__name__)
 # Baggage key == span attribute key (same constants on the wire).
 IDENTITY_STRING_KEYS: tuple[str, ...] = (CONVERSATION_ID, END_USER_ID)
 
+# Longest plain string a step or a selection sends as an id; a longer one is text and only its
+# hash leaves. It does not limit the identity values.
 MAX_VALUE_LENGTH = 256
 # Process-local context key of the conversation title. It is NOT baggage: baggage travels to other
 # services, and a title may name a person.
@@ -156,17 +158,16 @@ def _local_prompt_marks(ctx: Context | None) -> dict[str, AttributeValue]:
 
 
 def _clean_title(value: object) -> str | None:
-    """`value` trimmed, if it is a string of 1 to 256 characters once trimmed, else None."""
+    """`value` trimmed, if it is a string that is not empty once trimmed, else None."""
     if not isinstance(value, str):
         return None
     text = value.strip()
-    return text if text and len(text) <= MAX_VALUE_LENGTH else None
+    return text or None
 
 
 class IdentityProcessor(SpanProcessor):
     """On span start, set every key of `BAGGAGE_KEYS` (`ctxflow.conversation.id`,
-    `ctxflow.end_user.id` and the `ctxflow.pipeline.*` keys) from baggage. String values longer
-    than 256 characters are skipped, with a warning logged once per key. The process-local marks
+    `ctxflow.end_user.id` and the `ctxflow.pipeline.*` keys) from baggage. The process-local marks
     of a `conversation()` or `pipeline()` block are copied too, and replace the baggage keys of
     their kind as a whole. `ctxflow.conversation.title` is copied from the process-local context
     key that `conversation(title=...)` sets (never from baggage); an invalid value is skipped the
@@ -212,11 +213,7 @@ class IdentityProcessor(SpanProcessor):
             value = baggage.get_baggage(key, parent_context)
             if value is None:
                 continue
-            text = str(value)
-            if len(text) > MAX_VALUE_LENGTH:
-                self._warn_once(key, text, f"longer than {MAX_VALUE_LENGTH} characters")
-            else:
-                attributes[key] = text
+            attributes[key] = str(value)
         self._overlay_local_marks(attributes, parent_context)
         raw_title = context.get_value(_TITLE_CONTEXT_KEY, parent_context)
         if raw_title is not None:

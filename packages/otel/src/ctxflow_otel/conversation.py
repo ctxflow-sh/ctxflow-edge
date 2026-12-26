@@ -14,7 +14,6 @@ from ctxflow_otel.identity import (
     _CONVERSATION_CONTEXT_KEY,
     _CONVERSATION_USE_KEY,
     _TITLE_CONTEXT_KEY,
-    MAX_VALUE_LENGTH,
     MarkUse,
     block_use,
     local_conversation_marks,
@@ -32,8 +31,6 @@ _entries: ContextVar[tuple[_Entry, ...]] = ContextVar("ctxflow_conversation_entr
 def _check(name: str, value: str) -> str:
     if not value or value != value.strip():
         raise ValueError(f"{name} must be non-empty, without leading or trailing whitespace")
-    if len(value) > MAX_VALUE_LENGTH:
-        raise ValueError(f"{name} is longer than {MAX_VALUE_LENGTH} characters")
     return value
 
 
@@ -43,12 +40,10 @@ def _text(value: object) -> str | None:
 
 
 def _check_title(value: str) -> str:
-    """The title trimmed (free text, often user input); only empty or too long is an error."""
+    """The title trimmed (free text, often user input); only empty is an error."""
     title = value.strip()
     if not title:
         raise ValueError("title must be non-empty after trimming")
-    if len(title) > MAX_VALUE_LENGTH:
-        raise ValueError(f"title is longer than {MAX_VALUE_LENGTH} characters")
     return title
 
 
