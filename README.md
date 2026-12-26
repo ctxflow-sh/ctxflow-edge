@@ -97,8 +97,8 @@ Each of these has an end-to-end scenario in [`e2e/`](e2e): a real app of that fr
 | Framework | Tested version | How it reaches ctxflow | Section |
 |---|---|---|---|
 | LlamaIndex | `llama-index-core` 0.14.26 | `ctxflow-otel[llamaindex]` (OpenInference) | [Python](packages/otel/README.md#llamaindex-agent-llm-and-tool-spans) |
-| LangChain | `langchain` 1.6.0 | `openinference-instrumentation-langchain` 0.1.93 | [Python](packages/otel/README.md#langchain-and-langgraph) |
-| LangGraph | `langgraph` 1.3.3 | `openinference-instrumentation-langchain` 0.1.93 | [Python](packages/otel/README.md#langchain-and-langgraph) |
+| LangChain | `langchain` 1.6.0 | `ctxflow-otel[langchain]` (OpenInference 0.1.93) | [Python](packages/otel/README.md#langchain-and-langgraph) |
+| LangGraph | `langgraph` 1.3.3 | `ctxflow-otel[langchain]` (OpenInference 0.1.93) | [Python](packages/otel/README.md#langchain-and-langgraph) |
 | Haystack | `haystack-ai` 3.6.0 | `openinference-instrumentation-haystack` 0.1.59, started by your code | [Python](packages/otel/README.md#haystack-agent-llm-and-retriever-spans) |
 | Pydantic AI | `pydantic-ai-slim` 2.81.0 | Its own spans (`Agent.instrument_all()`) | [Python](packages/otel/README.md#pydantic-ai) |
 | Google ADK | `google-adk` 2.16.1 | Its own spans | [Python](packages/otel/README.md#google-adk) |

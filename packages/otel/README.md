@@ -1,6 +1,6 @@
 # ctxflow-otel
 
-ctxflow OpenTelemetry distribution for Python: conversation and pipeline identity from baggage and the read-side item identity on top of the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them, with chunk ids as stored and plain sha256 hashes (see [What is sent](https://docs.ctxflow.sh/data-and-privacy/what-is-sent/); if your data must not leave your network, run ctxflow self-hosted). The extras activate the instrumentations they need (`[mcp]`, `[llamaindex]`); any other one (OpenInference, Traceloop...) you install yourself (see Haystack below). Pydantic AI and Google ADK emit their own spans and need no extra (see their sections below). The tested frameworks and versions are listed in the [repository README](https://github.com/ctxflow-sh/ctxflow-edge#supported-frameworks).
+ctxflow OpenTelemetry distribution for Python: conversation and pipeline identity from baggage and the read-side item identity on top of the OpenTelemetry SDK. The text leaves: prompts, answers, chunk text, tool results and exceptions reach ctxflow as the app wrote them, with chunk ids as stored and plain sha256 hashes (see [What is sent](https://docs.ctxflow.sh/data-and-privacy/what-is-sent/); if your data must not leave your network, run ctxflow self-hosted). The extras activate the instrumentations they need (`[mcp]`, `[llamaindex]`, `[langchain]`); any other one (OpenInference, Traceloop...) you install yourself (see Haystack below). Pydantic AI and Google ADK emit their own spans and need no extra (see their sections below). The tested frameworks and versions are listed in the [repository README](https://github.com/ctxflow-sh/ctxflow-edge#supported-frameworks).
 
 Streamed OpenAI-compatible chat completions report token usage only when the request asks for it (`stream_options={"include_usage": True}`); see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls) for what each framework does.
 
@@ -258,11 +258,38 @@ RequestsInstrumentor().instrument(request_hook=request_hook)
 
 ## LangChain and LangGraph
 
-`pip install openinference-instrumentation-langchain` next to your app; `ctxflow-instrument` activates it through its OpenTelemetry entry point, with no code. It instruments the LangChain callbacks, so a LangChain agent (`create_agent`), a hand-built LangGraph graph (`StateGraph` with a `ToolNode`) and any chain export their graph and node, LLM, tool and retriever spans. Tested with `langchain` 1.6.0, `langgraph` 1.3.3 and `openinference-instrumentation-langchain` 0.1.93 (one end-to-end scenario each, in `e2e/scenarios`).
+```sh
+pip install "ctxflow-otel[langchain]"
+ctxflow-instrument python app.py
+```
 
-- Text leaves as the app wrote it; to hide it set the `OPENINFERENCE_HIDE_*` variables (for example `OPENINFERENCE_HIDE_INPUTS=true`). The retriever spans get the read-side item identity, so a manual `retrieval` span around a LangChain retriever is not needed.
-- Streaming: `ChatOpenAI` asks for token usage on a streamed call by default only against the default OpenAI endpoint; with another endpoint pass `stream_usage=True` (see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls)).
-- A LangChain run of any type (chain, graph node, tool, model) whose name contains "agent" (case-insensitive) becomes an AGENT span named after the run: `create_agent(name="billing_agent")`, `StateGraph.compile(name="support-agent")`, a LangGraph node called `agent` and a tool called `agent_handoff` each make one. Every other run keeps the kind of its run type (CHAIN, LLM, TOOL, RETRIEVER; a type with no kind of its own becomes CHAIN). To name the agent in ctxflow, open the turn yourself: `with ctxflow_otel.conversation("conv-42", turn="support-bot"): agent.invoke(...)`.
+This needs no code. If you use `init()` or `attach(provider)`, turn on the instrumentation yourself (with `attach`, make your provider the global one first):
+
+```python
+import ctxflow_otel
+from ctxflow_otel.langchain import instrument_langchain
+
+ctxflow_otel.init()
+instrument_langchain()
+```
+
+LangChain agents (`create_agent`), LangGraph graphs and chains export their node, LLM, tool and retriever spans. Tested with `langchain` 1.6.0, `langgraph` 1.3.3 and `openinference-instrumentation-langchain` 0.1.93 (see `e2e/scenarios`).
+
+**One run is one turn.** When the input or the output of a run has a `messages` list, the outer span of the run is the agent turn:
+
+- The agent name is the name of the agent or graph: `create_agent(name="billing")` or `StateGraph.compile(name="support")`. Without a name it is `LangGraph`.
+- The question is the text of the last human message of the input.
+- The answer is the text of the last AI message of the output. A run that fails, or stops at an interrupt before it answers, has no answer.
+- When you resume an interrupted graph, the turn has the answer. The input stays as LangGraph wrote it.
+
+A run with no `messages` (for example an ingestion graph) is not a turn, and its span does not change. Inner nodes and sub-agents that run inside a tool do not change either.
+
+Other notes:
+
+- Text leaves as the app wrote it. To hide it, set the `OPENINFERENCE_HIDE_*` variables (for example `OPENINFERENCE_HIDE_INPUTS=true`). Hidden text stays hidden in the turn. If you hide both inputs and outputs, ctxflow cannot see the messages and the run is not a turn.
+- The retriever spans get the read-side item identity, so you do not need a manual `retrieval` span around a LangChain retriever.
+- Streaming: `ChatOpenAI` asks for token usage on a streamed call by default only against the default OpenAI endpoint. With another endpoint, pass `stream_usage=True` (see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls)).
+- A run whose name contains "agent" (in any case) has the OpenInference span kind AGENT, also when it is a node or a tool.
 - Opt out with `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS=langchain`.
 
 ## Pydantic AI
