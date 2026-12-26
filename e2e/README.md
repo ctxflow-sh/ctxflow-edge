@@ -79,8 +79,9 @@ implements `Provider` and one line in `PROVIDERS` in `server.py`.
    listed is not checked.
    - `conversations`, `turns` and `tools` (all required; name and status of the tool calls) check
      the conversation read model, and optionally `model`, `tokensIn`, `tokensOut`, `status`, `agent`
-     (a string, compared with the name of the agent) and `retrievalItems`. The conversation key
-     and the end user are always checked.
+     (a string, compared with the name of the agent), `question` and `answer` (strings, compared
+     with the text of the turn) and `retrievalItems`. The conversation key and the end user are
+     always checked.
    - `ingestion` checks the sources view of the core: `sources` is a list of `{id, liveChunks,
      op, indexUpToDate}` (`{run}` in an id is the run id; only `id` is required) and
      `deletedStillIndexed` is the number of sources of the run that were deleted and still have
