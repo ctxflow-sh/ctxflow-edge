@@ -10,8 +10,8 @@ the mark and, for an agent or a graph over `messages`, adds the turn. The LangGr
 the run tells a graph from a chain, a model or a tool. The messages are read with the converters
 of `langchain_core`.
 
-One inner span changes too: a model call that raised has an empty result as its `output.value`,
-which `failed_call_attributes` removes, so that it is not read as the answer of the turn.
+One inner span changes too: the output of a failed model call has no text and no tool calls.
+`failed_call_attributes` removes it, so that it is not read as the answer of the turn.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from ctxflow_semconv import AGENT_NAME, AGENT_OPERATION, AgentOperation
 from opentelemetry import trace
 from opentelemetry.context import Context
 from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor
+from opentelemetry.trace import StatusCode
 from opentelemetry.util.types import AnyValue
 
 from ctxflow_otel.instrumentors import is_disabled, library_installed
@@ -232,36 +233,53 @@ def root_run_attributes(span: ReadableSpan) -> Mapping[str, AnyValue] | None:
     return turn
 
 
-def _is_empty_result(value: object) -> bool:
-    """True if `value` is the JSON of an `LLMResult` with no generation in it."""
-    # The text checks spare the parsing of the answers, which can be long.
-    if not (isinstance(value, str) and "[]" in value and "LLMResult" in value):
+def _says_something(generation: object) -> bool:
+    """True if a serialized generation has text or tool calls, or has an unknown shape."""
+    if not isinstance(generation, dict) or generation.get("text"):
+        return True
+    message = generation.get("message")
+    kwargs = message.get("kwargs") if isinstance(message, dict) else None
+    if not isinstance(kwargs, dict):
         return False
+    extra = kwargs.get("additional_kwargs")
+    old_calls = (
+        (extra.get("tool_calls"), extra.get("function_call")) if isinstance(extra, dict) else ()
+    )
+    return any((kwargs.get("tool_calls"), kwargs.get("invalid_tool_calls"), *old_calls))
+
+
+def _is_empty_result(value: object) -> bool:
+    """True if `value` is the JSON of an `LLMResult` where no generation says something."""
     try:
         result = _json(value)
-    except ValueError:  # cut by a length limit
+    except ValueError:  # not JSON, or cut by a length limit
         return False
-    generations = result.get("generations")
-    return (
-        result.get("type") == "LLMResult" and isinstance(generations, list) and not any(generations)
+    batches = result.get("generations")
+    if result.get("type") != "LLMResult" or not isinstance(batches, list):
+        return False
+    return not any(
+        _says_something(generation)
+        for batch in batches
+        for generation in (batch if isinstance(batch, list) else [batch])
     )
 
 
 def failed_call_attributes(span: ReadableSpan) -> Mapping[str, AnyValue] | None:
-    """The attributes to export for a model call that has no result, None for any other span.
+    """The attributes to export for a failed model call with no result, None for any other span.
 
-    OpenInference writes an empty `LLMResult` as the output of a model call that raised. Never
-    raises: a span that cannot be checked keeps what it had and a warning is logged once.
+    The output OpenInference writes for a model call that raised is an `LLMResult` with no
+    generation, or with an empty one that holds the error of the provider. Never raises: a span
+    that cannot be checked keeps what it had and a warning is logged once.
     """
     try:
-        if not _is_langchain(span):
+        if not _is_langchain(span) or span.status.status_code is not StatusCode.ERROR:
             return None
         raw = span.attributes or {}
-        if raw.get("openinference.span.kind") != "LLM" or not _is_empty_result(
-            raw.get("output.value")
-        ):
+        if not _is_empty_result(raw.get("output.value")):
             return None
-        return {k: v for k, v in raw.items() if k not in ("output.value", "output.mime_type")}
+        attributes = dict(raw)
+        _write(attributes, "output", None)
+        return attributes
     except Exception as exc:
         _warn_once(_UNCHECKED, exc)
         return None
