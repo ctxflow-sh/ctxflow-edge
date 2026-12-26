@@ -140,12 +140,16 @@ jobs:
           for pkg in ("otel-php", "otel-prism"):
               for name, v in path_versions(f"packages/{pkg}/composer.json").items():
                   found[f"packages/{pkg} (path {name})"] = v
-          # ctxflow-otel only needs the same MAJOR.MINOR: it can be ahead in the patch (0.2.1 with the 0.2.0 tag).
+          # ctxflow-otel and langchain-ctxflow only need the same MAJOR.MINOR: they can be ahead in the patch
+          # (0.2.1 with the 0.2.0 tag). Each depends on its sibling by a range of that line, never an exact pin.
           # @ctxflow/otel must equal the tag: its exact @ctxflow/semconv pin moves with the release, so a lagging
           # version would be skipped by the npm job as "already published" with different content.
           found["packages/otel-js"] = otel_js["version"]
           bad = {k: v for k, v in found.items() if v != version}
-          sdks = {"packages/otel": project_version("packages/otel/pyproject.toml")}
+          sdks = {
+              path: project_version(f"{path}/pyproject.toml")
+              for path in ("packages/otel", "packages/langchain-ctxflow")
+          }
           bad.update({k: v for k, v in sdks.items() if not v.startswith(minor + ".")})
           for k, v in {**found, **sdks}.items():
               print(f"{k}: {v}" + ("  <-- mismatch" if k in bad else ""))
@@ -156,6 +160,7 @@ jobs:
           changelogs = {
               "packages/semconv/CHANGELOG.md": found["packages/semconv"],
               "packages/otel/CHANGELOG.md": sdks["packages/otel"],
+              "packages/langchain-ctxflow/CHANGELOG.md": sdks["packages/langchain-ctxflow"],
               "collector/CHANGELOG.md": found["collector (dist.version)"],
               "packages/semconv-js/CHANGELOG.md": found["packages/semconv-js"],
               "packages/otel-js/CHANGELOG.md": found["packages/otel-js"],
@@ -324,6 +329,30 @@ jobs:
           path: dist
       - name: Keep only ctxflow-otel
         run: mkdir upload && mv dist/ctxflow_otel-* upload/ && ls upload
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: upload
+          skip-existing: true
+
+  pypi-langchain:
+    name: Publish langchain-ctxflow to PyPI (trusted publishing)
+    # After ctxflow-otel: langchain-ctxflow depends on it. No job needs this one.
+    needs: [verify, dist, images, pypi-semconv, pypi-otel]
+    # `ci` is skipped for a release tag: run unless a job before this one failed.
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi-langchain
+      url: https://pypi.org/project/langchain-ctxflow/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Keep only langchain-ctxflow
+        run: mkdir upload && mv dist/langchain_ctxflow-* upload/ && ls upload
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: upload
