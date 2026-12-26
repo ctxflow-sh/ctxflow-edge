@@ -308,7 +308,7 @@ The notes about transports below are for mcp 1.x. With mcp 1.24-1.30 use `stream
 
 ## Export in `ctxflow-otel`
 
-`init()`, `ctxflow-instrument` and `attach()` wrap the exporter with `ctxflow_otel.export.ItemIdentityExporter`. Content leaves as it is, and so do the ids. A retrieval span gets `ctxflow.retrieval.item_ids` (ids as stored), `item_hashes` (sha256 of the normalized text) and `item_verifiable`. Ingestion spans carry `ctxflow.chunks.ids` as stored and `ctxflow.chunks.text_hashes` (the same sha256). If the item identity cannot be added to a span, the span is exported as it is (an error is logged once).
+`init()`, `ctxflow-instrument` and `attach()` wrap the exporter with `ctxflow_otel.export.ItemIdentityExporter`. Content leaves as it is, and so do the ids. A LangChain model call that raises leaves without the empty result that OpenInference writes as its output. A retrieval span gets `ctxflow.retrieval.item_ids` (ids as stored), `item_hashes` (sha256 of the normalized text) and `item_verifiable`. Ingestion spans carry `ctxflow.chunks.ids` as stored and `ctxflow.chunks.text_hashes` (the same sha256). If the item identity cannot be added to a span, the span is exported as it is (an error is logged once).
 
 ctxflow does not change what other exporters of the same provider receive. If your data must not leave your network, run ctxflow self-hosted.
 

@@ -3,7 +3,8 @@
 A span cannot be changed in `on_end` (and, in SDK 1.45, not in `_on_ending` either), so the
 exporter rebuilds a finished span with the public API (`ReadableSpan`) right before it reaches the
 inner exporter: a retrieval span gets its read-side item identity, and a LangChain root run becomes
-an agent turn (`ctxflow_otel.langchain`). Everything else leaves as it is.
+an agent turn and a failed model call loses its empty output (`ctxflow_otel.langchain`).
+Everything else leaves as it is.
 """
 
 import logging
@@ -15,7 +16,7 @@ from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.util.types import AnyValue
 
-from ctxflow_otel.langchain import root_run_attributes
+from ctxflow_otel.langchain import failed_call_attributes, root_run_attributes
 from ctxflow_otel.retrieval import item_identity
 
 __all__ = ["ItemIdentityExporter", "bound_worker_export", "rebuild_span"]
@@ -67,11 +68,11 @@ def rebuild_span(span: ReadableSpan, attributes: dict[str, AnyValue]) -> Readabl
 
 
 class ItemIdentityExporter(SpanExporter):
-    """Adds `ctxflow.retrieval.item_*` to the retrieval spans and completes the LangChain root
-    runs, then hands every span to `inner`.
+    """Adds `ctxflow.retrieval.item_*` to the retrieval spans, completes the LangChain root
+    runs and drops the empty output of failed LangChain model calls, then hands every span to
+    `inner`.
 
-    Both are additions: a span that cannot be completed is exported without them, and the failure
-    is logged once.
+    A span that cannot be completed is exported as it was, and the failure is logged once.
     """
 
     def __init__(self, inner: SpanExporter) -> None:
@@ -97,10 +98,13 @@ class ItemIdentityExporter(SpanExporter):
             return span
 
     def _completed(self, span: ReadableSpan) -> ReadableSpan:
-        """`span` with everything this exporter adds."""
+        """`span` with everything this exporter changes."""
         span = self._with_identity(span)
-        attributes = root_run_attributes(span)
-        return span if attributes is None else rebuild_span(span, dict(attributes))
+        for complete in (root_run_attributes, failed_call_attributes):
+            attributes = complete(span)
+            if attributes is not None:
+                span = rebuild_span(span, dict(attributes))
+        return span
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
         """Export `spans`, completed."""

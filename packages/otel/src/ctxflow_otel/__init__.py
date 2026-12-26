@@ -85,8 +85,8 @@ def attach(provider: TracerProvider, config: Config | None = None) -> None:
     """Add ctxflow to an existing `TracerProvider` ("processors only"). Idempotent per provider.
 
     Adds `IdentityProcessor` and a `BatchSpanProcessor` over an `OTLPSpanExporter` (it reads
-    `OTEL_EXPORTER_OTLP_*`): content, ids and hashes leave as they are, retrieval spans get their
-    item identity and LangChain root runs become agent turns (`ctxflow_otel.langchain`).
+    `OTEL_EXPORTER_OTLP_*`): content leaves as it is, except what `ItemIdentityExporter` adds or
+    changes (retrieval item identity, LangChain agent turns and failed model calls).
     The other exporters of the same provider still see the raw spans; there, a LangChain root run
     has one extra attribute, `ctxflow_otel.root_run`.
     `config` has no setting that applies here today; it is kept so callers do not break.

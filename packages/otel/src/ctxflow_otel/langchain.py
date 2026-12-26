@@ -9,6 +9,9 @@ marks it at start, when nothing else is known about it. At export `root_run_attr
 the mark and, for an agent or a graph over `messages`, adds the turn. The LangGraph `metadata` of
 the run tells a graph from a chain, a model or a tool. The messages are read with the converters
 of `langchain_core`.
+
+One inner span changes too: a model call that raised has an empty result as its `output.value`,
+which `failed_call_attributes` removes, so that it is not read as the answer of the turn.
 """
 
 from __future__ import annotations
@@ -30,7 +33,12 @@ from ctxflow_otel.instrumentors import is_disabled, library_installed
 if TYPE_CHECKING:
     from langchain_core.messages import BaseMessage
 
-__all__ = ["RootRunProcessor", "instrument_langchain", "root_run_attributes"]
+__all__ = [
+    "RootRunProcessor",
+    "failed_call_attributes",
+    "instrument_langchain",
+    "root_run_attributes",
+]
 
 _log = logging.getLogger(__name__)
 _NAME: Final = "langchain"  # the entry point name of the OpenInference instrumentor
@@ -43,7 +51,8 @@ _PLAIN_TEXT: Final = "text/plain"
 _JSON: Final = "application/json"
 _UNREADABLE: Final = "the messages of a LangChain run could not be read"
 _FAILED: Final = "a LangChain run could not be made an agent turn"
-_warned: Final = {_UNREADABLE: threading.Event(), _FAILED: threading.Event()}
+_UNCHECKED: Final = "the output of a LangChain model call could not be checked"
+_warned: Final = {what: threading.Event() for what in (_UNREADABLE, _FAILED, _UNCHECKED)}
 
 
 def instrument_langchain() -> bool:
@@ -221,3 +230,38 @@ def root_run_attributes(span: ReadableSpan) -> Mapping[str, AnyValue] | None:
         _warn_once(_FAILED, exc)
         return attributes
     return turn
+
+
+def _is_empty_result(value: object) -> bool:
+    """True if `value` is the JSON of an `LLMResult` with no generation in it."""
+    # The text checks spare the parsing of the answers, which can be long.
+    if not (isinstance(value, str) and "[]" in value and "LLMResult" in value):
+        return False
+    try:
+        result = _json(value)
+    except ValueError:  # cut by a length limit
+        return False
+    generations = result.get("generations")
+    return (
+        result.get("type") == "LLMResult" and isinstance(generations, list) and not any(generations)
+    )
+
+
+def failed_call_attributes(span: ReadableSpan) -> Mapping[str, AnyValue] | None:
+    """The attributes to export for a model call that has no result, None for any other span.
+
+    OpenInference writes an empty `LLMResult` as the output of a model call that raised. Never
+    raises: a span that cannot be checked keeps what it had and a warning is logged once.
+    """
+    try:
+        if not _is_langchain(span):
+            return None
+        raw = span.attributes or {}
+        if raw.get("openinference.span.kind") != "LLM" or not _is_empty_result(
+            raw.get("output.value")
+        ):
+            return None
+        return {k: v for k, v in raw.items() if k not in ("output.value", "output.mime_type")}
+    except Exception as exc:
+        _warn_once(_UNCHECKED, exc)
+        return None

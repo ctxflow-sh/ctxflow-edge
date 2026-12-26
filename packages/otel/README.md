@@ -282,7 +282,7 @@ LangChain agents (`create_agent`), LangGraph graphs and chains export their node
 - A LangChain agent (`create_agent`) or a Deep Agent.
 - A LangGraph graph whose input or output has `messages` (a list or one message).
 
-A chain, a prompt, a model or a tool that you call on its own is not a turn. A graph with no `messages` (for example an ingestion graph) is not a turn either. Their spans do not change, and neither do inner nodes and sub-agents that run inside a tool.
+A chain, a prompt, a model or a tool that you call on its own is not a turn. A graph with no `messages` (for example an ingestion graph) is not a turn either. Their spans do not change, and neither do inner nodes and sub-agents that run inside a tool. The one exception is a model call that raises: its span leaves without the empty result that OpenInference writes as its output.
 
 This was tested with LangGraph 1.1.6 and later. An older LangGraph may not mark a run as a graph run. Then its spans arrive as before.
 
