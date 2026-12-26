@@ -265,7 +265,7 @@ Every push to `staging` runs `release.yml` with the CI jobs of `ci.yml` first (c
 | Version | `X.Y.Z` | `X.Y.Z-alpha.N`, N = `github.run_number` of `release.yml` (unique, increasing; a re-run keeps it). PyPI writes it `X.Y.ZaN` (PEP 440) |
 | How it gets into the build | committed (`make gen`) | `make stamp DEV=N` in each build job (`.github/actions/stamp`), never committed |
 | `verify` | tag on `main`, versions, CHANGELOG dates | ref is `staging`, `VERSION` ends with `-dev`; no CHANGELOG check |
-| PyPI | `X.Y.Z` | `X.Y.ZaN`: `pip install` skips it unless `--pre` or pinned (`ctxflow-otel==X.Y.ZaN`, which pulls `ctxflow-semconv>=X.Y.ZaN,<X.(Y+1)`; the same for `langchain-ctxflow==X.Y.ZaN` and its `ctxflow-otel`) |
+| PyPI | `X.Y.Z` | `X.Y.ZaN`: `pip install` skips it unless `--pre` or pinned. Pin it, because `--pre` also takes pre-releases of every dependency (`langchain-ctxflow` then does not import): `ctxflow-otel==X.Y.ZaN`, which pulls `ctxflow-semconv>=X.Y.ZaN,<X.(Y+1)`; the same for `langchain-ctxflow==X.Y.ZaN` and its `ctxflow-otel` |
 | npm | dist-tag `latest` | dist-tag `dev` (`npm i @ctxflow/otel@dev`); `latest` does not move |
 | Packagist | tag `vX.Y.Z` on the mirror branch `main` | tag `vX.Y.Z-alpha.N` on the mirror branch `staging`; installs need `"minimum-stability": "alpha"` (with `"prefer-stable": true`) in the root `composer.json`, because `ctxflow/otel` requires `ctxflow/semconv ^X.Y.Z-alpha.N` |
 | GHCR | `X.Y.Z` and `X.Y` | `X.Y.Z-alpha.N` and `dev` |

@@ -10,6 +10,8 @@ pip install langchain-ctxflow
 
 Python 3.11+ and `langchain` 1.2.13 or later.
 
+To try a development build, pin its version: `pip install langchain-ctxflow==X.Y.ZaN`. Do not use `pip install --pre`: it also takes pre-releases of every dependency, and the result may not import.
+
 ## Example
 
 ```sh
@@ -57,6 +59,7 @@ result = agent.invoke(
 - **Agent name**: the `name` of `create_agent`.
 - **Conversation**: the `thread_id` of the run. Runs with the same `thread_id` are one conversation.
 - **End user**: `end_user_id`, see below.
+- **Question and answer**: the text of the last human message and of the last AI message. If the last question has no text (for example only an image), ctxflow shows the input of the model call.
 
 ## Configuration
 
@@ -71,7 +74,7 @@ The middleware starts [`ctxflow-otel`](https://pypi.org/project/ctxflow-otel/), 
 
 `ctxflow-otel check` tells you if the endpoint and the key work.
 
-If your app already has an OpenTelemetry SDK `TracerProvider`, ctxflow adds its processors to it. The middleware also works under `ctxflow-instrument` and after your own `ctxflow_otel.init()`.
+If your app has its own OpenTelemetry SDK `TracerProvider`, set it with `trace.set_tracer_provider` before you create the middleware: ctxflow then adds its processors to it. Otherwise ctxflow installs its own provider, and a later one does not replace it. The middleware also works under `ctxflow-instrument` and after your own `ctxflow_otel.init()`.
 
 ## End user
 
@@ -79,6 +82,7 @@ If your app already has an OpenTelemetry SDK `TracerProvider`, ctxflow adds its 
 
 - The id is text of 1 to 256 characters, without surrounding spaces. If your function fails or returns something else, the agent runs as usual, no end user is written and one warning is logged.
 - An end user set with `ctxflow_otel.conversation(...)` wins.
+- In a sub-agent, give `CtxflowMiddleware` the same end user as the main agent, or none. With two different users, the turn shows none.
 - The end user is written when the agent calls its model. Put `CtxflowMiddleware` first in the list, so that another middleware that answers without the model cannot skip it.
 
 ## What is sent
