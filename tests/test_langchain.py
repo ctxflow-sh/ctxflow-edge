@@ -1,0 +1,270 @@
+"""A LangChain or LangGraph run over messages is one agent turn.
+
+Each case runs a real agent or graph, with a fake chat model, in a fresh interpreter (this file
+run as a script) and reads the spans at the conformance harness receiver. `ctxflow` starts the SDK
+with `ctxflow_otel.init()` and `instrument_langchain()`; `plain` is the same OpenInference
+instrumentor on the OpenTelemetry SDK alone, the reference for what must not change.
+
+Contract: the "LangChain and LangGraph" section of the README of `packages/otel`.
+
+Usage: `python test_langchain.py <case> <ctxflow|plain>`.
+"""
+
+import os
+import subprocess
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, TypedDict
+
+import pytest
+from harness import OtlpStub
+from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware, AgentState
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.runtime import Runtime
+from langgraph.types import Command, interrupt
+from opentelemetry.proto.common.v1.common_pb2 import AnyValue
+from opentelemetry.proto.trace.v1.trace_pb2 import Status
+
+TIMEOUT_S = 120
+QUESTION = "Where is the parcel zebra-7?"
+ANSWER = "It left the walrus depot today."
+EARLIER_ANSWER = "Hello, how can I help you?"
+AGENT = "parcel-desk"
+
+
+class Welcome(AgentMiddleware[AgentState[Any], None]):
+    """A middleware with work before the agent, so the first node is not the model."""
+
+    def before_agent(self, state: AgentState[Any], runtime: Runtime[None]) -> None:
+        """Change nothing."""
+
+
+class BrokenModel(FakeListChatModel):
+    """A chat model whose call fails."""
+
+    def _call(self, *args: Any, **kwargs: Any) -> str:
+        raise RuntimeError("model is down")
+
+
+def _middleware() -> None:
+    agent = create_agent(FakeListChatModel(responses=[ANSWER]), middleware=[Welcome()], name=AGENT)
+    agent.invoke({"messages": [HumanMessage(QUESTION)]})
+
+
+def _model_error() -> None:
+    agent = create_agent(BrokenModel(responses=[ANSWER]), name=AGENT)
+    history: list[AnyMessage | dict[str, Any]] = [
+        HumanMessage("Hi"),
+        AIMessage(EARLIER_ANSWER),
+        HumanMessage(QUESTION),
+    ]
+    with pytest.raises(RuntimeError, match="model is down"):
+        agent.invoke({"messages": history})
+
+
+def _resume() -> None:
+    def approve(state: MessagesState) -> dict[str, list[AIMessage]]:
+        interrupt("Look it up?")
+        return {"messages": [AIMessage(ANSWER)]}
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("approve", approve)
+    graph.add_edge(START, "approve")
+    graph.add_edge("approve", END)
+    agent = graph.compile(name=AGENT, checkpointer=InMemorySaver())
+    agent.invoke({"messages": [HumanMessage(QUESTION)]}, {"configurable": {"thread_id": "t"}})
+    agent.invoke(Command(resume="yes"), {"configurable": {"thread_id": "t"}})
+
+
+class Documents(TypedDict):
+    """The state of an ingestion graph: no messages."""
+
+    documents: list[str]
+
+
+def _no_messages() -> None:
+    def split(state: Documents) -> Documents:
+        return {"documents": [word for text in state["documents"] for word in text.split()]}
+
+    graph = StateGraph(Documents)
+    graph.add_node("split", split)
+    graph.add_edge(START, "split")
+    graph.add_edge("split", END)
+    graph.compile(name="ingest").invoke({"documents": ["two words"]})
+
+
+def _answered() -> None:
+    agent = create_agent(FakeListChatModel(responses=[ANSWER]), name=AGENT)
+    agent.invoke({"messages": [HumanMessage(QUESTION)]})
+
+
+CASES: dict[str, Callable[[], None]] = {
+    "middleware": _middleware,
+    "model_error": _model_error,
+    "resume": _resume,
+    "no_messages": _no_messages,
+    "answered": _answered,
+}
+
+
+def _app(case: str, mode: str) -> None:
+    """Start the instrumentation, run the case, flush."""
+    if mode == "ctxflow":
+        import ctxflow_otel
+        from ctxflow_otel.langchain import instrument_langchain
+
+        provider = ctxflow_otel.init()
+        assert instrument_langchain()
+    else:
+        from openinference.instrumentation.langchain import LangChainInstrumentor
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+        provider = TracerProvider()
+        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+        LangChainInstrumentor().instrument(tracer_provider=provider)
+    CASES[case]()
+    provider.shutdown()
+
+
+@dataclass(frozen=True)
+class Exported:
+    """One span as the receiver got it."""
+
+    name: str
+    root: bool
+    error: bool
+    attributes: dict[str, str]
+
+
+def _text(value: AnyValue) -> str:
+    """An attribute value as text."""
+    kind = value.WhichOneof("value")
+    assert kind is not None
+    return str(getattr(value, kind))
+
+
+def _run(case: str, mode: str = "ctxflow", extra: dict[str, str] | None = None) -> list[Exported]:
+    """The spans of a case, in the order they ended."""
+    clean = {
+        k: v for k, v in os.environ.items() if not k.startswith(("CTXFLOW_", "OTEL_", "OPENINF"))
+    }
+    with OtlpStub() as stub:
+        env = {
+            **clean,
+            "PYTHONPATH": os.pathsep.join(sys.path),
+            "OTEL_EXPORTER_OTLP_ENDPOINT": stub.endpoint,
+            "OTEL_SERVICE_NAME": "langchain-test",
+            "NO_PROXY": "127.0.0.1,localhost",
+            **(extra or {}),
+        }
+        done = subprocess.run(
+            [sys.executable, __file__, case, mode],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT_S,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr[-2000:]
+        spans = [
+            Exported(
+                name=span.name,
+                root=not span.parent_span_id,
+                error=span.status.code == Status.STATUS_CODE_ERROR,
+                attributes={a.key: _text(a.value) for a in span.attributes},
+            )
+            for request in stub.requests
+            for resource_spans in request.resource_spans
+            for scope_spans in resource_spans.scope_spans
+            for span in scope_spans.spans
+        ]
+    assert spans, "nothing was exported"
+    return spans
+
+
+def _roots(spans: list[Exported]) -> list[Exported]:
+    return [span for span in spans if span.root]
+
+
+def _marks(span: Exported) -> dict[str, str]:
+    """The `ctxflow.agent.*` attributes of a span."""
+    return {k: v for k, v in span.attributes.items() if k.startswith("ctxflow.agent.")}
+
+
+def _assert_turn(span: Exported) -> None:
+    assert _marks(span) == {"ctxflow.agent.operation": "invoke", "ctxflow.agent.name": AGENT}
+
+
+def _assert_plain_text(span: Exported, side: str, text: str) -> None:
+    assert span.attributes.get(f"{side}.value") == text
+    assert span.attributes.get(f"{side}.mime_type") == "text/plain"
+
+
+def test_agent_with_middleware_is_one_turn_on_the_root_run() -> None:
+    """The root run has name, question and answer; no inner node is changed."""
+    spans = _run("middleware")
+    (root,) = _roots(spans)
+    _assert_turn(root)
+    _assert_plain_text(root, "input", QUESTION)
+    _assert_plain_text(root, "output", ANSWER)
+    assert any("before_agent" in span.name for span in spans)
+    assert [span.name for span in spans if _marks(span)] == [root.name]
+
+
+def test_model_error_keeps_the_question_and_invents_no_answer() -> None:
+    """ERROR status, agent and question; the answer of an earlier turn is not this turn's."""
+    (root,) = _roots(_run("model_error"))
+    assert root.error
+    _assert_turn(root)
+    _assert_plain_text(root, "input", QUESTION)
+    assert "output.value" not in root.attributes
+
+
+def test_resume_of_an_interrupted_graph_has_the_answer() -> None:
+    """The resumed run is a turn with the answer; its input stays as OpenInference wrote it."""
+    _, resumed = _roots(_run("resume"))
+    _, reference = _roots(_run("resume", "plain"))
+    _assert_turn(resumed)
+    _assert_plain_text(resumed, "output", ANSWER)
+    for key in ("input.value", "input.mime_type"):
+        assert resumed.attributes.get(key) == reference.attributes.get(key), key
+    assert "resume" in resumed.attributes["input.value"]
+
+
+def test_graph_without_messages_is_left_as_it_was() -> None:
+    """No `messages` on either side: the same attributes as without ctxflow, no agent mark."""
+    (root,) = _roots(_run("no_messages"))
+    (reference,) = _roots(_run("no_messages", "plain"))
+    assert root.attributes == reference.attributes
+    assert _marks(root) == {}
+
+
+@pytest.mark.parametrize(
+    ("variable", "hidden", "side", "shown_side", "shown"),
+    [
+        ("OPENINFERENCE_HIDE_INPUTS", QUESTION, "input", "output", ANSWER),
+        ("OPENINFERENCE_HIDE_OUTPUTS", ANSWER, "output", "input", QUESTION),
+    ],
+    ids=["inputs", "outputs"],
+)
+def test_hidden_text_stays_hidden(
+    variable: str, hidden: str, side: str, shown_side: str, shown: str
+) -> None:
+    """The hidden text is in no attribute of the turn; the other side is still its plain text."""
+    spans = _run("answered", extra={variable: "true"})
+    (root,) = _roots(spans)
+    _assert_turn(root)
+    assert root.attributes.get(f"{side}.value") == "__REDACTED__"
+    assert not [key for key, value in root.attributes.items() if hidden in value]
+    _assert_plain_text(root, shown_side, shown)
+
+
+if __name__ == "__main__":
+    _app(sys.argv[1], sys.argv[2])
