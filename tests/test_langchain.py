@@ -10,6 +10,7 @@ Contract: the "LangChain and LangGraph" section of the README of `packages/otel`
 Usage: `python test_langchain.py <case> <ctxflow|plain>`.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -58,13 +59,8 @@ def _middleware() -> None:
 
 def _model_error() -> None:
     agent = create_agent(BrokenModel(responses=[ANSWER]), name=AGENT)
-    history: list[AnyMessage | dict[str, Any]] = [
-        HumanMessage("Hi"),
-        AIMessage(EARLIER_ANSWER),
-        HumanMessage(QUESTION),
-    ]
     with pytest.raises(RuntimeError, match="model is down"):
-        agent.invoke({"messages": history})
+        agent.invoke({"messages": [HumanMessage("Hi"), HumanMessage(QUESTION)]})
 
 
 def _resume() -> None:
@@ -77,7 +73,12 @@ def _resume() -> None:
     graph.add_edge(START, "approve")
     graph.add_edge("approve", END)
     agent = graph.compile(name=AGENT, checkpointer=InMemorySaver())
-    agent.invoke({"messages": [HumanMessage(QUESTION)]}, {"configurable": {"thread_id": "t"}})
+    history: list[AnyMessage | dict[str, Any]] = [
+        HumanMessage("Hi"),
+        AIMessage(EARLIER_ANSWER),
+        HumanMessage(QUESTION),
+    ]
+    agent.invoke({"messages": history}, {"configurable": {"thread_id": "t"}})
     agent.invoke(Command(resume="yes"), {"configurable": {"thread_id": "t"}})
 
 
@@ -225,7 +226,7 @@ def test_agent_with_middleware_is_one_turn_on_the_root_run() -> None:
 
 
 def test_model_error_keeps_the_question_and_invents_no_answer() -> None:
-    """ERROR status, agent and question; the answer of an earlier turn is not this turn's."""
+    """ERROR status, agent and the last human message as the question; no answer."""
     (root,) = _roots(_run("model_error"))
     assert root.error
     _assert_turn(root)
@@ -234,13 +235,14 @@ def test_model_error_keeps_the_question_and_invents_no_answer() -> None:
 
 
 def test_resume_of_an_interrupted_graph_has_the_answer() -> None:
-    """The interrupted run has no answer; the resumed one has it and keeps its input."""
+    """The interrupted run has no answer, not even an earlier one; the resumed run has its own."""
     interrupted, resumed = _roots(_run("resume"))
     stopped, reference = _roots(_run("resume", "plain"))
     _assert_turn(interrupted)
     _assert_plain_text(interrupted, "input", QUESTION)
-    # No answer yet: no output at all, never the serialized state that OpenInference wrote.
-    assert QUESTION in stopped.attributes["output.value"]
+    # No answer after the last human message: no output at all, neither the earlier answer nor the
+    # serialized state that OpenInference wrote.
+    assert EARLIER_ANSWER in stopped.attributes["output.value"]
     assert _side(interrupted, "output") == {}
     _assert_turn(resumed)
     _assert_plain_text(resumed, "output", ANSWER)
@@ -249,9 +251,10 @@ def test_resume_of_an_interrupted_graph_has_the_answer() -> None:
 
 
 def test_graph_without_messages_is_left_as_it_was() -> None:
-    """No `messages` on either side: the same attributes as without ctxflow, no agent mark."""
+    """A graph run, no agent, no `messages`: not a turn, the same attributes as without ctxflow."""
     (root,) = _roots(_run("no_messages"))
     (reference,) = _roots(_run("no_messages", "plain"))
+    assert json.loads(reference.attributes["metadata"])["ls_integration"] == "langgraph"
     assert root.attributes == reference.attributes
     assert _marks(root) == {}
 
