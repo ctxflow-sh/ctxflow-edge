@@ -53,6 +53,17 @@ COPIES = (
         rf'"ctxflow-semconv>={_V},<{_V}"',
         '"ctxflow-semconv>={pep440},<{next_minor}"',
     ),
+    # langchain-ctxflow and the range of ctxflow-otel that it accepts.
+    Copy(
+        "packages/langchain-ctxflow/pyproject.toml",
+        rf'^version = "{_V}"',
+        'version = "{pep440}"',
+    ),
+    Copy(
+        "packages/langchain-ctxflow/pyproject.toml",
+        rf'"ctxflow-otel\[langchain\]>={_V},<{_V}"',
+        '"ctxflow-otel[langchain]>={pep440},<{next_minor}"',
+    ),
     # npm packages; @ctxflow/otel pins @ctxflow/semconv exactly and reports its own version.
     Copy("packages/semconv-js/package.json", rf'^  "version": "{_V}"', '  "version": "{version}"'),
     Copy("packages/otel-js/package.json", rf'^  "version": "{_V}"', '  "version": "{version}"'),
