@@ -78,6 +78,8 @@ Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `c
 
 `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup. Hashes in the ingestion sections below are plain sha256.
 
+Span attributes: the provider that `init()` or `ctxflow-instrument` builds has no limit on the number of attributes of a span (the OpenTelemetry default is 128). Set `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT` or `OTEL_ATTRIBUTE_COUNT_LIMIT` to limit it. A `TracerProvider` you build yourself (`attach()`, or `init()` over it) keeps its own limits.
+
 ## Prompts
 
 `prompt()` runs a block with the live version of a prompt that you manage in ctxflow. Your ctxflow server has to support prompt download.

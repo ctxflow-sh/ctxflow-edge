@@ -258,6 +258,7 @@ Text: these instrumentations put the messages, the tool arguments and the tool r
 ## Notes
 
 - `OTEL_TRACES_EXPORTER` defaults to `otlp_proto_http` (an alias of `otlp` that the SDK registers), `OTEL_EXPORTER_OTLP_PROTOCOL` to `http/protobuf`, metrics and logs to `none`. A value you set wins.
+- No limit on the attributes of a span (the OpenTelemetry default is 128): ctxflow uses `PHP_INT_MAX`, unless you set `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT` or `OTEL_ATTRIBUTE_COUNT_LIMIT`.
 - No resource detectors (host, process): the resource is the service, `OTEL_RESOURCE_ATTRIBUTES`, `telemetry.sdk.*` and `telemetry.distro.*`. `OTEL_PHP_DETECTORS` is ignored.
 - A provider you build yourself is not supported (PHP providers do not take processors after they are built): use `init()` or the zero-code start. If the app already installed a real global tracer provider, `init()` throws `RuntimeException` and the zero-code start logs one warning and installs nothing (only when the provider exists before the autoloader runs; in the usual order, autoloader first and the app's provider after, ctxflow cannot warn). `OTEL_SDK_DISABLED` and `OTEL_CONFIG_FILE` make `init()` throw.
 - The zero-code start never breaks the app: any failure (for example a provider the app installed) is logged once and ctxflow installs nothing. It also skips what the OpenTelemetry autoloader skips: `OTEL_PHP_EXCLUDED_URLS`, excluded request headers and Composer scripts. `init()` throws on such a failure.

@@ -233,7 +233,7 @@ A streamed OpenAI-compatible chat completion reports token usage only when the r
 
 ## Settings
 
-The SDK reads `CTXFLOW_DETERMINISTIC_IDS` and, only in `prompt()`, `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`. `OTEL_*` variables are read by the OpenTelemetry SDK. The SDK sets `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none` when you did not. See section 2 of the specification.
+The SDK reads `CTXFLOW_DETERMINISTIC_IDS` and, only in `prompt()`, `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`. `OTEL_*` variables are read by the OpenTelemetry SDK. `init()` sets no limit on the attributes of a span (the OpenTelemetry default is 128), unless you set `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT` or `OTEL_ATTRIBUTE_COUNT_LIMIT`; a provider you build yourself keeps its own limits. The SDK sets `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none` when you did not. See section 2 of the specification.
 
 The resource has `service.name` (`unknown_service` when you set none, as in Python), your `OTEL_RESOURCE_ATTRIBUTES`, `telemetry.sdk.*`, `telemetry.distro.name` (`@ctxflow/otel`), `telemetry.distro.version` and `ctxflow.semconv.version`, and nothing else.
 

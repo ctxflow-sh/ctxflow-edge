@@ -65,6 +65,8 @@ The standard OpenTelemetry SDK variables (service name, endpoint, headers, TLS f
 
 Only traces are shipped. The defaults are in `config.json` (`otel_env_defaults`). A value the user set for `OTEL_TRACES_EXPORTER` (`none`, `console`) wins in every language. `otlp_proto_http` is a Python name: an SDK whose OpenTelemetry SDK does not accept it (JavaScript) does not write it to the environment, and exports OTLP/HTTP protobuf when the variable is unset. Likewise the `OTEL_BSP_*` batch settings are honoured when the SDK builds the batch processor itself. The SDK shows the exporter's warnings (a `401`, an unreachable core) unless the app set its own diagnostics logger or `OTEL_LOG_LEVEL`.
 
+Span attribute count. The OpenTelemetry default keeps 128 attributes per span and drops the rest, which a long chat passes. An SDK that builds the tracer provider sets no limit, unless the user set `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT` or `OTEL_ATTRIBUTE_COUNT_LIMIT`: then that value applies, as in the OpenTelemetry SDK. PHP cannot say "unlimited" and uses `PHP_INT_MAX`. A provider the app built is never changed (`attach()`, `init()` over an existing provider, a `spanLimits` of its own): set the variable or the limits there. The receiver applies its own limits.
+
 Three more `OTEL_*` variables change what the SDK does:
 
 - `OTEL_SDK_DISABLED=true` (any case): the configurator installs nothing. In Python, `ctxflow-instrument` then runs without ctxflow, and `init()` raises `RuntimeError` (it cannot return a provider it did not install). An SDK MUST fail in `init()` the same way instead of returning a no-op silently, and its zero-code entry (`ctxflow-instrument`, `--import @ctxflow/otel/register`, the PHP autoload) MUST do nothing and let the app run.
