@@ -275,11 +275,12 @@ instrument_langchain()
 
 LangChain agents (`create_agent`), LangGraph graphs and chains export their node, LLM, tool and retriever spans. Tested with `langchain` 1.6.0, `langgraph` 1.3.3 and `openinference-instrumentation-langchain` 0.1.93 (see `e2e/scenarios`).
 
-**One run is one turn.** When the input or the output of a run has a `messages` list, the outer span of the run is the agent turn:
+**One run is one turn.** When the input or the output of a run has `messages` (a list or one message), the outer span of the run is the agent turn:
 
 - The agent name is the name of the agent or graph: `create_agent(name="billing")` or `StateGraph.compile(name="support")`. Without a name it is `LangGraph`.
-- The question is the text of the last human message of the input.
-- The answer is the text of the last AI message of the output. A run that fails, or stops at an interrupt before it answers, has no answer.
+- The question is the text of the last human message of the input that has text.
+- The answer is the text of the last AI message with text that comes after the question. A run that fails, stops at an interrupt before it answers or ends with only tool calls has no answer.
+- On this span, these two texts replace the message lists that OpenInference writes. The inner spans keep their messages.
 - When you resume an interrupted graph, the turn has the answer. The input stays as LangGraph wrote it.
 
 A run with no `messages` (for example an ingestion graph) is not a turn, and its span does not change. Inner nodes and sub-agents that run inside a tool do not change either.

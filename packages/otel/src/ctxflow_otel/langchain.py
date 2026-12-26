@@ -6,7 +6,7 @@ activates the instrumentor through its own entry point; after `init()` or `attac
 
 The **root run** is an OpenInference LangChain span whose parent is not one. `RootRunProcessor`
 marks it with `ctxflow.agent.name` at start, when nothing else is known about it. At export,
-`root_run_attributes` completes the turn if the run has a `messages` list, or removes the mark.
+`root_run_attributes` completes the turn if the run has `messages`, or removes the mark.
 The messages are read with the converters of `langchain_core`.
 """
 
@@ -36,7 +36,9 @@ _NAME: Final = "langchain"  # the entry point name of the OpenInference instrume
 _SCOPE: Final = "openinference.instrumentation.langchain"
 _KIND: Final = "openinference.span.kind"
 _PLAIN_TEXT: Final = "text/plain"
-_warned = threading.Event()
+_UNREADABLE: Final = "the messages of a LangChain run could not be read"
+_FAILED: Final = "a LangChain run could not be made an agent turn"
+_warned: Final = {_UNREADABLE: threading.Event(), _FAILED: threading.Event()}
 
 
 def instrument_langchain() -> bool:
@@ -61,13 +63,10 @@ def instrument_langchain() -> bool:
     return True
 
 
-def _warn_once(exc: Exception) -> None:
-    if not _warned.is_set():
-        _warned.set()
-        _log.warning(
-            "a LangChain run could not be read as an agent turn (%s, logged once)",
-            type(exc).__name__,
-        )
+def _warn_once(what: str, exc: Exception) -> None:
+    if not _warned[what].is_set():
+        _warned[what].set()
+        _log.warning("%s (%s, logged once)", what, type(exc).__name__)
 
 
 def _is_langchain(span: object) -> bool:
@@ -84,11 +83,11 @@ class RootRunProcessor(SpanProcessor):
             if _is_langchain(span) and not _is_langchain(trace.get_current_span(parent_context)):
                 span.set_attribute(AGENT_NAME, span.name)
         except Exception as exc:
-            _warn_once(exc)
+            _warn_once(_FAILED, exc)
 
 
 def _messages(value: object) -> list[object] | None:
-    """The `messages` list of an `input.value` / `output.value`, None if it has none."""
+    """The `messages` of an `input.value` / `output.value` as a list, None if it has none."""
     if not isinstance(value, str):
         return None
     try:
@@ -96,7 +95,9 @@ def _messages(value: object) -> list[object] | None:
     except ValueError:
         return None
     found = data.get("messages") if isinstance(data, dict) else None
-    return found if isinstance(found, list) else None
+    if found is None or isinstance(found, list):
+        return found
+    return [found]
 
 
 def _read(items: list[object]) -> list[BaseMessage]:
@@ -113,26 +114,40 @@ def _read(items: list[object]) -> list[BaseMessage]:
 
 
 def _question(items: list[object]) -> str | None:
-    """The text of the last human message."""
+    """The text of the last human message that has text."""
     from langchain_core.messages import HumanMessage  # noqa: PLC0415
 
     for message in reversed(_read(items)):
-        if isinstance(message, HumanMessage):
-            return str(message.text) or None
+        if isinstance(message, HumanMessage) and message.text:
+            return str(message.text)
     return None
 
 
 def _answer(items: list[object], question: str | None) -> str | None:
-    """The text of the last AI message after `question`, so that a turn with no answer does not
-    take the one of an earlier turn that the state still holds."""
+    """The text of the last AI message with text after `question`, so that a turn with no answer
+    does not take the one of an earlier turn that the state still holds."""
     from langchain_core.messages import AIMessage, HumanMessage  # noqa: PLC0415
 
     for message in reversed(_read(items)):
-        if isinstance(message, AIMessage):
-            return str(message.text) or None
+        if isinstance(message, AIMessage) and message.text:
+            return str(message.text)
         if isinstance(message, HumanMessage) and str(message.text) == question:
             return None
     return None
+
+
+def _write(attributes: dict[str, AnyValue], side: str, text: str | None) -> None:
+    """Make `text` the only text of `side` ("input" or "output"); None leaves the side empty."""
+    # OpenInference's message list of the run holds only its first message, and ctxflow reads it
+    # before the `.value`.
+    for key in [key for key in attributes if key.startswith(f"llm.{side}_messages.")]:
+        del attributes[key]
+    if text is None:
+        attributes.pop(f"{side}.value", None)
+        attributes.pop(f"{side}.mime_type", None)
+    else:
+        attributes[f"{side}.value"] = text
+        attributes[f"{side}.mime_type"] = _PLAIN_TEXT
 
 
 def _complete(attributes: dict[str, AnyValue]) -> None:
@@ -145,18 +160,19 @@ def _complete(attributes: dict[str, AnyValue]) -> None:
         return
     attributes[AGENT_OPERATION] = AgentOperation.INVOKE.value
     question: str | None = None
-    try:
-        question = _question(asked) if asked is not None else None
+    if asked is not None:
+        try:
+            question = _question(asked)
+        except Exception as exc:
+            _warn_once(_UNREADABLE, exc)
+        # With no question (a resumed run), the input stays as it was.
         if question is not None:
-            attributes.update({"input.value": question, "input.mime_type": _PLAIN_TEXT})
-    except Exception as exc:
-        _warn_once(exc)
-    try:
-        answer = _answer(answered, question) if answered is not None else None
-        if answer is not None:
-            attributes.update({"output.value": answer, "output.mime_type": _PLAIN_TEXT})
-    except Exception as exc:
-        _warn_once(exc)
+            _write(attributes, "input", question)
+    if answered is not None:
+        try:
+            _write(attributes, "output", _answer(answered, question))
+        except Exception as exc:
+            _warn_once(_UNREADABLE, exc)
 
 
 def root_run_attributes(span: ReadableSpan) -> Mapping[str, AnyValue] | None:
@@ -171,6 +187,6 @@ def root_run_attributes(span: ReadableSpan) -> Mapping[str, AnyValue] | None:
     try:
         _complete(attributes)
     except Exception as exc:
-        _warn_once(exc)
+        _warn_once(_FAILED, exc)
         attributes = {key: value for key, value in raw.items() if key != AGENT_NAME}
     return attributes
