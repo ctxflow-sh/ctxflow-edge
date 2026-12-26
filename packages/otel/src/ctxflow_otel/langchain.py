@@ -10,8 +10,9 @@ the mark and, for an agent or a graph over `messages`, adds the turn. The LangGr
 the run tells a graph from a chain, a model or a tool. The messages are read with the converters
 of `langchain_core`.
 
-One inner span changes too: the output of a failed model call has no text and no tool calls.
-`failed_call_attributes` removes it, so that it is not read as the answer of the turn.
+One inner span changes too: the output of a failed model call can be empty (no text, no tool
+calls, no content). `failed_call_attributes` removes it, so that it is not read as the answer of
+the turn.
 """
 
 from __future__ import annotations
@@ -50,6 +51,8 @@ _AGENTS: Final = ("langchain_create_agent", "deepagents")
 _GRAPHS: Final = ("langgraph", *_AGENTS)
 _PLAIN_TEXT: Final = "text/plain"
 _JSON: Final = "application/json"
+# Where a serialized message has its tool calls (and `additional_kwargs`, for the older form).
+_CALL_KEYS: Final = ("tool_calls", "invalid_tool_calls", "tool_call_chunks")
 _UNREADABLE: Final = "the messages of a LangChain run could not be read"
 _FAILED: Final = "a LangChain run could not be made an agent turn"
 _UNCHECKED: Final = "the output of a LangChain model call could not be checked"
@@ -233,23 +236,37 @@ def root_run_attributes(span: ReadableSpan) -> Mapping[str, AnyValue] | None:
     return turn
 
 
-def _says_something(generation: object) -> bool:
-    """True if a serialized generation has text or tool calls, or has an unknown shape."""
-    if not isinstance(generation, dict) or generation.get("text"):
+def _is_empty_block(block: object) -> bool:
+    """True for a text block with no text."""
+    if isinstance(block, dict):
+        return block.get("type") == "text" and block.get("text") == ""
+    return block == ""
+
+
+def _is_empty_generation(generation: object) -> bool:
+    """True if a serialized generation has no text, no tool calls and no content. An unknown
+    shape is not empty."""
+    if not isinstance(generation, dict) or generation.get("text") != "":
+        return False
+    if "message" not in generation:  # a text completion
         return True
-    message = generation.get("message")
+    message = generation["message"]
     kwargs = message.get("kwargs") if isinstance(message, dict) else None
     if not isinstance(kwargs, dict):
         return False
-    extra = kwargs.get("additional_kwargs")
-    old_calls = (
-        (extra.get("tool_calls"), extra.get("function_call")) if isinstance(extra, dict) else ()
-    )
-    return any((kwargs.get("tool_calls"), kwargs.get("invalid_tool_calls"), *old_calls))
+    extra = kwargs.get("additional_kwargs", {})
+    if not isinstance(extra, dict):
+        return False
+    calls = [kwargs.get(key) for key in _CALL_KEYS]
+    calls += [extra.get("tool_calls"), extra.get("function_call")]
+    content = kwargs.get("content")
+    if isinstance(content, list):
+        return not any(calls) and all(map(_is_empty_block, content))
+    return not any(calls) and content in (None, "")
 
 
 def _is_empty_result(value: object) -> bool:
-    """True if `value` is the JSON of an `LLMResult` where no generation says something."""
+    """True if `value` is the JSON of an `LLMResult` where every generation is empty."""
     try:
         result = _json(value)
     except ValueError:  # not JSON, or cut by a length limit
@@ -257,10 +274,8 @@ def _is_empty_result(value: object) -> bool:
     batches = result.get("generations")
     if result.get("type") != "LLMResult" or not isinstance(batches, list):
         return False
-    return not any(
-        _says_something(generation)
-        for batch in batches
-        for generation in (batch if isinstance(batch, list) else [batch])
+    return all(
+        isinstance(batch, list) and all(map(_is_empty_generation, batch)) for batch in batches
     )
 
 
