@@ -6,7 +6,7 @@ Security fixes go into the latest release of each package of this repository:
 
 | Artifact | Registry |
 |---|---|
-| `ctxflow-otel`, `ctxflow-semconv` | PyPI |
+| `ctxflow-otel`, `ctxflow-semconv`, `langchain-ctxflow` | PyPI |
 | `@ctxflow/otel`, `@ctxflow/semconv` | npm |
 | `ctxflow/otel`, `ctxflow/otel-prism`, `ctxflow/semconv` | Packagist |
 | `ghcr.io/ctxflow-sh/ctxflow-collector` | GHCR |

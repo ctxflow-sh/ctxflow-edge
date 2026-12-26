@@ -258,6 +258,8 @@ RequestsInstrumentor().instrument(request_hook=request_hook)
 
 ## LangChain and LangGraph
 
+For an agent made with `create_agent`, [`langchain-ctxflow`](https://pypi.org/project/langchain-ctxflow/) adds this and the end user with one middleware, with no launcher.
+
 ```sh
 pip install "ctxflow-otel[langchain]"
 ctxflow-instrument python app.py
