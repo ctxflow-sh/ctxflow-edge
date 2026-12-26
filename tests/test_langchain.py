@@ -141,6 +141,8 @@ class Exported:
     name: str
     root: bool
     error: bool
+    error_message: str
+    events: list[str]
     attributes: dict[str, str]
 
 
@@ -179,6 +181,8 @@ def _run(case: str, mode: str = "ctxflow", extra: dict[str, str] | None = None) 
                 name=span.name,
                 root=not span.parent_span_id,
                 error=span.status.code == Status.STATUS_CODE_ERROR,
+                error_message=span.status.message,
+                events=[event.name for event in span.events],
                 attributes={a.key: _text(a.value) for a in span.attributes},
             )
             for request in stub.requests
@@ -197,6 +201,12 @@ def _roots(spans: list[Exported]) -> list[Exported]:
 def _marks(span: Exported) -> dict[str, str]:
     """The `ctxflow.agent.*` attributes of a span."""
     return {k: v for k, v in span.attributes.items() if k.startswith("ctxflow.agent.")}
+
+
+def _llm(spans: list[Exported]) -> Exported:
+    """The span of the one model call."""
+    (llm,) = [s for s in spans if s.attributes.get("openinference.span.kind") == "LLM"]
+    return llm
 
 
 def _assert_turn(span: Exported) -> None:
@@ -226,12 +236,32 @@ def test_agent_with_middleware_is_one_turn_on_the_root_run() -> None:
 
 
 def test_model_error_keeps_the_question_and_invents_no_answer() -> None:
-    """ERROR status, agent and the last human message as the question; no answer."""
-    (root,) = _roots(_run("model_error"))
+    """ERROR status, agent and the last human message as the question; no answer.
+
+    The span of the failed model call has no output either, and keeps its status and input.
+    """
+    spans = _run("model_error")
+    (root,) = _roots(spans)
     assert root.error
     _assert_turn(root)
     _assert_plain_text(root, "input", QUESTION)
     assert _side(root, "output") == {}
+    llm = _llm(spans)
+    reference = _llm(_run("model_error", "plain"))
+    # OpenInference writes an empty result as the output of a failed call: it must not leave.
+    assert json.loads(reference.attributes["output.value"])["generations"] == [[]]
+    assert _side(llm, "output") == {}
+    assert llm.error
+    assert llm.error_message == reference.error_message
+    assert "model is down" in llm.error_message
+    assert llm.events == reference.events
+    assert QUESTION in llm.attributes["input.value"]
+    assert llm.attributes["input.mime_type"] == reference.attributes["input.mime_type"]
+    messages = {k: v for k, v in llm.attributes.items() if k.startswith("llm.input_messages.")}
+    assert QUESTION in messages.values()
+    assert messages == {
+        k: v for k, v in reference.attributes.items() if k.startswith("llm.input_messages.")
+    }
 
 
 def test_resume_of_an_interrupted_graph_has_the_answer() -> None:
