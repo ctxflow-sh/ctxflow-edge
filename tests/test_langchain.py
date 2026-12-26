@@ -73,7 +73,7 @@ def _resume() -> None:
     graph.add_edge(START, "approve")
     graph.add_edge("approve", END)
     agent = graph.compile(name=AGENT, checkpointer=InMemorySaver())
-    history: list[AnyMessage | dict[str, Any]] = [
+    history: list[AnyMessage] = [
         HumanMessage("Hi"),
         AIMessage(EARLIER_ANSWER),
         HumanMessage(QUESTION),
