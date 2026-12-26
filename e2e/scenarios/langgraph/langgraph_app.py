@@ -8,7 +8,7 @@ import os
 
 import ctxflow_otel
 from langchain_core.documents import Document
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
 from langchain_core.tools import tool
 from langchain_core.vectorstores import InMemoryVectorStore
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
@@ -16,6 +16,12 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
 QUESTION = "How long is the warranty on the Aurora kettle?"
+# The input carries the whole chat, as a stateless chat app sends it: the turn is the last question.
+HISTORY: list[AnyMessage] = [
+    SystemMessage("Answer from the policies."),
+    HumanMessage("Can I return an unused kettle?"),
+    AIMessage("Yes, within thirty days with the receipt."),
+]
 DOCUMENTS = [
     "The Aurora kettle comes with a two year limited warranty.",
     "To descale the kettle boil water with white vinegar and rinse twice.",
@@ -51,8 +57,7 @@ def run() -> str:
 
     def call_model(state: MessagesState) -> MessagesState:
         """The model node: answer or ask for the tool."""
-        system = SystemMessage("Answer from the policies.")
-        return {"messages": [model.invoke([system, *state["messages"]])]}
+        return {"messages": [model.invoke(state["messages"])]}
 
     graph = StateGraph(MessagesState)
     graph.add_node("agent", call_model)
@@ -66,7 +71,7 @@ def run() -> str:
         os.environ["CTXFLOW_E2E_CONVERSATION"],
         end_user_id=os.environ["CTXFLOW_E2E_USER"],
     ):
-        result = agent.invoke({"messages": [HumanMessage(QUESTION)]})
+        result = agent.invoke({"messages": [*HISTORY, HumanMessage(QUESTION)]})
     return str(result["messages"][-1].content)
 
 

@@ -202,9 +202,15 @@ def _assert_turn(span: Exported) -> None:
     assert _marks(span) == {"ctxflow.agent.operation": "invoke", "ctxflow.agent.name": AGENT}
 
 
+def _side(span: Exported, side: str) -> dict[str, str]:
+    """Every attribute that holds the text of one side of a span."""
+    prefixes = (f"{side}.", f"llm.{side}_messages.")
+    return {k: v for k, v in span.attributes.items() if k.startswith(prefixes)}
+
+
 def _assert_plain_text(span: Exported, side: str, text: str) -> None:
-    assert span.attributes.get(f"{side}.value") == text
-    assert span.attributes.get(f"{side}.mime_type") == "text/plain"
+    """The side is this plain text and nothing else: one text per side on the root run."""
+    assert _side(span, side) == {f"{side}.value": text, f"{side}.mime_type": "text/plain"}
 
 
 def test_agent_with_middleware_is_one_turn_on_the_root_run() -> None:
@@ -224,17 +230,21 @@ def test_model_error_keeps_the_question_and_invents_no_answer() -> None:
     assert root.error
     _assert_turn(root)
     _assert_plain_text(root, "input", QUESTION)
-    assert "output.value" not in root.attributes
+    assert _side(root, "output") == {}
 
 
 def test_resume_of_an_interrupted_graph_has_the_answer() -> None:
-    """The resumed run is a turn with the answer; its input stays as OpenInference wrote it."""
-    _, resumed = _roots(_run("resume"))
-    _, reference = _roots(_run("resume", "plain"))
+    """The interrupted run has no answer; the resumed one has it and keeps its input."""
+    interrupted, resumed = _roots(_run("resume"))
+    stopped, reference = _roots(_run("resume", "plain"))
+    _assert_turn(interrupted)
+    _assert_plain_text(interrupted, "input", QUESTION)
+    # No answer yet: no output at all, never the serialized state that OpenInference wrote.
+    assert QUESTION in stopped.attributes["output.value"]
+    assert _side(interrupted, "output") == {}
     _assert_turn(resumed)
     _assert_plain_text(resumed, "output", ANSWER)
-    for key in ("input.value", "input.mime_type"):
-        assert resumed.attributes.get(key) == reference.attributes.get(key), key
+    assert _side(resumed, "input") == _side(reference, "input")
     assert "resume" in resumed.attributes["input.value"]
 
 
