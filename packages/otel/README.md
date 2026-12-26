@@ -275,19 +275,27 @@ instrument_langchain()
 
 LangChain agents (`create_agent`), LangGraph graphs and chains export their node, LLM, tool and retriever spans. Tested with `langchain` 1.6.0, `langgraph` 1.3.3 and `openinference-instrumentation-langchain` 0.1.93 (see `e2e/scenarios`).
 
-**One run is one turn.** When the input or the output of a run has `messages` (a list or one message), the outer span of the run is the agent turn:
+**One run is one turn.** The outer span of a run is an agent turn when the run is one of these:
+
+- A LangChain agent (`create_agent`) or a Deep Agent.
+- A LangGraph graph whose input or output has `messages` (a list or one message).
+
+A chain, a prompt, a model or a tool that you call on its own is not a turn. A graph with no `messages` (for example an ingestion graph) is not a turn either. Their spans do not change, and neither do inner nodes and sub-agents that run inside a tool.
+
+This was tested with LangGraph 1.1.6 and later. An older LangGraph may not mark a run as a graph run. Then its spans arrive as before.
+
+What the turn has:
 
 - The agent name is the name of the agent or graph: `create_agent(name="billing")` or `StateGraph.compile(name="support")`. Without a name it is `LangGraph`.
-- The question is the text of the last human message of the input that has text.
-- The answer is the text of the last AI message with text that comes after the question. A run that fails, stops at an interrupt before it answers or ends with only tool calls has no answer.
-- On this span, these two texts replace the message lists that OpenInference writes. The inner spans keep their messages.
+- The question is the text of the last human message of the input. If that message has no text (for example only an image), the turn has no question.
+- The answer is the text of the last AI message with text that comes after the last human message of the output. A run that fails, stops at an interrupt before it answers or ends with only tool calls has no answer.
 - When you resume an interrupted graph, the turn has the answer. The input stays as LangGraph wrote it.
-
-A run with no `messages` (for example an ingestion graph) is not a turn, and its span does not change. Inner nodes and sub-agents that run inside a tool do not change either.
+- On this span, these two texts replace the message lists that OpenInference writes. The inner spans keep their messages.
 
 Other notes:
 
-- Text leaves as the app wrote it. To hide it, set the `OPENINFERENCE_HIDE_*` variables (for example `OPENINFERENCE_HIDE_INPUTS=true`). Hidden text stays hidden in the turn. If you hide both inputs and outputs, ctxflow cannot see the messages and the run is not a turn.
+- Text leaves as the app wrote it. To hide it, set the `OPENINFERENCE_HIDE_*` variables (for example `OPENINFERENCE_HIDE_INPUTS=true`). Hidden text stays hidden in the turn. If you hide both inputs and outputs, an agent is still a turn with no text, and a `StateGraph` is not a turn.
+- If you limit the length of attributes (`OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT`), ctxflow cannot read a message list that the limit cuts, so that side of the turn stays as cut. If the limit cuts the `metadata` attribute, the run is not a turn.
 - The retriever spans get the read-side item identity, so you do not need a manual `retrieval` span around a LangChain retriever.
 - Streaming: `ChatOpenAI` asks for token usage on a streamed call by default only against the default OpenAI endpoint. With another endpoint, pass `stream_usage=True` (see [Token usage of streamed calls](https://github.com/ctxflow-sh/ctxflow-edge#token-usage-of-streamed-calls)).
 - A run whose name contains "agent" (in any case) has the OpenInference span kind AGENT, also when it is a node or a tool.

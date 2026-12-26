@@ -87,7 +87,8 @@ def attach(provider: TracerProvider, config: Config | None = None) -> None:
     Adds `IdentityProcessor` and a `BatchSpanProcessor` over an `OTLPSpanExporter` (it reads
     `OTEL_EXPORTER_OTLP_*`): content, ids and hashes leave as they are, retrieval spans get their
     item identity and LangChain root runs become agent turns (`ctxflow_otel.langchain`).
-    The other exporters of the same provider are not altered and still see the raw spans.
+    The other exporters of the same provider still see the raw spans; there, a LangChain root run
+    has one extra attribute, `ctxflow_otel.root_run`.
     `config` has no setting that applies here today; it is kept so callers do not break.
     """
     with _lock:

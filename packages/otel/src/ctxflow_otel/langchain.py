@@ -5,9 +5,10 @@ activates the instrumentor through its own entry point; after `init()` or `attac
 `instrument_langchain()`.
 
 The **root run** is an OpenInference LangChain span whose parent is not one. `RootRunProcessor`
-marks it with `ctxflow.agent.name` at start, when nothing else is known about it. At export,
-`root_run_attributes` completes the turn if the run has `messages`, or removes the mark.
-The messages are read with the converters of `langchain_core`.
+marks it at start, when nothing else is known about it. At export `root_run_attributes` removes
+the mark and, for an agent or a graph over `messages`, adds the turn. The LangGraph `metadata` of
+the run tells a graph from a chain, a model or a tool. The messages are read with the converters
+of `langchain_core`.
 """
 
 from __future__ import annotations
@@ -34,8 +35,12 @@ __all__ = ["RootRunProcessor", "instrument_langchain", "root_run_attributes"]
 _log = logging.getLogger(__name__)
 _NAME: Final = "langchain"  # the entry point name of the OpenInference instrumentor
 _SCOPE: Final = "openinference.instrumentation.langchain"
-_KIND: Final = "openinference.span.kind"
+_ROOT_RUN: Final = "ctxflow_otel.root_run"  # the mark, removed at export
+# `ls_integration` of the run metadata, as graph runs have it; the last two are agents.
+_AGENTS: Final = ("langchain_create_agent", "deepagents")
+_GRAPHS: Final = ("langgraph", *_AGENTS)
 _PLAIN_TEXT: Final = "text/plain"
+_JSON: Final = "application/json"
 _UNREADABLE: Final = "the messages of a LangChain run could not be read"
 _FAILED: Final = "a LangChain run could not be made an agent turn"
 _warned: Final = {_UNREADABLE: threading.Event(), _FAILED: threading.Event()}
@@ -75,26 +80,41 @@ def _is_langchain(span: object) -> bool:
 
 
 class RootRunProcessor(SpanProcessor):
-    """Sets `ctxflow.agent.name` (the run name) on the span of a LangChain root run."""
+    """Marks the span of a LangChain root run."""
 
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
         """Mark `span` if it is a LangChain span and its parent is not one."""
         try:
             if _is_langchain(span) and not _is_langchain(trace.get_current_span(parent_context)):
-                span.set_attribute(AGENT_NAME, span.name)
+                span.set_attribute(_ROOT_RUN, True)
         except Exception as exc:
             _warn_once(_FAILED, exc)
 
 
-def _messages(value: object) -> list[object] | None:
-    """The `messages` of an `input.value` / `output.value` as a list, None if it has none."""
+def _json(value: object) -> dict[str, object]:
+    """The object in the JSON text `value`, empty if none. `ValueError` for broken JSON."""
     if not isinstance(value, str):
-        return None
+        return {}
+    data: object = json.loads(value)
+    return data if isinstance(data, dict) else {}
+
+
+def _metadata(attributes: Mapping[str, AnyValue]) -> dict[str, object]:
     try:
-        data: object = json.loads(value)
+        return _json(attributes.get("metadata"))
     except ValueError:
+        return {}
+
+
+def _messages(attributes: Mapping[str, AnyValue], side: str) -> list[object] | None:
+    """The `messages` of a side ("input" or "output") as a list, None if it has none."""
+    try:
+        found = _json(attributes.get(f"{side}.value")).get("messages")
+    except ValueError as exc:
+        # A plain text is not JSON; a JSON value that is not, was cut by a length limit.
+        if attributes.get(f"{side}.mime_type") == _JSON:
+            _warn_once(_UNREADABLE, exc)
         return None
-    found = data.get("messages") if isinstance(data, dict) else None
     if found is None or isinstance(found, list):
         return found
     return [found]
@@ -108,31 +128,29 @@ def _read(items: list[object]) -> list[BaseMessage]:
     for item in items:
         if isinstance(item, dict) and "data" in item:
             messages += messages_from_dict([item])
+        elif isinstance(item, str | list | dict):
+            messages += convert_to_messages([item])
         else:
-            messages += convert_to_messages([item])  # type: ignore[list-item]
+            raise TypeError(f"not a message: {type(item).__name__}")
     return messages
 
 
-def _question(items: list[object]) -> str | None:
-    """The text of the last human message that has text."""
-    from langchain_core.messages import HumanMessage  # noqa: PLC0415
-
-    for message in reversed(_read(items)):
-        if isinstance(message, HumanMessage) and message.text:
-            return str(message.text)
-    return None
+def _text(message: BaseMessage) -> str:
+    text = message.text
+    # `text` is a method before langchain-core 1.0, a string after it.
+    return str(text) if isinstance(text, str) else str(text())
 
 
-def _answer(items: list[object], question: str | None) -> str | None:
-    """The text of the last AI message with text after `question`, so that a turn with no answer
-    does not take the one of an earlier turn that the state still holds."""
+def _answer(items: list[object]) -> str | None:
+    """The text of the last AI message with text after the last human message, so that a turn with
+    no answer does not take the one of an earlier turn that the state still holds."""
     from langchain_core.messages import AIMessage, HumanMessage  # noqa: PLC0415
 
     for message in reversed(_read(items)):
-        if isinstance(message, AIMessage) and message.text:
-            return str(message.text)
-        if isinstance(message, HumanMessage) and str(message.text) == question:
-            return None
+        if isinstance(message, HumanMessage):
+            break
+        if isinstance(message, AIMessage) and (text := _text(message)):
+            return text
     return None
 
 
@@ -150,27 +168,38 @@ def _write(attributes: dict[str, AnyValue], side: str, text: str | None) -> None
         attributes[f"{side}.mime_type"] = _PLAIN_TEXT
 
 
-def _complete(attributes: dict[str, AnyValue]) -> None:
-    """Add the turn to the marked `attributes` of a run; drop the mark if it has no messages."""
-    asked = _messages(attributes.get("input.value"))
-    answered = _messages(attributes.get("output.value"))
-    # A bare model call is a root run with `messages` (a batch), but it is not a turn.
-    if (asked is None and answered is None) or attributes.get(_KIND) == "LLM":
-        del attributes[AGENT_NAME]
+def _write_question(attributes: dict[str, AnyValue], items: list[object]) -> None:
+    """Make the last human message the input; with none (a resumed run) the input stays."""
+    from langchain_core.messages import HumanMessage  # noqa: PLC0415
+
+    for message in reversed(_read(items)):
+        if isinstance(message, HumanMessage):
+            _write(attributes, "input", _text(message) or None)
+            return
+
+
+def _complete(name: str, attributes: dict[str, AnyValue]) -> None:
+    """Add the turn to the `attributes` of a root run, if it is one."""
+    metadata = _metadata(attributes)
+    integration = metadata.get("ls_integration")
+    if integration not in _GRAPHS:
         return
-    attributes[AGENT_OPERATION] = AgentOperation.INVOKE.value
-    question: str | None = None
+    asked = _messages(attributes, "input")
+    answered = _messages(attributes, "output")
+    agent = integration in _AGENTS or "lc_agent_name" in metadata
+    if not agent and asked is None and answered is None:
+        return
+    # What the user set on the span wins.
+    attributes.setdefault(AGENT_OPERATION, AgentOperation.INVOKE.value)
+    attributes.setdefault(AGENT_NAME, name)
     if asked is not None:
         try:
-            question = _question(asked)
+            _write_question(attributes, asked)
         except Exception as exc:
             _warn_once(_UNREADABLE, exc)
-        # With no question (a resumed run), the input stays as it was.
-        if question is not None:
-            _write(attributes, "input", question)
     if answered is not None:
         try:
-            _write(attributes, "output", _answer(answered, question))
+            _write(attributes, "output", _answer(answered))
         except Exception as exc:
             _warn_once(_UNREADABLE, exc)
 
@@ -178,15 +207,17 @@ def _complete(attributes: dict[str, AnyValue]) -> None:
 def root_run_attributes(span: ReadableSpan) -> Mapping[str, AnyValue] | None:
     """The attributes to export for a marked root run, None for any other span.
 
-    Never raises: if the run cannot be completed, the mark is removed and a warning is logged once.
+    Never raises: if the turn cannot be added, the span keeps what it had and a warning is logged
+    once.
     """
     raw = span.attributes or {}
-    if AGENT_NAME not in raw or not _is_langchain(span):
+    if _ROOT_RUN not in raw:
         return None
-    attributes: dict[str, AnyValue] = dict(raw)
+    attributes: dict[str, AnyValue] = {k: v for k, v in raw.items() if k != _ROOT_RUN}
     try:
-        _complete(attributes)
+        turn = dict(attributes)
+        _complete(span.name, turn)
     except Exception as exc:
         _warn_once(_FAILED, exc)
-        attributes = {key: value for key, value in raw.items() if key != AGENT_NAME}
-    return attributes
+        return attributes
+    return turn
