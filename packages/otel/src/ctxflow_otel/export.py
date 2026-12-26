@@ -1,8 +1,9 @@
-"""Span exporter that adds the read-side item identity to retrieval spans before the inner exporter.
+"""Span exporter that completes some spans before they reach the inner exporter.
 
 A span cannot be changed in `on_end` (and, in SDK 1.45, not in `_on_ending` either), so the
-exporter rebuilds a finished retrieval span with the public API (`ReadableSpan`) right before it
-reaches the inner exporter. Everything else leaves as it is.
+exporter rebuilds a finished span with the public API (`ReadableSpan`) right before it reaches the
+inner exporter: a retrieval span gets its read-side item identity, and a LangChain root run becomes
+an agent turn (`ctxflow_otel.langchain`). Everything else leaves as it is.
 """
 
 import logging
@@ -14,6 +15,7 @@ from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.util.types import AnyValue
 
+from ctxflow_otel.langchain import root_run_attributes
 from ctxflow_otel.retrieval import item_identity
 
 __all__ = ["ItemIdentityExporter", "bound_worker_export", "rebuild_span"]
@@ -65,10 +67,11 @@ def rebuild_span(span: ReadableSpan, attributes: dict[str, AnyValue]) -> Readabl
 
 
 class ItemIdentityExporter(SpanExporter):
-    """Adds `ctxflow.retrieval.item_*` to the retrieval spans, then hands every span to `inner`.
+    """Adds `ctxflow.retrieval.item_*` to the retrieval spans and completes the LangChain root
+    runs, then hands every span to `inner`.
 
-    The identity is an addition: a span it cannot be added to is exported as it is, and the
-    failure is logged once.
+    Both are additions: a span that cannot be completed is exported without them, and the failure
+    is logged once.
     """
 
     def __init__(self, inner: SpanExporter) -> None:
@@ -93,8 +96,14 @@ class ItemIdentityExporter(SpanExporter):
                 )
             return span
 
+    def _completed(self, span: ReadableSpan) -> ReadableSpan:
+        """`span` with everything this exporter adds."""
+        span = self._with_identity(span)
+        attributes = root_run_attributes(span)
+        return span if attributes is None else rebuild_span(span, dict(attributes))
+
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
-        """Export `spans` with the item identity of the retrieval ones."""
+        """Export `spans`, completed."""
         if _worker_gave_up():
             return SpanExportResult.SUCCESS
         bounded = _Bound.pid == os.getpid()
@@ -102,7 +111,7 @@ class ItemIdentityExporter(SpanExporter):
             self._inner = OTLPSpanExporter(timeout=_WORKER_TIMEOUT_S)
             self._bounded_pid = _Bound.pid
         try:
-            result = self._inner.export([self._with_identity(span) for span in spans])
+            result = self._inner.export([self._completed(span) for span in spans])
         except Exception:
             if not bounded:
                 raise

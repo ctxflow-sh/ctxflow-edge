@@ -6,7 +6,7 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "ctxflow" }]
-keywords = ["opentelemetry", "observability", "llm-observability", "ai-agents", "rag", "llm", "mcp", "llamaindex", "tracing", "ctxflow"]
+keywords = ["opentelemetry", "observability", "llm-observability", "ai-agents", "rag", "llm", "mcp", "llamaindex", "langchain", "langgraph", "tracing", "ctxflow"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Framework :: OpenTelemetry",
@@ -57,6 +57,11 @@ mcp = [
 llamaindex = [
     "llama-index-core>=0.14.19,<0.15",
     "openinference-instrumentation-llama-index>=4.7,<5",
+]
+
+langchain = [
+    "langchain-core>=1,<2",
+    "openinference-instrumentation-langchain>=0.1.93,<0.2",
 ]
 
 docling = [

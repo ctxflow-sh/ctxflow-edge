@@ -30,6 +30,7 @@ from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
 from ctxflow_otel.ingest.common import chunk_id, content_hash, source_hash
 from ctxflow_otel.instrumentors import library_installed
+from ctxflow_otel.langchain import RootRunProcessor
 from ctxflow_otel.mcp import instrument_mcp
 from ctxflow_otel.pipeline import (
     Artifact,
@@ -84,8 +85,8 @@ def attach(provider: TracerProvider, config: Config | None = None) -> None:
     """Add ctxflow to an existing `TracerProvider` ("processors only"). Idempotent per provider.
 
     Adds `IdentityProcessor` and a `BatchSpanProcessor` over an `OTLPSpanExporter` (it reads
-    `OTEL_EXPORTER_OTLP_*`): content, ids and hashes leave as they are, and retrieval spans get
-    their item identity.
+    `OTEL_EXPORTER_OTLP_*`): content, ids and hashes leave as they are, retrieval spans get their
+    item identity and LangChain root runs become agent turns (`ctxflow_otel.langchain`).
     The other exporters of the same provider are not altered and still see the raw spans.
     `config` has no setting that applies here today; it is kept so callers do not break.
     """
@@ -96,6 +97,7 @@ def attach(provider: TracerProvider, config: Config | None = None) -> None:
     warn_ignored_custody()
     warn_ignored_usage()
     provider.add_span_processor(IdentityProcessor())
+    provider.add_span_processor(RootRunProcessor())
     provider.add_span_processor(export_processor_factory()(OTLPSpanExporter()))
 
 
