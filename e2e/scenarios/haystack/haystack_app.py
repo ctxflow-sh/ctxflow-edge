@@ -4,9 +4,16 @@ Run it with `python haystack_app.py`. The runner sets the model base URL, the ex
 and headers, and the conversation and user of the run.
 """
 
+# ruff: noqa: E402 - the instrumentation runs before the Haystack component imports, on purpose.
+
 import os
 
 import ctxflow_otel
+from haystack_integrations.components.connectors.ctxflow import instrument_haystack
+
+# The only instrumentation, before the components are imported: nothing else makes spans here.
+instrument_haystack()
+
 from haystack import Document
 from haystack.components.agents import Agent
 from haystack.components.generators.chat import OpenAIChatGenerator
@@ -15,7 +22,6 @@ from haystack.dataclasses import ChatMessage
 from haystack.document_stores.in_memory import InMemoryDocumentStore
 from haystack.tools import create_tool_from_function
 from haystack.utils import Secret
-from openinference.instrumentation.haystack import HaystackInstrumentor
 
 QUESTION = "How long is the warranty on the Aurora kettle?"
 DOCUMENTS = [
@@ -25,19 +31,12 @@ DOCUMENTS = [
 ]
 
 
-# Instrument after the imports above: the instrumentor wraps only the components already imported.
-ctxflow_otel.init()
-HaystackInstrumentor().instrument()
-
-
 def run() -> str:
     """One turn: the agent calls `lookup_policy`, which retrieves, then answers."""
     store = InMemoryDocumentStore()
     store.write_documents([Document(content=t) for t in DOCUMENTS])
     retriever = InMemoryBM25Retriever(document_store=store, top_k=2)
 
-    # The instrumentor makes no span for a tool call of an Agent: `tool` makes it.
-    @ctxflow_otel.tool("lookup_policy")
     def lookup_policy(query: str) -> str:
         """Find the policy text that answers a customer question.
 
@@ -58,7 +57,6 @@ def run() -> str:
     with ctxflow_otel.conversation(
         os.environ["CTXFLOW_E2E_CONVERSATION"],
         end_user_id=os.environ["CTXFLOW_E2E_USER"],
-        turn="support-bot",
     ):
         result = agent.run(messages=[ChatMessage.from_user(QUESTION)])
     return str(result["last_message"].text)
