@@ -24,6 +24,7 @@ from ctxflow_otel._version import dist_version
 from ctxflow_otel.config import Config, ignored_custody_variables, ignored_usage_variables
 from ctxflow_otel.export import ItemIdentityExporter
 from ctxflow_otel.identity import IdentityProcessor
+from ctxflow_otel.instrumentors import library_installed
 from ctxflow_otel.langchain import RootRunProcessor
 from ctxflow_otel.mcp import instrument_mcp, native_propagation
 
@@ -41,6 +42,7 @@ __all__ = [
 ]
 
 DISTRO_NAME: Final = "ctxflow-otel"
+_HAYSTACK_PACKAGE: Final = "haystack_integrations.components.connectors.ctxflow"  # ctxflow-haystack
 
 # Local constant: the SDK exports `OTEL_CONFIG_FILE` only from 1.43, and before that it does not
 # read the variable at all.
@@ -204,13 +206,21 @@ class CtxflowDistro(BaseDistro):
     """Distro: exporter defaults for `opentelemetry-instrument` (the configurator does the rest)."""
 
     def load_instrumentor(self, entry_point: EntryPoint, **kwargs: object) -> None:
-        """Skip the openinference MCP instrumentation when the SDK propagates natively (2.x), and
-        the stock LlamaIndex one: ctxflow activates it with its own `TraceConfig`."""
+        """Skip the openinference MCP instrumentation when the SDK propagates natively (2.x), the
+        stock LlamaIndex one (ctxflow activates it with its own `TraceConfig`) and, when
+        `ctxflow-haystack` is installed, the other Haystack ones (every span would be double)."""
         if entry_point.name == "mcp" and native_propagation():
             _log.debug("MCP SDK 2.x propagates natively: not loading %s", entry_point.value)
             return
         if entry_point.name == "llama_index" and not entry_point.value.startswith("ctxflow_otel."):
             _log.debug("ctxflow activates LlamaIndex itself: not loading %s", entry_point.value)
+            return
+        if (
+            entry_point.name == "haystack"
+            and not entry_point.value.startswith(_HAYSTACK_PACKAGE)
+            and library_installed(_HAYSTACK_PACKAGE)
+        ):
+            _log.debug("ctxflow-haystack traces Haystack: not loading %s", entry_point.value)
             return
         super().load_instrumentor(entry_point, **kwargs)
 
