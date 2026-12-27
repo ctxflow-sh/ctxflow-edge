@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib
 import logging
 import os
 import sys
@@ -32,6 +33,7 @@ from ctxflow_semconv import (
     LlmOperation,
     ToolKind,
 )
+from haystack import SuperComponent
 from haystack.components.generators.chat.llm import LLM
 from haystack.core.errors import PipelineRuntimeError
 from haystack.dataclasses import ChatRole, ToolCall
@@ -51,9 +53,22 @@ from opentelemetry.context import Context
 from opentelemetry.trace import INVALID_SPAN, Span, StatusCode
 from opentelemetry.util.types import AttributeValue
 
-__all__ = ["CtxflowSpan", "CtxflowTracer", "llm_call", "log_failure", "running_span"]
+__all__ = [
+    "SUPER_COMPONENT",
+    "CtxflowSpan",
+    "CtxflowTracer",
+    "llm_call",
+    "log_failure",
+    "running_span",
+]
 
 _log = logging.getLogger(__name__)
+# A component made of a pipeline. `@super_component` classes derive from the private base only.
+SUPER_COMPONENT: type = getattr(
+    importlib.import_module("haystack.core.super_component.super_component"),
+    "_SuperComponent",
+    SuperComponent,
+)
 _failure_logged = threading.Event()
 
 _SPAN_KEY = context.create_key("ctxflow.haystack.span")
@@ -130,17 +145,18 @@ def _role(operation: str, tags: dict[str, Any]) -> _Role:
 
 
 def _is_model_component(tags: dict[str, Any]) -> bool:
-    """A model has `replies` out and not in (a router or joiner forwards them)."""
-    return "replies" in tags.get("haystack.component.output_spec", {}) and (
-        "replies" not in tags.get("haystack.component.input_spec", {})
+    """A model has `replies` out and not in (a router or joiner forwards them). A super
+    component is not one: its pipeline has the model."""
+    return (
+        "replies" in tags.get("haystack.component.output_spec", {})
+        and "replies" not in tags.get("haystack.component.input_spec", {})
+        and not _is_a(SUPER_COMPONENT, tags.get("haystack.component.fully_qualified_type"))
     )
 
 
-def _is_llm_component(qualified_name: object) -> bool:
-    """Whether the class of a component is Haystack's `LLM` or a subclass of it.
-
-    `LLM` is built on `Agent` but is a plain model call. The name its user gave it says nothing."""
-    pending: list[type[LLM]] = [LLM]
+def _is_a(base: type, qualified_name: object) -> bool:
+    """Whether the class of that name is `base` or a subclass of it."""
+    pending: list[type] = [base]
     while pending:
         cls = pending.pop()
         if f"{cls.__module__}.{cls.__name__}" == qualified_name:
@@ -478,7 +494,8 @@ class CtxflowTracer(Tracer):
             parent=parent,
             tracer=self,
             outer=ctx,
-            llm_component=operation in _COMPONENTS and _is_llm_component(component_type),
+            # `LLM` is built on `Agent` but is a plain model call, whatever its user named it.
+            llm_component=operation in _COMPONENTS and _is_a(LLM, component_type),
             component_type=component_type,
         )
         for key, value in tags.items():

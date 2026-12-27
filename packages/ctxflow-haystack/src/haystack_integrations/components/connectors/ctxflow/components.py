@@ -29,6 +29,7 @@ from haystack.core.component.sockets import Sockets
 from haystack.tracing.tracer import tracer as haystack_tracer
 from haystack_integrations.components.connectors.ctxflow.attributes import INPUT_VALUE, text_of
 from haystack_integrations.components.connectors.ctxflow.tracer import (
+    SUPER_COMPONENT,
     CtxflowSpan,
     CtxflowTracer,
     llm_call,
@@ -66,6 +67,8 @@ class _Kind(Enum):
 
 def _kind(instance: object) -> _Kind | None:
     """What a component is, told by its sockets (they can differ between instances)."""
+    if isinstance(instance, SUPER_COMPONENT):  # its pipeline gives the spans
+        return None
     inputs: Sockets = getattr(instance, "__haystack_input__")  # noqa: B009 - set by Haystack
     outputs: Sockets = getattr(instance, "__haystack_output__")  # noqa: B009 - set by Haystack
     if "replies" in outputs:
@@ -284,10 +287,10 @@ def _keep_context_in_threads() -> None:
     for name in _THREADED_MODULES:
         try:
             module = importlib.import_module(name)
-        except ImportError:  # not in this release, or one of its libraries is missing
-            continue
-        if getattr(module, attribute, None) is ThreadPoolExecutor:
-            setattr(module, attribute, _ContextExecutor)
+            if getattr(module, attribute, None) is ThreadPoolExecutor:
+                setattr(module, attribute, _ContextExecutor)
+        except Exception:  # not in this release, or one of its libraries is missing
+            _log.debug("ctxflow: %s keeps its thread pool", name, exc_info=True)
 
 
 def instrument_components() -> None:
