@@ -175,15 +175,6 @@ def _outside_left_behind(ctx: Context, operation: str) -> Context:
         ctx = context.set_value(_SPAN_KEY, context.get_value(_SPAN_KEY, outer), ctx)
 
 
-class _NoSpan(NullSpan):
-    """The current "span" outside any Haystack operation: it only keeps the context."""
-
-    # Haystack hands the current span to its worker threads as their parent.
-
-    def __init__(self) -> None:
-        self.context = context.get_current()
-
-
 @dataclass(eq=False)
 class CtxflowSpan(HaystackSpan):
     """One Haystack operation: the Haystack interface over an OpenTelemetry span."""
@@ -309,6 +300,48 @@ class CtxflowSpan(HaystackSpan):
             self.raw.set_attribute(TOOL_CALL_ID, matches[0].id)
 
 
+class _CurrentSpan(HaystackSpan):
+    """What `current_span()` gives: the running span, if any, and the context of this call."""
+
+    # Haystack hands it to its worker threads as their parent: they start from that context.
+
+    def __init__(self, span: CtxflowSpan | None) -> None:
+        self.span = span
+        self.context = context.get_current()
+
+    def raw_span(self) -> Span | None:
+        return self.span.raw if self.span is not None else None
+
+    def get_correlation_data_for_logs(self) -> dict[str, Any]:
+        return self.span.get_correlation_data_for_logs() if self.span is not None else {}
+
+    def set_tag(self, key: str, value: Any) -> None:
+        if self.span is not None:
+            self.span.set_tag(key, value)
+
+    def set_content_tag(self, key: str, value: Any) -> None:
+        if self.span is not None:
+            self.span.set_content_tag(key, value)
+
+
+def _origin(operation: str, parent_span: HaystackSpan | None) -> tuple[Context, CtxflowSpan | None]:
+    """The context a new span starts from, that of its caller, and its parent Haystack span."""
+    ctx = _outside_left_behind(context.get_current(), operation)
+    caller: Context | None = None
+    given: CtxflowSpan | None = None
+    if isinstance(parent_span, _CurrentSpan):
+        caller, given = parent_span.context, parent_span.span
+    elif isinstance(parent_span, CtxflowSpan):
+        caller, given = parent_span.context, parent_span
+    # A worker thread has no span: it starts from the context Haystack's parent gives.
+    if caller is not None and not trace.get_current_span(ctx).get_span_context().is_valid:
+        ctx = _outside_left_behind(caller, operation)
+    if given is not None and not _left_behind(given, operation):
+        return ctx, given
+    current = context.get_value(_SPAN_KEY, ctx)
+    return ctx, current if isinstance(current, CtxflowSpan) else None
+
+
 class CtxflowTracer(Tracer):
     """Haystack tracer that writes ctxflow spans.
 
@@ -360,25 +393,15 @@ class CtxflowTracer(Tracer):
             self._close(span, token, execution)
 
     def current_span(self) -> HaystackSpan:
-        """The Haystack span that is running, else one that only keeps the current context."""
+        """The Haystack span that is running, seen from this call."""
         state = context.get_value(_SPAN_KEY)
-        return state if isinstance(state, CtxflowSpan) and not state.ended else _NoSpan()
+        running = state if isinstance(state, CtxflowSpan) and not state.ended else None
+        return _CurrentSpan(running)
 
     def _open(
         self, operation: str, tags: dict[str, Any], parent_span: HaystackSpan | None
     ) -> tuple[CtxflowSpan, Token[Context]]:
-        ctx = _outside_left_behind(context.get_current(), operation)
-        given = parent_span if isinstance(parent_span, CtxflowSpan) else None
-        inherited = parent_span.context if isinstance(parent_span, _NoSpan) else None
-        if given is not None:
-            inherited = given.context
-            if not given.ended and _left_behind(given, operation):
-                inherited, given = given.outer, None
-        # A worker thread has no span: take the context of the parent Haystack gives.
-        if inherited is not None and not trace.get_current_span(ctx).get_span_context().is_valid:
-            ctx = _outside_left_behind(inherited, operation)
-        current = context.get_value(_SPAN_KEY, ctx)
-        parent = given or (current if isinstance(current, CtxflowSpan) else None)
+        ctx, parent = _origin(operation, parent_span)
         role = _role(operation, tags)
         if role is _Role.AGENT and parent is not None and parent.llm_component:
             role = _Role.PLAIN
