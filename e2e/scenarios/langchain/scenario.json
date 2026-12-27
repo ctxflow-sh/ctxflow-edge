@@ -1,6 +1,6 @@
 {
-  "description": "A LangChain agent: one tool backed by a retriever, one tool round trip.",
-  "command": ["uv", "run", "--frozen", "ctxflow-instrument", "python", "langchain_app.py"],
+  "description": "A LangChain agent with the ctxflow middleware: one tool backed by a retriever, one tool round trip.",
+  "command": ["uv", "run", "--frozen", "python", "langchain_app.py"],
   "env": {
     "OTEL_SERVICE_NAME": "e2e-langchain"
   },

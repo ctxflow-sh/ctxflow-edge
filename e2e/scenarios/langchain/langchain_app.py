@@ -1,17 +1,20 @@
 """A LangChain agent with one tool backed by a retriever, run against the model stub.
 
-Run it with `ctxflow-instrument python langchain_app.py`. The runner sets the model base URL,
-the exporter endpoint and headers, and the conversation and user of the run.
+Run it with `python langchain_app.py`: `CtxflowMiddleware` is the only ctxflow code. The runner
+sets the model base URL, the exporter endpoint and headers, and the conversation and user of
+the run.
 """
 
 import os
+from dataclasses import dataclass
 
-import ctxflow_otel
 from langchain.agents import create_agent
 from langchain_core.documents import Document
 from langchain_core.tools import tool
 from langchain_core.vectorstores import InMemoryVectorStore
+from langchain_ctxflow import CtxflowMiddleware
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from langgraph.runtime import Runtime
 
 QUESTION = "How long is the warranty on the Aurora kettle?"
 DOCUMENTS = [
@@ -19,6 +22,18 @@ DOCUMENTS = [
     "To descale the kettle boil water with white vinegar and rinse twice.",
     "Unused products can be returned within thirty days with the receipt.",
 ]
+
+
+@dataclass
+class Context:
+    """The runtime context of a run: who asks."""
+
+    user_id: str
+
+
+def end_user(runtime: Runtime[Context]) -> str | None:
+    """The end user of the run, from its context."""
+    return runtime.context.user_id
 
 
 def run() -> str:
@@ -46,15 +61,19 @@ def run() -> str:
         api_key=os.environ["OPENAI_API_KEY"],
     )
     agent = create_agent(
-        llm, tools=[lookup_tool], system_prompt="Answer from the policies.", name="support-bot"
+        llm,
+        tools=[lookup_tool],
+        system_prompt="Answer from the policies.",
+        name="support-bot",
+        context_schema=Context,
+        middleware=[CtxflowMiddleware(end_user_id=end_user)],
     )
-    # The framework spans carry no agent name, so the turn names it (`turn=` opens an agent turn).
-    with ctxflow_otel.conversation(
-        os.environ["CTXFLOW_E2E_CONVERSATION"],
-        end_user_id=os.environ["CTXFLOW_E2E_USER"],
-        turn="support-bot",
-    ):
-        result = agent.invoke({"messages": [{"role": "user", "content": QUESTION}]})
+    # The thread is the conversation; the context carries the end user.
+    result = agent.invoke(
+        {"messages": [{"role": "user", "content": QUESTION}]},
+        {"configurable": {"thread_id": os.environ["CTXFLOW_E2E_CONVERSATION"]}},
+        context=Context(user_id=os.environ["CTXFLOW_E2E_USER"]),
+    )
     return str(result["messages"][-1].content)
 
 

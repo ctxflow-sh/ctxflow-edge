@@ -3,7 +3,7 @@ name = "ctxflow-edge"
 version = "0.0.0"
 description = "ctxflow edge: everything that runs in the customer's environment"
 requires-python = ">=3.11"
-dependencies = ["ctxflow-semconv", "ctxflow-otel"]
+dependencies = ["ctxflow-semconv", "ctxflow-otel", "langchain-ctxflow"]
 
 [tool.uv]
 package = false
@@ -15,11 +15,14 @@ exclude = ["packages/semconv-js", "packages/otel-js", "packages/otel-php", "pack
 [tool.uv.sources]
 ctxflow-semconv = { workspace = true }
 ctxflow-otel = { workspace = true }
+langchain-ctxflow = { workspace = true }
 
 [dependency-groups]
 dev = [
-    "ctxflow-otel[llamaindex,mcp,unstructured]",
+    "ctxflow-otel[langchain,llamaindex,mcp,unstructured]",
     "jsonschema>=4.26.0",
+    "langchain>=1.7,<2",
+    "langgraph>=1.3,<2",
     "mypy>=2.4.1",
     "pip-audit>=2.10.1",
     "psycopg[binary]>=3.3.9",

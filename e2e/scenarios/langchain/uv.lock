@@ -169,9 +169,9 @@ name = "ctxflow-e2e-langchain"
 version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "ctxflow-otel" },
     { name = "langchain" },
     { name = "langchain-core" },
+    { name = "langchain-ctxflow" },
     { name = "langchain-openai" },
     { name = "numpy" },
     { name = "openai" },
@@ -180,9 +180,9 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ctxflow-otel", editable = "../../../packages/otel" },
     { name = "langchain", specifier = "==1.6.0" },
     { name = "langchain-core", specifier = "==1.9.4" },
+    { name = "langchain-ctxflow", editable = "../../../packages/langchain-ctxflow" },
     { name = "langchain-openai", specifier = "==1.8.10" },
     { name = "numpy", specifier = "==2.5.5" },
     { name = "openai", specifier = "==3.69.0" },
@@ -200,12 +200,20 @@ dependencies = [
     { name = "opentelemetry-sdk" },
 ]
 
+[package.optional-dependencies]
+langchain = [
+    { name = "langchain-core" },
+    { name = "openinference-instrumentation-langchain" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "ctxflow-semconv", editable = "../../../packages/semconv" },
     { name = "docling", marker = "extra == 'docling'", specifier = ">=2.150,<3" },
+    { name = "langchain-core", marker = "extra == 'langchain'", specifier = ">=1,<2" },
     { name = "llama-index-core", marker = "extra == 'llamaindex'", specifier = ">=0.14.19,<0.15" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.24,<3" },
+    { name = "openinference-instrumentation-langchain", marker = "extra == 'langchain'", specifier = ">=0.1.93,<0.2" },
     { name = "openinference-instrumentation-llama-index", marker = "extra == 'llamaindex'", specifier = ">=4.7,<5" },
     { name = "openinference-instrumentation-mcp", marker = "extra == 'mcp'", specifier = ">=2,<3" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.40,<2" },
@@ -214,7 +222,7 @@ requires-dist = [
     { name = "unstructured", extras = ["md"], marker = "extra == 'unstructured'", specifier = ">=0.27,<0.28" },
     { name = "unstructured-ingest", marker = "extra == 'unstructured'", specifier = ">=1.12,<1.13" },
 ]
-provides-extras = ["mcp", "llamaindex", "docling", "unstructured"]
+provides-extras = ["mcp", "llamaindex", "langchain", "docling", "unstructured"]
 
 [[package]]
 name = "ctxflow-semconv"
@@ -481,6 +489,21 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/5c/1c/97345c3caa7cc4218ec2d9399570222bd0acb63336b91b0c6ed99e883ff1/langchain_core-1.9.4.tar.gz", hash = "sha256:024eab72cff607554e5e4ac87d06459c92124c60a17c0f6626a43258f36c3a29", size = 1039725, upload-time = "2026-12-10T21:01:23.757Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e1/c4/bfd725d6082c4b736d804933c0aae5fdd15fdf8bdbc347b228ddc4719180/langchain_core-1.9.4-py3-none-any.whl", hash = "sha256:15d69607b6f25561d4c2ff3655d7a83e236af228fefc45814f4301f930ab720b", size = 597262, upload-time = "2026-12-10T21:01:21.94Z" },
+]
+
+[[package]]
+name = "langchain-ctxflow"
+version = "0.7.1a0"
+source = { editable = "../../../packages/langchain-ctxflow" }
+dependencies = [
+    { name = "ctxflow-otel", extra = ["langchain"] },
+    { name = "langchain" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ctxflow-otel", extras = ["langchain"], editable = "../../../packages/otel" },
+    { name = "langchain", specifier = ">=1.2.13,<2" },
 ]
 
 [[package]]

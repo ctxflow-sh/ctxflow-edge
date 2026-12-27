@@ -8,6 +8,7 @@ import os
 
 import ctxflow_otel
 from langchain_core.documents import Document
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
 from langchain_core.tools import tool
 from langchain_core.vectorstores import InMemoryVectorStore
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
@@ -15,6 +16,12 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
 QUESTION = "How long is the warranty on the Aurora kettle?"
+# The input carries the whole chat, as a stateless chat app sends it: the turn is the last question.
+HISTORY: list[AnyMessage] = [
+    SystemMessage("Answer from the policies."),
+    HumanMessage("Can I return an unused kettle?"),
+    AIMessage("Yes, within thirty days with the receipt."),
+]
 DOCUMENTS = [
     "The Aurora kettle comes with a two year limited warranty.",
     "To descale the kettle boil water with white vinegar and rinse twice.",
@@ -50,8 +57,7 @@ def run() -> str:
 
     def call_model(state: MessagesState) -> MessagesState:
         """The model node: answer or ask for the tool."""
-        system = {"role": "system", "content": "Answer from the policies."}
-        return {"messages": [model.invoke([system, *state["messages"]])]}
+        return {"messages": [model.invoke(state["messages"])]}
 
     graph = StateGraph(MessagesState)
     graph.add_node("agent", call_model)
@@ -60,13 +66,12 @@ def run() -> str:
     graph.add_conditional_edges("agent", tools_condition, {"tools": "tools", END: END})
     graph.add_edge("tools", "agent")
     agent = graph.compile(name="support-bot")
-    # The framework spans carry no agent name, so the turn names it (`turn=` opens an agent turn).
+    # The run of the graph is the turn: its name is the agent, its messages the question and answer.
     with ctxflow_otel.conversation(
         os.environ["CTXFLOW_E2E_CONVERSATION"],
         end_user_id=os.environ["CTXFLOW_E2E_USER"],
-        turn="support-bot",
     ):
-        result = agent.invoke({"messages": [{"role": "user", "content": QUESTION}]})
+        result = agent.invoke({"messages": [*HISTORY, HumanMessage(QUESTION)]})
     return str(result["messages"][-1].content)
 
 
