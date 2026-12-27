@@ -59,7 +59,7 @@ result = agent.invoke(
 - **Agent name**: the `name` of `create_agent`.
 - **Conversation**: the `thread_id` of the run. Runs with the same `thread_id` are one conversation.
 - **End user**: `end_user_id`, see below.
-- **Question and answer**: the text of the last human message and of the last AI message. If the last question has no text (for example only an image), the turn has no question text, and ctxflow may show the raw input of the model call.
+- **Question and answer**: the text of the last human message and of the last AI message. If the agent has `response_format` and answers with no AI text, the answer is its `structured_response` as JSON. If the last question has no text (for example only an image), the turn has no question text, and ctxflow may show the raw input of the model call.
 
 ## Configuration
 
