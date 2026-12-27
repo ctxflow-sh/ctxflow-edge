@@ -12,6 +12,7 @@ import ctxflow_otel
 from ctxflow_otel.instrumentors import is_disabled
 from haystack.tracing.tracer import disable_tracing, enable_tracing, is_tracing_enabled
 from haystack.tracing.tracer import tracer as haystack_tracer
+from haystack_integrations.components.connectors.ctxflow.components import instrument_components
 from haystack_integrations.components.connectors.ctxflow.tracer import CtxflowTracer
 from opentelemetry.instrumentation.instrumentor import BaseInstrumentor
 
@@ -59,6 +60,7 @@ def _enable(content: bool | None) -> None:
         if is_tracing_enabled() and not isinstance(active, CtxflowTracer):
             _log.warning("ctxflow: replacing the Haystack tracer %s", type(active).__name__)
         enable_tracing(_tracer)
+    instrument_components()
     _warn_openinference()
 
 

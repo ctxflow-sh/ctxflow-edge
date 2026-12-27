@@ -941,12 +941,14 @@ source = { editable = "packages/ctxflow-haystack" }
 dependencies = [
     { name = "ctxflow-otel" },
     { name = "haystack-ai" },
+    { name = "wrapt" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "ctxflow-otel", editable = "packages/otel" },
     { name = "haystack-ai", specifier = ">=3.0,<4" },
+    { name = "wrapt", specifier = ">=1.16" },
 ]
 
 [[package]]

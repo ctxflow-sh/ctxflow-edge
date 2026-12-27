@@ -51,16 +51,21 @@ from opentelemetry.context import Context
 from opentelemetry.trace import INVALID_SPAN, Span, StatusCode
 from opentelemetry.util.types import AttributeValue
 
-__all__ = ["CtxflowSpan", "CtxflowTracer"]
+__all__ = ["CtxflowSpan", "CtxflowTracer", "llm_call", "log_failure", "running_span"]
 
 _log = logging.getLogger(__name__)
 _failure_logged = threading.Event()
 
 _SPAN_KEY = context.create_key("ctxflow.haystack.span")
+_LLM_KEY = context.create_key("ctxflow.haystack.llm")  # inside a direct call of `LLM`
 _AGENT_RUN = "haystack.agent.run"
 _AGENT_STEP_LLM = "haystack.agent.step.llm"
 _COMPONENT_RUN = "haystack.component.run"
+_DIRECT_RUN = "ctxflow.component.run"  # a component that the app calls, not a pipeline
+_COMPONENTS = (_COMPONENT_RUN, _DIRECT_RUN)
 _PIPELINE_RUN = "haystack.pipeline.run"
+_CHAT_RUN = "haystack.chat_generator.run"
+_MODEL_RUNS = (_AGENT_STEP_LLM, _CHAT_RUN)
 _TOOL_RUN = "haystack.agent.step.tool"
 _DEFAULT_AGENT_NAME = "Agent"
 _CONTENT_ENV = "HAYSTACK_CONTENT_TRACING_ENABLED"
@@ -105,7 +110,7 @@ class _Role(Enum):
     PLAIN = auto()
 
 
-def _log_failure(exc: Exception) -> None:
+def log_failure(exc: Exception) -> None:
     """Telemetry never breaks the app: the first failure is logged, the rest are silent."""
     if not _failure_logged.is_set():
         _failure_logged.set()
@@ -117,9 +122,9 @@ def _role(operation: str, tags: dict[str, Any]) -> _Role:
         return _Role.AGENT
     if operation == _TOOL_RUN:
         return _Role.TOOL
-    if operation in (_AGENT_STEP_LLM, "haystack.chat_generator.run"):
+    if operation in _MODEL_RUNS:
         return _Role.MODEL
-    if operation == _COMPONENT_RUN and _is_model_component(tags):
+    if operation in _COMPONENTS and _is_model_component(tags):
         return _Role.MODEL
     return _Role.PLAIN
 
@@ -157,7 +162,7 @@ def _left_behind(span: CtxflowSpan, operation: str) -> bool:
     """Whether `span`, though current, cannot be the parent of `operation`."""
     # An abandoned async generator leaves its span current in the consumer. Haystack puts only
     # components directly under a pipeline run, so anything else there is a later run.
-    return span.ended or (span.operation == _PIPELINE_RUN and operation != _COMPONENT_RUN)
+    return span.operation == _PIPELINE_RUN and operation != _COMPONENT_RUN
 
 
 def _outside_left_behind(ctx: Context, operation: str) -> Context:
@@ -173,6 +178,22 @@ def _outside_left_behind(ctx: Context, operation: str) -> Context:
         outer = state.outer
         ctx = trace.set_span_in_context(trace.get_current_span(outer) or INVALID_SPAN, ctx)
         ctx = context.set_value(_SPAN_KEY, context.get_value(_SPAN_KEY, outer), ctx)
+
+
+def running_span() -> CtxflowSpan | None:
+    """The Haystack span that is running."""
+    state = context.get_value(_SPAN_KEY)
+    return state if isinstance(state, CtxflowSpan) and not state.ended else None
+
+
+@contextlib.contextmanager
+def llm_call() -> Iterator[None]:
+    """A direct call of Haystack's `LLM`: the agent run inside it is no agent turn."""
+    token = context.attach(context.set_value(_LLM_KEY, True))
+    try:
+        yield
+    finally:
+        context.detach(token)
 
 
 @dataclass(eq=False)
@@ -191,6 +212,9 @@ class CtxflowSpan(HaystackSpan):
     tool_calls: list[ToolCall] = field(default_factory=list)  # of the model reply of an agent step
     asked: bool = False  # the question of an agent run came from its first model call
     llm_component: bool = False  # the run of an `LLM` component: no agent turn under it
+    component_type: object = None  # the class that a `component.run` span is about
+    covers: object = None  # the component instance whose call this span is
+    fallback: bool = False  # the call of a fallback generator: one model call
 
     def raw_span(self) -> Span:
         """The OpenTelemetry span."""
@@ -212,7 +236,7 @@ class CtxflowSpan(HaystackSpan):
             elif key in _PLAIN_TAGS:
                 self.raw.set_attribute(key, coerce_tag_value(value))
         except Exception as exc:
-            _log_failure(exc)
+            log_failure(exc)
 
     def set_content_tag(self, key: str, value: Any) -> None:
         """A content tag. ctxflow decides what of it is sent, not Haystack's own switch."""
@@ -224,7 +248,7 @@ class CtxflowSpan(HaystackSpan):
             elif self.role is _Role.TOOL:
                 self._tool_content(key, value)
         except Exception as exc:
-            _log_failure(exc)
+            log_failure(exc)
 
     def fail(self, exc: BaseException) -> None:
         """Mark the span as failed by `exc`; its message and traceback are content."""
@@ -369,11 +393,16 @@ class CtxflowTracer(Tracer):
         parent_span: HaystackSpan | None = None,
     ) -> Iterator[HaystackSpan]:
         """A span around one Haystack operation."""
+        running = running_span()
+        # The attempts of a fallback generator are part of its own model call.
+        if operation_name in _MODEL_RUNS and running is not None and running.fallback:
+            yield NullSpan()
+            return
         opened = None
         try:
             opened = self._open(operation_name, tags or {}, parent_span)
         except Exception as exc:
-            _log_failure(exc)
+            log_failure(exc)
         if opened is None:  # outside the `except`: the app's errors must not chain ours
             yield NullSpan()
             return
@@ -387,23 +416,34 @@ class CtxflowTracer(Tracer):
             try:
                 span.fail(exc)
             except Exception as failure:
-                _log_failure(failure)
+                log_failure(failure)
             raise
         finally:
             self._close(span, token, execution)
 
     def current_span(self) -> HaystackSpan:
         """The Haystack span that is running, seen from this call."""
-        state = context.get_value(_SPAN_KEY)
-        running = state if isinstance(state, CtxflowSpan) and not state.ended else None
-        return _CurrentSpan(running)
+        return _CurrentSpan(running_span())
+
+    @contextlib.contextmanager
+    def direct_call(self, cls: type, model: bool) -> Iterator[HaystackSpan]:
+        """A span around a call of a component of class `cls` that no one else traces."""
+        tags = {
+            "haystack.component.name": cls.__name__,
+            "haystack.component.type": cls.__name__,
+            "haystack.component.fully_qualified_type": f"{cls.__module__}.{cls.__name__}",
+            "haystack.component.output_spec": {"replies": None} if model else {},
+        }
+        with self.trace(_DIRECT_RUN, tags, parent_span=self.current_span()) as span:
+            yield span
 
     def _open(
         self, operation: str, tags: dict[str, Any], parent_span: HaystackSpan | None
     ) -> tuple[CtxflowSpan, Token[Context]]:
         ctx, parent = _origin(operation, parent_span)
         role = _role(operation, tags)
-        if role is _Role.AGENT and parent is not None and parent.llm_component:
+        llm = parent is not None and parent.llm_component
+        if role is _Role.AGENT and (llm or context.get_value(_LLM_KEY, ctx)):
             role = _Role.PLAIN
         name = operation
         label: str | None = None
@@ -420,7 +460,7 @@ class CtxflowTracer(Tracer):
         elif role is _Role.MODEL:
             name = LlmOperation.CHAT.value
             attributes = {LLM_OPERATION: LlmOperation.CHAT.value}
-        if operation == _COMPONENT_RUN:
+        if operation in _COMPONENTS:
             name = label = str(tags["haystack.component.name"])
         raw = self._tracer.start_span(
             name,
@@ -429,6 +469,7 @@ class CtxflowTracer(Tracer):
             record_exception=False,
             set_status_on_exception=False,
         )
+        component_type = tags.get("haystack.component.fully_qualified_type")
         span = CtxflowSpan(
             raw=raw,
             operation=operation,
@@ -437,8 +478,8 @@ class CtxflowTracer(Tracer):
             parent=parent,
             tracer=self,
             outer=ctx,
-            llm_component=operation == _COMPONENT_RUN
-            and _is_llm_component(tags.get("haystack.component.fully_qualified_type")),
+            llm_component=operation in _COMPONENTS and _is_llm_component(component_type),
+            component_type=component_type,
         )
         for key, value in tags.items():
             span.set_tag(key, value)
@@ -455,4 +496,4 @@ class CtxflowTracer(Tracer):
                 context.detach(token)
             span.raw.end()
         except Exception as exc:
-            _log_failure(exc)
+            log_failure(exc)
