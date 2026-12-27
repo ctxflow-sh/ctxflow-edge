@@ -348,12 +348,12 @@ def instrument_components() -> None:
                 "defined from now on is not traced when the app calls it directly",
                 exc_info=True,
             )
+        classes: list[type] = [LLM]  # first: an `LLM` that is not wrapped is an agent turn
         try:
-            registered = list(component.registry.values())
+            classes += component.registry.values()
         except Exception as exc:
             log_failure(exc)
-            registered = []
-        for cls in registered:
+        for cls in classes:
             try:
                 _wrap_class(cls)
             except Exception as exc:
