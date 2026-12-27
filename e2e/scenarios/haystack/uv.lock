@@ -235,8 +235,10 @@ dependencies = [
 requires-dist = [
     { name = "ctxflow-semconv", editable = "../../../packages/semconv" },
     { name = "docling", marker = "extra == 'docling'", specifier = ">=2.150,<3" },
+    { name = "langchain-core", marker = "extra == 'langchain'", specifier = ">=1,<2" },
     { name = "llama-index-core", marker = "extra == 'llamaindex'", specifier = ">=0.14.19,<0.15" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=1.24,<3" },
+    { name = "openinference-instrumentation-langchain", marker = "extra == 'langchain'", specifier = ">=0.1.93,<0.2" },
     { name = "openinference-instrumentation-llama-index", marker = "extra == 'llamaindex'", specifier = ">=4.7,<5" },
     { name = "openinference-instrumentation-mcp", marker = "extra == 'mcp'", specifier = ">=2,<3" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.40,<2" },
@@ -245,7 +247,7 @@ requires-dist = [
     { name = "unstructured", extras = ["md"], marker = "extra == 'unstructured'", specifier = ">=0.27,<0.28" },
     { name = "unstructured-ingest", marker = "extra == 'unstructured'", specifier = ">=1.12,<1.13" },
 ]
-provides-extras = ["mcp", "llamaindex", "docling", "unstructured"]
+provides-extras = ["mcp", "llamaindex", "langchain", "docling", "unstructured"]
 
 [[package]]
 name = "ctxflow-semconv"

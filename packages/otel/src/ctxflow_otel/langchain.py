@@ -1,0 +1,223 @@
+"""LangChain and LangGraph: a run of an agent or of a graph over messages is one agent turn.
+
+Needs the `[langchain]` extra (the OpenInference LangChain instrumentor). `ctxflow-instrument`
+activates the instrumentor through its own entry point; after `init()` or `attach()` call
+`instrument_langchain()`.
+
+The **root run** is an OpenInference LangChain span whose parent is not one. `RootRunProcessor`
+marks it at start, when nothing else is known about it. At export `root_run_attributes` removes
+the mark and, for an agent or a graph over `messages`, adds the turn. The LangGraph `metadata` of
+the run tells a graph from a chain, a model or a tool. The messages are read with the converters
+of `langchain_core`.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Final
+
+from ctxflow_semconv import AGENT_NAME, AGENT_OPERATION, AgentOperation
+from opentelemetry import trace
+from opentelemetry.context import Context
+from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor
+from opentelemetry.util.types import AnyValue
+
+from ctxflow_otel.instrumentors import is_disabled, library_installed
+
+if TYPE_CHECKING:
+    from langchain_core.messages import BaseMessage
+
+__all__ = ["RootRunProcessor", "instrument_langchain", "root_run_attributes"]
+
+_log = logging.getLogger(__name__)
+_NAME: Final = "langchain"  # the entry point name of the OpenInference instrumentor
+_SCOPE: Final = "openinference.instrumentation.langchain"
+_ROOT_RUN: Final = "ctxflow_otel.root_run"  # the mark, removed at export
+# `ls_integration` of the run metadata, as graph runs have it; the last two are agents.
+_AGENTS: Final = ("langchain_create_agent", "deepagents")
+_GRAPHS: Final = ("langgraph", *_AGENTS)
+_PLAIN_TEXT: Final = "text/plain"
+_JSON: Final = "application/json"
+_UNREADABLE: Final = "the messages of a LangChain run could not be read"
+_FAILED: Final = "a LangChain run could not be made an agent turn"
+_warned: Final = {_UNREADABLE: threading.Event(), _FAILED: threading.Event()}
+
+
+def instrument_langchain() -> bool:
+    """Activate the OpenInference LangChain instrumentor. Idempotent.
+
+    Returns False (and does nothing) if `langchain-core` or the instrumentor is not installed or
+    if `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` names `langchain`. If it already runs, its
+    configuration is kept.
+    """
+    if is_disabled(_NAME) or not library_installed("langchain_core"):
+        return False
+    try:
+        from openinference.instrumentation.langchain import (  # noqa: PLC0415
+            LangChainInstrumentor,
+        )
+    except ImportError:
+        _log.info('LangChain spans need the extra: pip install "ctxflow-otel[langchain]"')
+        return False
+    instrumentor = LangChainInstrumentor()
+    if not instrumentor.is_instrumented_by_opentelemetry:
+        instrumentor.instrument()
+    return True
+
+
+def _warn_once(what: str, exc: Exception) -> None:
+    if not _warned[what].is_set():
+        _warned[what].set()
+        _log.warning("%s (%s, logged once)", what, type(exc).__name__)
+
+
+def _is_langchain(span: object) -> bool:
+    scope = getattr(span, "instrumentation_scope", None)
+    return getattr(scope, "name", None) == _SCOPE
+
+
+class RootRunProcessor(SpanProcessor):
+    """Marks the span of a LangChain root run."""
+
+    def on_start(self, span: Span, parent_context: Context | None = None) -> None:
+        """Mark `span` if it is a LangChain span and its parent is not one."""
+        try:
+            if _is_langchain(span) and not _is_langchain(trace.get_current_span(parent_context)):
+                span.set_attribute(_ROOT_RUN, True)
+        except Exception as exc:
+            _warn_once(_FAILED, exc)
+
+
+def _json(value: object) -> dict[str, object]:
+    """The object in the JSON text `value`, empty if none. `ValueError` for broken JSON."""
+    if not isinstance(value, str):
+        return {}
+    data: object = json.loads(value)
+    return data if isinstance(data, dict) else {}
+
+
+def _metadata(attributes: Mapping[str, AnyValue]) -> dict[str, object]:
+    try:
+        return _json(attributes.get("metadata"))
+    except ValueError:
+        return {}
+
+
+def _messages(attributes: Mapping[str, AnyValue], side: str) -> list[object] | None:
+    """The `messages` of a side ("input" or "output") as a list, None if it has none."""
+    try:
+        found = _json(attributes.get(f"{side}.value")).get("messages")
+    except ValueError as exc:
+        # A plain text is not JSON; a JSON value that is not, was cut by a length limit.
+        if attributes.get(f"{side}.mime_type") == _JSON:
+            _warn_once(_UNREADABLE, exc)
+        return None
+    if found is None or isinstance(found, list):
+        return found
+    return [found]
+
+
+def _read(items: list[object]) -> list[BaseMessage]:
+    """The messages of a list, in the serialized form or in any form a graph accepts."""
+    from langchain_core.messages import convert_to_messages, messages_from_dict  # noqa: PLC0415
+
+    messages: list[BaseMessage] = []
+    for item in items:
+        if isinstance(item, dict) and "data" in item:
+            messages += messages_from_dict([item])
+        elif isinstance(item, str | list | dict):
+            messages += convert_to_messages([item])
+        else:
+            raise TypeError(f"not a message: {type(item).__name__}")
+    return messages
+
+
+def _text(message: BaseMessage) -> str:
+    text = message.text
+    # `text` is a method before langchain-core 1.0, a string after it.
+    return str(text) if isinstance(text, str) else str(text())
+
+
+def _answer(items: list[object]) -> str | None:
+    """The text of the last AI message with text after the last human message, so that a turn with
+    no answer does not take the one of an earlier turn that the state still holds."""
+    from langchain_core.messages import AIMessage, HumanMessage  # noqa: PLC0415
+
+    for message in reversed(_read(items)):
+        if isinstance(message, HumanMessage):
+            break
+        if isinstance(message, AIMessage) and (text := _text(message)):
+            return text
+    return None
+
+
+def _write(attributes: dict[str, AnyValue], side: str, text: str | None) -> None:
+    """Make `text` the only text of `side` ("input" or "output"); None leaves the side empty."""
+    # OpenInference's message list of the run holds only its first message, and ctxflow reads it
+    # before the `.value`.
+    for key in [key for key in attributes if key.startswith(f"llm.{side}_messages.")]:
+        del attributes[key]
+    if text is None:
+        attributes.pop(f"{side}.value", None)
+        attributes.pop(f"{side}.mime_type", None)
+    else:
+        attributes[f"{side}.value"] = text
+        attributes[f"{side}.mime_type"] = _PLAIN_TEXT
+
+
+def _write_question(attributes: dict[str, AnyValue], items: list[object]) -> None:
+    """Make the last human message the input; with none (a resumed run) the input stays."""
+    from langchain_core.messages import HumanMessage  # noqa: PLC0415
+
+    for message in reversed(_read(items)):
+        if isinstance(message, HumanMessage):
+            _write(attributes, "input", _text(message) or None)
+            return
+
+
+def _complete(name: str, attributes: dict[str, AnyValue]) -> None:
+    """Add the turn to the `attributes` of a root run, if it is one."""
+    metadata = _metadata(attributes)
+    integration = metadata.get("ls_integration")
+    if integration not in _GRAPHS:
+        return
+    asked = _messages(attributes, "input")
+    answered = _messages(attributes, "output")
+    agent = integration in _AGENTS or "lc_agent_name" in metadata
+    if not agent and asked is None and answered is None:
+        return
+    # What the user set on the span wins.
+    attributes.setdefault(AGENT_OPERATION, AgentOperation.INVOKE.value)
+    attributes.setdefault(AGENT_NAME, name)
+    if asked is not None:
+        try:
+            _write_question(attributes, asked)
+        except Exception as exc:
+            _warn_once(_UNREADABLE, exc)
+    if answered is not None:
+        try:
+            _write(attributes, "output", _answer(answered))
+        except Exception as exc:
+            _warn_once(_UNREADABLE, exc)
+
+
+def root_run_attributes(span: ReadableSpan) -> Mapping[str, AnyValue] | None:
+    """The attributes to export for a marked root run, None for any other span.
+
+    Never raises: if the turn cannot be added, the span keeps what it had and a warning is logged
+    once.
+    """
+    raw = span.attributes or {}
+    if _ROOT_RUN not in raw:
+        return None
+    attributes: dict[str, AnyValue] = {k: v for k, v in raw.items() if k != _ROOT_RUN}
+    try:
+        turn = dict(attributes)
+        _complete(span.name, turn)
+    except Exception as exc:
+        _warn_once(_FAILED, exc)
+        return attributes
+    return turn

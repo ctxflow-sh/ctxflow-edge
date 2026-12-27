@@ -23,6 +23,7 @@ from ctxflow_otel._version import dist_version
 from ctxflow_otel.config import Config, ignored_custody_variables, ignored_usage_variables
 from ctxflow_otel.export import ItemIdentityExporter
 from ctxflow_otel.identity import IdentityProcessor
+from ctxflow_otel.langchain import RootRunProcessor
 from ctxflow_otel.mcp import instrument_mcp, native_propagation
 
 __all__ = [
@@ -159,8 +160,8 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
             resource_attributes.setdefault(
                 RESOURCE_SEMCONV_VERSION, dist_version("ctxflow-semconv")
             )
-        # Identity first, so the exporter processors see its attributes.
-        kwargs["span_processors"] = [IdentityProcessor()]
+        # These first, so the exporter processors see their attributes.
+        kwargs["span_processors"] = [IdentityProcessor(), RootRunProcessor()]
         kwargs["export_span_processor"] = export_processor_factory()
         super()._configure(**kwargs)
         provider = trace.get_tracer_provider()
