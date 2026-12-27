@@ -20,10 +20,13 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from ctxflow_otel import content_hash
+from ctxflow_otel import content_hash, conversation
 from ctxflow_semconv import (
     AGENT_NAME,
+    CONVERSATION_ID,
+    CONVERSATION_TITLE,
     CTXFLOW_TOOL_NAME,
+    END_USER_ID,
     LLM_MODEL,
     LLM_OPERATION,
     LLM_TOKENS_INPUT,
@@ -41,6 +44,8 @@ from harness import OtlpStub
 from haystack import Document, Pipeline, component
 from haystack.components.agents import Agent
 from haystack.components.builders import ChatPromptBuilder
+from haystack.components.extractors import LLMMetadataExtractor
+from haystack.components.retrievers import MultiRetriever
 from haystack.components.retrievers.in_memory import InMemoryBM25Retriever
 from haystack.dataclasses import ChatMessage, ToolCall
 from haystack.document_stores.in_memory import InMemoryDocumentStore
@@ -83,6 +88,16 @@ RETRIEVER = "archive"
 RANKER = "reorder"
 SEARCH = "search_archive"
 SEARCH_CALL_ID = "call-search"
+
+EXTRACT = "read_labels"
+EXTRACT_CALL_ID = "call-extract"
+EXTRACT_MODEL = "walrus-extract-1"
+EXTRACT_WORKERS = 3
+MARK_KEYS = (CONVERSATION_ID, END_USER_ID, CONVERSATION_TITLE)
+OUTER_MARKS = ("conv-outer", "user-outer", "Outer talk")
+INNER_MARKS = ("conv-inner", "user-inner", "Inner talk")
+MULTI = "both-archives"
+SHARDS = (("doc-depot", "doc-truck"), ("doc-shelf",))
 
 
 @component
@@ -175,6 +190,52 @@ class Reverser:
         }
 
 
+@component
+class ExtractModel:
+    """The chat generator of an extractor: its calls leave only together, one per thread."""
+
+    def __init__(self) -> None:
+        self.together = threading.Barrier(EXTRACT_WORKERS, timeout=WAIT_S)
+
+    @component.output_types(replies=list[ChatMessage])
+    def run(self, messages: list[ChatMessage]) -> dict[str, list[ChatMessage]]:
+        self.together.wait()
+        meta = {
+            "model": EXTRACT_MODEL,
+            "usage": {"prompt_tokens": INPUT_TOKENS, "completion_tokens": OUTPUT_TOKENS},
+        }
+        return {"replies": [ChatMessage.from_assistant('{"topic": "parcel"}', meta=meta)]}
+
+
+class TrimmingRetriever(InMemoryBM25Retriever):
+    """A retriever of the app: what its parent finds, without the last document.
+
+    No `@component`: it rebuilds the class, and `super()` without arguments would fail in it.
+    """
+
+    @component.output_types(documents=list[Document])
+    def run(
+        self,
+        query: str,
+        filters: dict[str, Any] | None = None,
+        top_k: int | None = None,
+        scale_score: bool | None = None,
+    ) -> dict[str, list[Document]]:
+        found = super().run(query, filters, top_k, scale_score)
+        return {"documents": found["documents"][:-1]}
+
+    @component.output_types(documents=list[Document])
+    async def run_async(
+        self,
+        query: str,
+        filters: dict[str, Any] | None = None,
+        top_k: int | None = None,
+        scale_score: bool | None = None,
+    ) -> dict[str, list[Document]]:
+        found = await super().run_async(query, filters, top_k, scale_score)
+        return {"documents": found["documents"][:-1]}
+
+
 def _items(documents: list[Document]) -> list[tuple[str, float | None]]:
     return [(document.id, document.score) for document in documents]
 
@@ -265,6 +326,138 @@ def _content_items(mode: str) -> None:
     printed = _rag(store, way)
     printed[SEARCH] = _search_in_a_tool(store, way)
     print(json.dumps(printed))
+
+
+def _conversation_in_a_tool(mode: str) -> None:
+    """An agent whose tool opens a conversation and calls an extractor directly.
+
+    `mode` is `<nested|alone>-<sync|async>`: `nested` runs the agent in another conversation.
+    """
+    around, way = mode.split("-")
+    instrument_haystack()
+    extractor = LLMMetadataExtractor(
+        prompt="Label {{ document.content }}",
+        chat_generator=ExtractModel(),
+        max_workers=EXTRACT_WORKERS,
+    )
+    labelled: list[int] = []
+
+    def read_labels() -> str:
+        conversation_id, end_user_id, title = INNER_MARKS
+        with conversation(conversation_id, end_user_id=end_user_id, title=title):
+            documents = [Document(content=text) for text in TEXTS.values()]
+            labelled.append(len(extractor.run(documents=documents)["documents"]))
+        return "labelled"
+
+    tool = Tool(
+        name=EXTRACT,
+        description=DESCRIPTION,
+        parameters={"type": "object", "properties": {}},
+        function=read_labels,
+    )
+    call = ToolCall(tool_name=EXTRACT, arguments={}, id=EXTRACT_CALL_ID)
+    agent = Agent(chat_generator=StubModel(calls=[call]), tools=[tool])
+
+    def run() -> None:
+        if way == "sync":
+            agent.run(messages=_messages())
+        else:
+            asyncio.run(agent.run_async(messages=_messages()))
+
+    if around == "nested":
+        conversation_id, end_user_id, title = OUTER_MARKS
+        with conversation(conversation_id, end_user_id=end_user_id, title=title):
+            run()
+    else:
+        run()
+    print(json.dumps(labelled))
+
+
+def _rag_agent(mode: str) -> None:
+    """An agent with `documents` in its state and a `query` prompt variable.
+
+    `mode` is `<direct|pipeline>-<sync|async>`.
+    """
+    place, way = mode.split("-")
+    instrument_haystack()
+    agent = Agent(
+        chat_generator=StubModel(calls=[]),
+        user_prompt='{% message role="user" %}{{ query }}{% endmessage %}',
+        state_schema={"documents": {"type": list[Document]}},
+    )
+    inputs: dict[str, Any] = {
+        "messages": [],
+        "query": QUERY,
+        "documents": [Document(id=key, content=text) for key, text in TEXTS.items()],
+    }
+    if place == "direct":
+        result = agent.run(**inputs) if way == "sync" else asyncio.run(agent.run_async(**inputs))
+    else:
+        pipeline = Pipeline()
+        pipeline.add_component(AGENT, agent)
+        data = {AGENT: inputs}
+        result = (pipeline.run(data) if way == "sync" else asyncio.run(pipeline.run_async(data)))[
+            AGENT
+        ]
+    print(json.dumps(result["last_message"].text))
+
+
+def _shard(keys: tuple[str, ...]) -> InMemoryDocumentStore:
+    store = InMemoryDocumentStore()
+    store.write_documents([Document(id=key, content=TEXTS[key]) for key in keys])
+    return store
+
+
+def _multi_retriever(mode: str) -> None:
+    """A `MultiRetriever` of two retrievers in a conversation.
+
+    `mode` is `<direct|pipeline>-<sync|async>`.
+    """
+    place, way = mode.split("-")
+    instrument_haystack()
+    multi = MultiRetriever(
+        retrievers={
+            f"shard-{number}": InMemoryBM25Retriever(document_store=_shard(keys))
+            for number, keys in enumerate(SHARDS)
+        }
+    )
+    conversation_id, end_user_id, title = INNER_MARKS
+    with conversation(conversation_id, end_user_id=end_user_id, title=title):
+        if place == "direct":
+            result = (
+                multi.run(query=QUERY)
+                if way == "sync"
+                else asyncio.run(multi.run_async(query=QUERY))
+            )
+        else:
+            pipeline = Pipeline()
+            pipeline.add_component(MULTI, multi)
+            data = {MULTI: {"query": QUERY}}
+            result = (
+                pipeline.run(data) if way == "sync" else asyncio.run(pipeline.run_async(data))
+            )[MULTI]
+    print(json.dumps(_items(result["documents"])))
+
+
+def _subclass_retriever(mode: str) -> None:
+    """A retriever that calls `super()`; `mode` is `<direct|pipeline>-<sync|async>`."""
+    place, way = mode.split("-")
+    instrument_haystack()
+    retriever = TrimmingRetriever(document_store=_store())
+    if place == "direct":
+        result = (
+            retriever.run(query=QUERY)
+            if way == "sync"
+            else asyncio.run(retriever.run_async(query=QUERY))
+        )
+    else:
+        pipeline = Pipeline()
+        pipeline.add_component(RETRIEVER, retriever)
+        data = {RETRIEVER: {"query": QUERY}}
+        result = (pipeline.run(data) if way == "sync" else asyncio.run(pipeline.run_async(data)))[
+            RETRIEVER
+        ]
+    print(json.dumps(_items(result["documents"])))
 
 
 def _agent(model: StubModel) -> Agent:
@@ -439,6 +632,10 @@ CASES: dict[str, Callable[[str], None]] = {
     "rag": _rag_case,
     "model_error": _model_error,
     "leave_early": _leave_early,
+    "conversation_in_a_tool": _conversation_in_a_tool,
+    "rag_agent": _rag_agent,
+    "multi_retriever": _multi_retriever,
+    "subclass_retriever": _subclass_retriever,
 }
 
 
@@ -659,6 +856,84 @@ def test_leaving_run_async_generator_early_does_not_break_the_app(
     assert sorted(roots) == sorted(traces)
     # The full run's failing tool is the one ERROR; leaving the other run made none.
     assert [span.name for span in spans if _failed(span)] == [f"{OPERATION_EXECUTE_TOOL} {WEIGH}"]
+
+
+def _marks(span: Span) -> tuple[str | None, ...]:
+    attributes = _attributes(span)
+    return tuple(attributes.get(key) for key in MARK_KEYS)
+
+
+@pytest.mark.parametrize("way", ["sync", "async"])
+@pytest.mark.parametrize("around", ["nested", "alone"])
+def test_conversation_opened_in_a_tool_marks_the_model_calls_of_worker_threads(
+    around: str, way: str
+) -> None:
+    """Every model call of the extractor has the marks of the innermost conversation."""
+    spans, labelled, _ = _execute("conversation_in_a_tool", f"{around}-{way}")
+    assert labelled == [len(TEXTS)]
+    models = [span for span in spans if LLM_OPERATION in _attributes(span)]
+    inner = [span for span in models if _attributes(span)[LLM_MODEL] == EXTRACT_MODEL]
+    assert [_marks(span) for span in inner] == [INNER_MARKS] * len(TEXTS)
+    # Under the span of the tool, the worker threads stay in the trace of the run.
+    assert len({span.trace_id for span in spans}) == 1
+
+    # Outside the block: the agent turn and its own two model calls.
+    (turn,) = _named(spans, OPERATION_INVOKE_AGENT)
+    outside = [turn, *(span for span in models if span not in inner)]
+    assert len(outside) == 3
+    around_marks = OUTER_MARKS if around == "nested" else (None, None, None)
+    assert [_marks(span) for span in outside] == [around_marks] * 3
+
+
+@pytest.mark.parametrize("way", ["sync", "async"])
+@pytest.mark.parametrize("place", ["direct", "pipeline"])
+def test_rag_agent_with_documents_and_query_is_one_agent_turn(place: str, way: str) -> None:
+    """Sockets like those of a ranker do not make an agent a ranker or a retriever."""
+    spans, answer, _ = _execute("rag_agent", f"{place}-{way}")
+    assert answer == ANSWER
+    (turn,) = _named(spans, OPERATION_INVOKE_AGENT)
+    attributes = _attributes(turn)
+    assert attributes[AGENT_NAME] == (AGENT if place == "pipeline" else "Agent")
+    assert (attributes["input.value"], attributes["output.value"]) == (QUERY, ANSWER)
+    (model,) = [_attributes(s) for s in spans if LLM_OPERATION in _attributes(s)]
+    assert (model[LLM_MODEL], model[LLM_TOKENS_INPUT], model[LLM_TOKENS_OUTPUT]) == (
+        MODEL,
+        str(INPUT_TOKENS),
+        str(OUTPUT_TOKENS),
+    )
+    assert _of_kind(spans, ToolKind.RERANK) + _of_kind(spans, ToolKind.RETRIEVAL) == []
+    assert [s.name for s in spans if RETRIEVAL_ITEM_IDS in _attributes(s)] == []
+
+
+@pytest.mark.parametrize("way", ["sync", "async"])
+@pytest.mark.parametrize("place", ["direct", "pipeline"])
+def test_multi_retriever_in_a_conversation_gives_marked_spans_in_one_trace(
+    place: str, way: str
+) -> None:
+    """One span for the `MultiRetriever` and one for each retriever in it."""
+    spans, items, _ = _execute("multi_retriever", f"{place}-{way}")
+    found = {key for key, _ in items}
+    assert found == {key for keys in SHARDS for key in keys}
+    retrievals = _of_kind(spans, ToolKind.RETRIEVAL)
+    name = MULTI if place == "pipeline" else MultiRetriever.__name__
+    inner = InMemoryBM25Retriever.__name__
+    assert sorted(
+        (_attributes(s)[CTXFLOW_TOOL_NAME], sorted(_values(s, RETRIEVAL_ITEM_IDS)))
+        for s in retrievals
+    ) == sorted([(name, sorted(found)), *((inner, sorted(keys)) for keys in SHARDS)])
+    assert [s.name for s in spans if _marks(s) != INNER_MARKS] == []
+    assert len({span.trace_id for span in spans}) == 1
+
+
+@pytest.mark.parametrize("way", ["sync", "async"])
+@pytest.mark.parametrize("place", ["direct", "pipeline"])
+def test_retriever_subclass_that_calls_super_gives_one_span(place: str, way: str) -> None:
+    """One call is one retrieval span, with the items that the call returned."""
+    spans, items, _ = _execute("subclass_retriever", f"{place}-{way}")
+    assert len(items) == len(TEXTS) - 1
+    (retrieval,) = _of_kind(spans, ToolKind.RETRIEVAL)
+    name = RETRIEVER if place == "pipeline" else TrimmingRetriever.__name__
+    _assert_items(retrieval, name, items)
 
 
 if __name__ == "__main__":
