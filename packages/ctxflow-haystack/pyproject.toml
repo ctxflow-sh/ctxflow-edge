@@ -1,7 +1,7 @@
 [project]
 name = "ctxflow-haystack"
 version = "0.7.1a0"
-description = "ctxflow for Haystack: every run of your agent as a turn, with its model and tool calls."
+description = "ctxflow for Haystack: every agent run as a turn, with its model calls, tool calls and retrieved documents."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
