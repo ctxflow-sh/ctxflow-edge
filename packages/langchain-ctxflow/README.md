@@ -78,7 +78,7 @@ If your app has its own OpenTelemetry SDK `TracerProvider`, set it with `trace.s
 
 ## End user
 
-`end_user_id` is optional. Give a text, or a function that gets the LangGraph `Runtime` of the run and returns the id, or None when there is no end user.
+`end_user_id` is optional. Give a text, or a function that gets the LangGraph `Runtime` of the run and returns the id, or None when there is no end user. A fixed text gives every run of that agent the same end user, so an agent shared by many users needs the function.
 
 - The id is text of 1 to 256 characters, without surrounding spaces. If your function fails or returns something else, the agent runs as usual, no end user is written and one warning is logged.
 - An end user set with `ctxflow_otel.conversation(...)` wins.
