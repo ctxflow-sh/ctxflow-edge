@@ -9,6 +9,14 @@ marks it at start, when nothing else is known about it. At export `root_run_attr
 the mark and, for an agent or a graph over `messages`, adds the turn. The LangGraph `metadata` of
 the run tells a graph from a chain, a model or a tool. The messages are read with the converters
 of `langchain_core`.
+
+An agent with `response_format` can answer with no AI text. The `structured_response` of its state
+is then the answer, but the checkpoint keeps it for later turns, so `RootRunProcessor` also reads
+the output of each `model` node of the run and marks the root run that produced one.
+
+One inner span changes too: the output of a failed model call can be empty (no text, no tool
+calls, no content). `failed_call_attributes` removes it, so that it is not read as the answer of
+the turn.
 """
 
 from __future__ import annotations
@@ -23,6 +31,7 @@ from ctxflow_semconv import AGENT_NAME, AGENT_OPERATION, AgentOperation
 from opentelemetry import trace
 from opentelemetry.context import Context
 from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor
+from opentelemetry.trace import StatusCode
 from opentelemetry.util.types import AnyValue
 
 from ctxflow_otel.instrumentors import is_disabled, library_installed
@@ -30,20 +39,33 @@ from ctxflow_otel.instrumentors import is_disabled, library_installed
 if TYPE_CHECKING:
     from langchain_core.messages import BaseMessage
 
-__all__ = ["RootRunProcessor", "instrument_langchain", "root_run_attributes"]
+__all__ = [
+    "RootRunProcessor",
+    "failed_call_attributes",
+    "instrument_langchain",
+    "root_run_attributes",
+]
 
 _log = logging.getLogger(__name__)
 _NAME: Final = "langchain"  # the entry point name of the OpenInference instrumentor
 _SCOPE: Final = "openinference.instrumentation.langchain"
 _ROOT_RUN: Final = "ctxflow_otel.root_run"  # the mark, removed at export
+# Set on a root run whose own model call produced a structured response; removed at export.
+_STRUCTURED: Final = "ctxflow_otel.structured_response"
+_MODEL_NODE: Final = "model"  # the node of `create_agent` that calls the model
 # `ls_integration` of the run metadata, as graph runs have it; the last two are agents.
 _AGENTS: Final = ("langchain_create_agent", "deepagents")
 _GRAPHS: Final = ("langgraph", *_AGENTS)
 _PLAIN_TEXT: Final = "text/plain"
 _JSON: Final = "application/json"
+# Where a serialized message has its tool calls (and `additional_kwargs`, for the older form).
+_CALL_KEYS: Final = ("tool_calls", "invalid_tool_calls", "tool_call_chunks")
+# The fields of a LangGraph `Command`, in the order OpenInference writes them.
+_COMMAND_KEYS: Final = ("graph", "update", "resume", "goto")
 _UNREADABLE: Final = "the messages of a LangChain run could not be read"
 _FAILED: Final = "a LangChain run could not be made an agent turn"
-_warned: Final = {_UNREADABLE: threading.Event(), _FAILED: threading.Event()}
+_UNCHECKED: Final = "the output of a LangChain model call could not be checked"
+_warned: Final = {what: threading.Event() for what in (_UNREADABLE, _FAILED, _UNCHECKED)}
 
 
 def instrument_langchain() -> bool:
@@ -79,16 +101,57 @@ def _is_langchain(span: object) -> bool:
     return getattr(scope, "name", None) == _SCOPE
 
 
+def _produced_structured(value: object) -> bool | None:
+    """Whether the output of a `model` node has a structured response; None if it does not say."""
+    if not isinstance(value, str) or '"structured_response"' not in value:
+        return None
+    commands: object = json.loads(value)  # the list of `Command` that the node returns
+    produced: bool | None = None
+    for command in commands if isinstance(commands, list) else []:
+        update = command.get("update") if isinstance(command, dict) else None
+        if isinstance(update, dict) and "structured_response" in update:
+            produced = update["structured_response"] is not None
+    return produced
+
+
 class RootRunProcessor(SpanProcessor):
-    """Marks the span of a LangChain root run."""
+    """Marks the span of a LangChain root run, and whether it produced a structured response."""
+
+    def __init__(self) -> None:
+        """Start with no open model node."""
+        self._roots: dict[int, Span] = {}  # root run by the span id of its open model node
 
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
-        """Mark `span` if it is a LangChain span and its parent is not one."""
+        """Mark `span` if it is a root run; remember the root run of a model node."""
         try:
-            if _is_langchain(span) and not _is_langchain(trace.get_current_span(parent_context)):
+            if not _is_langchain(span):
+                return
+            parent = trace.get_current_span(parent_context)
+            if not _is_langchain(parent):
                 span.set_attribute(_ROOT_RUN, True)
+            elif (
+                span.name == _MODEL_NODE
+                and isinstance(parent, Span)
+                and _ROOT_RUN in (parent.attributes or {})
+                and span.context is not None
+            ):
+                self._roots[span.context.span_id] = parent
         except Exception as exc:
             _warn_once(_FAILED, exc)
+
+    def on_end(self, span: ReadableSpan) -> None:
+        """Tell the root run what its model node produced."""
+        try:
+            if span.name != _MODEL_NODE or span.context is None:
+                return
+            root = self._roots.pop(span.context.span_id, None)
+            if root is None:
+                return
+            produced = _produced_structured((span.attributes or {}).get("output.value"))
+            if produced is not None:
+                root.set_attribute(_STRUCTURED, produced)
+        except Exception as exc:
+            _warn_once(_UNREADABLE, exc)
 
 
 def _json(value: object) -> dict[str, object]:
@@ -178,8 +241,33 @@ def _write_question(attributes: dict[str, AnyValue], items: list[object]) -> Non
             return
 
 
-def _complete(name: str, attributes: dict[str, AnyValue]) -> None:
-    """Add the turn to the `attributes` of a root run, if it is one."""
+def _resume_text(attributes: Mapping[str, AnyValue]) -> str | None:
+    """The text a run was resumed with, if its input is a `Command(resume=...)` with a text."""
+    if attributes.get("input.mime_type") != _JSON:
+        return None
+    try:
+        command = _json(attributes.get("input.value"))
+    except ValueError:  # cut by a length limit
+        return None
+    # A state that only shares some of these names is not a command.
+    if tuple(command) != _COMMAND_KEYS or command["graph"] is not None:
+        return None
+    resume = command["resume"]
+    return resume if isinstance(resume, str) and resume.strip() else None
+
+
+def _structured_answer(attributes: Mapping[str, AnyValue]) -> str | None:
+    """The `structured_response` of the output state as JSON, None if it has none."""
+    found = _json(attributes.get("output.value")).get("structured_response")
+    return None if found is None else json.dumps(found, ensure_ascii=False)
+
+
+def _complete(name: str, attributes: dict[str, AnyValue], *, structured: bool) -> None:
+    """Add the turn to the `attributes` of a root run, if it is one.
+
+    With `structured`, the run produced a structured response: it is the answer if there is no
+    AI text.
+    """
     metadata = _metadata(attributes)
     integration = metadata.get("ls_integration")
     if integration not in _GRAPHS:
@@ -192,14 +280,19 @@ def _complete(name: str, attributes: dict[str, AnyValue]) -> None:
     # What the user set on the span wins.
     attributes.setdefault(AGENT_OPERATION, AgentOperation.INVOKE.value)
     attributes.setdefault(AGENT_NAME, name)
-    if asked is not None:
+    if (resumed := _resume_text(attributes)) is not None:
+        _write(attributes, "input", resumed)
+    elif asked is not None:
         try:
             _write_question(attributes, asked)
         except Exception as exc:
             _warn_once(_UNREADABLE, exc)
     if answered is not None:
         try:
-            _write(attributes, "output", _answer(answered))
+            answer = _answer(answered)
+            if answer is None and structured:
+                answer = _structured_answer(attributes)
+            _write(attributes, "output", answer)
         except Exception as exc:
             _warn_once(_UNREADABLE, exc)
 
@@ -213,11 +306,76 @@ def root_run_attributes(span: ReadableSpan) -> Mapping[str, AnyValue] | None:
     raw = span.attributes or {}
     if _ROOT_RUN not in raw:
         return None
-    attributes: dict[str, AnyValue] = {k: v for k, v in raw.items() if k != _ROOT_RUN}
+    marks = (_ROOT_RUN, _STRUCTURED)
+    attributes: dict[str, AnyValue] = {k: v for k, v in raw.items() if k not in marks}
     try:
         turn = dict(attributes)
-        _complete(span.name, turn)
+        _complete(span.name, turn, structured=raw.get(_STRUCTURED) is True)
     except Exception as exc:
         _warn_once(_FAILED, exc)
         return attributes
     return turn
+
+
+def _is_empty_block(block: object) -> bool:
+    """True for a text block with no text."""
+    if isinstance(block, dict):
+        return block.get("type") == "text" and block.get("text") == ""
+    return block == ""
+
+
+def _is_empty_generation(generation: object) -> bool:
+    """True if a serialized generation has no text, no tool calls and no content. An unknown
+    shape is not empty."""
+    if not isinstance(generation, dict) or generation.get("text") != "":
+        return False
+    if "message" not in generation:  # a text completion
+        return True
+    message = generation["message"]
+    kwargs = message.get("kwargs") if isinstance(message, dict) else None
+    if not isinstance(kwargs, dict):
+        return False
+    extra = kwargs.get("additional_kwargs", {})
+    if not isinstance(extra, dict):
+        return False
+    calls = [kwargs.get(key) for key in _CALL_KEYS]
+    calls += [extra.get("tool_calls"), extra.get("function_call")]
+    content = kwargs.get("content")
+    if isinstance(content, list):
+        return not any(calls) and all(map(_is_empty_block, content))
+    return not any(calls) and content in (None, "")
+
+
+def _is_empty_result(value: object) -> bool:
+    """True if `value` is the JSON of an `LLMResult` where every generation is empty."""
+    try:
+        result = _json(value)
+    except ValueError:  # not JSON, or cut by a length limit
+        return False
+    batches = result.get("generations")
+    if result.get("type") != "LLMResult" or not isinstance(batches, list):
+        return False
+    return all(
+        isinstance(batch, list) and all(map(_is_empty_generation, batch)) for batch in batches
+    )
+
+
+def failed_call_attributes(span: ReadableSpan) -> Mapping[str, AnyValue] | None:
+    """The attributes to export for a failed model call with no result, None for any other span.
+
+    The output OpenInference writes for a model call that raised is an `LLMResult` with no
+    generation, or with an empty one that holds the error of the provider. Never raises: a span
+    that cannot be checked keeps what it had and a warning is logged once.
+    """
+    try:
+        if not _is_langchain(span) or span.status.status_code is not StatusCode.ERROR:
+            return None
+        raw = span.attributes or {}
+        if not _is_empty_result(raw.get("output.value")):
+            return None
+        attributes = dict(raw)
+        _write(attributes, "output", None)
+        return attributes
+    except Exception as exc:
+        _warn_once(_UNCHECKED, exc)
+        return None

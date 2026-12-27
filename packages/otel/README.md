@@ -258,6 +258,8 @@ RequestsInstrumentor().instrument(request_hook=request_hook)
 
 ## LangChain and LangGraph
 
+For an agent made with `create_agent`, [`langchain-ctxflow`](https://pypi.org/project/langchain-ctxflow/) adds this and the end user with one middleware, with no launcher.
+
 ```sh
 pip install "ctxflow-otel[langchain]"
 ctxflow-instrument python app.py
@@ -280,16 +282,16 @@ LangChain agents (`create_agent`), LangGraph graphs and chains export their node
 - A LangChain agent (`create_agent`) or a Deep Agent.
 - A LangGraph graph whose input or output has `messages` (a list or one message).
 
-A chain, a prompt, a model or a tool that you call on its own is not a turn. A graph with no `messages` (for example an ingestion graph) is not a turn either. Their spans do not change, and neither do inner nodes and sub-agents that run inside a tool.
+A chain, a prompt, a model or a tool that you call on its own is not a turn. A graph with no `messages` (for example an ingestion graph) is not a turn either. Their spans do not change, and neither do inner nodes and sub-agents that run inside a tool. The one exception is a model call that fails: if its output is empty (no text, no tool calls and no content, only the error of the provider at most), its span leaves without that output. The error stays on the span.
 
 This was tested with LangGraph 1.1.6 and later. An older LangGraph may not mark a run as a graph run. Then its spans arrive as before.
 
 What the turn has:
 
 - The agent name is the name of the agent or graph: `create_agent(name="billing")` or `StateGraph.compile(name="support")`. Without a name it is `LangGraph`.
-- The question is the text of the last human message of the input. If that message has no text (for example only an image), the turn has no question.
-- The answer is the text of the last AI message with text that comes after the last human message of the output. A run that fails, stops at an interrupt before it answers or ends with only tool calls has no answer.
-- When you resume an interrupted graph, the turn has the answer. The input stays as LangGraph wrote it.
+- The question is the text of the last human message of the input. If that message has no text (for example only an image), the turn has no question text, and ctxflow may show the raw input of the model call.
+- The answer is the text of the last AI message with text that comes after the last human message of the output. A run that fails, stops at an interrupt before it answers or ends with only tool calls has no answer. An agent with `response_format` can answer with no AI text: if the run produced a structured response, the answer is then that `structured_response` as JSON.
+- When you resume an interrupted graph, the turn has the answer. If you resume with a text (`Command(resume="yes")`), that text is the question. With any other value, the input stays as LangGraph wrote it.
 - On this span, these two texts replace the message lists that OpenInference writes. The inner spans keep their messages.
 
 Other notes:

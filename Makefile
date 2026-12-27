@@ -159,8 +159,8 @@ collector-run: collector
 	@test -n "$$CTXFLOW_COLLECTOR_TOKEN" || { echo "CTXFLOW_COLLECTOR_TOKEN is empty"; exit 1; }
 	$(COLLECTOR_BIN) $(COLLECTOR_CONFIG)
 
-# Release: wheels and sdists of the two published packages, in dist/ (gitignored).
-RELEASE_PACKAGES := ctxflow-semconv ctxflow-otel
+# Release: wheels and sdists of the published packages, in dist/ (gitignored).
+RELEASE_PACKAGES := ctxflow-semconv ctxflow-otel langchain-ctxflow
 TESTPYPI_URL := https://test.pypi.org/legacy/
 
 build:

@@ -1,0 +1,41 @@
+[project]
+name = "langchain-ctxflow"
+version = "0.7.1a0"
+description = "ctxflow middleware for LangChain agents: every run of your agent as a turn, with its conversation and end user."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "ctxflow" }]
+keywords = ["langchain", "langgraph", "middleware", "observability", "llm-observability", "ai-agents", "opentelemetry", "tracing", "ctxflow"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Framework :: OpenTelemetry",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Monitoring",
+    "Typing :: Typed",
+]
+requires-python = ">=3.11"
+dependencies = [
+    "ctxflow-otel[langchain]>=0.7.1a0,<0.8",
+    "langchain>=1.2.13,<2",
+]
+
+[project.urls]
+Homepage = "https://ctxflow.sh"
+Documentation = "https://docs.ctxflow.sh"
+Changelog = "https://docs.ctxflow.sh/reference/changelogs/"
+Source = "https://github.com/ctxflow-sh/ctxflow-edge"
+Issues = "https://github.com/ctxflow-sh/ctxflow-edge/issues"
+
+[tool.uv.build-backend]
+source-include = ["CHANGELOG.md"]
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"
