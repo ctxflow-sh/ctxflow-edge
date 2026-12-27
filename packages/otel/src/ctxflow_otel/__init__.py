@@ -88,7 +88,8 @@ def attach(provider: TracerProvider, config: Config | None = None) -> None:
     `OTEL_EXPORTER_OTLP_*`): content leaves as it is, except what `ItemIdentityExporter` adds or
     changes (retrieval item identity, LangChain agent turns and failed model calls).
     The other exporters of the same provider still see the raw spans; there, a LangChain root run
-    has one extra attribute, `ctxflow_otel.root_run`.
+    has the extra attribute `ctxflow_otel.root_run`, and `ctxflow_otel.structured_response` if its
+    model gave a structured response.
     `config` has no setting that applies here today; it is kept so callers do not break.
     """
     with _lock:
