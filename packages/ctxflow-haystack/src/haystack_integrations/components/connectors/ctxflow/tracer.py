@@ -1,0 +1,391 @@
+"""The Haystack tracer of ctxflow: every Haystack operation as an OpenTelemetry span.
+
+The state of a span lives in the OpenTelemetry context, so it follows the span across the threads
+and tasks that Haystack starts, and it is attached and detached with it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import os
+import sys
+import threading
+from collections.abc import Iterator
+from contextvars import Token
+from dataclasses import dataclass, field
+from enum import Enum, auto
+from typing import Any
+
+from ctxflow_otel.failure import error_type, record_failure
+from ctxflow_semconv import (
+    AGENT_NAME,
+    AGENT_OPERATION,
+    CTXFLOW_TOOL_NAME,
+    LLM_OPERATION,
+    OPERATION_EXECUTE_TOOL,
+    OPERATION_INVOKE_AGENT,
+    TOOL_CALL_ID,
+    TOOL_KIND,
+    AgentOperation,
+    LlmOperation,
+    ToolKind,
+)
+from haystack.core.errors import PipelineRuntimeError
+from haystack.dataclasses import ChatRole, ToolCall
+from haystack.tools.errors import ToolInvocationError
+from haystack.tracing.tracer import NullSpan, Tracer
+from haystack.tracing.tracer import Span as HaystackSpan
+from haystack.tracing.utils import coerce_tag_value
+from haystack_integrations.components.connectors.ctxflow.attributes import (
+    INPUT_VALUE,
+    OUTPUT_VALUE,
+    last_text,
+    text_of,
+    write_model_call,
+)
+from opentelemetry import context, trace
+from opentelemetry.context import Context
+from opentelemetry.trace import INVALID_SPAN, Span, StatusCode
+from opentelemetry.util.types import AttributeValue
+
+__all__ = ["CtxflowSpan", "CtxflowTracer"]
+
+_log = logging.getLogger(__name__)
+_failure_logged = threading.Event()
+
+_SPAN_KEY = context.create_key("ctxflow.haystack.span")
+_AGENT_RUN = "haystack.agent.run"
+_AGENT_STEP_LLM = "haystack.agent.step.llm"
+_COMPONENT_RUN = "haystack.component.run"
+_TOOL_RUN = "haystack.agent.step.tool"
+_DEFAULT_AGENT_NAME = "Agent"
+_CONTENT_ENV = "HAYSTACK_CONTENT_TRACING_ENABLED"
+
+# The plain (not content) tags that are sent. An allow list: Haystack also puts inputs, tool
+# definitions and state schemas under plain tags, and a later release may add more.
+_PLAIN_TAGS = frozenset(
+    {
+        "haystack.agent.hook.compaction.compacted",
+        "haystack.agent.hook.compaction.estimated_context_tokens",
+        "haystack.agent.hook.compaction.strategy",
+        "haystack.agent.hook.compaction.target_tokens",
+        "haystack.agent.hook.compaction.triggered",
+        "haystack.agent.hook.human_in_the_loop.strategy.decision",
+        "haystack.agent.hook.human_in_the_loop.strategy.type",
+        "haystack.agent.hook.name",
+        "haystack.agent.hook.point",
+        "haystack.agent.hook.tool_budget.rejected_count",
+        "haystack.agent.hook.type",
+        "haystack.agent.exit_conditions",
+        "haystack.agent.max_steps",
+        "haystack.agent.step",
+        "haystack.agent.steps_taken",
+        "haystack.component.fully_qualified_type",
+        "haystack.component.name",
+        "haystack.component.type",
+        "haystack.component.visits",
+        "haystack.pipeline.execution_mode",
+        "haystack.pipeline.max_runs_per_component",
+        "haystack.tool.call.id",
+        "haystack.tool.name",
+    }
+)
+
+
+class _Role(Enum):
+    """What a Haystack operation is for ctxflow."""
+
+    AGENT = auto()
+    MODEL = auto()
+    TOOL = auto()
+    PLAIN = auto()
+
+
+def _log_failure(exc: Exception) -> None:
+    """Telemetry never breaks the app: the first failure is logged, the rest are silent."""
+    if not _failure_logged.is_set():
+        _failure_logged.set()
+        _log.warning("ctxflow: tracing a Haystack operation failed (logged once)", exc_info=exc)
+
+
+def _role(operation: str, tags: dict[str, Any]) -> _Role:
+    if operation == _AGENT_RUN:
+        return _Role.AGENT
+    if operation == _TOOL_RUN:
+        return _Role.TOOL
+    if operation in (_AGENT_STEP_LLM, "haystack.chat_generator.run"):
+        return _Role.MODEL
+    # A component with a `replies` output is a model (an image generator has `images`).
+    if operation == _COMPONENT_RUN and "replies" in tags.get("haystack.component.output_spec", {}):
+        return _Role.MODEL
+    return _Role.PLAIN
+
+
+def _execution() -> tuple[int, object]:
+    """The thread and task that run now: a context token is only good in the one that made it."""
+    try:
+        task = asyncio.current_task()
+    except RuntimeError:
+        task = None
+    return threading.get_ident(), task
+
+
+def _without_ended(ctx: Context) -> Context:
+    """`ctx` without the Haystack spans that already ended.
+
+    An async generator that its consumer abandons is closed later, from another context, so its
+    span stays current where the consumer runs."""
+    while True:
+        state = context.get_value(_SPAN_KEY, ctx)
+        if not (
+            isinstance(state, CtxflowSpan)
+            and state.ended
+            and trace.get_current_span(ctx) is state.raw
+        ):
+            return ctx
+        outer = state.outer
+        ctx = trace.set_span_in_context(trace.get_current_span(outer) or INVALID_SPAN, ctx)
+        ctx = context.set_value(_SPAN_KEY, context.get_value(_SPAN_KEY, outer), ctx)
+
+
+@dataclass(eq=False)
+class CtxflowSpan(HaystackSpan):
+    """One Haystack operation: the Haystack interface over an OpenTelemetry span."""
+
+    raw: Span
+    operation: str
+    role: _Role
+    label: str | None
+    parent: CtxflowSpan | None
+    tracer: CtxflowTracer
+    outer: Context  # the context the span started in
+    context: Context = field(init=False)  # the one with this span as the current one
+    ended: bool = False
+    tool_calls: list[ToolCall] = field(default_factory=list)  # of the model reply of an agent step
+    failed: bool = False
+    asked: bool = False  # the question of an agent run came from its first model call
+
+    def raw_span(self) -> Span:
+        """The OpenTelemetry span."""
+        return self.raw
+
+    def get_correlation_data_for_logs(self) -> dict[str, Any]:
+        """Trace and span ids."""
+        ids = self.raw.get_span_context()
+        return {
+            "trace_id": trace.format_trace_id(ids.trace_id),
+            "span_id": trace.format_span_id(ids.span_id),
+        }
+
+    def set_tag(self, key: str, value: Any) -> None:
+        """A plain tag: only the ones known to carry no content are sent."""
+        try:
+            if key == "haystack.tool.error" and value:
+                self._fail_tool()
+            elif key in _PLAIN_TAGS:
+                self.raw.set_attribute(key, coerce_tag_value(value))
+        except Exception as exc:
+            _log_failure(exc)
+
+    def set_content_tag(self, key: str, value: Any) -> None:
+        """A content tag. ctxflow decides what of it is sent, not Haystack's own switch."""
+        try:
+            if self.role is _Role.AGENT:
+                self._agent_content(key, value)
+            elif self.role is _Role.MODEL:
+                self._model_content(key, value)
+            elif self.role is _Role.TOOL:
+                self._tool_content(key, value)
+        except Exception as exc:
+            _log_failure(exc)
+
+    def fail(self, exc: BaseException) -> None:
+        """Mark the span as failed by `exc`; its message and traceback are content."""
+        self.failed = True
+        # A pipeline wraps what a component raised: the cause says what happened.
+        if isinstance(exc, PipelineRuntimeError) and exc.__cause__ is not None:
+            cause = exc.__cause__
+        else:
+            cause = exc
+        if self.tracer.content:
+            record_failure(self.raw, cause)
+        else:
+            self.raw.set_attribute("error.type", error_type(cause))
+            self.raw.set_status(StatusCode.ERROR)
+
+    def _fail_tool(self) -> None:
+        self.failed = True
+        kind = ToolInvocationError
+        self.raw.set_attribute("error.type", f"{kind.__module__}.{kind.__qualname__}")
+        self.raw.set_status(StatusCode.ERROR)
+
+    def _text(self, key: str, value: object) -> None:
+        if self.tracer.content and value is not None:
+            self.raw.set_attribute(key, text_of(value))
+
+    def _agent_content(self, key: str, value: object) -> None:
+        if not isinstance(value, dict):
+            return
+        question = last_text(value.get("messages"), ChatRole.USER)
+        if key == "haystack.agent.input":
+            self._text(INPUT_VALUE, question)
+        elif key == "haystack.agent.output":
+            answer = value.get("last_message")
+            self._text(OUTPUT_VALUE, getattr(answer, "text", None) or None)
+
+    def _model_content(self, key: str, value: object) -> None:
+        side = "input" if key.endswith(".input") else "output"
+        messages = write_model_call(self.raw, side, value, self.tracer.content)
+        step = self.parent
+        if self.operation != _AGENT_STEP_LLM or step is None:
+            return
+        if side == "output":
+            step.tool_calls = [call for message in messages for call in message.tool_calls]
+            return
+        # The first call of the run has the question as the model gets it, prompt template and all.
+        agent = step.parent
+        if agent is not None and agent.role is _Role.AGENT and not agent.asked:
+            agent.asked = True
+            agent._text(INPUT_VALUE, last_text(messages, ChatRole.USER))
+
+    def _tool_content(self, key: str, value: object) -> None:
+        if key == "haystack.agent.step.tool.input":
+            self._write_call_id(value)
+            self._text(INPUT_VALUE, value)
+        elif key == "haystack.agent.step.tool.result":
+            self._text(OUTPUT_VALUE, value)
+        elif key == "haystack.agent.step.tool.output":
+            # Haystack sets this one inside its `except` block when the tool failed; older
+            # releases send no `haystack.tool.error` tag, so this is how to tell.
+            error = sys.exception()
+            if isinstance(error, ToolInvocationError) and value == {"error": str(error)}:
+                self._fail_tool()
+                value = str(error)
+            self._text(OUTPUT_VALUE, value)
+
+    def _write_call_id(self, arguments: object) -> None:
+        """The id the model gave to this call, found by the arguments object itself.
+
+        Two calls can have equal arguments and a hook can rewrite them: without exactly one match
+        there is no id, never a guess."""
+        calls = self.parent.tool_calls if self.parent is not None else []
+        name = self.label
+        matches = [c for c in calls if c.arguments is arguments and c.tool_name == name]
+        if len(matches) == 1 and matches[0].id:
+            self.raw.set_attribute(TOOL_CALL_ID, matches[0].id)
+
+
+class CtxflowTracer(Tracer):
+    """Haystack tracer that writes ctxflow spans.
+
+    `content` None follows `HAYSTACK_CONTENT_TRACING_ENABLED` (read when a span is written, so
+    that the app can set it late), and is on if the variable is not set."""
+
+    def __init__(self, content: bool | None = None) -> None:
+        """Keep the content switch."""
+        self.explicit_content = content
+        self._tracer = trace.get_tracer("haystack_integrations.ctxflow")
+
+    @property
+    def content(self) -> bool:
+        """Whether text is sent."""
+        if self.explicit_content is not None:
+            return self.explicit_content
+        value = os.environ.get(_CONTENT_ENV)
+        return value is None or value.strip().lower() == "true"
+
+    @contextlib.contextmanager
+    def trace(
+        self,
+        operation_name: str,
+        tags: dict[str, Any] | None = None,
+        parent_span: HaystackSpan | None = None,
+    ) -> Iterator[HaystackSpan]:
+        """A span around one Haystack operation."""
+        try:
+            span, token = self._open(operation_name, tags or {}, parent_span)
+        except Exception as exc:
+            _log_failure(exc)
+            yield NullSpan()
+            return
+        execution = _execution()
+        try:
+            yield span
+        except (GeneratorExit, asyncio.CancelledError):
+            raise  # the consumer stopped, nothing failed
+        except BaseException as exc:
+            try:
+                span.fail(exc)
+            except Exception as failure:
+                _log_failure(failure)
+            raise
+        finally:
+            self._close(span, token, execution)
+
+    def current_span(self) -> HaystackSpan | None:
+        """The Haystack span that is running."""
+        state = context.get_value(_SPAN_KEY)
+        return state if isinstance(state, CtxflowSpan) and not state.ended else None
+
+    def _open(
+        self, operation: str, tags: dict[str, Any], parent_span: HaystackSpan | None
+    ) -> tuple[CtxflowSpan, Token[Context]]:
+        ctx = _without_ended(context.get_current())
+        given = parent_span if isinstance(parent_span, CtxflowSpan) else None
+        # A worker thread has no context: take the one of the parent Haystack gives.
+        if given is not None and not trace.get_current_span(ctx).get_span_context().is_valid:
+            ctx = given.context
+        current = context.get_value(_SPAN_KEY, ctx)
+        parent = given or (current if isinstance(current, CtxflowSpan) else None)
+        role = _role(operation, tags)
+        name = operation
+        label: str | None = None
+        attributes: dict[str, AttributeValue] = {}
+        if role is _Role.AGENT:
+            # Haystack agents have no name: the component or the tool that holds this one.
+            agent = (parent.label if parent is not None else None) or _DEFAULT_AGENT_NAME
+            name = f"{OPERATION_INVOKE_AGENT} {agent}"
+            attributes = {AGENT_OPERATION: AgentOperation.INVOKE.value, AGENT_NAME: agent}
+        elif role is _Role.TOOL:
+            label = str(tags["haystack.tool.name"])
+            name = f"{OPERATION_EXECUTE_TOOL} {label}"
+            attributes = {TOOL_KIND: ToolKind.TOOL.value, CTXFLOW_TOOL_NAME: label}
+        elif role is _Role.MODEL:
+            name = LlmOperation.CHAT.value
+            attributes = {LLM_OPERATION: LlmOperation.CHAT.value}
+        if operation == _COMPONENT_RUN:
+            name = label = str(tags["haystack.component.name"])
+        raw = self._tracer.start_span(
+            name,
+            context=ctx,
+            attributes=attributes,
+            record_exception=False,
+            set_status_on_exception=False,
+        )
+        span = CtxflowSpan(
+            raw=raw,
+            operation=operation,
+            role=role,
+            label=label,
+            parent=parent,
+            tracer=self,
+            outer=ctx,
+        )
+        for key, value in tags.items():
+            span.set_tag(key, value)
+        span.context = context.set_value(_SPAN_KEY, span, trace.set_span_in_context(raw, ctx))
+        return span, context.attach(span.context)
+
+    def _close(
+        self, span: CtxflowSpan, token: Token[Context], execution: tuple[int, object]
+    ) -> None:
+        try:
+            span.ended = True
+            # An abandoned async generator is closed from another task: nothing to restore there.
+            if _execution() == execution:
+                context.detach(token)
+            span.raw.end()
+        except Exception as exc:
+            _log_failure(exc)

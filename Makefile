@@ -19,8 +19,12 @@ lint:
 	uv run ruff check .
 	uv run ruff format --check .
 
+# ctxflow-haystack is in the namespace package `haystack_integrations`: it needs its source root as a base.
+HAYSTACK_SRC := packages/ctxflow-haystack/src
+
 typecheck:
 	uv run mypy
+	MYPYPATH=$(HAYSTACK_SRC) uv run mypy --explicit-package-bases $(HAYSTACK_SRC)/haystack_integrations/components/connectors/ctxflow/*.py
 
 fmt:
 	uv run ruff check --fix .
@@ -160,7 +164,7 @@ collector-run: collector
 	$(COLLECTOR_BIN) $(COLLECTOR_CONFIG)
 
 # Release: wheels and sdists of the published packages, in dist/ (gitignored).
-RELEASE_PACKAGES := ctxflow-semconv ctxflow-otel langchain-ctxflow
+RELEASE_PACKAGES := ctxflow-semconv ctxflow-otel langchain-ctxflow ctxflow-haystack
 TESTPYPI_URL := https://test.pypi.org/legacy/
 
 build:
