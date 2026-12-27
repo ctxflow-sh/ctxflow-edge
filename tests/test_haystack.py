@@ -16,9 +16,11 @@ import subprocess
 import sys
 import threading
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import Any
 
 import pytest
+from ctxflow_otel import content_hash
 from ctxflow_semconv import (
     AGENT_NAME,
     CTXFLOW_TOOL_NAME,
@@ -28,12 +30,20 @@ from ctxflow_semconv import (
     LLM_TOKENS_OUTPUT,
     OPERATION_EXECUTE_TOOL,
     OPERATION_INVOKE_AGENT,
+    RETRIEVAL_ITEM_HASHES,
+    RETRIEVAL_ITEM_IDS,
+    RETRIEVAL_ITEM_SCORES,
     TOOL_CALL_ID,
+    TOOL_KIND,
+    ToolKind,
 )
 from harness import OtlpStub
-from haystack import Pipeline, component
+from haystack import Document, Pipeline, component
 from haystack.components.agents import Agent
+from haystack.components.builders import ChatPromptBuilder
+from haystack.components.retrievers.in_memory import InMemoryBM25Retriever
 from haystack.dataclasses import ChatMessage, ToolCall
+from haystack.document_stores.in_memory import InMemoryDocumentStore
 from haystack.tools import Tool
 from haystack_integrations.components.connectors.ctxflow import instrument_haystack
 from opentelemetry.proto.common.v1.common_pb2 import AnyValue
@@ -61,10 +71,23 @@ LOOKUP = "lookup_parcel"
 WEIGH = "weigh_parcel"
 CALL_IDS = ["call-first-twin", "call-second-twin", "call-that-fails"]
 
+DOCUMENT = "marker-document-ibis"
+QUERY = f"parcel {QUESTION}"
+TOOL_QUERY = f"parcel {ARGUMENT}"
+TEXTS = {
+    "doc-depot": f"The  parcel {DOCUMENT} waits\nat the depot.",
+    "doc-truck": f"A parcel {DOCUMENT} rides the truck to the parcel shop.",
+    "doc-shelf": f"Shelf nine holds one parcel {DOCUMENT} and two crates of rope and wire.",
+}
+RETRIEVER = "archive"
+RANKER = "reorder"
+SEARCH = "search_archive"
+SEARCH_CALL_ID = "call-search"
+
 
 @component
 class StubModel:
-    """A chat generator at the edge: it asks for the three tool calls, then it answers.
+    """A chat generator at the edge: it asks for its tool calls, then it answers.
 
     `pause` is awaited before each async reply; `error` is raised instead of a reply.
     """
@@ -73,9 +96,18 @@ class StubModel:
         self,
         pause: Callable[[], Awaitable[None]] | None = None,
         error: Exception | None = None,
+        calls: list[ToolCall] | None = None,
     ) -> None:
         self.pause = pause
         self.error = error
+        self.calls = (
+            [
+                ToolCall(tool_name=name, arguments={"parcel": ARGUMENT}, id=call_id)
+                for name, call_id in zip((LOOKUP, LOOKUP, WEIGH), CALL_IDS, strict=True)
+            ]
+            if calls is None
+            else calls
+        )
 
     def _reply(self, messages: list[ChatMessage]) -> dict[str, list[ChatMessage]]:
         if self.error is not None:
@@ -84,13 +116,9 @@ class StubModel:
             "model": MODEL,
             "usage": {"prompt_tokens": INPUT_TOKENS, "completion_tokens": OUTPUT_TOKENS},
         }
-        if any(message.tool_call_results for message in messages):
+        if not self.calls or any(message.tool_call_results for message in messages):
             return {"replies": [ChatMessage.from_assistant(ANSWER, meta=meta)]}
-        calls = [
-            ToolCall(tool_name=name, arguments={"parcel": ARGUMENT}, id=call_id)
-            for name, call_id in zip((LOOKUP, LOOKUP, WEIGH), CALL_IDS, strict=True)
-        ]
-        return {"replies": [ChatMessage.from_assistant(tool_calls=calls, meta=meta)]}
+        return {"replies": [ChatMessage.from_assistant(tool_calls=self.calls, meta=meta)]}
 
     @component.output_types(replies=list[ChatMessage])
     def run(
@@ -131,6 +159,112 @@ class Greeter:
     async def run_async(self) -> dict[str, str]:
         await self.ready()
         return {"text": "hello"}
+
+
+@component
+class Reverser:
+    """A ranker: the documents in the opposite order, with its own scores."""
+
+    @component.output_types(documents=list[Document])
+    def run(self, query: str, documents: list[Document]) -> dict[str, list[Document]]:
+        return {
+            "documents": [
+                replace(document, score=float(len(documents) - position))
+                for position, document in enumerate(reversed(documents))
+            ]
+        }
+
+
+def _items(documents: list[Document]) -> list[tuple[str, float | None]]:
+    return [(document.id, document.score) for document in documents]
+
+
+def _store() -> InMemoryDocumentStore:
+    store = InMemoryDocumentStore()
+    store.write_documents(
+        [Document(id=key, content=text, meta={"note": DOCUMENT}) for key, text in TEXTS.items()]
+    )
+    return store
+
+
+def _rag(store: InMemoryDocumentStore, way: str) -> dict[str, Any]:
+    """Retriever, ranker, prompt builder and model: the items of the first two, and the answer."""
+    pipeline = Pipeline()
+    pipeline.add_component(RETRIEVER, InMemoryBM25Retriever(document_store=store))
+    pipeline.add_component(RANKER, Reverser())
+    template = [
+        ChatMessage.from_user("{% for d in documents %}{{ d.content }}{% endfor %} {{ query }}")
+    ]
+    pipeline.add_component("prompt", ChatPromptBuilder(template=template, required_variables="*"))
+    pipeline.add_component("model", StubModel(calls=[]))
+    pipeline.connect(f"{RETRIEVER}.documents", f"{RANKER}.documents")
+    pipeline.connect(f"{RANKER}.documents", "prompt.documents")
+    pipeline.connect("prompt.prompt", "model.messages")
+    data: dict[str, Any] = {
+        RETRIEVER: {"query": QUERY},
+        RANKER: {"query": QUERY},
+        "prompt": {"query": QUERY},
+    }
+    wanted = {RETRIEVER, RANKER}
+    result = (
+        pipeline.run(data, include_outputs_from=wanted)
+        if way == "sync"
+        else asyncio.run(pipeline.run_async(data, include_outputs_from=wanted))
+    )
+    return {
+        RETRIEVER: _items(result[RETRIEVER]["documents"]),
+        RANKER: _items(result[RANKER]["documents"]),
+        "answer": result["model"]["replies"][0].text,
+    }
+
+
+def _search_in_a_tool(store: InMemoryDocumentStore, way: str) -> list[tuple[str, float | None]]:
+    """An agent whose tool calls a retriever directly: the items the retriever gave."""
+    retriever = InMemoryBM25Retriever(document_store=store)
+    found: list[Document] = []
+
+    def search(query: str) -> str:
+        found.extend(retriever.run(query=query)["documents"])
+        return " ".join(str(document.content) for document in found)
+
+    async def search_async(query: str) -> str:
+        found.extend((await retriever.run_async(query=query))["documents"])
+        return " ".join(str(document.content) for document in found)
+
+    tool = Tool(
+        name=SEARCH,
+        description=DESCRIPTION,
+        parameters={
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+        },
+        function=search,
+        async_function=search_async,
+    )
+    call = ToolCall(tool_name=SEARCH, arguments={"query": TOOL_QUERY}, id=SEARCH_CALL_ID)
+    agent = Agent(chat_generator=StubModel(calls=[call]), tools=[tool])
+    if way == "sync":
+        agent.run(messages=_messages())
+    else:
+        asyncio.run(agent.run_async(messages=_messages()))
+    return _items(found)
+
+
+def _rag_case(way: str) -> None:
+    """One RAG pipeline run."""
+    instrument_haystack()
+    print(json.dumps(_rag(_store(), way)))
+
+
+def _content_items(mode: str) -> None:
+    """A RAG pipeline and a retriever called in a tool; `mode` is `<on|off>-<sync|async>`."""
+    content, way = mode.split("-")
+    instrument_haystack(content=content == "on")
+    store = _store()
+    printed = _rag(store, way)
+    printed[SEARCH] = _search_in_a_tool(store, way)
+    print(json.dumps(printed))
 
 
 def _agent(model: StubModel) -> Agent:
@@ -301,6 +435,8 @@ def _leave_early(mode: str) -> None:
 CASES: dict[str, Callable[[str], None]] = {
     "tool_calls": _tool_calls,
     "content": _content,
+    "content_items": _content_items,
+    "rag": _rag_case,
     "model_error": _model_error,
     "leave_early": _leave_early,
 }
@@ -355,6 +491,25 @@ def _attributes(span: Span) -> dict[str, str]:
 
 def _failed(span: Span) -> bool:
     return bool(span.status.code == Status.STATUS_CODE_ERROR)
+
+
+def _values(span: Span, key: str) -> list[Any]:
+    """The values of a list attribute."""
+    (value,) = [a.value for a in span.attributes if a.key == key]
+    return [getattr(item, str(item.WhichOneof("value"))) for item in value.array_value.values]
+
+
+def _of_kind(spans: list[Span], kind: ToolKind) -> list[Span]:
+    return [span for span in spans if _attributes(span).get(TOOL_KIND) == kind]
+
+
+def _assert_items(span: Span, name: str, items: list[list[Any]]) -> None:
+    """The span has the name of its component and the items it returned, in order."""
+    assert _attributes(span)[CTXFLOW_TOOL_NAME] == name
+    ids = [key for key, _ in items]
+    assert ids, "the component returned nothing"
+    assert _values(span, RETRIEVAL_ITEM_IDS) == ids
+    assert _values(span, RETRIEVAL_ITEM_HASHES) == [content_hash(TEXTS[key]) for key in ids]
 
 
 def _named(spans: list[Span], operation: str) -> list[Span]:
@@ -430,6 +585,54 @@ def test_content_off_sends_no_text_and_keeps_the_structure(way: str) -> None:
     crashed = [_attributes(s) for s in spans if LLM_OPERATION in _attributes(s)]
     assert [model["error.type"].rsplit(".")[-1] for model in crashed] == ["LookupError"] * 2
     assert len(_named(spans, OPERATION_INVOKE_AGENT)) == 2
+
+    # For items: a pipeline, and a retriever called directly in a tool function.
+    spans, printed, _ = _execute("content_items", f"off-{way}")
+    sent = "\n".join(str(span) for span in spans)
+    assert [marker for marker in [*MARKERS, DOCUMENT] if marker in sent] == []
+    retrievals = {
+        _attributes(span)[CTXFLOW_TOOL_NAME]: span for span in _of_kind(spans, ToolKind.RETRIEVAL)
+    }
+    assert len(_of_kind(spans, ToolKind.RETRIEVAL)) == 2
+    assert sorted(retrievals) == sorted([RETRIEVER, InMemoryBM25Retriever.__name__])
+    (rerank,) = _of_kind(spans, ToolKind.RERANK)
+    for span, name, items in (
+        (retrievals[RETRIEVER], RETRIEVER, printed[RETRIEVER]),
+        (rerank, RANKER, printed[RANKER]),
+        (
+            retrievals[InMemoryBM25Retriever.__name__],
+            InMemoryBM25Retriever.__name__,
+            printed[SEARCH],
+        ),
+    ):
+        _assert_items(span, name, items)
+        assert _values(span, RETRIEVAL_ITEM_SCORES) == [score for _, score in items]
+
+    with_content = "\n".join(str(s) for s in _execute("content_items", f"on-{way}")[0])
+    for marker in (DOCUMENT, QUESTION, ARGUMENT):
+        assert marker in with_content
+
+
+@pytest.mark.parametrize("way", ["sync", "async"])
+def test_rag_pipeline_with_a_ranker_gives_its_items(way: str) -> None:
+    """One retrieval and one rerank span with their items; the model call; one trace."""
+    spans, printed, _ = _execute("rag", way)
+    assert printed["answer"] == ANSWER
+    # The ranker changed the order, so each span has to hold its own.
+    assert [key for key, _ in printed[RANKER]] == [key for key, _ in printed[RETRIEVER]][::-1]
+    (retrieval,) = _of_kind(spans, ToolKind.RETRIEVAL)
+    _assert_items(retrieval, RETRIEVER, printed[RETRIEVER])
+    (rerank,) = _of_kind(spans, ToolKind.RERANK)
+    _assert_items(rerank, RANKER, printed[RANKER])
+    names = [_attributes(span).get(CTXFLOW_TOOL_NAME) for span in spans]
+    assert (names.count(RETRIEVER), names.count(RANKER)) == (1, 1)
+    (model,) = [_attributes(s) for s in spans if LLM_OPERATION in _attributes(s)]
+    assert (model[LLM_MODEL], model[LLM_TOKENS_INPUT], model[LLM_TOKENS_OUTPUT]) == (
+        MODEL,
+        str(INPUT_TOKENS),
+        str(OUTPUT_TOKENS),
+    )
+    assert len({span.trace_id for span in spans}) == 1
 
 
 @pytest.mark.parametrize("start", ["waited", "at_once"])
