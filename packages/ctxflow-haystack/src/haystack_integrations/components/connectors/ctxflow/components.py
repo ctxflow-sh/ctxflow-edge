@@ -278,13 +278,14 @@ def _wrap_class(cls: type) -> None:
         for klass in cls.__mro__:
             for name in ("run", "run_async"):
                 method = vars(klass).get(name)
-                if not inspect.isfunction(method) or _WRAPPED in vars(method):
+                # `functools.wraps` copies the marker to a function of the app: compare who has it.
+                if not inspect.isfunction(method) or vars(method).get(_WRAPPED) is method:
                     continue
                 is_async = inspect.iscoroutinefunction(method)
                 wrapper = _wrap_async(method) if is_async else _wrap(method)
                 # `inspect.getfullargspec` does not follow `__wrapped__`.
                 vars(wrapper)["__signature__"] = inspect.signature(method)
-                vars(wrapper)[_WRAPPED] = True
+                vars(wrapper)[_WRAPPED] = wrapper
                 setattr(klass, name, wrapper)
 
 
@@ -337,19 +338,17 @@ def instrument_components() -> None:
             return
         _installed.set()
         try:
-            registered = list(component.registry.values())
             meta = type(SuperComponent)  # the metaclass of every component
             if meta is type or "__call__" not in vars(meta):
                 raise AttributeError("no `__call__` on the metaclass of the components")
             wrapt.wrap_function_wrapper(meta, "__call__", _on_instance)
         except Exception:
             _log.warning(
-                "ctxflow: this Haystack release has no known component hook: components that the "
-                "app calls directly are not traced",
+                "ctxflow: this Haystack release has no known component hook: a component class "
+                "defined from now on is not traced when the app calls it directly",
                 exc_info=True,
             )
-            return
-        for cls in registered:
+        for cls in list(component.registry.values()):
             try:
                 _wrap_class(cls)
             except Exception as exc:

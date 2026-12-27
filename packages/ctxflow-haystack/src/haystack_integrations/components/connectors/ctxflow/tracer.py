@@ -63,9 +63,11 @@ __all__ = [
 ]
 
 _log = logging.getLogger(__name__)
-# A component made of a pipeline. `@super_component` classes derive from the base of
-# `SuperComponent` only, which is private.
-SUPER_COMPONENT: type = SuperComponent.__mro__[-2]
+# A component made of a pipeline. `@super_component` classes derive from the private base of
+# `SuperComponent` only: the last class of its MRO that its own module defines.
+SUPER_COMPONENT: type = [
+    cls for cls in SuperComponent.__mro__ if cls.__module__ == SuperComponent.__module__
+][-1]
 # Never a retriever, ranker or model: an agent is its own turn (its sockets show state and prompt
 # variables), and the pipeline of a super component gives its spans.
 NO_KIND = (Agent, SUPER_COMPONENT)
