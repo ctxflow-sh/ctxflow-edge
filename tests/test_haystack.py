@@ -54,6 +54,7 @@ RESULT = "marker-result-heron"
 TOOL_ERROR = "marker-error-badger"
 DESCRIPTION = "marker-description-lynx"
 PIPELINE_INPUT = "marker-input-gecko"
+MODEL_ERROR = "marker-crash-ferret"
 MARKERS = [SYSTEM, QUESTION, ANSWER, ARGUMENT, RESULT, TOOL_ERROR, DESCRIPTION, PIPELINE_INPUT]
 
 LOOKUP = "lookup_parcel"
@@ -65,13 +66,20 @@ CALL_IDS = ["call-first-twin", "call-second-twin", "call-that-fails"]
 class StubModel:
     """A chat generator at the edge: it asks for the three tool calls, then it answers.
 
-    `pause` is awaited before each async reply.
+    `pause` is awaited before each async reply; `error` is raised instead of a reply.
     """
 
-    def __init__(self, pause: Callable[[], Awaitable[None]] | None = None) -> None:
+    def __init__(
+        self,
+        pause: Callable[[], Awaitable[None]] | None = None,
+        error: Exception | None = None,
+    ) -> None:
         self.pause = pause
+        self.error = error
 
     def _reply(self, messages: list[ChatMessage]) -> dict[str, list[ChatMessage]]:
+        if self.error is not None:
+            raise self.error
         meta = {
             "model": MODEL,
             "usage": {"prompt_tokens": INPUT_TOKENS, "completion_tokens": OUTPUT_TOKENS},
@@ -178,22 +186,61 @@ def _content(mode: str) -> None:
     print(json.dumps(result[AGENT]["last_message"].text))
 
 
+def _chain(error: BaseException, raised: BaseException) -> list[tuple[str, bool]]:
+    """The type of an error and of its causes, and which of them is the object `raised`."""
+    chain: list[tuple[str, bool]] = []
+    current: BaseException | None = error
+    while current is not None:
+        chain.append((type(current).__name__, current is raised))
+        current = current.__cause__
+    return chain
+
+
+def _model_error(way: str) -> None:
+    """The model fails, with content off, in an agent called directly and in a pipeline."""
+    instrument_haystack(content=False)
+    raised = LookupError(f"{MODEL_ERROR} {QUESTION}")
+    agent = _agent(StubModel(error=raised))
+    pipeline = Pipeline()
+    pipeline.add_component(AGENT, _agent(StubModel(error=raised)))
+    data: dict[str, Any] = {AGENT: {"messages": _messages()}}
+    calls: list[Callable[[], object]] = (
+        [lambda: agent.run(messages=_messages()), lambda: pipeline.run(data)]
+        if way == "sync"
+        else [
+            lambda: asyncio.run(agent.run_async(messages=_messages())),
+            lambda: asyncio.run(pipeline.run_async(data)),
+        ]
+    )
+    caught: list[list[tuple[str, bool]]] = []
+    for call in calls:
+        try:
+            call()
+        except Exception as error:
+            caught.append(_chain(error, raised))
+    print(json.dumps({"caught": caught, "message": str(raised)}))
+
+
 class Errors(logging.Handler):
-    """Every error that the run logs."""
+    """Every error that the run logs, but Haystack's own for the tool that fails."""
 
     def __init__(self) -> None:
         super().__init__(logging.ERROR)
         self.messages: list[str] = []
 
     def emit(self, record: logging.LogRecord) -> None:
-        self.messages.append(record.getMessage())
+        message = record.getMessage()
+        if not message.startswith(f"Failed to invoke Tool `{WEIGH}`"):
+            self.messages.append(message)
 
 
 def _leave_early(mode: str) -> None:
     """Leave `run_async_generator` while the agent waits for its model, then run again.
 
-    `aclose` closes the generator; `abandon` only stops reading it.
+    `mode` is `<aclose|abandon>-<waited|at_once>`: `aclose` closes the generator and `abandon`
+    only stops reading it; the second run starts after the first is cancelled, or right away.
     """
+    exit_way, start = mode.split("-")
     instrument_haystack()
     errors = Errors()
     logging.getLogger().addHandler(errors)
@@ -229,27 +276,32 @@ def _leave_early(mode: str) -> None:
         async def first_output() -> dict[str, Any]:
             outputs = pipeline.run_async_generator(data)
             async for partial in outputs:
-                if mode == "aclose":
+                if exit_way == "aclose":
                     await outputs.aclose()
                 return partial
             raise AssertionError("no output")
 
+        async def first_cancelled() -> None:
+            async with asyncio.timeout(WAIT_S):
+                while not cancelled:
+                    await asyncio.sleep(0.01)
+
         first = await first_output()
-        async with asyncio.timeout(WAIT_S):
-            while not cancelled:
-                await asyncio.sleep(0.01)
-        # Only up to here: the full run below logs its failing tool, as Haystack does.
-        left = errors.messages + loop_errors
+        if start == "waited":
+            await first_cancelled()
         stuck = False
         again = await pipeline.run_async(data)
-        return {"first": first, "answer": again[AGENT]["last_message"].text, "errors": left}
+        await first_cancelled()
+        return {"first": first, "answer": again[AGENT]["last_message"].text}
 
-    print(json.dumps(asyncio.run(main())))
+    printed = asyncio.run(main())
+    print(json.dumps({**printed, "errors": errors.messages + loop_errors}))
 
 
 CASES: dict[str, Callable[[str], None]] = {
     "tool_calls": _tool_calls,
     "content": _content,
+    "model_error": _model_error,
     "leave_early": _leave_early,
 }
 
@@ -344,7 +396,10 @@ def test_identical_parallel_tool_calls_and_a_failing_one_keep_their_ids(mode: st
 
 @pytest.mark.parametrize("way", ["sync", "async"])
 def test_content_off_sends_no_text_and_keeps_the_structure(way: str) -> None:
-    """No text in any attribute, event or status; model, tokens, names and ids stay."""
+    """No text in any attribute, event or status; model, tokens, names and ids stay.
+
+    Also with a model that fails: the error reaches the caller unchanged.
+    """
     spans, answer, _ = _execute("content", f"off-{way}")
     assert answer == ANSWER
     sent = "\n".join(str(span) for span in spans)
@@ -364,16 +419,41 @@ def test_content_off_sends_no_text_and_keeps_the_structure(way: str) -> None:
     for marker in (SYSTEM, QUESTION, ANSWER, ARGUMENT, RESULT):
         assert marker in with_content
 
+    spans, printed, _ = _execute("model_error", way)
+    original = ["LookupError", True]
+    assert printed["caught"] == [[original], [["PipelineRuntimeError", False], original]]
+    assert MODEL_ERROR in printed["message"]
+    sent = "\n".join(str(span) for span in spans)
+    assert [marker for marker in [*MARKERS, MODEL_ERROR] if marker in sent] == []
+    # Every span of the two runs holds the failing model call, or is it.
+    assert [s.name for s in spans if not (_failed(s) and _attributes(s).get("error.type"))] == []
+    crashed = [_attributes(s) for s in spans if LLM_OPERATION in _attributes(s)]
+    assert [model["error.type"].rsplit(".")[-1] for model in crashed] == ["LookupError"] * 2
+    assert len(_named(spans, OPERATION_INVOKE_AGENT)) == 2
 
-@pytest.mark.parametrize("mode", ["aclose", "abandon"])
-def test_leaving_run_async_generator_early_does_not_break_the_app(mode: str) -> None:
-    """No exception from the integration, no ERROR span, and the app keeps its results."""
-    spans, printed, stderr = _execute("leave_early", mode)
+
+@pytest.mark.parametrize("start", ["waited", "at_once"])
+@pytest.mark.parametrize("exit_way", ["aclose", "abandon"])
+def test_leaving_run_async_generator_early_does_not_break_the_app(
+    exit_way: str, start: str
+) -> None:
+    """No exception from the integration, no ERROR span, and the app keeps its results.
+
+    A later run in the same task is a trace of its own.
+    """
+    spans, printed, stderr = _execute("leave_early", f"{exit_way}-{start}")
     assert printed == {"first": {"greeter": {"text": "hello"}}, "answer": ANSWER, "errors": []}
     assert "Traceback" not in stderr, stderr[-4000:]
 
     # The run that was left and the full run: both agent spans left the app.
-    assert len(_named(spans, OPERATION_INVOKE_AGENT)) == 2
+    turns = _named(spans, OPERATION_INVOKE_AGENT)
+    assert len(turns) == 2
+    # Two runs, two traces, each with its own root and its own agent turn.
+    traces = {span.trace_id for span in turns}
+    assert len(traces) == 2
+    assert {span.trace_id for span in spans} == traces
+    roots = [span.trace_id for span in spans if not span.parent_span_id]
+    assert sorted(roots) == sorted(traces)
     # The full run's failing tool is the one ERROR; leaving the other run made none.
     assert [span.name for span in spans if _failed(span)] == [f"{OPERATION_EXECUTE_TOOL} {WEIGH}"]
 
