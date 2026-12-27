@@ -8,7 +8,8 @@ documents for distros ("distros should subclass this configurator").
 import logging
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from importlib.metadata import EntryPoint
 from typing import Final
 
@@ -60,6 +61,33 @@ _ENV_DEFAULTS: Final[dict[str, str]] = {
     "OTEL_METRICS_EXPORTER": "none",
     "OTEL_LOGS_EXPORTER": "none",
 }
+
+
+# The user's span attribute count limit. Either one set wins over the ctxflow default (none).
+_SPAN_ATTRIBUTE_LIMIT: Final = "OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT"
+_ATTRIBUTE_LIMIT: Final = "OTEL_ATTRIBUTE_COUNT_LIMIT"
+
+
+@contextmanager
+def _unlimited_span_attributes() -> Iterator[None]:
+    """No span attribute count limit (the OpenTelemetry default is 128) for a provider built in
+    the block, unless the user set one.
+
+    The variable is set only inside the block, so child processes and other providers keep theirs.
+    An empty value is how the OpenTelemetry SDK spells "no limit".
+    """
+    if any(os.environ.get(n, "").strip() for n in (_SPAN_ATTRIBUTE_LIMIT, _ATTRIBUTE_LIMIT)):
+        yield
+        return
+    before = os.environ.get(_SPAN_ATTRIBUTE_LIMIT)
+    os.environ[_SPAN_ATTRIBUTE_LIMIT] = ""
+    try:
+        yield
+    finally:
+        if before is None:
+            del os.environ[_SPAN_ATTRIBUTE_LIMIT]
+        else:
+            os.environ[_SPAN_ATTRIBUTE_LIMIT] = before
 
 
 def apply_env_defaults() -> None:
@@ -163,7 +191,8 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
         # These first, so the exporter processors see their attributes.
         kwargs["span_processors"] = [IdentityProcessor(), RootRunProcessor()]
         kwargs["export_span_processor"] = export_processor_factory()
-        super()._configure(**kwargs)
+        with _unlimited_span_attributes():
+            super()._configure(**kwargs)
         provider = trace.get_tracer_provider()
         if isinstance(provider, TracerProvider):
             global _installed

@@ -29,10 +29,6 @@ final class Pipeline
 {
     use LogsMessagesTrait;
 
-    /** Items per list of a step. A larger `$maxItems` (up to `LIST_LIMIT`, the limit of the receiver) is the caller's risk: a batch over 5 MiB is refused as a whole. */
-    public const MAX_ITEMS = 2000;
-    public const LIST_LIMIT = 10000;
-
     private const OUTPUT_ATTRIBUTES = [
         Semconv::STEP_OUTPUT_IDS,
         Semconv::STEP_OUTPUT_KINDS,
@@ -181,7 +177,7 @@ final class Pipeline
      */
     private static function open(string $step, ?int $attempt, StepLedger $ledger, array $attributes, ContextInterface $context): self
     {
-        $attributes += self::build($step, $attempt, $ledger, self::MAX_ITEMS);
+        $attributes += self::build($step, $attempt, $ledger);
         $span = Globals::tracerProvider()->getTracer(Ctxflow::DISTRO_NAME)
             ->spanBuilder(str_replace('{name}', $step, Semconv::STEP_SPAN_FMT))
             ->setParent($context)
@@ -249,10 +245,7 @@ final class Pipeline
         }
         $this->ended = true;
         if ($this->step !== null && $this->span !== null) {
-            $attributes = self::build($this->step, $this->attempt, $this->ledger, self::MAX_ITEMS);
-            if (($attributes[Semconv::STEP_TRUNCATED] ?? false) === true) {
-                self::logWarning(sprintf('step %s: a list reached %d items and the rest was left out', $this->step, self::MAX_ITEMS));
-            }
+            $attributes = self::build($this->step, $this->attempt, $this->ledger);
             foreach (self::OUTPUT_ATTRIBUTES as $key) {
                 if (isset($attributes[$key])) {
                     $this->span->setAttribute($key, $attributes[$key]);
@@ -280,11 +273,11 @@ final class Pipeline
      * @param mixed $inputs list of values: a string, an integer, `Bytes` or `Artifact`
      * @param mixed $outputs list of `['value' => value, 'derivedFrom' => list of inputs]`; `derivedFrom` absent: every input
      * @param mixed $attempt null or an integer from 1
-     * @param mixed $maxItems an integer from 1 to `LIST_LIMIT`
+     * @param mixed $maxItems null (the lists are whole) or an integer from 1 to cut them at
      * @return array<non-empty-string, bool|int|string|list<int>|list<string>>
      * @throws InvalidArgumentException on a bad value; the message starts with the argument name
      */
-    public static function attributes(string $name, mixed $inputs, mixed $outputs, mixed $attempt = null, mixed $maxItems = self::MAX_ITEMS): array
+    public static function attributes(string $name, mixed $inputs, mixed $outputs, mixed $attempt = null, mixed $maxItems = null): array
     {
         $ledger = new StepLedger($inputs);
         if (!is_iterable($outputs)) {
@@ -333,15 +326,18 @@ final class Pipeline
 
     private static function maxItems(mixed $maxItems): int
     {
-        if (!is_int($maxItems) || $maxItems < 1 || $maxItems > self::LIST_LIMIT) {
-            throw new InvalidArgumentException('max_items must be an integer between 1 and ' . self::LIST_LIMIT);
+        if ($maxItems === null) {
+            return PHP_INT_MAX;
+        }
+        if (!is_int($maxItems) || $maxItems < 1) {
+            throw new InvalidArgumentException('max_items must be an integer of at least 1');
         }
 
         return $maxItems;
     }
 
     /** @return array<non-empty-string, bool|int|string|list<int>|list<string>> */
-    private static function build(string $name, ?int $attempt, StepLedger $ledger, int $maxItems): array
+    private static function build(string $name, ?int $attempt, StepLedger $ledger, int $maxItems = PHP_INT_MAX): array
     {
         $attributes = [Semconv::STEP_NAME => $name];
         if ($attempt !== null) {
@@ -353,8 +349,12 @@ final class Pipeline
             $inputs,
         );
         $kept = [];
+        $used = 0; // derivation entries of the kept outputs
         foreach ($ledger->outputs() as $output) {
-            if (!self::fits($output['derived'], $kept, count($inputs), $maxItems)) {
+            $derived = $output['derived'] ?? [];
+            $used += count($derived);
+            // An output goes with its whole explicit derivation or not at all.
+            if (count($kept) >= $maxItems || $used > $maxItems || array_filter($derived, static fn(int $p): bool => $p >= count($inputs)) !== []) {
                 break;
             }
             $kept[] = $output;
@@ -373,21 +373,6 @@ final class Pipeline
         }
 
         return $attributes;
-    }
-
-    /**
-     * Whether an output and its whole explicit derivation fit in the lists.
-     *
-     * @param list<int>|null $derived
-     * @param list<array{ref: array<string, string>, derived: list<int>|null}> $kept
-     */
-    private static function fits(?array $derived, array $kept, int $inputs, int $maxItems): bool
-    {
-        $used = array_sum(array_map(static fn(array $o): int => count($o['derived'] ?? []), $kept));
-
-        return count($kept) < $maxItems
-            && $used + count($derived ?? []) <= $maxItems
-            && array_filter($derived ?? [], static fn(int $p): bool => $p >= $inputs) === [];
     }
 
     /**

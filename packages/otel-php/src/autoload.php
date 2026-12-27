@@ -181,7 +181,7 @@ function agentTurn(callable $block, string $agent): mixed
  * `ctxflow.tool.kind` `tool`, `ctxflow.tool.name` and, if given, `ctxflow.tool.call_id` (the id the model gave to the
  * call). The status stays unset when the block returns. An exception is recorded (ERROR status, `error.type`) and
  * rethrown unchanged. Use it when no instrumentation makes a span for the tool calls of your agent. `$name` and
- * `$callId` are non-empty, trimmed, at most 256 characters (`InvalidArgumentException` otherwise).
+ * `$callId` are non-empty and trimmed (`InvalidArgumentException` otherwise).
  *
  * @template T
  * @param callable(): T $block

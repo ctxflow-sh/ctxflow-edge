@@ -58,7 +58,7 @@ def data_read(  # noqa: PLR0913 - the signature of the C7 read: one argument per
     Ids and versions keep their positions: an entry that is not text or an integer becomes `""`
     (the core skips it and keeps the rank), and versions are never padded or trimmed. `{}` if
     `source` is empty. Optional values that are invalid (`kind`, `status`, a negative or boolean
-    `row_count`, a title that is empty or longer than 256 characters once trimmed) are left out.
+    `row_count`, a title that is empty once trimmed) are left out.
     """
     if not isinstance(source, str) or not source:
         return {}

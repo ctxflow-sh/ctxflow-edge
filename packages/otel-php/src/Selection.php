@@ -25,7 +25,7 @@ final class Selection
      * (PHP cannot state the signature of `$block` on the closure, so static analysis sees `mixed`).
      * Scalar arguments are converted as in a call from a non-strict file, also when the caller is strict.
      *
-     * @param string $name name of the step, non-empty, trimmed, at most 256 characters
+     * @param string $name name of the step, non-empty, trimmed
      * @param string|null $reason short label of why the step leaves items out: `ctxflow.selection.reason`
      * @param string|null $source the data source the items are records of: `ctxflow.data.source`
      * @param (callable(mixed): mixed)|null $key the id of an item

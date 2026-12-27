@@ -19,7 +19,7 @@ export interface DataReadOptions {
   status?: DataStatus;
   rowCount?: number;
   truncated?: boolean;
-  /** Readable title of the record, set as `ctxflow.source_title` (1 to 256 characters once trimmed). */
+  /** Readable title of the record, set as `ctxflow.source_title` (non-empty once trimmed). */
   title?: string;
 }
 

@@ -20,7 +20,7 @@ final class DataRead
      * Ids and versions keep their positions: an entry that is not a string or an int becomes `''`
      * (the core skips it and keeps the rank), and versions are never padded. `[]` if `$source` is
      * empty. An invalid optional value (`$kind`, `$status`, a negative `$rowCount`, a `$title` that
-     * is empty or longer than 256 characters once trimmed) is left out.
+     * is empty once trimmed) is left out.
      *
      * @param mixed $kind `'sql'` or `'api'`
      * @param mixed $source table or endpoint template, a non-empty string

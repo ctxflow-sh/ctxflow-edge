@@ -53,7 +53,6 @@ from ctxflow_otel.distro import _ENV_DEFAULTS
 from ctxflow_otel.identity import MAX_VALUE_LENGTH, IdentityProcessor
 from ctxflow_otel.ingest.common import chunk_id, chunk_text_hashes, source_hash
 from ctxflow_otel.pipeline import (
-    MAX_STEP_ITEMS,
     Artifact,
     PlainValue,
     artifact,
@@ -368,17 +367,17 @@ IDENTITY_CASES: list[tuple[str, dict[str, str]]] = [
     ("an empty string is kept", {UID: ""}),
     ("unicode values", {UID: "usuario-ñ-你好"}),
     ("a value of exactly 256 characters is kept", {UID: "u" * _MAX}),
-    ("a value of 257 characters is dropped, with a warning", {UID: "u" * (_MAX + 1)}),
+    ("a value of 257 characters is kept", {UID: "u" * (_MAX + 1)}),
     (
         "length counts characters, not bytes or UTF-16 units (256 astral characters are kept)",
         {CID: _ASTRAL * _MAX},
     ),
     (
-        "257 astral characters are dropped",
+        "257 astral characters are kept",
         {CID: _ASTRAL * (_MAX + 1)},
     ),
     (
-        "one long value does not drop the others",
+        "a long value and a short one are both kept",
         {CID: "c" * (_MAX + 1), UID: "u"},
     ),
     (
@@ -402,11 +401,11 @@ IDENTITY_CASES: list[tuple[str, dict[str, str]]] = [
     ("an empty pipeline name is kept", {"ctxflow.pipeline.name": ""}),
     ("a pipeline id of 256 characters is kept", {"ctxflow.pipeline.id": "p" * _MAX}),
     (
-        "a pipeline id of 257 characters is dropped, with a warning",
+        "a pipeline id of 257 characters is kept",
         {"ctxflow.pipeline.id": "p" * (_MAX + 1)},
     ),
     (
-        "pipeline name: 256 astral characters are kept, 257 are dropped",
+        "pipeline name of 256 and parent of 257 astral characters are kept",
         {
             "ctxflow.pipeline.name": _ASTRAL * _MAX,
             "ctxflow.pipeline.parent_id": _ASTRAL * (_MAX + 1),
@@ -488,11 +487,11 @@ PIPELINE_CASES: list[tuple[str, dict[str, str], Json]] = [
     ("empty pipeline id is an error", {}, {"pipeline_id": ""}),
     ("leading space is an error", {}, {"pipeline_id": " run-1"}),
     ("trailing newline is an error", {}, {"pipeline_id": "run-1\n"}),
-    ("257 characters is an error", {}, {"pipeline_id": "p" * (_MAX + 1)}),
-    ("257 astral characters is an error", {}, {"pipeline_id": _ASTRAL * (_MAX + 1)}),
+    ("an id of 257 characters", {}, {"pipeline_id": "p" * (_MAX + 1)}),
+    ("an id of 257 astral characters", {}, {"pipeline_id": _ASTRAL * (_MAX + 1)}),
     ("empty name is an error", {}, {"pipeline_id": "run-1", "name": ""}),
     ("name with surrounding space is an error", {}, {"pipeline_id": "run-1", "name": "job "}),
-    ("name of 257 characters is an error", {}, {"pipeline_id": "r", "name": "n" * (_MAX + 1)}),
+    ("a name of 257 characters", {}, {"pipeline_id": "r", "name": "n" * (_MAX + 1)}),
     ("empty parent is an error", {}, {"pipeline_id": "run-1", "parent": ""}),
     ("parent with surrounding space is an error", {}, {"pipeline_id": "r", "parent": " up"}),
 ]
@@ -511,14 +510,14 @@ CONVERSATION_CASES: list[tuple[str, Json]] = [
     ("leading space is an error", {"conversation_id": " c1"}),
     ("trailing space is an error", {"conversation_id": "c1 "}),
     ("whitespace only is an error", {"conversation_id": "  "}),
-    ("257 characters is an error", {"conversation_id": "c" * (_MAX + 1)}),
-    ("257 astral characters is an error", {"conversation_id": _ASTRAL * (_MAX + 1)}),
+    ("a value of 257 characters", {"conversation_id": "c" * (_MAX + 1)}),
+    ("257 astral characters", {"conversation_id": _ASTRAL * (_MAX + 1)}),
     ("empty user id is an error", {"conversation_id": "c1", "end_user_id": ""}),
     (
         "user id with a trailing newline is an error",
         {"conversation_id": "c1", "end_user_id": "u\n"},
     ),
-    ("user id of 257 characters is an error", {"conversation_id": "c1", "end_user_id": "u" * 257}),
+    ("a user id of 257 characters", {"conversation_id": "c1", "end_user_id": "u" * 257}),
 ]
 
 
@@ -620,7 +619,7 @@ def identity_vectors() -> Json:
             "`cases`: the baggage entries in the context a span starts in (all values are "
             "strings, as on the wire) -> the identity attributes of the span. `warnings` lists "
             "the baggage keys the SDK warns about (one warning per key and process: the "
-            "vector has one span per case). A dropped value never drops the other keys.",
+            "vector has one span per case).",
             "Length is in Unicode code points, not bytes or UTF-16 units.",
             "Only the keys marked `baggage` in the registry are copied: `ctxflow.conversation.id`, "
             "`ctxflow.end_user.id` and the `ctxflow.pipeline.*` keys, all strings. The names of "
@@ -835,7 +834,7 @@ DATA_READ_CASES: list[tuple[str, Json]] = [
         {"kind": "api", "source": "GET /customers/{id}", "ids": ["1"], "title": "t" * _MAX},
     ),
     (
-        "a title of 257 characters is left out",
+        "a title of 257 characters is kept",
         {"kind": "api", "source": "GET /customers/{id}", "ids": ["1"], "title": "t" * (_MAX + 1)},
     ),
     (
@@ -843,7 +842,7 @@ DATA_READ_CASES: list[tuple[str, Json]] = [
         {"kind": "api", "source": "GET /customers/{id}", "ids": ["1"], "title": _ASTRAL * _MAX},
     ),
     (
-        "257 astral characters are left out",
+        "257 astral characters are kept",
         {
             "kind": "api",
             "source": "GET /customers/{id}",
@@ -874,7 +873,7 @@ def data_read_vectors() -> Json:
             "out.",
             "`kind` and `status` outside the enums, a `row_count` that is not an integer >= 0 "
             "(a boolean is not one) and a `truncated` that is not a boolean are left out. A title "
-            "is trimmed and must have 1 to 256 characters (code points).",
+            "is trimmed and left out if nothing remains.",
             "Integers beyond 2**53 in `args` must be decoded without loss (JavaScript: a `BigInt` "
             "reviver; PHP: `JSON_BIGINT_AS_STRING`, the digits are the same).",
         ],
@@ -1121,12 +1120,12 @@ ARTIFACT_CASES: list[tuple[str, Json]] = [
     ("empty kind is an error", {"kind": "", "id": "c1"}),
     ("kind of 65 characters is an error", {"kind": "k" * 65, "id": "x"}),
     ("empty id is an error", {"kind": "doc", "id": ""}),
-    ("an id of 1025 characters is an error", {"kind": "doc", "id": "i" * 1025}),
-    ("1025 astral characters are an error", {"kind": "doc", "id": _ASTRAL * 1025}),
+    ("an id of 1025 characters is kept", {"kind": "doc", "id": "i" * 1025}),
+    ("1025 astral characters are kept", {"kind": "doc", "id": _ASTRAL * 1025}),
     ("a boolean id is an error", {"kind": "doc", "id": True}),
     ("a decimal id is an error", {"kind": "doc", "id": 1.5}),
     ("empty hash is an error", {"kind": "doc", "id": "d", "hash": ""}),
-    ("a hash of 257 characters is an error", {"kind": "doc", "id": "d", "hash": "h" * (_MAX + 1)}),
+    ("a hash of 257 characters is kept", {"kind": "doc", "id": "d", "hash": "h" * (_MAX + 1)}),
     ("a hash that is not text is an error", {"kind": "doc", "id": "d", "hash": 7}),
 ]
 BEYOND_INT64_ARTIFACT_CASES: list[tuple[str, Json]] = [
@@ -1336,7 +1335,7 @@ STEP_CASES: list[tuple[str, Json]] = [
     ("an attempt above int64 is an error", {"name": "ocr", "attempt": INT64_MAX + 1}),
     ("an empty name is an error", {"name": ""}),
     ("a name with surrounding space is an error", {"name": " ocr"}),
-    ("a name of 257 characters is an error", {"name": "n" * (_MAX + 1)}),
+    ("a name of 257 characters", {"name": "n" * (_MAX + 1)}),
     ("a name of 256 astral characters", {"name": _ASTRAL * _MAX}),
     ("inputs that are text and not a list are an error", {"name": "bad", "inputs": "abc"}),
     ("an input that is a boolean is an error", {"name": "bad", "inputs": [True]}),
@@ -1388,7 +1387,7 @@ STEP_CASES: list[tuple[str, Json]] = [
         },
     ),
     ("max_items 0 is an error", {"name": "cut", "max_items": 0}),
-    ("max_items above 10000 is an error", {"name": "cut", "max_items": 10001}),
+    ("max_items above 10000", {"name": "cut", "max_items": 10001, "inputs": ["a"]}),
     ("max_items of 10000", {"name": "cut", "max_items": 10000, "inputs": ["a"]}),
 ]
 
@@ -1405,7 +1404,7 @@ def _step_expected(args: Json) -> Json:
                 for o in args.get("outputs", [])
             ],
             attempt=args.get("attempt"),
-            max_items=args.get("max_items", MAX_STEP_ITEMS),
+            max_items=args.get("max_items"),
         )
     except (ValueError, TypeError) as exc:
         return {"error": _error_argument(exc)}
@@ -1435,7 +1434,8 @@ def step_vectors() -> Json:
             "has an explicit derivation and no output, explicit or by default, covers it; the "
             "receiver computes it. With `ctxflow.step.truncated` true it MUST NOT infer dropped "
             "inputs.",
-            "A list over `max_items` (default 2000, at most 10000) is cut: the entries after the "
+            "The lists are whole. A list over `max_items`, if the caller gives one, is cut: "
+            "the entries after the "
             "limit are left out and `ctxflow.step.truncated` is true. An output whose whole "
             "derivation does not fit, or that derives from an input that was left out, is left "
             "out with every output after it: a derivation is never written in part.",
@@ -1630,7 +1630,7 @@ def _prompt_arguments() -> list[Json]:
         keyed("key of spaces", "  "),
         keyed("leading space in the key", " k"),
         keyed("trailing line end in the key", "k\n"),
-        keyed("key of 257 characters", "k" * 257),
+        keyed("key of 257 characters", "k" * 257, None),
         keyed("key that is not text", 5),
         _argument("empty fallback", {"name": "p", "fallback": ""}, None),
         _argument("fallback that is not text", {"name": "p", "fallback": 5}, "fallback"),
