@@ -28,11 +28,14 @@ from haystack.components.generators.chat.llm import LLM
 from haystack.tracing.tracer import tracer as haystack_tracer
 from haystack_integrations.components.connectors.ctxflow.attributes import INPUT_VALUE, text_of
 from haystack_integrations.components.connectors.ctxflow.tracer import (
+    COMPONENT_RUN,
+    MODEL_RUNS,
     NO_KIND,
     CtxflowSpan,
     CtxflowTracer,
     llm_call,
     log_failure,
+    qualified_name,
     running_span,
 )
 from opentelemetry import context
@@ -45,9 +48,9 @@ __all__ = ["instrument_components"]
 _log = logging.getLogger(__name__)
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
+_T = TypeVar("_T")
 _WRAPPED = "__ctxflow_wrapped__"
 _FALLBACK = "haystack.components.generators.chat.fallback.FallbackChatGenerator"
-_MODEL_OPERATIONS = ("haystack.agent.step.llm", "haystack.chat_generator.run")
 # The Haystack modules whose worker threads run components without the caller's context.
 _THREADED_MODULES = (
     "haystack.components.extractors.image.llm_document_content_extractor",
@@ -88,30 +91,34 @@ def _kind(instance: object) -> _Kind | None:
     return _Kind.RANKER if received.type == list[Document] and ranks else None
 
 
-def _qualified_name(cls: type) -> str:
-    return f"{cls.__module__}.{cls.__name__}"
-
-
 def _claims(span: CtxflowSpan, instance: object, kind: _Kind) -> bool:
     """Whether `span`, made by Haystack, is the span of this call of `instance`."""
     if span.covers is not None:
         return False
-    if span.operation == "haystack.component.run":
-        return span.component_type == _qualified_name(type(instance))
-    return kind is _Kind.MODEL and span.operation in _MODEL_OPERATIONS
+    if span.operation == COMPONENT_RUN:
+        return span.component_type == qualified_name(type(instance))
+    return kind is _Kind.MODEL and span.operation in MODEL_RUNS
 
 
 class _Call:
     """One call of a component that has a span to complete."""
 
-    def __init__(self, span: CtxflowSpan, instance: object, kind: _Kind, direct: bool) -> None:
+    def __init__(
+        self,
+        span: CtxflowSpan,
+        instance: object,
+        kind: _Kind,
+        arguments: Callable[[], dict[str, object]],
+        direct: bool,
+    ) -> None:
         self.span = span
         self.kind = kind
         self.direct = direct  # the span is ours: nobody else writes its input and output
         span.covers = instance
-        span.fallback = _qualified_name(type(instance)) == _FALLBACK
+        span.fallback = qualified_name(type(instance)) == _FALLBACK
+        self._start(arguments)
 
-    def start(self, arguments: Callable[[], dict[str, object]]) -> None:
+    def _start(self, arguments: Callable[[], dict[str, object]]) -> None:
         """Write what is known before the call; `arguments` are those of the component."""
         try:
             if self.kind is _Kind.MODEL:
@@ -165,9 +172,6 @@ def _write_documents(span: CtxflowSpan, documents: object) -> None:
                 span.raw.set_attribute(prefix + key, item[key])
 
 
-_T = TypeVar("_T")
-
-
 @contextlib.contextmanager
 def _guarded(make: Callable[[], contextlib.AbstractContextManager[_T]]) -> Iterator[_T | None]:
     """The block of the context manager that `make` gives, or a bare block with None.
@@ -219,17 +223,13 @@ def _call(instance: object, arguments: Callable[[], dict[str, object]]) -> Itera
         yield None
         return
     if span is not None and _claims(span, instance, kind):
-        call = _Call(span, instance, kind, direct=False)
-        call.start(arguments)
-        yield call
+        yield _Call(span, instance, kind, arguments, direct=False)
         return
     with tracer.direct_call(type(instance), kind is _Kind.MODEL) as own:
-        if not isinstance(own, CtxflowSpan):
+        if isinstance(own, CtxflowSpan):
+            yield _Call(own, instance, kind, arguments, direct=True)
+        else:
             yield None
-            return
-        call = _Call(own, instance, kind, direct=True)
-        call.start(arguments)
-        yield call
 
 
 def _arguments(
