@@ -103,9 +103,10 @@ A failure of the instrumentation does not reach your app: it is logged once. If 
 | `Agent` run | An agent turn: question (last user message) and answer. The agent name is the name of its component in a `Pipeline`, or of the tool that wraps it, else `Agent` |
 | Model call: a chat or text generator, also the one of an agent and `LLM` | Model, messages, tool calls, and the tokens that the generator reports |
 | Tool call of an `Agent` | Tool name, call id, arguments, result, and the error if it failed. Do not mark your tools yourself |
-| Retriever or web search | A retrieval: query and, for each document, its id, text, text hash and score |
-| Ranker | A rerank: query and the same data for the documents it returns |
-| `Pipeline` run and other components | A span with its name |
+| Retriever or web search | A retrieval: the query, when the component takes it as text, and for each document its id, text, text hash and score |
+| Ranker | A rerank: the query, when the component takes it as text, and the same data for the documents it returns |
+| `Pipeline` run | A span `haystack.pipeline.run` |
+| Any other component | A span with its name, only inside a `Pipeline` |
 
 - Model calls, retrievers and rankers are recorded inside a `Pipeline` and also when you call them yourself, for example from a tool function.
 - A retriever is a component that returns `documents` and takes none, with a `query` or `query_embedding` input or `Retriever` or `WebSearch` in its class name. A ranker takes and returns `documents`, with a `query` input or `Ranker` in its class name. Your own components count too.
@@ -142,7 +143,7 @@ Model, tokens, agent and tool names, call ids, document ids, hashes, scores, sou
 
 If you used `openinference-instrumentation-haystack`:
 
-1. Remove `HaystackInstrumentor().instrument()` of OpenInference, or uninstall the package. If both are active, every span is double, with a warning. `ctxflow-instrument` does not load OpenInference's when `ctxflow-haystack` is installed.
+1. Remove `HaystackInstrumentor().instrument()` of OpenInference, or uninstall the package. If both are active, every span is double. You get a warning only if OpenInference was started before `instrument_haystack()` or the connector. `ctxflow-instrument` does not load OpenInference's when `ctxflow-haystack` is installed.
 2. Remove the `ctxflow_otel.tool(...)` marks of your agent tools: each tool call is already recorded.
 3. The `OPENINFERENCE_HIDE_*` variables do not apply. Use `content=False`.
 4. You no longer need to import your components before instrumenting.

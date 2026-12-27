@@ -73,7 +73,7 @@ ignore_missing_imports = true
 
 # The e2e scenario apps run in their own environments with their own library versions.
 [[tool.mypy.overrides]]
-module = ["llama_index.llms.openai", "haystack", "haystack.*", "openinference.instrumentation.haystack", "openai", "traceloop.*", "langfuse", "langfuse.*"]
+module = ["llama_index.llms.openai", "traceloop.*", "langfuse", "langfuse.*"]
 ignore_missing_imports = true
 
 # `openai` is installed here as a dependency of Haystack; the e2e apps that call it pin their own
