@@ -32,6 +32,7 @@ from ctxflow_semconv import (
     LlmOperation,
     ToolKind,
 )
+from haystack.components.generators.chat.llm import LLM
 from haystack.core.errors import PipelineRuntimeError
 from haystack.dataclasses import ChatRole, ToolCall
 from haystack.tools.errors import ToolInvocationError
@@ -123,6 +124,19 @@ def _role(operation: str, tags: dict[str, Any]) -> _Role:
     return _Role.PLAIN
 
 
+def _is_llm_component(qualified_name: object) -> bool:
+    """Whether the class of a component is Haystack's `LLM` or a subclass of it.
+
+    `LLM` is built on `Agent` but is a plain model call. The name its user gave it says nothing."""
+    pending: list[type[LLM]] = [LLM]
+    while pending:
+        cls = pending.pop()
+        if f"{cls.__module__}.{cls.__name__}" == qualified_name:
+            return True
+        pending.extend(cls.__subclasses__())
+    return False
+
+
 def _execution() -> tuple[int, object]:
     """The thread and task that run now: a context token is only good in the one that made it."""
     try:
@@ -166,6 +180,7 @@ class CtxflowSpan(HaystackSpan):
     tool_calls: list[ToolCall] = field(default_factory=list)  # of the model reply of an agent step
     failed: bool = False
     asked: bool = False  # the question of an agent run came from its first model call
+    llm_component: bool = False  # the run of an `LLM` component: no agent turn under it
 
     def raw_span(self) -> Span:
         """The OpenTelemetry span."""
@@ -340,6 +355,8 @@ class CtxflowTracer(Tracer):
         current = context.get_value(_SPAN_KEY, ctx)
         parent = given or (current if isinstance(current, CtxflowSpan) else None)
         role = _role(operation, tags)
+        if role is _Role.AGENT and parent is not None and parent.llm_component:
+            role = _Role.PLAIN
         name = operation
         label: str | None = None
         attributes: dict[str, AttributeValue] = {}
@@ -372,6 +389,8 @@ class CtxflowTracer(Tracer):
             parent=parent,
             tracer=self,
             outer=ctx,
+            llm_component=operation == _COMPONENT_RUN
+            and _is_llm_component(tags.get("haystack.component.fully_qualified_type")),
         )
         for key, value in tags.items():
             span.set_tag(key, value)

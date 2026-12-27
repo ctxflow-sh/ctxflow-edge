@@ -26,14 +26,12 @@ _openinference_warned = threading.Event()
 
 
 def instrument_haystack(*, content: bool | None = None) -> bool:
-    """Send what Haystack does to ctxflow. Call it once, at any time before the app runs.
+    """Send what Haystack does to ctxflow, with the SDK that the `OTEL_*` variables configure.
 
-    It starts the ctxflow SDK (`ctxflow_otel.init()`, configured by the `OTEL_*` variables) and
-    makes the ctxflow tracer the Haystack tracer. `content` says whether text (prompts, answers,
-    tool arguments and results) is sent; None follows `HAYSTACK_CONTENT_TRACING_ENABLED`, and is
-    on if the variable is not set. A second call keeps the first configuration.
-
-    Returns False, and does nothing, if `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` names `haystack`.
+    `content`: whether text (prompts, answers, tool data) is sent; None follows
+    `HAYSTACK_CONTENT_TRACING_ENABLED`, on if unset. A second call keeps the first
+    configuration, but `content=False` always turns text off.
+    Returns False if `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS` names `haystack`.
     """
     if is_disabled(_NAME):
         return False
@@ -53,8 +51,10 @@ def _enable(content: bool | None) -> None:
     with _lock:
         if _tracer is None:
             _tracer = CtxflowTracer(content)
-        elif content is not None and content != _tracer.explicit_content:
-            _log.warning("ctxflow: Haystack is already instrumented; keeping the first `content`")
+        elif content is False:  # off wins, whoever instrumented first
+            _tracer.explicit_content = False
+        elif content and not _tracer.content:
+            _log.warning("ctxflow: content is off and stays off; `content=True` is ignored")
         active = haystack_tracer.actual_tracer
         if is_tracing_enabled() and not isinstance(active, CtxflowTracer):
             _log.warning("ctxflow: replacing the Haystack tracer %s", type(active).__name__)
