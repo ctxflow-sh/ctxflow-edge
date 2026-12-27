@@ -283,7 +283,7 @@ def warn_unversioned(source_id: str) -> None:
 def declared_title(*candidates: object) -> str | None:
     """The first valid `ctxflow.source_title` among `candidates` (metadata values, in precedence).
 
-    A valid title is text of 1 to 256 characters once trimmed. A value that is present but not
+    A valid title is text that is not empty once trimmed. A value that is present but not
     valid is skipped, with a warning logged once.
     """
     for value in candidates:
@@ -293,7 +293,7 @@ def declared_title(*candidates: object) -> str | None:
             return title
         warn_once(
             SOURCE_TITLE,
-            "Ignoring %s (%s): not 1 to 256 characters of text",
+            "Ignoring %s (%s): not non-empty text",
             SOURCE_TITLE,
             f"{len(value)} characters" if isinstance(value, str) else type(value).__name__,
         )

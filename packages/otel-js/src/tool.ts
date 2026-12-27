@@ -22,8 +22,8 @@ export interface ToolOptions {
  * The status stays unset when `fn` returns. An error (a throw or a rejection) is recorded on the
  * span (exception event, ERROR status, `error.type`: the class name of the error) and rethrown
  * unchanged. If `fn` returns a promise, the span ends when it settles. Use it when no
- * instrumentation makes a span for the tool calls of your agent. `name` and `callId` are non-empty,
- * trimmed, at most 256 characters (`TypeError` otherwise). Same span as Python `tool` and PHP
+ * instrumentation makes a span for the tool calls of your agent. `name` and `callId` are non-empty
+ * and trimmed (`TypeError` otherwise). Same span as Python `tool` and PHP
  * `tool()`.
  */
 export function tool<T>(name: string, fn: () => T): T;

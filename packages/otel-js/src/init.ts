@@ -140,7 +140,13 @@ export function init(): NodeSDK {
       "ctxflow: OTEL_PROPAGATORS must spell `baggage` in lower case: the OpenTelemetry SDK ignores other spellings",
     );
   }
+  // No span attribute count limit (the OpenTelemetry default is 128), unless the user set one:
+  // `spanLimits` in code would override the variables.
+  const userLimit = ["OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT", "OTEL_ATTRIBUTE_COUNT_LIMIT"].some(
+    (name) => pyTrim(env[name] ?? "") !== "",
+  );
   const sdk = new NodeSDK({
+    ...(userLimit ? {} : { spanLimits: { attributeCountLimit: Infinity } }),
     // No host, process or OS detectors: only the user's `OTEL_*` resource variables and the distro.
     resourceDetectors: [
       detector(DEFAULT_SERVICE),

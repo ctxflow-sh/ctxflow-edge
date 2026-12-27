@@ -57,7 +57,6 @@ from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel._scope import record_failure, warn_once
 from ctxflow_otel._version import dist_version
-from ctxflow_otel.identity import MAX_VALUE_LENGTH
 from ctxflow_otel.instrumentors import is_disabled, library_installed
 from ctxflow_otel.selection import input_attributes, kept_attributes, read_items, start_listeners
 from ctxflow_otel.text import text_hash
@@ -235,7 +234,7 @@ def _begin(instance: object, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -
             return None
         call = _Call(
             instance,
-            type(instance).__name__[:MAX_VALUE_LENGTH],
+            type(instance).__name__,
             _here(),
             received,
             time.time_ns(),

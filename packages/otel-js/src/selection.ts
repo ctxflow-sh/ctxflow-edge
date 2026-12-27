@@ -436,8 +436,8 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
  * the ids, text hashes, scores and source keys of what it received and of what it returned (or
  * resolved to). Text is only hashed, never sent. The wrapped function keeps its type, `this`,
  * arguments and result, and stays synchronous if `fn` is. An error of `fn` marks the span and
- * propagates unchanged, with no item ids. `name`, `reason` and `source` are non-empty, trimmed, at
- * most 256 characters (`TypeError` otherwise).
+ * propagates unchanged, with no item ids. `name`, `reason` and `source` are non-empty and
+ * trimmed (`TypeError` otherwise).
  */
 export function selection<F extends (...args: never[]) => unknown>(name: string, fn: F): F;
 export function selection<F extends (...args: never[]) => unknown>(

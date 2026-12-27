@@ -93,7 +93,7 @@ metadata) is consulted when the chunk has no metadata of its own (`include_metad
 content hash (one-time warning; content-derived, not a corpus version, and it can differ between
 levels). `source_hash`: metadata, else the sha256 of the document text (level 0) or of the chunk
 texts (level 1). `source_title` (optional): `ctxflow.source_title` metadata of the chunk, else of
-its document; text of 1 to 256 characters (an invalid value is ignored, with a warning). It is
+its document; non-empty text (an invalid value is ignored, with a warning). It is
 never part of an id, a hash or the chunker version.
 C1 keys are hidden from embedding models and LLMs through the chunk's own
 `excluded_embed_metadata_keys` / `excluded_llm_metadata_keys` (copies; the user's Document is

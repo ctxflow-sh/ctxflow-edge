@@ -26,7 +26,7 @@ directory is lost: set `CTXFLOW_SOURCE_ROOT`); else `h:<12 hex>` of the texts. N
 path. `source_version` (on the chunk only): `ctxflow.source_version` element metadata, else
 `source_version()` / `CTXFLOW_SOURCE_VERSION`, else the connector's `data_source.version`, else
 `h:<12 hex>` of the source hash. `source_title` (optional): the `ctxflow.source_title` of the
-first input element that has a valid one (1 to 256 characters of text); it is not part of any id
+first input element that has a valid one (non-empty text); it is not part of any id
 or hash. `source_hash`: the one the parse step recorded (original
 bytes), else the sha256 of the element texts. A chunk call that receives elements of several
 sources is split per source (each chunked on its own, so no chunk mixes documents; this changes

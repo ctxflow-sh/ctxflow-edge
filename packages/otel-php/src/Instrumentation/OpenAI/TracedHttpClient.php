@@ -36,8 +36,6 @@ final class TracedHttpClient implements ClientInterface
     /** @var array<string, true> */
     private static array $warned = [];
 
-    /** The most of an error body of a streamed call that is kept to read the error code from. */
-    private const ERROR_BODY_LIMIT = 65536;
 
     public function __construct(
         private readonly ClientInterface $inner,
@@ -130,7 +128,7 @@ final class TracedHttpClient implements ClientInterface
         $onData = $ok
             ? fn(string $chunk): bool => $this->guard(fn(): bool => $stream->feed($chunk)) ?? false
             : function (string $chunk) use (&$raw): bool {
-                $raw = strlen($raw) < self::ERROR_BODY_LIMIT ? $raw . $chunk : $raw;
+                $raw .= $chunk;
 
                 return false;
             };

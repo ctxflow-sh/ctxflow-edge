@@ -189,7 +189,7 @@ final class IdentityProcessor implements SpanProcessorInterface
     }
 
     /**
-     * `$value` trimmed, if it is a string of 1 to 256 characters once trimmed, else null.
+     * `$value` trimmed, if it is a string that is not empty once trimmed, else null.
      *
      * @internal
      */
@@ -200,7 +200,7 @@ final class IdentityProcessor implements SpanProcessorInterface
         }
         $text = Text::trim($value);
 
-        return $text !== '' && Text::length($text) <= self::MAX_LENGTH ? $text : null;
+        return $text !== '' ? $text : null;
     }
 
     public function onStart(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
@@ -215,8 +215,6 @@ final class IdentityProcessor implements SpanProcessorInterface
             }
             if (!is_string($text)) {
                 $this->warnOnce($key, self::describe($text), 'not a string');
-            } elseif (Text::length($text) > self::MAX_LENGTH) {
-                $this->warnOnce($key, $text, 'longer than ' . self::MAX_LENGTH . ' characters');
             } else {
                 $attributes[$key] = $text;
             }
