@@ -60,6 +60,7 @@ _SPAN_KEY = context.create_key("ctxflow.haystack.span")
 _AGENT_RUN = "haystack.agent.run"
 _AGENT_STEP_LLM = "haystack.agent.step.llm"
 _COMPONENT_RUN = "haystack.component.run"
+_PIPELINE_RUN = "haystack.pipeline.run"
 _TOOL_RUN = "haystack.agent.step.tool"
 _DEFAULT_AGENT_NAME = "Agent"
 _CONTENT_ENV = "HAYSTACK_CONTENT_TRACING_ENABLED"
@@ -118,10 +119,16 @@ def _role(operation: str, tags: dict[str, Any]) -> _Role:
         return _Role.TOOL
     if operation in (_AGENT_STEP_LLM, "haystack.chat_generator.run"):
         return _Role.MODEL
-    # A component with a `replies` output is a model (an image generator has `images`).
-    if operation == _COMPONENT_RUN and "replies" in tags.get("haystack.component.output_spec", {}):
+    if operation == _COMPONENT_RUN and _is_model_component(tags):
         return _Role.MODEL
     return _Role.PLAIN
+
+
+def _is_model_component(tags: dict[str, Any]) -> bool:
+    """A model has `replies` out and not in (a router or joiner forwards them)."""
+    return "replies" in tags.get("haystack.component.output_spec", {}) and (
+        "replies" not in tags.get("haystack.component.input_spec", {})
+    )
 
 
 def _is_llm_component(qualified_name: object) -> bool:
@@ -146,22 +153,35 @@ def _execution() -> tuple[int, object]:
     return threading.get_ident(), task
 
 
-def _without_ended(ctx: Context) -> Context:
-    """`ctx` without the Haystack spans that already ended.
+def _left_behind(span: CtxflowSpan, operation: str) -> bool:
+    """Whether `span`, though current, cannot be the parent of `operation`."""
+    # An abandoned async generator leaves its span current in the consumer. Haystack puts only
+    # components directly under a pipeline run, so anything else there is a later run.
+    return span.ended or (span.operation == _PIPELINE_RUN and operation != _COMPONENT_RUN)
 
-    An async generator that its consumer abandons is closed later, from another context, so its
-    span stays current where the consumer runs."""
+
+def _outside_left_behind(ctx: Context, operation: str) -> Context:
+    """`ctx` without the Haystack spans that cannot be the parent of `operation`."""
     while True:
         state = context.get_value(_SPAN_KEY, ctx)
         if not (
             isinstance(state, CtxflowSpan)
-            and state.ended
-            and trace.get_current_span(ctx) is state.raw
+            and _left_behind(state, operation)
+            and trace.get_current_span(ctx) is state.raw  # else the app's own span is on top
         ):
             return ctx
         outer = state.outer
         ctx = trace.set_span_in_context(trace.get_current_span(outer) or INVALID_SPAN, ctx)
         ctx = context.set_value(_SPAN_KEY, context.get_value(_SPAN_KEY, outer), ctx)
+
+
+class _NoSpan(NullSpan):
+    """The current "span" outside any Haystack operation: it only keeps the context."""
+
+    # Haystack hands the current span to its worker threads as their parent.
+
+    def __init__(self) -> None:
+        self.context = context.get_current()
 
 
 @dataclass(eq=False)
@@ -178,7 +198,6 @@ class CtxflowSpan(HaystackSpan):
     context: Context = field(init=False)  # the one with this span as the current one
     ended: bool = False
     tool_calls: list[ToolCall] = field(default_factory=list)  # of the model reply of an agent step
-    failed: bool = False
     asked: bool = False  # the question of an agent run came from its first model call
     llm_component: bool = False  # the run of an `LLM` component: no agent turn under it
 
@@ -218,7 +237,6 @@ class CtxflowSpan(HaystackSpan):
 
     def fail(self, exc: BaseException) -> None:
         """Mark the span as failed by `exc`; its message and traceback are content."""
-        self.failed = True
         # A pipeline wraps what a component raised: the cause says what happened.
         if isinstance(exc, PipelineRuntimeError) and exc.__cause__ is not None:
             cause = exc.__cause__
@@ -231,7 +249,6 @@ class CtxflowSpan(HaystackSpan):
             self.raw.set_status(StatusCode.ERROR)
 
     def _fail_tool(self) -> None:
-        self.failed = True
         kind = ToolInvocationError
         self.raw.set_attribute("error.type", f"{kind.__module__}.{kind.__qualname__}")
         self.raw.set_status(StatusCode.ERROR)
@@ -319,12 +336,15 @@ class CtxflowTracer(Tracer):
         parent_span: HaystackSpan | None = None,
     ) -> Iterator[HaystackSpan]:
         """A span around one Haystack operation."""
+        opened = None
         try:
-            span, token = self._open(operation_name, tags or {}, parent_span)
+            opened = self._open(operation_name, tags or {}, parent_span)
         except Exception as exc:
             _log_failure(exc)
+        if opened is None:  # outside the `except`: the app's errors must not chain ours
             yield NullSpan()
             return
+        span, token = opened
         execution = _execution()
         try:
             yield span
@@ -339,19 +359,24 @@ class CtxflowTracer(Tracer):
         finally:
             self._close(span, token, execution)
 
-    def current_span(self) -> HaystackSpan | None:
-        """The Haystack span that is running."""
+    def current_span(self) -> HaystackSpan:
+        """The Haystack span that is running, else one that only keeps the current context."""
         state = context.get_value(_SPAN_KEY)
-        return state if isinstance(state, CtxflowSpan) and not state.ended else None
+        return state if isinstance(state, CtxflowSpan) and not state.ended else _NoSpan()
 
     def _open(
         self, operation: str, tags: dict[str, Any], parent_span: HaystackSpan | None
     ) -> tuple[CtxflowSpan, Token[Context]]:
-        ctx = _without_ended(context.get_current())
+        ctx = _outside_left_behind(context.get_current(), operation)
         given = parent_span if isinstance(parent_span, CtxflowSpan) else None
-        # A worker thread has no context: take the one of the parent Haystack gives.
-        if given is not None and not trace.get_current_span(ctx).get_span_context().is_valid:
-            ctx = given.context
+        inherited = parent_span.context if isinstance(parent_span, _NoSpan) else None
+        if given is not None:
+            inherited = given.context
+            if not given.ended and _left_behind(given, operation):
+                inherited, given = given.outer, None
+        # A worker thread has no span: take the context of the parent Haystack gives.
+        if inherited is not None and not trace.get_current_span(ctx).get_span_context().is_valid:
+            ctx = _outside_left_behind(inherited, operation)
         current = context.get_value(_SPAN_KEY, ctx)
         parent = given or (current if isinstance(current, CtxflowSpan) else None)
         role = _role(operation, tags)
