@@ -10,26 +10,25 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import importlib
 import inspect
 import logging
 import threading
 from collections.abc import Awaitable, Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from enum import Enum, auto
-from typing import ParamSpec, TypeVar
+from numbers import Real
+from types import ModuleType
+from typing import TYPE_CHECKING, ParamSpec, TypeVar
 
 import wrapt
 from ctxflow_otel.items import item_attributes
 from ctxflow_semconv import CTXFLOW_TOOL_NAME, TOOL_KIND, ToolKind
-from haystack import Document, component
+from haystack import Document, SuperComponent, component
 from haystack.components.generators.chat.llm import LLM
-from haystack.core.component.component import ComponentMeta
-from haystack.core.component.sockets import Sockets
 from haystack.tracing.tracer import tracer as haystack_tracer
 from haystack_integrations.components.connectors.ctxflow.attributes import INPUT_VALUE, text_of
 from haystack_integrations.components.connectors.ctxflow.tracer import (
-    SUPER_COMPONENT,
+    NO_KIND,
     CtxflowSpan,
     CtxflowTracer,
     llm_call,
@@ -37,6 +36,9 @@ from haystack_integrations.components.connectors.ctxflow.tracer import (
     running_span,
 )
 from opentelemetry import context
+
+if TYPE_CHECKING:
+    from haystack.core.component.sockets import Sockets
 
 __all__ = ["instrument_components"]
 
@@ -48,7 +50,6 @@ _FALLBACK = "haystack.components.generators.chat.fallback.FallbackChatGenerator"
 _MODEL_OPERATIONS = ("haystack.agent.step.llm", "haystack.chat_generator.run")
 # The Haystack modules whose worker threads run components without the caller's context.
 _THREADED_MODULES = (
-    "haystack.components.evaluators.llm_evaluator",
     "haystack.components.extractors.image.llm_document_content_extractor",
     "haystack.components.extractors.llm_metadata_extractor",
     "haystack.components.retrievers.multi_query_embedding_retriever",
@@ -67,10 +68,11 @@ class _Kind(Enum):
 
 def _kind(instance: object) -> _Kind | None:
     """What a component is, told by its sockets (they can differ between instances)."""
-    if isinstance(instance, SUPER_COMPONENT):  # its pipeline gives the spans
+    # An object without sockets is not a component: it shares a base class with one.
+    inputs: Sockets | None = getattr(instance, "__haystack_input__", None)
+    outputs: Sockets | None = getattr(instance, "__haystack_output__", None)
+    if isinstance(instance, NO_KIND) or inputs is None or outputs is None:
         return None
-    inputs: Sockets = getattr(instance, "__haystack_input__")  # noqa: B009 - set by Haystack
-    outputs: Sockets = getattr(instance, "__haystack_output__")  # noqa: B009 - set by Haystack
     if "replies" in outputs:
         return None if "replies" in inputs else _Kind.MODEL
     returned = outputs.get("documents")
@@ -143,20 +145,58 @@ def _write_documents(span: CtxflowSpan, documents: object) -> None:
     """The returned documents: their identity always, their text only with content on."""
     if not isinstance(documents, list):
         return
-    found = [doc for doc in documents if isinstance(doc, Document)]
     items = [
-        {"id": doc.id, "content": doc.content, "score": doc.score, "metadata": doc.meta}
-        for doc in found
+        {
+            "id": doc.id,
+            "content": doc.content,
+            # A score can be a numpy number, which OpenTelemetry would send as text.
+            "score": float(doc.score) if isinstance(doc.score, Real) else None,
+            "metadata": doc.meta,
+        }
+        for doc in documents
+        if isinstance(doc, Document)
     ]
     for key, value in item_attributes(items).items():
         span.raw.set_attribute(key, value)
-    for index, doc in enumerate(found):
+    for index, item in enumerate(items):
         prefix = f"retrieval.documents.{index}.document."
-        span.raw.set_attribute(prefix + "id", doc.id)
-        if doc.score is not None:
-            span.raw.set_attribute(prefix + "score", doc.score)
-        if doc.content and span.tracer.content:
-            span.raw.set_attribute(prefix + "content", doc.content)
+        for key in ("id", "score", "content") if span.tracer.content else ("id", "score"):
+            if item[key] is not None and item[key] != "":
+                span.raw.set_attribute(prefix + key, item[key])
+
+
+_T = TypeVar("_T")
+
+
+@contextlib.contextmanager
+def _guarded(make: Callable[[], contextlib.AbstractContextManager[_T]]) -> Iterator[_T | None]:
+    """The block of the context manager that `make` gives, or a bare block with None.
+
+    Nothing of ours reaches the app: not a failure to make, enter or leave the context manager.
+    What the block raises goes through unchanged."""
+    manager = value = None
+    try:
+        manager = make()
+        value = manager.__enter__()
+    except Exception as exc:
+        log_failure(exc)
+        manager = None
+    try:
+        yield value
+    except BaseException as error:
+        try:
+            if manager is not None:
+                manager.__exit__(type(error), error, error.__traceback__)
+        except Exception as failure:
+            if failure is not error:
+                log_failure(failure)
+        raise
+    else:
+        try:
+            if manager is not None:
+                manager.__exit__(None, None, None)
+        except Exception as exc:
+            log_failure(exc)
 
 
 @contextlib.contextmanager
@@ -171,11 +211,7 @@ def _call(instance: object, arguments: Callable[[], dict[str, object]]) -> Itera
         with llm_call():
             yield None
         return
-    kind: _Kind | None = None
-    try:
-        kind = _kind(instance)
-    except Exception as exc:
-        log_failure(exc)
+    kind = _kind(instance)
     # A fallback generator is one model call, whatever it tries inside.
     if kind is _Kind.MODEL and span is not None and span.fallback:
         kind = None
@@ -215,7 +251,7 @@ def _arguments(
 def _wrap(method: Callable[_P, _R]) -> Callable[_P, _R]:
     @functools.wraps(method)
     def run(*args: _P.args, **kwargs: _P.kwargs) -> _R:
-        with _call(args[0], _arguments(method, args, kwargs)) as call:
+        with _guarded(lambda: _call(args[0], _arguments(method, args, kwargs))) as call:
             result = method(*args, **kwargs)
             if call is not None:
                 call.done(result)
@@ -227,7 +263,7 @@ def _wrap(method: Callable[_P, _R]) -> Callable[_P, _R]:
 def _wrap_async(method: Callable[_P, Awaitable[_R]]) -> Callable[_P, Awaitable[_R]]:
     @functools.wraps(method)
     async def run_async(*args: _P.args, **kwargs: _P.kwargs) -> _R:
-        with _call(args[0], _arguments(method, args, kwargs)) as call:
+        with _guarded(lambda: _call(args[0], _arguments(method, args, kwargs))) as call:
             result = await method(*args, **kwargs)
             if call is not None:
                 call.done(result)
@@ -246,6 +282,8 @@ def _wrap_class(cls: type) -> None:
                     continue
                 is_async = inspect.iscoroutinefunction(method)
                 wrapper = _wrap_async(method) if is_async else _wrap(method)
+                # `inspect.getfullargspec` does not follow `__wrapped__`.
+                vars(wrapper)["__signature__"] = inspect.signature(method)
                 vars(wrapper)[_WRAPPED] = True
                 setattr(klass, name, wrapper)
 
@@ -282,15 +320,14 @@ class _ContextExecutor(ThreadPoolExecutor):
         return super().submit(run)
 
 
-def _keep_context_in_threads() -> None:
-    attribute = ThreadPoolExecutor.__name__
-    for name in _THREADED_MODULES:
-        try:
-            module = importlib.import_module(name)
-            if getattr(module, attribute, None) is ThreadPoolExecutor:
-                setattr(module, attribute, _ContextExecutor)
-        except Exception:  # not in this release, or one of its libraries is missing
-            _log.debug("ctxflow: %s keeps its thread pool", name, exc_info=True)
+def _keep_context_in_threads(module: ModuleType) -> None:
+    """Give `module` the pool that keeps the context, if it still uses the standard one."""
+    try:
+        attribute = ThreadPoolExecutor.__name__
+        if getattr(module, attribute, None) is ThreadPoolExecutor:
+            setattr(module, attribute, _ContextExecutor)
+    except Exception as exc:  # a hook must not break the import of the app
+        log_failure(exc)
 
 
 def instrument_components() -> None:
@@ -301,11 +338,10 @@ def instrument_components() -> None:
         _installed.set()
         try:
             registered = list(component.registry.values())
-            if "__call__" not in vars(ComponentMeta):
-                raise AttributeError("ComponentMeta.__call__")
-            wrapt.wrap_function_wrapper(
-                ComponentMeta.__module__, f"{ComponentMeta.__name__}.__call__", _on_instance
-            )
+            meta = type(SuperComponent)  # the metaclass of every component
+            if meta is type or "__call__" not in vars(meta):
+                raise AttributeError("no `__call__` on the metaclass of the components")
+            wrapt.wrap_function_wrapper(meta, "__call__", _on_instance)
         except Exception:
             _log.warning(
                 "ctxflow: this Haystack release has no known component hook: components that the "
@@ -318,4 +354,5 @@ def instrument_components() -> None:
                 _wrap_class(cls)
             except Exception as exc:
                 log_failure(exc)
-        _keep_context_in_threads()
+        for name in _THREADED_MODULES:  # now if imported, else when the app imports it
+            wrapt.register_post_import_hook(_keep_context_in_threads, name)

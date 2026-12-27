@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import importlib
 import logging
 import os
 import sys
@@ -34,6 +33,7 @@ from ctxflow_semconv import (
     ToolKind,
 )
 from haystack import SuperComponent
+from haystack.components.agents import Agent
 from haystack.components.generators.chat.llm import LLM
 from haystack.core.errors import PipelineRuntimeError
 from haystack.dataclasses import ChatRole, ToolCall
@@ -54,7 +54,7 @@ from opentelemetry.trace import INVALID_SPAN, Span, StatusCode
 from opentelemetry.util.types import AttributeValue
 
 __all__ = [
-    "SUPER_COMPONENT",
+    "NO_KIND",
     "CtxflowSpan",
     "CtxflowTracer",
     "llm_call",
@@ -63,12 +63,12 @@ __all__ = [
 ]
 
 _log = logging.getLogger(__name__)
-# A component made of a pipeline. `@super_component` classes derive from the private base only.
-SUPER_COMPONENT: type = getattr(
-    importlib.import_module("haystack.core.super_component.super_component"),
-    "_SuperComponent",
-    SuperComponent,
-)
+# A component made of a pipeline. `@super_component` classes derive from the base of
+# `SuperComponent` only, which is private.
+SUPER_COMPONENT: type = SuperComponent.__mro__[-2]
+# Never a retriever, ranker or model: an agent is its own turn (its sockets show state and prompt
+# variables), and the pipeline of a super component gives its spans.
+NO_KIND = (Agent, SUPER_COMPONENT)
 _failure_logged = threading.Event()
 
 _SPAN_KEY = context.create_key("ctxflow.haystack.span")
@@ -145,12 +145,12 @@ def _role(operation: str, tags: dict[str, Any]) -> _Role:
 
 
 def _is_model_component(tags: dict[str, Any]) -> bool:
-    """A model has `replies` out and not in (a router or joiner forwards them). A super
-    component is not one: its pipeline has the model."""
+    """A model has `replies` out and not in (a router or joiner forwards them)."""
+    qualified = tags.get("haystack.component.fully_qualified_type")
     return (
         "replies" in tags.get("haystack.component.output_spec", {})
         and "replies" not in tags.get("haystack.component.input_spec", {})
-        and not _is_a(SUPER_COMPONENT, tags.get("haystack.component.fully_qualified_type"))
+        and not any(_is_a(base, qualified) for base in NO_KIND)
     )
 
 
@@ -409,11 +409,6 @@ class CtxflowTracer(Tracer):
         parent_span: HaystackSpan | None = None,
     ) -> Iterator[HaystackSpan]:
         """A span around one Haystack operation."""
-        running = running_span()
-        # The attempts of a fallback generator are part of its own model call.
-        if operation_name in _MODEL_RUNS and running is not None and running.fallback:
-            yield NullSpan()
-            return
         opened = None
         try:
             opened = self._open(operation_name, tags or {}, parent_span)
@@ -422,8 +417,7 @@ class CtxflowTracer(Tracer):
         if opened is None:  # outside the `except`: the app's errors must not chain ours
             yield NullSpan()
             return
-        span, token = opened
-        execution = _execution()
+        span, token, execution = opened
         try:
             yield span
         except (GeneratorExit, asyncio.CancelledError):
@@ -439,7 +433,11 @@ class CtxflowTracer(Tracer):
 
     def current_span(self) -> HaystackSpan:
         """The Haystack span that is running, seen from this call."""
-        return _CurrentSpan(running_span())
+        try:
+            return _CurrentSpan(running_span())
+        except Exception as exc:
+            log_failure(exc)
+        return NullSpan()
 
     @contextlib.contextmanager
     def direct_call(self, cls: type, model: bool) -> Iterator[HaystackSpan]:
@@ -455,7 +453,12 @@ class CtxflowTracer(Tracer):
 
     def _open(
         self, operation: str, tags: dict[str, Any], parent_span: HaystackSpan | None
-    ) -> tuple[CtxflowSpan, Token[Context]]:
+    ) -> tuple[CtxflowSpan, Token[Context], tuple[int, object]] | None:
+        running = running_span()
+        # The attempts of a fallback generator are part of its own model call.
+        if operation in _MODEL_RUNS and running is not None and running.fallback:
+            return None
+        execution = _execution()
         ctx, parent = _origin(operation, parent_span)
         role = _role(operation, tags)
         llm = parent is not None and parent.llm_component
@@ -501,7 +504,7 @@ class CtxflowTracer(Tracer):
         for key, value in tags.items():
             span.set_tag(key, value)
         span.context = context.set_value(_SPAN_KEY, span, trace.set_span_in_context(raw, ctx))
-        return span, context.attach(span.context)
+        return span, context.attach(span.context), execution
 
     def _close(
         self, span: CtxflowSpan, token: Token[Context], execution: tuple[int, object]
