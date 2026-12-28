@@ -5,7 +5,9 @@
   "tokensIn": 128,
   "tokensOut": 20,
   "status": "ok",
-  "agent": "support-bot",
+  "agent": "Agent",
+  "question": "How long is the warranty on the Aurora kettle?",
+  "answer": "The Aurora kettle has a two year limited warranty.",
   "tools": [{ "name": "lookup_policy", "status": "ok" }],
   "retrievalItems": 2
 }

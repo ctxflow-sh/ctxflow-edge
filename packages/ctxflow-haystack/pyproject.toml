@@ -1,0 +1,46 @@
+[project]
+name = "ctxflow-haystack"
+version = "0.7.1a0"
+description = "ctxflow for Haystack: every agent run as a turn, with its model calls, tool calls and retrieved documents."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "ctxflow" }]
+keywords = ["haystack", "observability", "llm-observability", "ai-agents", "rag", "opentelemetry", "tracing", "ctxflow"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Framework :: OpenTelemetry",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Monitoring",
+    "Typing :: Typed",
+]
+requires-python = ">=3.11"
+dependencies = [
+    "ctxflow-otel>=0.7.1a0,<0.8",
+    "haystack-ai>=3.0,<4",
+    "wrapt>=1.16",
+]
+
+[project.entry-points.opentelemetry_instrumentor]
+haystack = "haystack_integrations.components.connectors.ctxflow.instrumentation:HaystackInstrumentor"
+
+[project.urls]
+Homepage = "https://ctxflow.sh"
+Documentation = "https://docs.ctxflow.sh"
+Changelog = "https://docs.ctxflow.sh/reference/changelogs/"
+Source = "https://github.com/ctxflow-sh/ctxflow-edge"
+Issues = "https://github.com/ctxflow-sh/ctxflow-edge/issues"
+
+[tool.uv.build-backend]
+module-name = "haystack_integrations.components.connectors.ctxflow"
+source-include = ["CHANGELOG.md"]
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"

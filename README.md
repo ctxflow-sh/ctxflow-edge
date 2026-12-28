@@ -48,6 +48,7 @@ Everything of ctxflow that runs in your environment. All of it is Apache-2.0.
 |---|---|
 | **[`ctxflow-otel`](packages/otel)** (Python 3.11+) | OpenTelemetry distribution: conversation and pipeline identity, `pipeline`, `step` and `artifact`, retrieval identity and `selection` steps, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
 | **[`langchain-ctxflow`](packages/langchain-ctxflow)** (Python 3.11+) | `CtxflowMiddleware` for LangChain's `create_agent`: agent, conversation and end user with one line, on top of `ctxflow-otel`. |
+| **[`ctxflow-haystack`](packages/ctxflow-haystack)** (Python 3.11+) | `instrument_haystack()` for Haystack: agent turns, model calls, tool calls and retrieved documents with one line, on top of `ctxflow-otel`. |
 | **[`@ctxflow/otel`](packages/otel-js)** (Node.js 22.15+) | The same SDK specification for Node.js and TypeScript. |
 | **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-prism`](packages/otel-prism)** (PHP 8.2+) | The same SDK specification for PHP, plus GenAI spans for Laravel Prism. |
 | **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions with the JSON Schema of span attributes and the `gated` and `baggage` key lists, generated from one registry. |
@@ -100,7 +101,7 @@ Each of these has an end-to-end scenario in [`e2e/`](e2e): a real app of that fr
 | LlamaIndex | `llama-index-core` 0.14.26 | `ctxflow-otel[llamaindex]` (OpenInference) | [Python](packages/otel/README.md#llamaindex-agent-llm-and-tool-spans) |
 | LangChain | `langchain` 1.6.0 | `langchain-ctxflow` or `ctxflow-otel[langchain]` (OpenInference 0.1.93) | [Middleware](packages/langchain-ctxflow/README.md), [Python](packages/otel/README.md#langchain-and-langgraph) |
 | LangGraph | `langgraph` 1.3.3 | `ctxflow-otel[langchain]` (OpenInference 0.1.93) | [Python](packages/otel/README.md#langchain-and-langgraph) |
-| Haystack | `haystack-ai` 3.6.0 | `openinference-instrumentation-haystack` 0.1.59, started by your code | [Python](packages/otel/README.md#haystack-agent-llm-and-retriever-spans) |
+| Haystack | `haystack-ai` 3.6.0 | `ctxflow-haystack` | [Haystack](packages/ctxflow-haystack/README.md) |
 | Pydantic AI | `pydantic-ai-slim` 2.81.0 | Its own spans (`Agent.instrument_all()`) | [Python](packages/otel/README.md#pydantic-ai) |
 | Google ADK | `google-adk` 2.16.1 | Its own spans | [Python](packages/otel/README.md#google-adk) |
 | OpenLLMetry (Python) | `traceloop-sdk` 0.64.1 | `opentelemetry-instrumentation-openai` 0.64.1 | [Python](packages/otel/README.md#openllmetry-and-langfuse) |
