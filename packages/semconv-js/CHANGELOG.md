@@ -6,6 +6,12 @@ The constants and the key lists come from the same registry as the Python packag
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-29
+
+### Added
+
+- The constants of `ctxflow.selection.*`, `ctxflow.source_modified_at`, `ctxflow.prompt.name` and `ctxflow.prompt.version`. See `packages/semconv/CHANGELOG.md`.
+
 ## [0.7.0] - 2026-12-21
 
 Version aligned with the 0.7.0 release; no changes.

@@ -4,6 +4,20 @@ All notable changes to `ctxflow/otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-29
+
+Requires `ctxflow/semconv` ^0.8.0.
+
+### Added
+
+- **`prompt()`**: run a block with the live version of a prompt managed in ctxflow. A copy is fresh for 60 seconds. With several live versions, one conversation keeps one version. Without a copy the block takes `fallback`, or gets an error. The spans that start in the block carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. The server must support prompt download.
+- **`selection` helper**: wraps a reranker, a filter or any code between a search and the model, and records which items came in and which went out in one `retrieval.select` span. It writes ids, scores, text hashes and source keys, never the text of an item.
+
+### Changed
+
+- Text and attribute values are sent whole; the server sets the limits. There are no length checks on conversation, end-user, name, title and baggage values, and step lists are not cut at 2,000 items. The error body of an OpenAI call is not cut.
+- When the SDK builds the tracer provider, it sets no limit on the number of span attributes. `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT` and `OTEL_ATTRIBUTE_COUNT_LIMIT` still win.
+
 ## [0.7.0] - 2026-12-21
 
 Version aligned with the 0.7.0 release; no changes.
