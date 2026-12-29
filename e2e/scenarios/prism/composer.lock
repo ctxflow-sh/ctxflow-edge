@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "67eb22a5ad0ff9d80e60d61c79b4c6ac",
+    "content-hash": "22f874732556745df524d238cee27b00",
     "packages": [
         {
             "name": "brick/math",
@@ -226,7 +226,7 @@
             "dist": {
                 "type": "path",
                 "url": "../../../packages/otel-php",
-                "reference": "1adcf9ae9a6d159b80dfb317d74c3f4ba2ea36fe"
+                "reference": "a22035e7b93d6bbf9f333bacaafea93934990d54"
             },
             "require": {
                 "ctxflow/semconv": "^0.7.1-alpha.0",
@@ -250,6 +250,7 @@
                 "neuron-core/neuron-ai": "^4.0",
                 "openai-php/client": "^0.19.2 || ^0.20 || ^0.21 || ^0.22",
                 "phpstan/phpstan": "^2.1",
+                "psr/simple-cache": "^1.0 || ^2.0 || ^3.0",
                 "spatie/fork": "^1.2",
                 "theodo-group/llphant": "^1.10.11"
             },
@@ -259,6 +260,7 @@
                 "ext-protobuf": "Faster OTLP encoding than the pure PHP protobuf library",
                 "neuron-core/neuron-ai": "Traced Neuron AI 4.x agents: agent runs, model calls and tool calls (Ctxflow\\Otel\\Instrumentation\\Neuron\\NeuronInstrumentation)",
                 "openai-php/client": "Traced chat completions and Responses API calls (Ctxflow\\Otel\\Instrumentation\\OpenAI\\OpenAiInstrumentation)",
+                "psr/simple-cache": "A PSR-16 cache keeps the prompts of prompt() between PHP-FPM requests (1.x to 3.x); frameworks already bring it",
                 "theodo-group/llphant": "Traced LLPhant chats (OpenAI, Mistral, Gemini, Anthropic, Ollama), embeddings and tool calls (Ctxflow\\Otel\\Instrumentation\\LLPhant\\LlphantInstrumentation); needs openai-php/client too"
             },
             "type": "library",
@@ -307,7 +309,7 @@
             "dist": {
                 "type": "path",
                 "url": "../../../packages/otel-prism",
-                "reference": "b81c2cc407946cb08a3061f54b41b47897256a31"
+                "reference": "26dc0e2b37908e1ae2535765c018dfacf3ca32cb"
             },
             "require": {
                 "ctxflow/otel": "^0.7.1-alpha.0",
@@ -315,7 +317,7 @@
                 "illuminate/support": "^12.61.1 || ^13.12.0",
                 "open-telemetry/api": "^1.3",
                 "php": ">=8.2",
-                "prism-php/prism": "^0.103"
+                "prism-php/prism": "^0.103 || ^0.104"
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.95",
@@ -3431,16 +3433,16 @@
         },
         {
             "name": "prism-php/prism",
-            "version": "v0.103.0",
+            "version": "v0.104.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/prism-php/prism.git",
-                "reference": "385022b5e0fec9be49a5b8e4a468fdafaa8f1267"
+                "reference": "8156dfbbc7f3714ac01c816cb1e1b61838c082fd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/prism-php/prism/zipball/385022b5e0fec9be49a5b8e4a468fdafaa8f1267",
-                "reference": "385022b5e0fec9be49a5b8e4a468fdafaa8f1267",
+                "url": "https://api.github.com/repos/prism-php/prism/zipball/8156dfbbc7f3714ac01c816cb1e1b61838c082fd",
+                "reference": "8156dfbbc7f3714ac01c816cb1e1b61838c082fd",
                 "shasum": ""
             },
             "require": {
@@ -3450,7 +3452,7 @@
             },
             "require-dev": {
                 "brianium/paratest": "^7.8.4",
-                "laravel/mcp": "^0.6.0",
+                "laravel/mcp": "^0.6.0|^1.0",
                 "laravel/pint": "^1.14",
                 "mockery/mockery": "^1.6",
                 "orchestra/testbench": "^10|^11",
@@ -3498,7 +3500,7 @@
             "description": "A powerful Laravel package for integrating Large Language Models (LLMs) into your applications.",
             "support": {
                 "issues": "https://github.com/prism-php/prism/issues",
-                "source": "https://github.com/prism-php/prism/tree/v0.103.0"
+                "source": "https://github.com/prism-php/prism/tree/v0.104.0"
             },
             "funding": [
                 {
@@ -3506,8 +3508,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-07T23:15:09+00:00",
-            "published-time": "2026-11-07T23:33:29+00:00"
+            "time": "2026-12-28T23:33:43+00:00",
+            "published-time": "2026-12-28T23:37:42+00:00"
         },
         {
             "name": "psr/clock",

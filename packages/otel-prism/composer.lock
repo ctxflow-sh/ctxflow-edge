@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "f70bfe49aaf8ae510bf9bbb5e0db5ed1",
+    "content-hash": "ab83cc2d5edfff2c61663224a6f9ab62",
     "packages": [
         {
             "name": "brick/math",
@@ -3318,16 +3318,16 @@
         },
         {
             "name": "prism-php/prism",
-            "version": "v0.103.0",
+            "version": "v0.104.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/prism-php/prism.git",
-                "reference": "385022b5e0fec9be49a5b8e4a468fdafaa8f1267"
+                "reference": "8156dfbbc7f3714ac01c816cb1e1b61838c082fd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/prism-php/prism/zipball/385022b5e0fec9be49a5b8e4a468fdafaa8f1267",
-                "reference": "385022b5e0fec9be49a5b8e4a468fdafaa8f1267",
+                "url": "https://api.github.com/repos/prism-php/prism/zipball/8156dfbbc7f3714ac01c816cb1e1b61838c082fd",
+                "reference": "8156dfbbc7f3714ac01c816cb1e1b61838c082fd",
                 "shasum": ""
             },
             "require": {
@@ -3337,7 +3337,7 @@
             },
             "require-dev": {
                 "brianium/paratest": "^7.8.4",
-                "laravel/mcp": "^0.6.0",
+                "laravel/mcp": "^0.6.0|^1.0",
                 "laravel/pint": "^1.14",
                 "mockery/mockery": "^1.6",
                 "orchestra/testbench": "^10|^11",
@@ -3385,7 +3385,7 @@
             "description": "A powerful Laravel package for integrating Large Language Models (LLMs) into your applications.",
             "support": {
                 "issues": "https://github.com/prism-php/prism/issues",
-                "source": "https://github.com/prism-php/prism/tree/v0.103.0"
+                "source": "https://github.com/prism-php/prism/tree/v0.104.0"
             },
             "funding": [
                 {
@@ -3393,7 +3393,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-07T23:15:09+00:00"
+            "time": "2026-12-28T23:33:43+00:00",
+            "published-time": "2026-12-28T23:37:42+00:00"
         },
         {
             "name": "psr/clock",

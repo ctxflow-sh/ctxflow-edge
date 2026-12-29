@@ -112,7 +112,7 @@ Each of these has an end-to-end scenario in [`e2e/`](e2e): a real app of that fr
 | openai-php | `openai-php/client` 0.22.0 (0.19.2 is the minimum) | `OpenAiInstrumentation::factory()` | [PHP](packages/otel-php/README.md#library-instrumentation) |
 | LLPhant | `theodo-group/llphant` 1.10.12 | `LlphantInstrumentation` builders | [PHP](packages/otel-php/README.md#library-instrumentation) |
 | Neuron AI | `neuron-core/neuron-ai` 4.1.39 | `NeuronInstrumentation::instrument($agent)` | [PHP](packages/otel-php/README.md#library-instrumentation) |
-| Laravel Prism | `prism-php/prism` 0.103.0 | `ctxflow/otel-prism` | [PHP](packages/otel-prism/README.md) |
+| Laravel Prism | `prism-php/prism` 0.104.0 (0.103.0 is the minimum) | `ctxflow/otel-prism` | [PHP](packages/otel-prism/README.md) |
 
 The Python and Node.js MCP propagation (`ctxflow-otel[mcp]`, OpenInference MCP instrumentation) and the ingestion extras (LlamaIndex, Unstructured, Docling) are described in their own sections of the package pages.
 
