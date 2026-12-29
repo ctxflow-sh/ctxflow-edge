@@ -450,7 +450,7 @@ def set_parse_chars(span: Span, chars: int) -> None:
 
 @contextmanager
 def delete_span(source: ChunkSource, chunk_ids: Sequence[str]) -> Iterator[Span]:
-    """`ingest.delete` span around the block: these chunk ids leave the index, `[]` the document."""
+    """`ingest.delete` span: these chunk ids leave the index; `[]`: the source document is gone."""
     with ingest_span(INGEST_DELETE_SPAN, source) as span:
         set_chunks(span, chunk_ids)
         yield span

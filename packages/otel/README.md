@@ -72,7 +72,7 @@ with pipeline("sync-2026-12-03", name="crm-sync"):
             )
 ```
 
-`pipeline(id)` marks the active span (if any) and every span started inside with `ctxflow.pipeline.id` (and the name and the parent) and opens no span. The first mark wins, and a block that marks no span logs one warning per process. `step(name, inputs=(), *, attempt=None, propagate=False)` opens the step span of the pipeline around it: `step <name>`, with the inputs when it starts and the outputs when it ends. `pipeline(id, step=name)` opens the same span; the same id as the block around it reopens that pipeline. Outside a pipeline, `step()` opens the span with no pipeline keys and logs one warning. It does not inherit `propagate` from the pipeline: pass it to put the keys in the baggage. Without an active span a step starts a trace, so the steps of a pipeline are separate traces that share the pipeline id. An error marks the step span and propagates, and the outputs declared before it are kept. `inputs=` and `attempt=` need `step=` in `pipeline()`. Like `conversation`, its keys are process-local by default; `propagate=True` also puts them in the baggage (same warning), and the block does not inherit an outer pipeline. Without `step=`, an exception is recorded on the active span, if any: it has the run mark, the ERROR status and the `exception` event, so a job that fails before its first step shows as a failed run with no steps. `ingest_span` and `data_write_span` inside a `pipeline` block add its id, name and parent. `chunk_id` gives the deterministic chunk id, and `delete_span` marks a deletion in an ingestion: with chunk ids only those chunks leave the index, without chunk ids the whole document does. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
+`pipeline(id)` marks the active span (if any) and every span started inside with `ctxflow.pipeline.id` (and the name and the parent) and opens no span. The first mark wins, and a block that marks no span logs one warning per process. `step(name, inputs=(), *, attempt=None, propagate=False)` opens the step span of the pipeline around it: `step <name>`, with the inputs when it starts and the outputs when it ends. `pipeline(id, step=name)` opens the same span; the same id as the block around it reopens that pipeline. Outside a pipeline, `step()` opens the span with no pipeline keys and logs one warning. It does not inherit `propagate` from the pipeline: pass it to put the keys in the baggage. Without an active span a step starts a trace, so the steps of a pipeline are separate traces that share the pipeline id. An error marks the step span and propagates, and the outputs declared before it are kept. `inputs=` and `attempt=` need `step=` in `pipeline()`. Like `conversation`, its keys are process-local by default; `propagate=True` also puts them in the baggage (same warning), and the block does not inherit an outer pipeline. Without `step=`, an exception is recorded on the active span, if any: it has the run mark, the ERROR status and the `exception` event, so a job that fails before its first step shows as a failed run with no steps. `ingest_span` and `data_write_span` inside a `pipeline` block add its id, name and parent. `chunk_id` gives the deterministic chunk id, and `delete_span` marks a deletion in an ingestion: with chunk ids those chunks leave the index, without chunk ids the document is marked as deleted in the source and its chunks stay until a delete names them. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md).
 
 Optional title: `conversation("conv-42", title="Alta de empleado")` also sets `ctxflow.conversation.title` on every span inside (trimmed; empty after trimming raises `ValueError`). The title is not baggage, with or without `propagate`: it stays in the process and is not sent to other services. A nested block with the same conversation id inherits it (and the end user); one with another id starts without either; an inner `title` always wins.
 
@@ -444,17 +444,17 @@ ctxflow never reads the modification time of the file on disk, and never takes a
 
 ## Reporting deletions
 
-For a store with no LlamaIndex vector store (Unstructured destinations, a database, a job that cleans up), report the deletion yourself with `delete_span(source, chunk_ids)`. It runs the block in an `ingest.delete` span: with chunk ids only those chunks leave the index, with an empty list the whole document named by `source.source_id` leaves it. Use the same `source_id` the upsert used.
+For a store with no LlamaIndex vector store (Unstructured destinations, a database, a job that cleans up), report the deletion yourself with `delete_span(source, chunk_ids)`. It runs the block in an `ingest.delete` span: with chunk ids those chunks leave the index; with an empty list the document named by `source.source_id` is marked as deleted in the source, and its chunks still count as indexed until a delete names them. When a document is gone, report both. Use the same `source_id` the upsert used.
 
 ```python
 from ctxflow_otel.ingest import delete_span
 from ctxflow_otel.ingest.common import ChunkSource
 
 source = ChunkSource(source_id="docs/guide.md", source_version="v3", source_hash="")
-with delete_span(source, []):  # the whole document
-    index.delete_document("docs/guide.md")
-with delete_span(source, ["a1", "a2"]):  # only these chunks
+with delete_span(source, ["a1", "a2"]):  # these chunks leave the index
     index.delete_chunks(["a1", "a2"])
+with delete_span(source, []):  # the document is gone from the source
+    pass
 ```
 
 An error in the block marks the span as an error and propagates.
