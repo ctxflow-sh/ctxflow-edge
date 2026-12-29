@@ -631,7 +631,7 @@ final class Semconv
     /** IngestOperation: Write of the chunks of one document to the index. */
     public const INGEST_OPERATION_UPSERT = 'upsert';
 
-    /** IngestOperation: Deletion from the index. With chunk ids only those chunks leave it; without chunk ids the whole document does. */
+    /** IngestOperation: Deletion. With chunk ids those chunks leave the index; without chunk ids the whole document is deleted in the source. */
     public const INGEST_OPERATION_DELETE = 'delete';
 
     /** CallProtocol: An HTTP request. */
@@ -696,7 +696,7 @@ final class Semconv
     /** Write of the chunks of one document to the index. */
     public const INGEST_UPSERT_SPAN = 'ingest.upsert';
 
-    /** Deletion from the index. With chunk ids (ctxflow.chunks.ids) only those chunks leave it; without chunk ids the whole document named by the source id leaves it. Python emits it with ctxflow_otel.ingest.delete_span and, for the chunks it saw written, from the delete methods of LlamaIndex vector stores; no other SDK does. */
+    /** Deletion. With chunk ids (ctxflow.chunks.ids) those chunks leave the index; without chunk ids the whole document named by the source id is deleted in the source, and its chunks still count as indexed until a delete names them. Python emits it with ctxflow_otel.ingest.delete_span and, for the chunks it saw written, from the delete methods of LlamaIndex vector stores; no other SDK does. */
     public const INGEST_DELETE_SPAN = 'ingest.delete';
 
     /** One write of records by the app or an ETL: the records written and their new versions, never their content. Attributes: ctxflow.data.{source,record_ids,record_versions}; the versions have the same order as the ids. */
