@@ -4,6 +4,19 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-29
+
+### Added
+
+- `ctxflow.selection.*` attributes and the `select` tool kind: what a step between a search and the model received and passed on.
+- `ctxflow.source_modified_at`: when the source of a read changed.
+- `ctxflow.prompt.name` and `ctxflow.prompt.version`: the managed prompt of a model call.
+
+### Changed
+
+- The descriptions of the registry use plain words. No existing attribute changes its name, type or requirement level.
+- The description of `ingest.delete` says what a delete without chunk ids does: it marks the document as deleted in the source, and its chunks stay in the index until a delete names them.
+
 ## [0.7.0] - 2026-12-21
 
 No changes to the conventions.

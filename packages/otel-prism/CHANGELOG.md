@@ -4,6 +4,14 @@ All notable changes to `ctxflow/otel-prism`. Format: [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-29
+
+Requires `ctxflow/otel` ^0.8.
+
+### Changed
+
+- Accepts `prism-php/prism` 0.104, which has two security fixes, next to 0.103.
+
 ## [0.7.0] - 2026-12-21
 
 Version aligned with the 0.7.0 release; no changes.
