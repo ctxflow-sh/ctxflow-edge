@@ -4,9 +4,9 @@ version = "0.0.0"
 description = "End-to-end scenario: langchain."
 requires-python = ">=3.12"
 dependencies = [
-    "ctxflow-otel",
     "langchain==1.6.0",
     "langchain-core==1.9.4",
+    "langchain-ctxflow",
     "langchain-openai==1.8.10",
     "numpy==2.5.5",
     "openai==3.69.0",
@@ -17,5 +17,6 @@ dependencies = [
 package = false
 
 [tool.uv.sources]
+langchain-ctxflow = { path = "../../../packages/langchain-ctxflow", editable = true }
 ctxflow-otel = { path = "../../../packages/otel", editable = true }
 ctxflow-semconv = { path = "../../../packages/semconv", editable = true }

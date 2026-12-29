@@ -1,11 +1,14 @@
 """Shared parts of the span scopes (`conversation`, `pipeline`, `agent_turn`)."""
 
+import functools
+import inspect
 import logging
+import os
 import threading
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from contextvars import Token
 from types import TracebackType
-from typing import Protocol, Self, TypeVar
+from typing import ParamSpec, Protocol, Self, TypeVar, overload
 from weakref import WeakKeyDictionary
 
 from opentelemetry import context, trace
@@ -14,7 +17,6 @@ from opentelemetry.trace import Span, SpanKind, Status, StatusCode
 from opentelemetry.util.types import Attributes, AttributeValue
 
 from ctxflow_otel._version import dist_version
-from ctxflow_otel.identity import MAX_VALUE_LENGTH
 
 _log = logging.getLogger(__name__)
 
@@ -56,6 +58,67 @@ class AsyncScope:
         self.__exit__(kind, error, trace_back)
 
 
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+_C = TypeVar("_C", bound=_Scope)
+
+
+class CallScope(AsyncScope):
+    """A scope that is also the decorator of a sync or async function (`_decorate`)."""
+
+    @overload
+    def __call__(self, fn: Callable[_P, Awaitable[_R]]) -> Callable[_P, Awaitable[_R]]: ...
+
+    @overload
+    def __call__(self, fn: Callable[_P, _R]) -> Callable[_P, _R]: ...
+
+    def __call__(self, fn: Callable[_P, object]) -> Callable[_P, object]:
+        """Decorate `fn`: each call runs inside its own span."""
+        return self._decorate(fn)
+
+    def _decorate(self, fn: Callable[_P, object]) -> Callable[_P, object]:
+        raise NotImplementedError
+
+
+def wrap_calls(
+    fn: Callable[_P, object],
+    helper: str,
+    open_scope: Callable[[tuple[object, ...], Mapping[str, object]], _C],
+    returned: Callable[[_C, object], None] | None = None,
+) -> Callable[_P, object]:
+    """`fn` with each call inside the scope that `open_scope(args, kwargs)` gives; `returned` sees
+    what the call returns. `TypeError` for a function whose span would end before the work does: a
+    generator, an async generator or an object with an async `__call__`."""
+    call = fn if inspect.isroutine(fn) else type(fn).__call__
+    if (
+        inspect.isgeneratorfunction(call)
+        or inspect.isasyncgenfunction(call)
+        or (call is not fn and inspect.iscoroutinefunction(call))
+    ):
+        raise TypeError(f"{helper}() decorates plain sync or async functions only")
+    if inspect.iscoroutinefunction(fn):
+
+        @functools.wraps(fn)
+        async def async_wrapper(*args: _P.args, **kwargs: _P.kwargs) -> object:
+            with open_scope(args, kwargs) as scope:
+                result = await fn(*args, **kwargs)
+                if returned is not None:
+                    returned(scope, result)
+                return result
+
+        return async_wrapper
+
+    @functools.wraps(fn)
+    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> object:
+        with open_scope(args, kwargs) as scope:
+            result = fn(*args, **kwargs)
+            if returned is not None:
+                returned(scope, result)
+            return result
+
+    return wrapper
+
+
 def start_current_span(
     name: str, attributes: Attributes, parent_context: Context | None = None
 ) -> tuple[Span, Token[Context]]:
@@ -95,14 +158,12 @@ def mark_error(span: Span, exc: BaseException, event_attributes: Attributes | No
 
 
 def check_text(name: str, value: object) -> str:
-    """`value` if it is text of 1 to 256 characters without surrounding whitespace, else an error
+    """`value` if it is non-empty text without surrounding whitespace, else an error
     that names the argument (`TypeError` for a non-string, `ValueError` for the rest)."""
     if not isinstance(value, str):
         raise TypeError(f"{name} must be text")
     if not value or value != value.strip():
         raise ValueError(f"{name} must be non-empty, without leading or trailing whitespace")
-    if len(value) > MAX_VALUE_LENGTH:
-        raise ValueError(f"{name} is longer than {MAX_VALUE_LENGTH} characters")
     return value
 
 
@@ -114,16 +175,27 @@ def error_type(exc: BaseException) -> str:
     return f"{cls.__module__}.{cls.__qualname__}"
 
 
-def record_failure(span: Span, exc: BaseException) -> None:
-    """Mark `span` as failed by `exc`: `error.type`, the exception event and the ERROR status."""
+def record_failure(span: Span, exc: BaseException, timestamp: int | None = None) -> None:
+    """Mark `span` as failed by `exc`: `error.type`, the exception event and the ERROR status.
+    `timestamp` is the time of the event, for a span that is written after the failure."""
     span.set_attribute("error.type", error_type(exc))
-    span.record_exception(exc)
+    span.record_exception(exc, timestamp=timestamp)
     span.set_status(Status(StatusCode.ERROR, str(exc)))
 
 
 _owners: dict[str, WeakKeyDictionary[Span, str]] = {}
 _warned: set[str] = set()
 _lock = threading.Lock()
+
+
+def _reset_lock() -> None:
+    """In the child of a fork: the thread that held the lock is not there to release it."""
+    global _lock  # noqa: PLW0603 - one lock per process
+    _lock = threading.Lock()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_lock)
 
 
 def mark_active_span(

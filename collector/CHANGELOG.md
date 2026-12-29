@@ -4,6 +4,10 @@ All notable changes to the ctxflow collector distribution (`ghcr.io/ctxflow-sh/c
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-29
+
+Version aligned with the 0.8.0 release; no changes.
+
 ## [0.7.0] - 2026-12-21
 
 Version aligned with the 0.7.0 release; no changes.

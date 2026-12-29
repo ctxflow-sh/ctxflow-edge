@@ -1,5 +1,10 @@
 {
   "command": ["php", "run.php"],
+  "prompt_command": ["php", "prompt_run.php"],
+  "prompt_refresh": "inline",
+  "prompt_skips": {
+    "marks-of-overlapping-blocks": "a PHP process has no concurrent blocks; the driver does not use Fibers"
+  },
   "distro": "ctxflow/otel",
   "scope": "ctxflow/otel",
   "profile": "common"

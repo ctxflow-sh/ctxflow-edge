@@ -1,0 +1,79 @@
+{
+  "$schema": "schema.json",
+  "name": "selection-texts",
+  "description": "Selection steps that receive items with an id and a text and pass on plain strings that are texts: a text of a received item is that item (its id and hash), a text that matches none has only its hash, and no text is ever an id.",
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-selection-texts"
+  },
+  "steps": [
+    {
+      "op": "selection",
+      "name": "compress",
+      "items": [
+        {
+          "id": "doc-refunds",
+          "text": "Refunds are paid to the original card within five working days.",
+          "score": 0.9,
+          "metadata": {
+            "ctxflow.source_id": "kb/refunds"
+          }
+        },
+        {
+          "id": "doc-shipping",
+          "text": "Orders placed before noon leave the warehouse on the same day.",
+          "score": 0.6,
+          "metadata": {
+            "ctxflow.source_id": "kb/shipping"
+          }
+        },
+        {
+          "id": "doc-hours",
+          "text": "Support opening hours:\nMonday to Friday, nine to five.",
+          "score": 0.3,
+          "metadata": {
+            "ctxflow.source_id": "kb/hours"
+          }
+        }
+      ],
+      "keep": [
+        "Refunds are paid to the original card within five working days.",
+        "We also deliver on Saturdays."
+      ]
+    },
+    {
+      "op": "selection",
+      "name": "quote",
+      "block": true,
+      "items": [
+        {
+          "id": "doc-refunds",
+          "text": "Refunds are paid to the original card within five working days.",
+          "score": 0.9,
+          "metadata": {
+            "ctxflow.source_id": "kb/refunds"
+          }
+        },
+        {
+          "id": "doc-shipping",
+          "text": "Orders placed before noon leave the warehouse on the same day.",
+          "score": 0.6,
+          "metadata": {
+            "ctxflow.source_id": "kb/shipping"
+          }
+        },
+        {
+          "id": "doc-hours",
+          "text": "Support opening hours:\nMonday to Friday, nine to five.",
+          "score": 0.3,
+          "metadata": {
+            "ctxflow.source_id": "kb/hours"
+          }
+        }
+      ],
+      "keep": [
+        "Support opening hours:\nMonday to Friday, nine to five.",
+        "Refunds are paid to the original card within five working days."
+      ]
+    }
+  ]
+}

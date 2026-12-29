@@ -29,6 +29,8 @@ from ctxflow_otel.distro import (
 from ctxflow_otel.identity import IdentityProcessor
 from ctxflow_otel.ingest import instrument_ingest
 from ctxflow_otel.ingest.common import chunk_id, content_hash, source_hash
+from ctxflow_otel.instrumentors import library_installed
+from ctxflow_otel.langchain import RootRunProcessor
 from ctxflow_otel.mcp import instrument_mcp
 from ctxflow_otel.pipeline import (
     Artifact,
@@ -39,6 +41,8 @@ from ctxflow_otel.pipeline import (
     step,
     step_attributes,
 )
+from ctxflow_otel.prompt import Prompt, prompt
+from ctxflow_otel.selection import selection
 from ctxflow_otel.tool import tool
 
 __all__ = [
@@ -46,6 +50,7 @@ __all__ = [
     "Config",
     "IdentityProcessor",
     "PlainValue",
+    "Prompt",
     "agent_turn",
     "artifact",
     "attach",
@@ -61,6 +66,8 @@ __all__ = [
     "init",
     "pipeline",
     "plain_value_id",
+    "prompt",
+    "selection",
     "source_hash",
     "step",
     "step_attributes",
@@ -78,9 +85,10 @@ def attach(provider: TracerProvider, config: Config | None = None) -> None:
     """Add ctxflow to an existing `TracerProvider` ("processors only"). Idempotent per provider.
 
     Adds `IdentityProcessor` and a `BatchSpanProcessor` over an `OTLPSpanExporter` (it reads
-    `OTEL_EXPORTER_OTLP_*`): content, ids and hashes leave as they are, and retrieval spans get
-    their item identity.
-    The other exporters of the same provider are not altered and still see the raw spans.
+    `OTEL_EXPORTER_OTLP_*`): content leaves as it is, except what `ItemIdentityExporter` adds or
+    changes (retrieval item identity, LangChain agent turns and failed model calls).
+    The other exporters of the same provider still see the raw spans; there, a LangChain root run
+    can have two extra attributes, `ctxflow_otel.root_run` and `ctxflow_otel.structured_response`.
     `config` has no setting that applies here today; it is kept so callers do not break.
     """
     with _lock:
@@ -90,6 +98,7 @@ def attach(provider: TracerProvider, config: Config | None = None) -> None:
     warn_ignored_custody()
     warn_ignored_usage()
     provider.add_span_processor(IdentityProcessor())
+    provider.add_span_processor(RootRunProcessor())
     provider.add_span_processor(export_processor_factory()(OTLPSpanExporter()))
 
 
@@ -101,8 +110,9 @@ def init(config: Config | None = None) -> TracerProvider:
     SDK provider is already the global one, ctxflow is attached to it instead of creating a new
     provider; any other provider type is an error. If the `[mcp]` extra is installed, the MCP SDK
     is instrumented so trace context and baggage travel in `params._meta`. The ingestion extras
-    installed (`[llamaindex]`) are enabled too (`instrument_ingest()`). LlamaIndex agent spans are
-    not: instrument `LlamaIndexInstrumentor` yourself, with your own `TraceConfig`.
+    installed (`[llamaindex]`) are enabled too (`instrument_ingest()`), and so is the capture of
+    LlamaIndex node postprocessors. LlamaIndex agent spans are not: instrument
+    `LlamaIndexInstrumentor` yourself, with your own `TraceConfig`.
     """
     global _provider, _config
     cfg = config or Config.from_env()
@@ -140,4 +150,8 @@ def init(config: Config | None = None) -> TracerProvider:
         _provider, _config = provider, cfg
         instrument_mcp()
         instrument_ingest(cfg)
+        if library_installed("llama_index.core"):
+            from ctxflow_otel.postprocessors import instrument_postprocessors  # noqa: PLC0415
+
+            instrument_postprocessors()
         return provider

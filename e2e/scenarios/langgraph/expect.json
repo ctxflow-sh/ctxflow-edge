@@ -12,5 +12,7 @@
     }
   ],
   "retrievalItems": 2,
-  "agent": "support-bot"
+  "agent": "support-bot",
+  "question": "How long is the warranty on the Aurora kettle?",
+  "answer": "The Aurora kettle has a two year limited warranty."
 }

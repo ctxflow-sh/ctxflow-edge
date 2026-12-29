@@ -27,7 +27,10 @@ enums:
         brief: A call that returns retrieved items.
       - name: RERANK
         value: rerank
-        brief: A call that reorders retrieved items.
+        brief: "A call that only reorders retrieved items, for an instrumentation that marks that call. The selection helpers of the ctxflow SDKs do not send it."
+      - name: SELECT
+        value: select
+        brief: "A step of the application that receives items and passes on some of them. The selection helpers of the ctxflow SDKs send it for every step, also for a reranker."
   - name: IngestOperation
     brief: What an ingest span does.
     members:
@@ -51,7 +54,7 @@ enums:
         brief: Write of the chunks of one document to the index.
       - name: DELETE
         value: delete
-        brief: Deletion from the index. With chunk ids only those chunks leave it; without chunk ids the whole document does.
+        brief: Deletion. With chunk ids those chunks leave the index; without chunk ids the whole document is deleted in the source.
   - name: CallProtocol
     brief: What kind of application call a span is. No SDK wrapper writes it.
     members:

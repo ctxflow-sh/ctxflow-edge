@@ -9,6 +9,7 @@ use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\Context\Context;
+use Psr\SimpleCache\CacheInterface;
 
 /**
  * Run `$block` with the spans started inside marked with the conversation (see `Conversation::start()`). No span is
@@ -49,6 +50,37 @@ function conversation(
         if ($use instanceof MarkUse && !$use->used) {
             ActiveSpan::warnUnmarked('conversation');
         }
+    }
+}
+
+/**
+ * Run `$block(Prompt $prompt)` with the live version of the prompt `$name`, downloaded from ctxflow, and mark the spans
+ * started inside with `ctxflow.prompt.name` and `ctxflow.prompt.version` (sdk-spec 4.11). No span is opened and the
+ * span around the block is not marked. The version is chosen when the block starts, from `$key`, else the id of the
+ * enclosing conversation, else a random value, so one conversation keeps its version.
+ * The download is kept for 60 seconds, in the process and in `$cache` (or the one of `Ctxflow::setPromptCache()`);
+ * only the first use waits for it (2 seconds at most). Without a copy the block gets `$fallback`, with a null version
+ * and no version mark, or a `RuntimeException` is thrown.
+ * Returns what `$block` returns. A block that returns a generator ends before the generator runs: use
+ * `Prompt::start()` and `end()` inside the generator.
+ *
+ * @template T
+ * @param callable(Prompt): T $block
+ * @return T
+ * @throws \InvalidArgumentException on a bad argument; the message starts with its name
+ */
+function prompt(
+    callable $block,
+    string $name,
+    ?string $key = null,
+    ?string $fallback = null,
+    ?CacheInterface $cache = null,
+): mixed {
+    $prompt = Prompt::start($name, $key, $fallback, $cache);
+    try {
+        return $block($prompt);
+    } finally {
+        $prompt->end();
     }
 }
 
@@ -149,7 +181,7 @@ function agentTurn(callable $block, string $agent): mixed
  * `ctxflow.tool.kind` `tool`, `ctxflow.tool.name` and, if given, `ctxflow.tool.call_id` (the id the model gave to the
  * call). The status stays unset when the block returns. An exception is recorded (ERROR status, `error.type`) and
  * rethrown unchanged. Use it when no instrumentation makes a span for the tool calls of your agent. `$name` and
- * `$callId` are non-empty, trimmed, at most 256 characters (`InvalidArgumentException` otherwise).
+ * `$callId` are non-empty and trimmed (`InvalidArgumentException` otherwise).
  *
  * @template T
  * @param callable(): T $block
@@ -168,6 +200,30 @@ function tool(callable $block, string $name, ?string $callId = null): mixed
         $builder->setAttribute(Semconv::TOOL_CALL_ID, $checkedCallId);
     }
     return SpanBlock::run($builder->startSpan(), $block);
+}
+
+/**
+ * Wrap a step that receives a list and returns the items it passes on (see `Selection::wrap()`).
+ *
+ * @param (callable(mixed): mixed)|null $key
+ * @return \Closure(mixed...): mixed
+ */
+function selection(callable $block, string $name, ?string $reason = null, ?string $source = null, ?callable $key = null): \Closure
+{
+    return Selection::wrap($block, $name, $reason, $source, $key);
+}
+
+/**
+ * Run `$block(SelectionStep $step)` as a selection step over `$items` (see `Selection::span()`).
+ *
+ * @template T
+ * @param callable(SelectionStep): T $block
+ * @param (callable(mixed): mixed)|null $key
+ * @return T
+ */
+function selectionSpan(callable $block, string $name, mixed $items, ?string $reason = null, ?string $source = null, ?callable $key = null): mixed
+{
+    return Selection::span($block, $name, $items, $reason, $source, $key);
 }
 
 /**

@@ -1,7 +1,6 @@
 /** `pipeline()` and `artifact()`: the pipeline mark, and the step span with artifacts in and out (docs/sdk-spec.md, section 4.8). */
 import {
   context,
-  diag,
   propagation,
   SpanKind,
   trace,
@@ -45,10 +44,6 @@ import { markActiveSpan, warnOnce, warnUnmarked } from "./active-span.js";
 import { runInSpan, runMarked } from "./span-block.js";
 import { VERSION } from "./version.js";
 
-/** Items per list of a step. A larger `maxItems` (up to `LIST_ITEMS_LIMIT`, the receiver's limit) is the caller's risk: a batch over 5 MiB is refused as a whole. */
-export const MAX_STEP_ITEMS = 2_000;
-export const LIST_ITEMS_LIMIT = 10_000;
-const MAX_ARTIFACT_ID_LENGTH = 1024;
 const INT64_MIN = -(2n ** 63n);
 const INT64_MAX = 2n ** 63n - 1n;
 const KIND = /^[a-z][a-z0-9_.-]{0,63}$/;
@@ -127,24 +122,19 @@ function artifactId(id: unknown): string {
   if (typeof id !== "string" || id === "") {
     throw new TypeError("id must be non-empty text or an integer");
   }
-  if (codePointLength(id) > MAX_ARTIFACT_ID_LENGTH) {
-    throw new TypeError(`id is longer than ${String(MAX_ARTIFACT_ID_LENGTH)} characters`);
-  }
   return id;
 }
 
 function artifactHash(hash: unknown): string | undefined {
   if (hash === undefined || hash === null) return undefined;
-  if (typeof hash !== "string" || hash === "" || codePointLength(hash) > MAX_VALUE_LENGTH) {
-    throw new TypeError(
-      `hash must be non-empty text of at most ${String(MAX_VALUE_LENGTH)} characters`,
-    );
+  if (typeof hash !== "string" || hash === "") {
+    throw new TypeError("hash must be non-empty text");
   }
   return hash;
 }
 
 /**
- * An artifact: `kind` (`[a-z][a-z0-9_.-]{0,63}`), `id` (text up to 1024 characters, or an
+ * An artifact: `kind` (`[a-z][a-z0-9_.-]{0,63}`), `id` (text, or an
  * integer) and an optional `hash` (its version). A bad argument is an error that names it.
  */
 export function artifact(
@@ -318,23 +308,18 @@ function lists(keys: ListKeys, refs: readonly Ref[]): Attributes {
   return attrs;
 }
 
-/** Whether the output and its whole explicit derivation fit in the lists. */
-function fits(output: Out, kept: readonly Out[], inputs: number, maxItems: number): boolean {
-  const derived = output.derived ?? [];
-  const used = kept.reduce((sum, o) => sum + (o.derived?.length ?? 0), 0);
-  return (
-    kept.length < maxItems && used + derived.length <= maxItems && derived.every((p) => p < inputs)
-  );
-}
-
 function outputAttributes(
   outputs: readonly Out[],
   inputs: number,
   maxItems: number,
 ): { attrs: Attributes; cut: boolean } {
   const kept: Out[] = [];
+  let used = 0; // derivation entries of the kept outputs
   for (const output of outputs) {
-    if (!fits(output, kept, inputs, maxItems)) break;
+    const derived = output.derived ?? [];
+    used += derived.length;
+    // An output goes with its whole explicit derivation or not at all.
+    if (kept.length >= maxItems || used > maxItems || derived.some((p) => p >= inputs)) break;
     kept.push(output);
   }
   const attrs = lists(
@@ -353,7 +338,7 @@ function attributesOf(
   name: string,
   attempt: number | undefined,
   ledger: Ledger,
-  maxItems: number,
+  maxItems = Infinity,
 ): Attributes {
   const attrs: Attributes = { [STEP_NAME]: name };
   if (attempt !== undefined) attrs[STEP_ATTEMPT] = attempt;
@@ -374,11 +359,12 @@ function checkAttempt(attempt: unknown): number | undefined {
 }
 
 function checkMaxItems(maxItems: unknown): number {
+  if (maxItems === undefined || maxItems === null) return Infinity;
   if (typeof maxItems !== "number" || !Number.isInteger(maxItems)) {
     throw new TypeError("max_items must be an integer");
   }
-  if (maxItems < 1 || maxItems > LIST_ITEMS_LIMIT) {
-    throw new RangeError(`max_items must be between 1 and ${String(LIST_ITEMS_LIMIT)}`);
+  if (maxItems < 1) {
+    throw new RangeError("max_items must be at least 1");
   }
   return maxItems;
 }
@@ -386,8 +372,8 @@ function checkMaxItems(maxItems: unknown): number {
 /**
  * The C8 attributes of a step: `inputs` and `outputs` as `{ value, derivedFrom }`, pure (same
  * output as the Python `step_attributes`). `derivedFrom` is absent (all inputs) or a non-empty
- * list of inputs. A list over `maxItems` is cut and `ctxflow.step.truncated` set; an output goes
- * with its whole derivation or not at all. A bad value is an error that starts with the argument name.
+ * list of inputs. The lists are whole, unless the caller gives `maxItems`: a list over it is cut
+ * and `ctxflow.step.truncated` set; an output goes with its whole derivation or not at all. A bad value is an error that starts with the argument name.
  */
 export function stepAttributes(
   name: string,
@@ -401,7 +387,7 @@ export function stepAttributes(
     checked("name", name),
     checkAttempt(options.attempt),
     ledger,
-    checkMaxItems(options.maxItems ?? MAX_STEP_ITEMS),
+    checkMaxItems(options.maxItems),
   );
 }
 
@@ -560,7 +546,7 @@ function runStep<T>(
   ctx: Context,
   fn: (run: PipelineRun) => T,
 ): T {
-  Object.assign(attributes, attributesOf(stepName, attempt, ledger, MAX_STEP_ITEMS));
+  Object.assign(attributes, attributesOf(stepName, attempt, ledger));
   const span = trace.getTracer("@ctxflow/otel", VERSION).startSpan(
     STEP_SPAN_FMT.replace("{name}", () => stepName),
     { kind: SpanKind.INTERNAL, attributes },
@@ -576,12 +562,7 @@ function runStep<T>(
   };
   const end = (): void => {
     ended = true;
-    const attrs = attributesOf(stepName, attempt, ledger, MAX_STEP_ITEMS);
-    if (attrs[STEP_TRUNCATED] === true) {
-      diag.warn(
-        `ctxflow: step ${stepName}: a list reached ${String(MAX_STEP_ITEMS)} items and the rest was left out`,
-      );
-    }
+    const attrs = attributesOf(stepName, attempt, ledger);
     span.setAttributes(
       Object.fromEntries(Object.entries(attrs).filter(([key]) => OUTPUT_ATTRIBUTES.has(key))),
     );

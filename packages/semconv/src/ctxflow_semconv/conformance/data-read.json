@@ -3,7 +3,7 @@
     "`args`: the arguments of `data_read(kind, source, ids, versions, status, row_count, truncated, title)`; an absent key is not passed. `expected`: the attributes it returns (an empty object if `source` is empty or not text).",
     "An id or a version is as the app gave it (no trim, no hash): a non-empty string as it is, an integer as its decimal digits. Any other entry (a boolean, a decimal, null, a list, an object) is `\"\"` and keeps its position: the core skips it and the other ranks do not move. `ids` that is not a list is `[]`.",
     "Versions are not padded, trimmed or cut to the length of the ids: the core ignores all versions if the lengths differ. No `versions` argument (or null) leaves the key out.",
-    "`kind` and `status` outside the enums, a `row_count` that is not an integer >= 0 (a boolean is not one) and a `truncated` that is not a boolean are left out. A title is trimmed and must have 1 to 256 characters (code points).",
+    "`kind` and `status` outside the enums, a `row_count` that is not an integer >= 0 (a boolean is not one) and a `truncated` that is not a boolean are left out. A title is trimmed and left out if nothing remains.",
     "Integers beyond 2**53 in `args` must be decoded without loss (JavaScript: a `BigInt` reviver; PHP: `JSON_BIGINT_AS_STRING`, the digits are the same)."
   ],
   "cases": [
@@ -601,7 +601,7 @@
       }
     },
     {
-      "name": "a title of 257 characters is left out",
+      "name": "a title of 257 characters is kept",
       "args": {
         "kind": "api",
         "source": "GET /customers/{id}",
@@ -615,7 +615,8 @@
         "ctxflow.data.record_ids": [
           "1"
         ],
-        "ctxflow.data.source": "GET /customers/{id}"
+        "ctxflow.data.source": "GET /customers/{id}",
+        "ctxflow.source_title": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
       }
     },
     {
@@ -638,7 +639,7 @@
       }
     },
     {
-      "name": "257 astral characters are left out",
+      "name": "257 astral characters are kept",
       "args": {
         "kind": "api",
         "source": "GET /customers/{id}",
@@ -652,7 +653,8 @@
         "ctxflow.data.record_ids": [
           "1"
         ],
-        "ctxflow.data.source": "GET /customers/{id}"
+        "ctxflow.data.source": "GET /customers/{id}",
+        "ctxflow.source_title": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
       }
     },
     {

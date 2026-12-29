@@ -2,6 +2,9 @@
 
 import logging
 import threading
+from contextvars import ContextVar
+from dataclasses import dataclass
+from weakref import ReferenceType
 
 from ctxflow_semconv import (
     BAGGAGE_KEYS,
@@ -11,6 +14,8 @@ from ctxflow_semconv import (
     PIPELINE_ID,
     PIPELINE_NAME,
     PIPELINE_PARENT_ID,
+    PROMPT_NAME,
+    PROMPT_VERSION,
 )
 from opentelemetry import baggage, context
 from opentelemetry.context import Context
@@ -24,6 +29,8 @@ _log = logging.getLogger(__name__)
 # Baggage key == span attribute key (same constants on the wire).
 IDENTITY_STRING_KEYS: tuple[str, ...] = (CONVERSATION_ID, END_USER_ID)
 
+# Longest plain string a step or a selection sends as an id; a longer one is text and only its
+# hash leaves. It does not limit the identity values.
 MAX_VALUE_LENGTH = 256
 # Process-local context key of the conversation title. It is NOT baggage: baggage travels to other
 # services, and a title may name a person.
@@ -38,6 +45,53 @@ _PIPELINE_CONTEXT_KEY: str = context.create_key("ctxflow.pipeline")
 # dict of `ctxflow.conversation.id` / `ctxflow.end_user.id`. `IdentityProcessor` copies it to every
 # span started inside; it is never in the baggage, so it does not cross a service boundary.
 _CONVERSATION_CONTEXT_KEY: str = context.create_key("ctxflow.conversation")
+
+
+@dataclass(eq=False)
+class PromptMark:
+    """The mark of one `prompt()` block; the version is None with the fallback. `ended` is set
+    only when the block ends in another context than its start: then it ends for every context."""
+
+    name: str
+    version: int | None
+    ended: bool = False
+    # The marks that applied when the block started, itself included.
+    knows: tuple[ReferenceType["PromptMark"], ...] = ()
+
+
+# Blocks can end in another order than they started, and work that started inside a block keeps its
+# mark after it. So the end of a block counts for the context it ran in, not for the copies made
+# before (a task, a thread), and the marks live in two places, never in the baggage:
+# - `prompt_marks`: the open blocks entered in this execution context, the innermost last. The end
+#   of a `conversation()` or `pipeline()` block does not undo it.
+# - the context key: the open marks, carried where the OpenTelemetry context goes (an instrumented
+#   thread, a job that keeps it). An app that attaches such a context brings its marks: one that no
+#   block of the execution context knew when it started wins. A context can also be put back over a
+#   block that ended out of order, so `ended_marks` holds those. Its references are weak: a mark
+#   that no context holds any more cannot come back.
+prompt_marks: ContextVar[tuple[PromptMark, ...]] = ContextVar("ctxflow_prompt_marks")
+ended_marks: ContextVar[tuple[ReferenceType[PromptMark], ...]] = ContextVar("ctxflow_prompt_ended")
+_PROMPT_CONTEXT_KEY: str = context.create_key("ctxflow.prompt")
+
+
+def open_prompt_marks(ctx: Context | None = None) -> tuple[PromptMark, ...]:
+    """The marks that apply, the innermost last: those that `ctx` carries if it brings one that
+    the blocks of this execution context did not know, else those of the blocks."""
+    local = tuple(mark for mark in prompt_marks.get(()) if not mark.ended)
+    value = context.get_value(_PROMPT_CONTEXT_KEY, ctx)
+    if not isinstance(value, tuple):
+        return local
+    gone = {reference() for reference in ended_marks.get(())}
+    carried = tuple(
+        mark
+        for mark in value
+        if isinstance(mark, PromptMark) and not mark.ended and mark not in gone
+    )
+    if not local:
+        return carried
+    known = {reference() for mark in local for reference in mark.knows}
+    return local if known.issuperset(carried) else carried
+
 
 _MARK_KEYS = (PIPELINE_ID, PIPELINE_NAME, PIPELINE_PARENT_ID)
 
@@ -91,22 +145,34 @@ def current_pipeline_mark(parent_context: Context | None = None) -> dict[str, At
     return {k: v for k, v in zip(_MARK_KEYS, value, strict=True) if isinstance(v, str)}
 
 
+def _local_prompt_marks(ctx: Context | None) -> dict[str, AttributeValue]:
+    """Name and version of the innermost open `prompt()` block; empty outside one."""
+    open_marks = open_prompt_marks(ctx)
+    if not open_marks:
+        return {}
+    inner = open_marks[-1]
+    attributes: dict[str, AttributeValue] = {PROMPT_NAME: inner.name}
+    if inner.version is not None:
+        attributes[PROMPT_VERSION] = inner.version
+    return attributes
+
+
 def _clean_title(value: object) -> str | None:
-    """`value` trimmed, if it is a string of 1 to 256 characters once trimmed, else None."""
+    """`value` trimmed, if it is a string that is not empty once trimmed, else None."""
     if not isinstance(value, str):
         return None
     text = value.strip()
-    return text if text and len(text) <= MAX_VALUE_LENGTH else None
+    return text or None
 
 
 class IdentityProcessor(SpanProcessor):
     """On span start, set every key of `BAGGAGE_KEYS` (`ctxflow.conversation.id`,
-    `ctxflow.end_user.id` and the `ctxflow.pipeline.*` keys) from baggage. String values longer
-    than 256 characters are skipped, with a warning logged once per key. The process-local marks
+    `ctxflow.end_user.id` and the `ctxflow.pipeline.*` keys) from baggage. The process-local marks
     of a `conversation()` or `pipeline()` block are copied too, and replace the baggage keys of
     their kind as a whole. `ctxflow.conversation.title` is copied from the process-local context
     key that `conversation(title=...)` sets (never from baggage); an invalid value is skipped the
-    same way.
+    same way. `ctxflow.prompt.name` and `ctxflow.prompt.version` are copied from the process-local
+    mark of a `prompt()` block.
 
     Trust boundary: the values come from incoming baggage, so they are only as trustworthy
     as the caller that sent them.
@@ -147,11 +213,7 @@ class IdentityProcessor(SpanProcessor):
             value = baggage.get_baggage(key, parent_context)
             if value is None:
                 continue
-            text = str(value)
-            if len(text) > MAX_VALUE_LENGTH:
-                self._warn_once(key, text, f"longer than {MAX_VALUE_LENGTH} characters")
-            else:
-                attributes[key] = text
+            attributes[key] = str(value)
         self._overlay_local_marks(attributes, parent_context)
         raw_title = context.get_value(_TITLE_CONTEXT_KEY, parent_context)
         if raw_title is not None:
@@ -163,4 +225,7 @@ class IdentityProcessor(SpanProcessor):
                 self._warn_once(CONVERSATION_TITLE, f"<{size} characters>", "not valid text")
         # A key the span has at start (the mark of a wrapper) is never overwritten by the baggage.
         present = getattr(span, "attributes", None) or {}
+        # The two prompt keys go together: a name the span already has keeps its own version.
+        if PROMPT_NAME not in present:
+            attributes.update(_local_prompt_marks(parent_context))
         span.set_attributes({k: v for k, v in attributes.items() if k not in present})

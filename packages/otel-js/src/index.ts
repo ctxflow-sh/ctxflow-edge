@@ -8,8 +8,6 @@ export {
   type ConversationTurnOptions,
 } from "./conversation.js";
 export {
-  LIST_ITEMS_LIMIT,
-  MAX_STEP_ITEMS,
   artifact,
   pipeline,
   pipelineContext,
@@ -24,11 +22,19 @@ export {
   type StepValue,
 } from "./pipeline.js";
 export { IdentityProcessor } from "./identity.js";
+export { prompt, type Prompt, type PromptOptions } from "./prompt.js";
 export { DISTRO_NAME, ProviderConflictError, init, shutdown } from "./init.js";
 export { VERSION } from "./version.js";
 export { dataRead, declareDataRead, type DataReadOptions } from "./data-read.js";
 export { dataOperation, declareDataOperation } from "./data-operation.js";
 export { dataWrite, dataWriteSpan } from "./data-write.js";
+export {
+  selection,
+  selectionSpan,
+  type SelectionOptions,
+  type SelectionSpanOptions,
+  type SelectionStep,
+} from "./selection.js";
 export {
   asId,
   chunkId,

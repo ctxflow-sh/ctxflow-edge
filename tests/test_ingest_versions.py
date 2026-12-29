@@ -2,14 +2,15 @@
 
 If they differed, the core would see the source "newer" than its chunks (false stale context).
 One check per extra; Docling has no chunks of its own, so its label is checked against the
-LlamaIndex chunk label for a document read through it.
+LlamaIndex chunk label for a document read through it. Also the source change time of a read.
 """
 
 import hashlib
 import inspect
 import os
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,7 @@ for _name, _value in _PREVIOUS.items():
         del os.environ[_name]
     else:
         os.environ[_name] = _value
-from ctxflow_otel.ingest.common import source_version  # noqa: E402
+from ctxflow_otel.ingest.common import source_modified_at, source_version  # noqa: E402
 from ctxflow_otel.ingest.docling import _Identity  # noqa: E402
 from ctxflow_otel.ingest.llamaindex import load_documents  # noqa: E402
 from ctxflow_otel.ingest.unstructured import wrap_parse  # noqa: E402
@@ -41,6 +42,7 @@ from ctxflow_semconv import (  # noqa: E402
     PIPELINE_ID,
     SOURCE_HASH,
     SOURCE_ID,
+    SOURCE_MODIFIED_AT,
     SOURCE_TITLE,
     SOURCE_VERSION,
 )
@@ -297,3 +299,53 @@ def test_our_spans_never_stay_the_current_span_next_to_another_handler(
     runs = [s for s in spans.get_finished_spans() if s.name == INGEST_RUN_SPAN]
     assert runs, "no ingest.run span"
     assert all((s.attributes or {}).get(PIPELINE_ID) == "run-1" for s in runs)
+
+
+CHANGED_AT = "2026-01-02T03:04:05Z"
+RFC3339_WITH_OFFSET = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)"
+
+
+def _given_by_metadata(root: Path, changed_at: str) -> None:
+    documents = load_documents(root, file_metadata=lambda _path: {SOURCE_MODIFIED_AT: changed_at})
+    # README, "When the source changed": it goes on the read span, not on the documents.
+    assert documents and all(SOURCE_MODIFIED_AT not in d.metadata for d in documents)
+
+
+def _given_by_block(root: Path, changed_at: str) -> None:
+    with source_modified_at(changed_at):
+        load_documents(root)
+
+
+@pytest.mark.parametrize("given", [_given_by_metadata, _given_by_block], ids=["metadata", "block"])
+@pytest.mark.parametrize("changed_at", [CHANGED_AT, "2026-01-02T05:04:05+02:00"], ids=["utc", "+2"])
+def test_llamaindex_parse_has_the_source_change_time_the_app_gives(
+    spans: InMemorySpanExporter,
+    tmp_path: Path,
+    given: Callable[[Path, str], None],
+    changed_at: str,
+) -> None:
+    """`ctxflow.source_modified_at` on `ingest.parse`: that instant, RFC 3339 with offset."""
+    (tmp_path / "a.md").write_text(TEXT)
+    given(tmp_path, changed_at)
+    (value,) = (
+        (s.attributes or {}).get(SOURCE_MODIFIED_AT)
+        for s in spans.get_finished_spans()
+        if s.name == INGEST_PARSE_SPAN
+    )
+    assert isinstance(value, str) and re.fullmatch(RFC3339_WITH_OFFSET, value), value
+    read = datetime.fromisoformat(value)
+    assert read == datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    if changed_at == CHANGED_AT:
+        assert read.utcoffset() == timedelta(0)
+
+
+def test_llamaindex_parse_never_takes_the_change_time_from_the_disk(
+    spans: InMemorySpanExporter, tmp_path: Path
+) -> None:
+    """Nothing given: no attribute, although the file has a modification time."""
+    path = tmp_path / "a.md"
+    path.write_text(TEXT)
+    os.utime(path, (1_600_000_000, 1_600_000_000))
+    load_documents(tmp_path)
+    (parse,) = (s for s in spans.get_finished_spans() if s.name == INGEST_PARSE_SPAN)
+    assert SOURCE_MODIFIED_AT not in (parse.attributes or {})

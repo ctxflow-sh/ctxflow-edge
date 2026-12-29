@@ -8,7 +8,8 @@ documents for distros ("distros should subclass this configurator").
 import logging
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from importlib.metadata import EntryPoint
 from typing import Final
 
@@ -23,6 +24,8 @@ from ctxflow_otel._version import dist_version
 from ctxflow_otel.config import Config, ignored_custody_variables, ignored_usage_variables
 from ctxflow_otel.export import ItemIdentityExporter
 from ctxflow_otel.identity import IdentityProcessor
+from ctxflow_otel.instrumentors import library_installed
+from ctxflow_otel.langchain import RootRunProcessor
 from ctxflow_otel.mcp import instrument_mcp, native_propagation
 
 __all__ = [
@@ -39,6 +42,7 @@ __all__ = [
 ]
 
 DISTRO_NAME: Final = "ctxflow-otel"
+_HAYSTACK_PACKAGE: Final = "haystack_integrations.components.connectors.ctxflow"  # ctxflow-haystack
 
 # Local constant: the SDK exports `OTEL_CONFIG_FILE` only from 1.43, and before that it does not
 # read the variable at all.
@@ -59,6 +63,33 @@ _ENV_DEFAULTS: Final[dict[str, str]] = {
     "OTEL_METRICS_EXPORTER": "none",
     "OTEL_LOGS_EXPORTER": "none",
 }
+
+
+# The user's span attribute count limit. Either one set wins over the ctxflow default (none).
+_SPAN_ATTRIBUTE_LIMIT: Final = "OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT"
+_ATTRIBUTE_LIMIT: Final = "OTEL_ATTRIBUTE_COUNT_LIMIT"
+
+
+@contextmanager
+def _unlimited_span_attributes() -> Iterator[None]:
+    """No span attribute count limit (the OpenTelemetry default is 128) for a provider built in
+    the block, unless the user set one.
+
+    The variable is set only inside the block, so child processes and other providers keep theirs.
+    An empty value is how the OpenTelemetry SDK spells "no limit".
+    """
+    if any(os.environ.get(n, "").strip() for n in (_SPAN_ATTRIBUTE_LIMIT, _ATTRIBUTE_LIMIT)):
+        yield
+        return
+    before = os.environ.get(_SPAN_ATTRIBUTE_LIMIT)
+    os.environ[_SPAN_ATTRIBUTE_LIMIT] = ""
+    try:
+        yield
+    finally:
+        if before is None:
+            del os.environ[_SPAN_ATTRIBUTE_LIMIT]
+        else:
+            os.environ[_SPAN_ATTRIBUTE_LIMIT] = before
 
 
 def apply_env_defaults() -> None:
@@ -159,10 +190,11 @@ class CtxflowConfigurator(_OTelSDKConfigurator):
             resource_attributes.setdefault(
                 RESOURCE_SEMCONV_VERSION, dist_version("ctxflow-semconv")
             )
-        # Identity first, so the exporter processors see its attributes.
-        kwargs["span_processors"] = [IdentityProcessor()]
+        # These first, so the exporter processors see their attributes.
+        kwargs["span_processors"] = [IdentityProcessor(), RootRunProcessor()]
         kwargs["export_span_processor"] = export_processor_factory()
-        super()._configure(**kwargs)
+        with _unlimited_span_attributes():
+            super()._configure(**kwargs)
         provider = trace.get_tracer_provider()
         if isinstance(provider, TracerProvider):
             global _installed
@@ -174,13 +206,21 @@ class CtxflowDistro(BaseDistro):
     """Distro: exporter defaults for `opentelemetry-instrument` (the configurator does the rest)."""
 
     def load_instrumentor(self, entry_point: EntryPoint, **kwargs: object) -> None:
-        """Skip the openinference MCP instrumentation when the SDK propagates natively (2.x), and
-        the stock LlamaIndex one: ctxflow activates it with its own `TraceConfig`."""
+        """Skip the openinference MCP instrumentation when the SDK propagates natively (2.x), the
+        stock LlamaIndex one (ctxflow activates it with its own `TraceConfig`) and, when
+        `ctxflow-haystack` is installed, the other Haystack ones (every span would be double)."""
         if entry_point.name == "mcp" and native_propagation():
             _log.debug("MCP SDK 2.x propagates natively: not loading %s", entry_point.value)
             return
         if entry_point.name == "llama_index" and not entry_point.value.startswith("ctxflow_otel."):
             _log.debug("ctxflow activates LlamaIndex itself: not loading %s", entry_point.value)
+            return
+        if (
+            entry_point.name == "haystack"
+            and not entry_point.value.startswith(_HAYSTACK_PACKAGE)
+            and library_installed(_HAYSTACK_PACKAGE)
+        ):
+            _log.debug("ctxflow-haystack traces Haystack: not loading %s", entry_point.value)
             return
         super().load_instrumentor(entry_point, **kwargs)
 

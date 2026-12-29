@@ -3,7 +3,7 @@ name = "ctxflow-edge"
 version = "0.0.0"
 description = "ctxflow edge: everything that runs in the customer's environment"
 requires-python = ">=3.11"
-dependencies = ["ctxflow-semconv", "ctxflow-otel"]
+dependencies = ["ctxflow-semconv", "ctxflow-otel", "ctxflow-haystack", "langchain-ctxflow"]
 
 [tool.uv]
 package = false
@@ -15,11 +15,15 @@ exclude = ["packages/semconv-js", "packages/otel-js", "packages/otel-php", "pack
 [tool.uv.sources]
 ctxflow-semconv = { workspace = true }
 ctxflow-otel = { workspace = true }
+ctxflow-haystack = { workspace = true }
+langchain-ctxflow = { workspace = true }
 
 [dependency-groups]
 dev = [
-    "ctxflow-otel[llamaindex,mcp,unstructured]",
+    "ctxflow-otel[langchain,llamaindex,mcp,unstructured]",
     "jsonschema>=4.26.0",
+    "langchain>=1.7,<2",
+    "langgraph>=1.3,<2",
     "mypy>=2.4.1",
     "pip-audit>=2.10.1",
     "psycopg[binary]>=3.3.9",
@@ -46,7 +50,9 @@ python_version = "3.11"
 files = ["packages", "tools", "examples", "tests", "conformance", "e2e"]
 mypy_path = "conformance"
 # Composer installs (symlinks to the PHP packages, which hold Python code) are not ours to check.
-exclude = ["/vendor/"]
+# ctxflow-haystack lives in the namespace package `haystack_integrations`: found by its files it
+# would be `ctxflow`, so `make typecheck` checks it in a second run, from its source root.
+exclude = ["/vendor/", "^packages/ctxflow-haystack/"]
 
 # opentelemetry-instrumentation ships no type information (its modules carry a blanket
 # `# type: ignore`) and the private `_OTelSDKConfigurator` is unannotated. Relax only where we
@@ -67,8 +73,19 @@ ignore_missing_imports = true
 
 # The e2e scenario apps run in their own environments with their own library versions.
 [[tool.mypy.overrides]]
-module = ["llama_index.llms.openai", "haystack", "haystack.*", "openinference.instrumentation.haystack", "openai", "traceloop.*", "langfuse", "langfuse.*"]
+module = ["llama_index.llms.openai", "traceloop.*", "langfuse", "langfuse.*"]
 ignore_missing_imports = true
+
+# `openai` is installed here as a dependency of Haystack; the e2e apps that call it pin their own
+# version and are checked against none, as before.
+[[tool.mypy.overrides]]
+module = ["openai", "openai.*"]
+follow_imports = "skip"
+
+# `haystack.tools` imports its names lazily, without listing them as exports.
+[[tool.mypy.overrides]]
+module = ["haystack.tools"]
+implicit_reexport = true
 
 # Their decorators come from libraries that are not installed in this environment.
 [[tool.mypy.overrides]]
@@ -95,7 +112,12 @@ module = [
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["ctxflow_otel.ingest", "ctxflow_otel.llamaindex"]
+module = [
+    "ctxflow_otel.ingest",
+    "ctxflow_otel.llamaindex",
+    "ctxflow_otel.postprocessors",
+    "haystack_integrations.components.connectors.ctxflow.instrumentation",
+]
 disallow_subclassing_any = false
 
 [tool.ruff]

@@ -141,6 +141,8 @@ TOP_KEYS = frozenset(
         "tokensOut",
         "status",
         "agent",
+        "question",
+        "answer",
         "tools",
         "retrievalItems",
         "ingestion",
@@ -270,10 +272,12 @@ def check_conversation(
             f"{len(turns)} turns: the checks below read only the first turn, "
             "a scenario with several turns needs a per-turn expectation"
         )
-    turn = reader.get(f"/turns/{text(turns[0]['ref'], 'turn ref')}")
+    turn_ref = text(turns[0]["ref"], "turn ref")
+    turn = reader.get(f"/turns/{turn_ref}")
     for field_name in ("model", "tokensIn", "tokensOut", "status"):
         if field_name in expect:
             check_equal(field_name, expect[field_name], turn.get(field_name))
+    failures += check_turn_text(reader, turn_ref, expect)
     calls = [obj(c) for c in arr(turn["toolCalls"])]
     tools = [
         {"name": c.get("toolName"), "status": c.get("status")}
@@ -286,6 +290,21 @@ def check_conversation(
     items = sum(len(arr(c.get("contextItems", []))) for c in calls)
     if "retrievalItems" in expect:
         check_equal("retrieval items", integer(expect["retrievalItems"]), items)
+    return failures
+
+
+def check_turn_text(reader: Reader, turn_ref: str, expect: JsonObject) -> list[str]:
+    """The `question` and `answer` expectations against the text of the turn."""
+    wanted = {"question": "prompt", "answer": "answer"}
+    if not wanted.keys() & expect.keys():
+        return []
+    body = reader.get(f"/turns/{turn_ref}/text")
+    failures: list[str] = []
+    for key, side in wanted.items():
+        if key in expect:
+            part = body.get(side)
+            actual = part.get("text") if isinstance(part, dict) else part
+            compare(failures, key, expect[key], actual)
     return failures
 
 

@@ -19,8 +19,12 @@ lint:
 	uv run ruff check .
 	uv run ruff format --check .
 
+# ctxflow-haystack is in the namespace package `haystack_integrations`: it needs its source root as a base.
+HAYSTACK_SRC := packages/ctxflow-haystack/src
+
 typecheck:
 	uv run mypy
+	MYPYPATH=$(HAYSTACK_SRC) uv run mypy --explicit-package-bases $(HAYSTACK_SRC)/haystack_integrations/components/connectors/ctxflow/*.py
 
 fmt:
 	uv run ruff check --fix .
@@ -76,11 +80,15 @@ build-js:
 test-js: build-js
 	npm test --workspace @ctxflow/otel
 
-# Tier 3: every scenario with every driver in conformance/drivers/*/driver.json against its golden.
+# Tier 3: every scenario with every driver in conformance/drivers/*/driver.json against its golden, and the
+# prompt() cases and vectors with every driver that has a prompt_command.
 # A difference prints a diff and fails the target (after all the drivers ran).
 conformance-compare: build-js
 	@status=0; for dir in conformance/drivers/*/; do \
 		uv run python conformance/harness.py compare $$(basename $$dir) || status=1; \
+		if grep -q '"prompt_command"' $$dir/driver.json; then \
+			uv run python conformance/prompt_harness.py $$(basename $$dir) || status=1; \
+		fi; \
 	done; exit $$status
 
 # The npm packages @ctxflow/semconv and @ctxflow/otel as tarballs in dist/ (never published from here).
@@ -155,8 +163,8 @@ collector-run: collector
 	@test -n "$$CTXFLOW_COLLECTOR_TOKEN" || { echo "CTXFLOW_COLLECTOR_TOKEN is empty"; exit 1; }
 	$(COLLECTOR_BIN) $(COLLECTOR_CONFIG)
 
-# Release: wheels and sdists of the two published packages, in dist/ (gitignored).
-RELEASE_PACKAGES := ctxflow-semconv ctxflow-otel
+# Release: wheels and sdists of the published packages, in dist/ (gitignored).
+RELEASE_PACKAGES := ctxflow-semconv ctxflow-otel langchain-ctxflow ctxflow-haystack
 TESTPYPI_URL := https://test.pypi.org/legacy/
 
 build:
@@ -183,7 +191,7 @@ quality-update:
 	uv run python tools/quality.py update
 
 # End-to-end: real framework apps against a model stub, exporting to a real ctxflow core in Docker.
-# Needs CTXFLOW_CORE_E2E_IMAGE (the core image). See e2e/README.md.
+# Pulls the public core image ghcr.io/ctxflow-sh/ctxflow-core:staging; set CTXFLOW_CORE_E2E_IMAGE to use another. See e2e/README.md.
 #   make e2e                       every scenario
 #   make e2e-scenario S=llamaindex one scenario
 e2e:

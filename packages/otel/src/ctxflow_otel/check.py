@@ -23,33 +23,49 @@ that ingests nothing. A redirect is never followed (the key
 must not reach another host) and fails the check; each probe has a 10 s deadline in total.
 """
 
-import base64
 import json
 import os
-import socket
-import ssl
-import threading
-import urllib.error
 import urllib.parse
-import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from importlib.metadata import version
-from typing import Final, TypeVar
-from urllib.parse import unquote
+from typing import Final
 
+from ctxflow_otel._http import (
+    TRACES_PATH,
+    Bounds,
+    Payload,
+    Reply,
+    Tls,
+    core_url,
+    error_reason,
+    parse_headers,
+    redact,
+    request,
+    sibling_url,
+    traces_target,
+    within_deadline,
+)
 from ctxflow_otel.config import Config
 
-__all__ = ["Level", "Probe", "Result", "Tls", "probe", "redact", "run_check", "traces_target"]
+__all__ = [
+    "Level",
+    "Probe",
+    "Result",
+    "Tls",
+    "parse_headers",
+    "probe",
+    "redact",
+    "run_check",
+    "traces_target",
+]
 
 _TIMEOUT_S: Final = 5.0  # per socket operation
 _DEADLINE_S: Final = 10.0  # per probe, in total
 _BODY_LIMIT: Final = 4096
-_TRACES_PATH: Final = "v1/traces"
+_BOUNDS: Final = Bounds(_TIMEOUT_S, _BODY_LIMIT)
 _WHOAMI_PATH: Final = "v1/whoami"
-_DEFAULT_ENDPOINT: Final = "http://localhost:4318/"
 _RPC_INVALID_ARGUMENT: Final = 3  # google.rpc.Code in the core's OTLP error bodies
 _REJECTED: Final = frozenset({401, 403})
 _REDIRECT: Final = range(300, 400)
@@ -60,7 +76,6 @@ _HTTP_NOT_FOUND: Final = 404
 _ENVIRONMENT_KINDS: Final = frozenset({"development", "staging", "production", "other"})
 _NON_PRODUCTION_KINDS: Final = frozenset({"development", "staging"})  # kinds that get a warning
 _BMP_MAX: Final = 0xFFFF  # highest code point that `\\uXXXX` can write
-_USER_AGENT: Final = f"ctxflow-otel/{version('ctxflow-otel')}"  # not Python-urllib: CDNs block it
 
 
 class Level(StrEnum):
@@ -90,195 +105,15 @@ class Probe:
     location: str = ""
 
 
-def parse_headers(raw: str) -> tuple[dict[str, str], list[str]]:
-    """`k=v,k2=v2` (URL-encoded, as `OTEL_EXPORTER_OTLP_HEADERS`) as `(headers, problems)`.
-
-    Names are lowercased. An entry without a name or `=`, or a value with a control character,
-    is left out and reported in `problems` by its position or name only, never by its value.
-    """
-    headers: dict[str, str] = {}
-    problems: list[str] = []
-    for position, entry in enumerate(raw.split(","), 1):
-        if not entry.strip():
-            continue
-        name, sep, value = entry.partition("=")
-        name = unquote(name).strip().lower()
-        if not sep or not name or not name.isprintable():
-            problems.append(f"header entry {position} is not name=value: left out")
-            continue
-        value = unquote(value).strip()
-        if not value.isprintable():
-            problems.append(f"header {name!r} has a control character: left out")
-            continue
-        headers[name] = value
-    return headers, problems
-
-
-def traces_target(env: Mapping[str, str]) -> tuple[str, dict[str, str], list[str]]:
-    """The traces URL, headers and header problems of the OTLP/HTTP exporter with `env`.
-
-    `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is used as it is; `OTEL_EXPORTER_OTLP_ENDPOINT` gets
-    `/v1/traces` appended; the default is `http://localhost:4318/v1/traces`. Signal headers win over
-    the generic ones (see `parse_headers`).
-    """
-    url = env.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "").strip()
-    if not url:
-        base = env.get("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip() or _DEFAULT_ENDPOINT
-        url = base if base.endswith("/") else base + "/"
-        url += _TRACES_PATH
-    raw = env.get("OTEL_EXPORTER_OTLP_TRACES_HEADERS") or env.get("OTEL_EXPORTER_OTLP_HEADERS", "")
-    headers, problems = parse_headers(raw)
-    return url, headers, problems
-
-
-@dataclass(frozen=True, slots=True)
-class Tls:
-    """TLS files of the probe, as the OTLP exporter reads them: CA bundle, client cert and key."""
-
-    ca_file: str | None = None
-    client_cert: str | None = None
-    client_key: str | None = None
-
-    @classmethod
-    def from_env(cls, env: Mapping[str, str]) -> "Tls":
-        """`OTEL_EXPORTER_OTLP_TRACES_*` wins over `OTEL_EXPORTER_OTLP_*` (CERTIFICATE,
-        CLIENT_CERTIFICATE, CLIENT_KEY)."""
-
-        def get(name: str) -> str | None:
-            value = env.get(f"OTEL_EXPORTER_OTLP_TRACES_{name}") or env.get(
-                f"OTEL_EXPORTER_OTLP_{name}"
-            )
-            return value.strip() or None if value else None
-
-        return cls(get("CERTIFICATE"), get("CLIENT_CERTIFICATE"), get("CLIENT_KEY"))
-
-    def context(self) -> ssl.SSLContext:
-        """A verifying client context with these files (system CAs without a CA bundle)."""
-        context = ssl.create_default_context(cafile=self.ca_file)
-        if self.client_cert:
-            context.load_cert_chain(self.client_cert, self.client_key)
-        return context
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Never follow a redirect: the headers (the API key) must not reach another host."""
-
-    def redirect_request(self, *args: object, **kwargs: object) -> None:
-        """Refuse every redirect; urllib then raises an `HTTPError` with the 3xx status."""
-        return None
-
-
-def _without_userinfo(url: str) -> str:
-    """`url` without `user:password@` (the request URL; credentials go as Basic auth). Only for a
-    URL that already parsed."""
-    parts = urllib.parse.urlsplit(url)
-    return urllib.parse.urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
-
-
-def redact(url: str) -> str:
-    """`url` for printing: scheme, host, port and path; no `user:password@`, and the query and
-    fragment as `?***` / `#***` (they can carry a key)."""
-    try:
-        parts = urllib.parse.urlsplit(url)
-    except ValueError:
-        return "<invalid URL>"
-    shown = urllib.parse.urlunsplit(
-        (parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", "")
+def _probed(
+    url: str, headers: Mapping[str, str], tls: Tls, payload: Payload | None
+) -> Reply | Exception | None:
+    """One request of the check, within `_DEADLINE_S` in total."""
+    return within_deadline(
+        lambda: request(url, headers, tls, payload, _BOUNDS),
+        _DEADLINE_S,
+        "ctxflow-check-probe",
     )
-    return shown + ("?***" if parts.query else "") + ("#***" if parts.fragment else "")
-
-
-def _reason(exc: BaseException) -> str:
-    """A fixed description of a probe error: never its message, which can hold a header value."""
-    if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, BaseException):
-        return _reason(exc.reason)
-    known: tuple[tuple[type[BaseException], str], ...] = (
-        (TimeoutError, "timed out"),
-        (socket.gaierror, "host not found"),
-        (ConnectionRefusedError, "connection refused"),
-        (ConnectionResetError, "connection reset"),
-        (ssl.SSLCertVerificationError, "TLS certificate not trusted"),
-        (ssl.SSLError, "TLS error"),
-        (FileNotFoundError, "TLS file not found"),
-        (urllib.error.URLError, "invalid URL"),
-        (UnicodeError, "invalid URL"),
-        (ValueError, "invalid URL or header"),
-    )
-    for kind, text in known:
-        if isinstance(exc, kind):
-            return text
-    errno = getattr(exc, "errno", None)
-    return type(exc).__name__ + (f" (errno {errno})" if isinstance(errno, int) else "")
-
-
-@dataclass(frozen=True, slots=True)
-class _Payload:
-    """A request body and its content type."""
-
-    body: bytes
-    content_type: str
-
-
-def _request(
-    url: str, headers: Mapping[str, str], tls: Tls, payload: _Payload | None
-) -> tuple[int, bytes, str]:
-    """One request without redirects: `(status, body, Location)`. Raises on network errors.
-    A POST with `payload`, or a GET without.
-
-    `user:password@` in the URL becomes Basic auth (as the exporter's HTTP client does), unless the
-    headers already carry an `Authorization`.
-    """
-    try:
-        parts = urllib.parse.urlsplit(url)
-        user, password = parts.username, parts.password
-    except ValueError:
-        raise urllib.error.URLError("invalid URL") from None  # never the text: it can hold a key
-    sent = dict(headers)
-    if payload is not None:
-        sent["Content-Type"] = payload.content_type
-    if not any(k.lower() == "user-agent" for k in headers):
-        sent["User-Agent"] = _USER_AGENT
-    if user is not None:
-        url = _without_userinfo(url)
-        if not any(k.lower() == "authorization" for k in headers):
-            pair = f"{unquote(user)}:{unquote(password or '')}"
-            sent["Authorization"] = "Basic " + base64.b64encode(pair.encode()).decode("ascii")
-    request = urllib.request.Request(
-        url,
-        data=None if payload is None else payload.body,
-        method="GET" if payload is None else "POST",
-        headers=sent,
-    )
-    handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
-    if url.lower().startswith("https:"):
-        handlers.append(urllib.request.HTTPSHandler(context=tls.context()))
-    opener = urllib.request.build_opener(*handlers)
-    try:
-        with opener.open(request, timeout=_TIMEOUT_S) as response:
-            return response.status, response.read(_BODY_LIMIT), ""
-    except urllib.error.HTTPError as exc:
-        with exc:
-            return exc.code, exc.read(_BODY_LIMIT), exc.headers.get("Location", "")
-
-
-_T = TypeVar("_T")
-
-
-def _within_deadline(call: Callable[[], _T]) -> _T | Exception | None:
-    """`call()` in a daemon thread: its result, the exception it raised, or None if it did not
-    finish within `_DEADLINE_S` in total (DNS and a slow server included)."""
-    outcome: list[_T | Exception] = []
-
-    def run() -> None:
-        try:
-            outcome.append(call())
-        except Exception as exc:  # reported as unreachable, never raised
-            outcome.append(exc)
-
-    worker = threading.Thread(target=run, name="ctxflow-check-probe", daemon=True)
-    worker.start()
-    worker.join(_DEADLINE_S)
-    return outcome[0] if outcome else None
 
 
 def probe(
@@ -290,16 +125,13 @@ def probe(
 ) -> Probe:
     """POST `body` to `url` with `headers`, never following a redirect, within `_DEADLINE_S` in
     total (DNS and a slow server included). The default `text/plain` body is never ingested."""
-    result = _within_deadline(
-        lambda: _request(url, headers, tls or Tls(), _Payload(body, content_type))
-    )
+    result = _probed(url, headers, tls or Tls(), Payload(body, content_type))
     if result is None:
         return Probe(url, None, False, f"no answer within {_DEADLINE_S:.0f} s")
     if isinstance(result, Exception):
-        return Probe(url, None, False, _reason(result))
-    status, answer, location = result
-    is_core = status == _HTTP_UNSUPPORTED_MEDIA_TYPE and _is_core_body(answer)
-    return Probe(url, status, is_core, location=location)
+        return Probe(url, None, False, error_reason(result))
+    is_core = result.status == _HTTP_UNSUPPORTED_MEDIA_TYPE and _is_core_body(result.body)
+    return Probe(url, result.status, is_core, location=result.headers.get("Location", ""))
 
 
 def _redirect(found: Probe) -> str:
@@ -329,21 +161,6 @@ def _failure(found: Probe, what: str, shown: str) -> Result | None:
     if found.status in _REDIRECT:
         return Result(Level.FAIL, f"{what} at {shown}: {_redirect(found)}")
     return None
-
-
-def _whoami_url(traces_url: str) -> str | None:
-    """The `/v1/whoami` URL next to a `/v1/traces` URL, or None when the URL does not end in it
-    (a custom path: the core's layout is not known)."""
-    try:
-        parts = urllib.parse.urlsplit(traces_url)
-    except ValueError:
-        return None
-    suffix = "/" + _TRACES_PATH
-    trimmed = parts.path.rstrip("/")
-    if not trimmed.endswith(suffix):
-        return None
-    path = trimmed.removesuffix(_TRACES_PATH) + _WHOAMI_PATH
-    return urllib.parse.urlunsplit(parts._replace(path=path, query="", fragment=""))
 
 
 def _shown(value: str) -> str:
@@ -376,19 +193,19 @@ def _ago(moment: str, now: datetime) -> str | None:
 def _whoami_body(url: str, headers: Mapping[str, str], tls: Tls | None) -> bytes | Result:
     """The body of a successful `GET` of `url`, or the warning that says why there is none."""
     shown = redact(url)
-    got = _within_deadline(lambda: _request(url, headers, tls or Tls(), None))
+    got = _probed(url, headers, tls or Tls(), None)
     if got is None:
         return Result(Level.WARN, f"identity: no answer within {_DEADLINE_S:.0f} s at {shown}")
     if isinstance(got, Exception):
-        return Result(Level.WARN, f"identity: unreachable at {shown}: {_reason(got)}")
-    status, body, location = got
+        return Result(Level.WARN, f"identity: unreachable at {shown}: {error_reason(got)}")
+    status, body = got.status, got.body
     if status == _HTTP_NOT_FOUND:
         return Result(
             Level.WARN,
             f"identity: {shown} not found: this core is older, project and environment not shown",
         )
     if status in _REDIRECT:
-        redirect = _redirect(Probe(url, status, False, location=location))
+        redirect = _redirect(Probe(url, status, False, location=got.headers.get("Location", "")))
         return Result(Level.WARN, f"identity: {redirect}")
     if status not in _SUCCESS:
         return Result(Level.WARN, f"identity: {shown} answered HTTP {status}")
@@ -468,7 +285,7 @@ def _exporter(env: Mapping[str, str], url: str, headers: Mapping[str, str]) -> l
     found = probe(url, headers, tls)
     if found.is_core:
         accepted = Result(Level.OK, f"exporter sends to the ctxflow core at {shown}, key accepted")
-        return [accepted, *_identity(_whoami_url(url), headers, tls)]
+        return [accepted, *_identity(sibling_url(url, _WHOAMI_PATH), headers, tls)]
     if found.status == _HTTP_UNSUPPORTED_MEDIA_TYPE:
         # Not the core: an OTLP receiver (your collector) accepts an empty request, which
         # forwards nothing.
@@ -488,12 +305,8 @@ def _exporter(env: Mapping[str, str], url: str, headers: Mapping[str, str]) -> l
 
 
 def _core(endpoint: str, api_key: str) -> list[Result]:
-    try:
-        parts = urllib.parse.urlsplit(endpoint)
-        url = urllib.parse.urlunsplit(
-            parts._replace(path=parts.path.rstrip("/") + "/" + _TRACES_PATH)
-        )
-    except ValueError:
+    url = core_url(endpoint, TRACES_PATH)
+    if url is None:
         return [Result(Level.FAIL, "CTXFLOW_CORE_ENDPOINT: invalid URL")]
     shown = redact(url)
     found = probe(url, {"Authorization": f"Bearer {api_key}"})
@@ -502,7 +315,10 @@ def _core(endpoint: str, api_key: str) -> list[Result]:
         return [failed]
     if found.is_core:
         accepted = Result(Level.OK, f"core accepts CTXFLOW_API_KEY at {shown}")
-        return [accepted, *_identity(_whoami_url(url), {"Authorization": f"Bearer {api_key}"})]
+        return [
+            accepted,
+            *_identity(sibling_url(url, _WHOAMI_PATH), {"Authorization": f"Bearer {api_key}"}),
+        ]
     # 200 is no proof either: the core never answers 200 to this probe, so something else does.
     return [
         Result(

@@ -1,0 +1,168 @@
+{
+  "$schema": "schema.json",
+  "name": "selection",
+  "description": "Selection steps after a retrieval: a wrapped step that keeps some documents, a block step with a reason that keeps fewer, a step that keeps nothing, a step whose code throws after keep(), and a step over the records of a data source.",
+  "env": {
+    "OTEL_SERVICE_NAME": "conformance-selection"
+  },
+  "steps": [
+    {
+      "op": "conversation",
+      "id": "conv-select-1",
+      "end_user_id": "user-42",
+      "steps": [
+        {
+          "op": "span",
+          "name": "agent.turn",
+          "attributes": {
+            "openinference.span.kind": "AGENT"
+          },
+          "steps": [
+            {
+              "op": "retrieval",
+              "query": "How long is the warranty on the Aurora kettle?",
+              "documents": [
+                {
+                  "id": "doc-warranty",
+                  "text": "The Aurora kettle comes with a two year limited warranty that covers the heating element and the base.",
+                  "score": 0.91
+                },
+                {
+                  "id": "doc-descale",
+                  "text": "To descale the kettle fill it with water and white vinegar, boil it once and rinse it twice.",
+                  "score": 0.62
+                },
+                {
+                  "id": "doc-returns",
+                  "text": "Unused products can be returned within thirty days with the original receipt for a full refund.",
+                  "score": 0.44
+                }
+              ]
+            },
+            {
+              "op": "selection",
+              "name": "rerank",
+              "items": [
+                {
+                  "id": "doc-warranty",
+                  "text": "The Aurora kettle comes with a two year limited warranty that covers the heating element and the base.",
+                  "score": 0.91,
+                  "metadata": {
+                    "ctxflow.source_id": "kb/warranty",
+                    "ctxflow.source_version": 3,
+                    "ctxflow.chunker_version": "splitter-512",
+                    "author": "not a source key"
+                  }
+                },
+                {
+                  "id": "doc-descale",
+                  "text": "To descale the kettle fill it with water and white vinegar, boil it once and rinse it twice.",
+                  "score": 0.62,
+                  "metadata": {
+                    "ctxflow.source_id": "kb/care"
+                  }
+                },
+                {
+                  "id": "doc-returns",
+                  "text": "Unused products can be returned within thirty days with the original receipt for a full refund.",
+                  "score": 0.44
+                }
+              ],
+              "keep": [0, 2]
+            },
+            {
+              "op": "selection",
+              "name": "fit_prompt",
+              "reason": "token budget",
+              "block": true,
+              "items": [
+                {
+                  "id": "doc-warranty",
+                  "text": "The Aurora kettle comes with a two year limited warranty that covers the heating element and the base.",
+                  "score": 0.91,
+                  "metadata": {
+                    "ctxflow.source_id": "kb/warranty",
+                    "ctxflow.source_version": 3,
+                    "ctxflow.chunker_version": "splitter-512",
+                    "author": "not a source key"
+                  }
+                },
+                {
+                  "id": "doc-returns",
+                  "text": "Unused products can be returned within thirty days with the original receipt for a full refund.",
+                  "score": 0.44
+                }
+              ],
+              "keep": [0]
+            },
+            {
+              "op": "selection",
+              "name": "relevance_filter",
+              "items": [
+                {
+                  "id": "doc-descale",
+                  "text": "To descale the kettle fill it with water and white vinegar, boil it once and rinse it twice.",
+                  "score": 0.62,
+                  "metadata": {
+                    "ctxflow.source_id": "kb/care"
+                  }
+                },
+                {
+                  "id": "doc-returns",
+                  "text": "Unused products can be returned within thirty days with the original receipt for a full refund.",
+                  "score": 0.44
+                }
+              ],
+              "keep": []
+            },
+            {
+              "op": "selection",
+              "name": "decision_model",
+              "block": true,
+              "items": [
+                {
+                  "id": "doc-warranty",
+                  "text": "The Aurora kettle comes with a two year limited warranty that covers the heating element and the base.",
+                  "score": 0.91,
+                  "metadata": {
+                    "ctxflow.source_id": "kb/warranty",
+                    "ctxflow.source_version": 3,
+                    "ctxflow.chunker_version": "splitter-512",
+                    "author": "not a source key"
+                  }
+                },
+                {
+                  "id": "doc-descale",
+                  "text": "To descale the kettle fill it with water and white vinegar, boil it once and rinse it twice.",
+                  "score": 0.62,
+                  "metadata": {
+                    "ctxflow.source_id": "kb/care"
+                  }
+                }
+              ],
+              "keep": [0],
+              "error": "the decision model timed out"
+            },
+            {
+              "op": "selection",
+              "name": "pick_records",
+              "source": "crm",
+              "items": [
+                {
+                  "id": "ticket-812"
+                },
+                {
+                  "id": 977
+                },
+                {
+                  "id": 1043
+                }
+              ],
+              "keep": [1, 2]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

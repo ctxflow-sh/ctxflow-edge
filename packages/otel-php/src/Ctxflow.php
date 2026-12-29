@@ -28,6 +28,7 @@ use OpenTelemetry\SDK\Trace\SamplerFactory;
 use OpenTelemetry\SDK\Trace\SpanProcessorFactory;
 use OpenTelemetry\SDK\Trace\TracerProviderInterface;
 use OpenTelemetry\SDK\Trace\TracerProviderBuilder;
+use Psr\SimpleCache\CacheInterface;
 use RuntimeException;
 use Throwable;
 
@@ -63,6 +64,15 @@ final class Ctxflow
             ->buildAndRegisterGlobal();
 
         return $provider;
+    }
+
+    /**
+     * The PSR-16 cache where `prompt()` keeps the downloaded prompts, for the blocks that pass none; null removes it.
+     * Without one each process keeps its own copy, which in PHP-FPM lasts one request.
+     */
+    public static function setPromptCache(?CacheInterface $cache): void
+    {
+        PromptCache::$default = $cache;
     }
 
     /**
@@ -139,10 +149,32 @@ final class Ctxflow
         if ($exporter !== null) {
             $builder->addSpanProcessor((new SpanProcessorFactory())->create($exporter));
         }
-        self::$installed = $builder->build();
+        self::$installed = self::withoutAttributeLimit($builder->build(...));
         ShutdownHandler::register(self::$installed->shutdown(...));
 
         return self::$installed;
+    }
+
+    /**
+     * Build a provider with no span attribute count limit (the OpenTelemetry default is 128), unless the user
+     * set one. The SDK cannot say "unlimited", so the limit is `PHP_INT_MAX`; the variable is set only while
+     * `$build` runs, because the builder of the OpenTelemetry SDK takes no span limits.
+     *
+     * @param \Closure(): TracerProviderInterface $build
+     */
+    private static function withoutAttributeLimit(\Closure $build): TracerProviderInterface
+    {
+        $name = 'OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT';
+        if (Configuration::has($name) || Configuration::has('OTEL_ATTRIBUTE_COUNT_LIMIT')) {
+            return $build();
+        }
+        $before = getenv($name);
+        putenv("$name=" . PHP_INT_MAX);
+        try {
+            return $build();
+        } finally {
+            putenv($before === false ? $name : "$name=$before");
+        }
     }
 
     /** Service, `OTEL_RESOURCE_ATTRIBUTES` and `telemetry.sdk.*`; no host or process detector (sdk-spec 3). */

@@ -4,12 +4,10 @@ Use it when no instrumented framework makes a span for the tool calls of an agen
 context manager (`with` or `async with`) and as a decorator of a sync or async function.
 """
 
-import functools
-import inspect
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from contextvars import Token
 from types import TracebackType
-from typing import ParamSpec, Self, TypeVar, overload
+from typing import ParamSpec, Self
 
 from ctxflow_semconv import (
     CTXFLOW_TOOL_NAME,
@@ -23,20 +21,20 @@ from opentelemetry.trace import Span
 from opentelemetry.util.types import AttributeValue
 
 from ctxflow_otel._scope import (
-    AsyncScope,
+    CallScope,
     check_text,
     end_current_span,
     record_failure,
     start_current_span,
+    wrap_calls,
 )
 
 __all__ = ["tool"]
 
 _P = ParamSpec("_P")
-_R = TypeVar("_R")
 
 
-class tool(AsyncScope):
+class tool(CallScope):
     """The span `execute_tool <name>` is current inside a block, or around each call of a function.
 
     The span carries `ctxflow.tool.kind` (`tool`), `ctxflow.tool.name` and, when you pass it,
@@ -87,34 +85,7 @@ class tool(AsyncScope):
         if self._token is not None:
             end_current_span(span, self._token)
 
-    @overload
-    def __call__(self, fn: Callable[_P, Awaitable[_R]]) -> Callable[_P, Awaitable[_R]]: ...
-
-    @overload
-    def __call__(self, fn: Callable[_P, _R]) -> Callable[_P, _R]: ...
-
-    def __call__(self, fn: Callable[_P, object]) -> Callable[_P, object]:
-        """Decorate `fn`: each call runs inside its own `tool(name, call_id)` span."""
+    def _decorate(self, fn: Callable[_P, object]) -> Callable[_P, object]:
+        """Each call runs inside its own `tool(name, call_id)` span."""
         name, call_id = self._name, self._call_id
-        call = fn if inspect.isroutine(fn) else type(fn).__call__
-        if (
-            inspect.isgeneratorfunction(call)
-            or inspect.isasyncgenfunction(call)
-            or (call is not fn and inspect.iscoroutinefunction(call))
-        ):
-            raise TypeError("tool() decorates plain sync or async functions only")
-        if inspect.iscoroutinefunction(fn):
-
-            @functools.wraps(fn)
-            async def async_wrapper(*args: _P.args, **kwargs: _P.kwargs) -> object:
-                async with tool(name, call_id):
-                    return await fn(*args, **kwargs)
-
-            return async_wrapper
-
-        @functools.wraps(fn)
-        def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> object:
-            with tool(name, call_id):
-                return fn(*args, **kwargs)
-
-        return wrapper
+        return wrap_calls(fn, "tool", lambda _args, _kwargs: tool(name, call_id))

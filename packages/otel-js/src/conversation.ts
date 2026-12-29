@@ -8,11 +8,9 @@ import { pyTrim } from "./config.js";
 import {
   CONVERSATION_CONTEXT_KEY,
   CONVERSATION_USE_KEY,
-  MAX_VALUE_LENGTH,
   conversationAttributes,
   blockUse,
   TITLE_CONTEXT_KEY,
-  codePointLength,
 } from "./identity.js";
 
 export interface ConversationOptions {
@@ -20,8 +18,8 @@ export interface ConversationOptions {
   endUserId?: string;
   /**
    * Readable title of the conversation, set as `ctxflow.conversation.title` on the spans started
-   * inside. Free text: it is trimmed, and only an empty one (after trimming) or one longer than
-   * 256 characters throws. Never put in the baggage, with or without `propagate`: it stays in the
+   * inside. Free text: it is trimmed, and only an empty one (after trimming)
+   * throws. Never put in the baggage, with or without `propagate`: it stays in the
    * process, because free text may name a person.
    */
   title?: string;
@@ -39,7 +37,7 @@ export type ConversationTurnOptions = ConversationOptions & {
   /**
    * The agent of the turn: the block also opens the span `invoke_agent <turn>` (as `agentTurn(turn, ...)`
    * does inside the block) and receives it. The turn span is the mark, so the block never warns. Same
-   * validation as the id: a non-empty string, trimmed, at most 256 characters.
+   * validation as the id: a non-empty string, trimmed.
    */
   turn: string;
 };
@@ -57,26 +55,17 @@ function hasTurn(options: ConversationOptions): options is ConversationTurnOptio
 }
 
 export function checked(name: string, value: string): string {
-  if (
-    typeof value !== "string" ||
-    value === "" ||
-    value !== pyTrim(value) ||
-    codePointLength(value) > MAX_VALUE_LENGTH
-  ) {
-    throw new TypeError(
-      `${name} must be a non-empty string without surrounding whitespace, at most ${String(MAX_VALUE_LENGTH)} characters`,
-    );
+  if (typeof value !== "string" || value === "" || value !== pyTrim(value)) {
+    throw new TypeError(`${name} must be a non-empty string without surrounding whitespace`);
   }
   return value;
 }
 
-/** The title trimmed: free text, so surrounding white space is not an error; empty or over the limit is. */
+/** The title trimmed: free text, so surrounding white space is not an error; empty is. */
 export function checkedTitle(value: string): string {
   const title = typeof value === "string" ? pyTrim(value) : "";
-  if (title === "" || codePointLength(title) > MAX_VALUE_LENGTH) {
-    throw new TypeError(
-      `title must be a non-empty string, at most ${String(MAX_VALUE_LENGTH)} characters after trimming`,
-    );
+  if (title === "") {
+    throw new TypeError("title must be a non-empty string after trimming");
   }
   return title;
 }
@@ -96,7 +85,7 @@ function conversationMark(
 }
 
 /** The `(id, end user)` of the conversation around `base`: the local mark, else the baggage. */
-function outerConversation(base: Context): { id?: string; endUser?: string } {
+export function outerConversation(base: Context): { id?: string; endUser?: string } {
   const local: unknown = base.getValue(CONVERSATION_CONTEXT_KEY);
   if (typeof local === "object" && local !== null && CONVERSATION_ID in local) {
     const { [CONVERSATION_ID]: id, [END_USER_ID]: endUser } = local as Record<string, unknown>;

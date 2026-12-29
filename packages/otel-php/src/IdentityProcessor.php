@@ -18,7 +18,8 @@ use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
 /**
  * On span start, copies the keys of `Semconv::BAGGAGE_KEYS` (the identity and pipeline keys) from the baggage of
  * the parent context to the span (sdk-spec 4.2), then the process-local marks of the
- * enclosing `conversation()` and `pipeline()` blocks (each replaces the keys of its kind as a whole). Never throws: a bad value is dropped, with one warning per key and instance.
+ * enclosing `conversation()` and `pipeline()` blocks (each replaces the keys of its kind as a whole), and the name
+ * and version of the enclosing `prompt()` block. Never throws: a bad value is dropped, with one warning per key and instance.
  */
 final class IdentityProcessor implements SpanProcessorInterface
 {
@@ -104,6 +105,21 @@ final class IdentityProcessor implements SpanProcessorInterface
     }
 
     /** @var ContextKeyInterface<mixed>|null */
+    private static ?ContextKeyInterface $promptKey = null;
+
+    /**
+     * Process-local context key of the enclosing `prompt()` block: its `PromptMark`. Never in the baggage.
+     *
+     * @internal Used by `Prompt`; not part of the public API.
+     *
+     * @return ContextKeyInterface<mixed>
+     */
+    public static function promptKey(): ContextKeyInterface
+    {
+        return self::$promptKey ??= Context::createKey('ctxflow.prompt');
+    }
+
+    /** @var ContextKeyInterface<mixed>|null */
     private static ?ContextKeyInterface $conversationUseKey = null;
 
     /** @var ContextKeyInterface<mixed>|null */
@@ -173,7 +189,7 @@ final class IdentityProcessor implements SpanProcessorInterface
     }
 
     /**
-     * `$value` trimmed, if it is a string of 1 to 256 characters once trimmed, else null.
+     * `$value` trimmed, if it is a string that is not empty once trimmed, else null.
      *
      * @internal
      */
@@ -184,7 +200,7 @@ final class IdentityProcessor implements SpanProcessorInterface
         }
         $text = Text::trim($value);
 
-        return $text !== '' && Text::length($text) <= self::MAX_LENGTH ? $text : null;
+        return $text !== '' ? $text : null;
     }
 
     public function onStart(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
@@ -199,8 +215,6 @@ final class IdentityProcessor implements SpanProcessorInterface
             }
             if (!is_string($text)) {
                 $this->warnOnce($key, self::describe($text), 'not a string');
-            } elseif (Text::length($text) > self::MAX_LENGTH) {
-                $this->warnOnce($key, $text, 'longer than ' . self::MAX_LENGTH . ' characters');
             } else {
                 $attributes[$key] = $text;
             }
@@ -210,6 +224,20 @@ final class IdentityProcessor implements SpanProcessorInterface
             $this->setMissing($span, $key, $value);
         }
         $this->copyTitle($span, $parentContext);
+        $this->copyPrompt($span, $parentContext);
+    }
+
+    private function copyPrompt(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
+    {
+        $prompt = $parentContext->get(self::promptKey());
+        $mark = $prompt instanceof PromptMark ? $prompt->live() : null;
+        if ($mark === null) {
+            return;
+        }
+        $this->setMissing($span, Semconv::PROMPT_NAME, $mark->name);
+        if ($mark->version !== null) {
+            $this->setMissing($span, Semconv::PROMPT_VERSION, $mark->version);
+        }
     }
 
     /**
@@ -246,7 +274,7 @@ final class IdentityProcessor implements SpanProcessorInterface
      *
      * @param non-empty-string $key
      */
-    private function setMissing(ReadWriteSpanInterface $span, string $key, string $value): void
+    private function setMissing(ReadWriteSpanInterface $span, string $key, string|int $value): void
     {
         if ($span->getAttribute($key) === null) {
             $span->setAttribute($key, $value);

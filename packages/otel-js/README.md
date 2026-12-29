@@ -1,6 +1,6 @@
 # @ctxflow/otel
 
-ctxflow for Node.js and TypeScript: a thin OpenTelemetry distribution. It reads `CTXFLOW_*`, puts the conversation, the user and the pipeline on every span, declares itself in the resource and exports the spans to ctxflow over OTLP/HTTP protobuf. It does no hashing or masking: text and ids leave as the app wrote them, and the core computes the rest. The behaviour is the one of the [SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.7.0/docs/sdk-spec.md), the same as the Python SDK `ctxflow-otel`.
+ctxflow for Node.js and TypeScript: a thin OpenTelemetry distribution. It reads `CTXFLOW_*`, puts the conversation, the user and the pipeline on every span, declares itself in the resource and exports the spans to ctxflow over OTLP/HTTP protobuf. It does no hashing or masking: text and ids leave as the app wrote them, and the core computes the rest. The behaviour is the one of the [SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.8.0/docs/sdk-spec.md), the same as the Python SDK `ctxflow-otel`.
 
 Requires Node.js 22.15 or later (the OpenTelemetry JS 2.x packages need it) and `@opentelemetry/api` 1.10 (a peer dependency). Apache-2.0.
 
@@ -32,13 +32,13 @@ await conversation("conv-1", { endUserId: "u1" }, async () => {
 await sdk.shutdown(); // flush the batch before the process exits
 ```
 
-`conversation(id, options?, fn)` runs `fn` and marks the active span (if any) and every span started inside with the conversation (it opens no span), and returns what `fn` returns. The first mark wins: a span that already belongs to another conversation keeps its id. A block that marks no span logs one warning per process. By default the marks are in the process-local context only: this process's spans carry them and they reach the backend with the spans. `{ propagate: true }` also puts the id and the end user in the baggage, so they travel to the services you call. The baggage travels in plain HTTP headers to every service the process calls, third parties too; the backend resolves the marks per trace from the spans, so downstream spans do not need them. A block with the id of the enclosing conversation (this process's mark, else the incoming baggage) reopens it: it keeps the outer title and end user unless it passes its own. A block with another id inherits nothing, so no user is attributed to another conversation. The conversation keys of the baggage around the block never leak inside. An error in `fn` is recorded on the active span, if any (no span is opened), with `ctxflow.conversation.id` on the `exception` event, and rethrown. A turn (`agentTurn`) opens a span: without an active span it starts a trace, so two turns are two traces with the same conversation id; inside an active span (for example an HTTP request) it is that span's child. Values must be non-empty, without surrounding white space, at most 256 characters. A bad value throws a `TypeError` that names the argument. `init()` throws on `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`, and warns when `OTEL_PROPAGATORS` has no `baggage`. Export errors (core down, wrong key) are logged, never thrown into your code; `shutdown()` rejects when the last export fails.
+`conversation(id, options?, fn)` runs `fn` and marks the active span (if any) and every span started inside with the conversation (it opens no span), and returns what `fn` returns. The first mark wins: a span that already belongs to another conversation keeps its id. A block that marks no span logs one warning per process. By default the marks are in the process-local context only: this process's spans carry them and they reach the backend with the spans. `{ propagate: true }` also puts the id and the end user in the baggage, so they travel to the services you call. The baggage travels in plain HTTP headers to every service the process calls, third parties too; the backend resolves the marks per trace from the spans, so downstream spans do not need them. A block with the id of the enclosing conversation (this process's mark, else the incoming baggage) reopens it: it keeps the outer title and end user unless it passes its own. A block with another id inherits nothing, so no user is attributed to another conversation. The conversation keys of the baggage around the block never leak inside. An error in `fn` is recorded on the active span, if any (no span is opened), with `ctxflow.conversation.id` on the `exception` event, and rethrown. A turn (`agentTurn`) opens a span: without an active span it starts a trace, so two turns are two traces with the same conversation id; inside an active span (for example an HTTP request) it is that span's child. Values must be non-empty, without surrounding white space. A bad value throws a `TypeError` that names the argument. `init()` throws on `OTEL_SDK_DISABLED=true` and on `OTEL_CONFIG_FILE`, and warns when `OTEL_PROPAGATORS` has no `baggage`. Export errors (core down, wrong key) are logged, never thrown into your code; `shutdown()` rejects when the last export fails.
 
-Optional title: `conversation("conv-42", { title: "Alta de empleado" }, fn)` also sets `ctxflow.conversation.title` on every span inside (trimmed; 1 to 256 characters after trimming, else it throws `TypeError`). The title is not baggage: it stays in the process and is not sent to other services. A nested call with the same id inherits it (and the end user), one with another id starts without either, and an inner `title` wins.
+Optional title: `conversation("conv-42", { title: "Alta de empleado" }, fn)` also sets `ctxflow.conversation.title` on every span inside (trimmed; empty after trimming throws `TypeError`). The title is not baggage: it stays in the process and is not sent to other services. A nested call with the same id inherits it (and the end user), one with another id starts without either, and an inner `title` wins.
 
 Agent turn: `agentTurn("support-bot", (turn) => { turn.setInput(question); ...; turn.setOutput(answer); })` runs the function as one turn, an `invoke_agent support-bot` span. The short form is `conversation("conv-42", { turn: "support-bot" }, (turn) => { ... })`: it opens the same span inside the conversation. `setInput` and `setOutput` set `input.value` and `output.value` as plain text (a non-string throws `TypeError`); a function without parameter works too.
 
-Tool call: `tool("lookup_policy", { callId }, fn)` runs `fn` as one tool call, for a tool that no instrumentation traces: an `execute_tool lookup_policy` span with `ctxflow.tool.kind` `tool`, `ctxflow.tool.name` and, if you pass it, `ctxflow.tool.call_id` (the id the model gave to the call). It returns what `fn` returns (a promise too: the span ends when it settles). The status stays unset when `fn` returns (ctxflow shows a finished span with no error as ok); an error is recorded (exception event, `error.type`, ERROR status) and rethrown unchanged. `name` and `callId` are non-empty, trimmed, at most 256 characters, else `TypeError`.
+Tool call: `tool("lookup_policy", { callId }, fn)` runs `fn` as one tool call, for a tool that no instrumentation traces: an `execute_tool lookup_policy` span with `ctxflow.tool.kind` `tool`, `ctxflow.tool.name` and, if you pass it, `ctxflow.tool.call_id` (the id the model gave to the call). It returns what `fn` returns (a promise too: the span ends when it settles). The status stays unset when `fn` returns (ctxflow shows a finished span with no error as ok); an error is recorded (exception event, `error.type`, ERROR status) and rethrown unchanged. `name` and `callId` are non-empty and trimmed, else `TypeError`.
 
 Data processing: a pipeline groups the steps of one run of a job; a step is one named unit of work with artifacts in and out, which link it to the conversations that read its output.
 
@@ -53,12 +53,43 @@ await pipeline("sync-2026-12-03", { name: "crm-sync" }, async () => {
 });
 ```
 
-`pipeline(id, fn)` marks the active span (if any) and every span started inside with `ctxflow.pipeline.id` (and the name and the parent) and opens no span (`run.span` is `undefined`). The first mark wins, and a block that marks no span logs one warning per process. `step(name, { inputs, attempt, propagate }, fn)` opens the step span of the pipeline around it: `step <name>`, with the inputs when it starts and the outputs when it ends, and `fn` gets `run.span` and `run.output(...)`; `pipeline(id, { step: name }, fn)` opens the same span. Outside a pipeline, `step()` opens the span with no pipeline keys and logs one warning. It does not inherit `propagate` from the pipeline: pass it to put the keys in the baggage. The span ends when `fn` settles and marks an error. In `pipeline()`, the same id as the block around it reopens that pipeline. Without an active span a step starts a trace, so the steps of a pipeline are separate traces that share the pipeline id. `inputs` and `attempt` need `step` in `pipeline()`. Its keys are process-local by default; `{ propagate: true }` also puts them in the baggage (same warning), and the block does not inherit an outer pipeline. Without `step`, an error is recorded on the active span, if any: it has the run mark, the ERROR status and the `exception` event, so a job that fails before its first step shows as a failed run with no steps. `dataWriteSpan` inside a `pipeline` block adds its id, name and parent. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.7.0/docs/sdk-spec.md).
+`pipeline(id, fn)` marks the active span (if any) and every span started inside with `ctxflow.pipeline.id` (and the name and the parent) and opens no span (`run.span` is `undefined`). The first mark wins, and a block that marks no span logs one warning per process. `step(name, { inputs, attempt, propagate }, fn)` opens the step span of the pipeline around it: `step <name>`, with the inputs when it starts and the outputs when it ends, and `fn` gets `run.span` and `run.output(...)`; `pipeline(id, { step: name }, fn)` opens the same span. Outside a pipeline, `step()` opens the span with no pipeline keys and logs one warning. It does not inherit `propagate` from the pipeline: pass it to put the keys in the baggage. The span ends when `fn` settles and marks an error. In `pipeline()`, the same id as the block around it reopens that pipeline. Without an active span a step starts a trace, so the steps of a pipeline are separate traces that share the pipeline id. `inputs` and `attempt` need `step` in `pipeline()`. Its keys are process-local by default; `{ propagate: true }` also puts them in the baggage (same warning), and the block does not inherit an outer pipeline. Without `step`, an error is recorded on the active span, if any: it has the run mark, the ERROR status and the `exception` event, so a job that fails before its first step shows as a failed run with no steps. `dataWriteSpan` inside a `pipeline` block adds its id, name and parent. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.8.0/docs/sdk-spec.md).
 
 `init()` also throws `ProviderConflictError` when another tracer provider is already registered: an OpenTelemetry JS provider takes no processors after it is built, so call `init()` first, or add `new IdentityProcessor()` as the first span processor of your own provider. The zero-code entry (`--import`) never stops the app: on any error of `init()` (that conflict) it logs one warning and lets the app run without ctxflow, and it does nothing at all with `OTEL_SDK_DISABLED=true`. `init()` in code throws.
 
 Flush: `--import` flushes when the event loop drains and on `SIGTERM` or `SIGINT` (when the app has no handler of its own; the signal then takes its default effect). `process.exit()` and an uncaught crash lose the last batch: `await shutdown()` (exported) or `sdk.shutdown()` before calling it. Export errors are shown as warnings of the OpenTelemetry diagnostics logger (set `OTEL_LOG_LEVEL` or your own logger to change that). `OTEL_BSP_*` and `OTEL_TRACES_EXPORTER` (`none`, `console`) are honoured.
 
+
+## Prompts
+
+`prompt()` runs a function with the live version of a prompt that you manage in ctxflow. Your ctxflow server has to support prompt download.
+
+```ts
+import { conversation, init, prompt } from "@ctxflow/otel";
+import { trace } from "@opentelemetry/api";
+
+const sdk = init();
+const tracer = trace.getTracer("my-app");
+
+await conversation("conv-42", () =>
+  prompt("support-answer", { fallback: "You answer questions about {{product}}." }, (p) =>
+    tracer.startActiveSpan("chat", { attributes: { "gen_ai.operation.name": "chat" } }, (span) => {
+      const system = p.render({ product: "Acme" }); // call your model here
+      span.end();
+    }),
+  ),
+);
+
+await sdk.shutdown(); // flush the spans before the process exits
+```
+
+`p.text` is the text, `p.render(values)` fills its `{{name}}` variables (values are strings), and `p.version` is `null` with the fallback. The spans that start inside the function carry `ctxflow.prompt.name` and `ctxflow.prompt.version`. ctxflow shows the prompt of a turn from its model-call spans: an instrumentor makes them; a span that you make by hand needs `gen_ai.operation.name` (`chat`, `text_completion` or `generate_content`), as above. A prompt can have several live versions, each with a share of the conversations. One conversation keeps one version; without a conversation, pass the same `{ key }` to keep it.
+
+The download uses `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY` when both are set (set them if you export through a collector), else your OTLP traces endpoint and its `Authorization` header. The copy is fresh for 60 seconds, then refreshed in the background. Only the first use waits, 2 seconds at most. With no copy and a failed download, the block takes `fallback`, or rejects with an `Error` without one. Full rules: [SDK specification, section 4.11](https://github.com/ctxflow-sh/ctxflow-edge/blob/main/docs/sdk-spec.md#411-prompts-prompt).
+
+The download always verifies the server certificate, also with `NODE_TLS_REJECT_UNAUTHORIZED=0`: for a private CA set `OTEL_EXPORTER_OTLP_CERTIFICATE`, or `NODE_EXTRA_CA_CERTS` when you use `CTXFLOW_CORE_ENDPOINT`.
+
+For a streamed response, read the stream inside the function: its spans have the marks of the code that reads it.
 
 ## Record reads
 
@@ -124,6 +155,52 @@ new UndiciInstrumentation({
 
 `dataOperation(operation)` is the pure function that returns `{ "ctxflow.data.operation": operation }`; `declareDataOperation(operation)` writes it on the active span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
 
+## Selection steps
+
+Any step that receives retrieved items and passes on only some of them (a reranker, a decision model, a filter, a cut to a token budget) is wrapped once:
+
+```ts
+import { selection, selectionSpan } from "@ctxflow/otel";
+
+type Chunk = { id: string; text: string };
+const chunks: Chunk[] = [
+  { id: "a", text: "Refunds take 5 days." },
+  { id: "b", text: "Orders ship on Monday." },
+];
+const cut = (items: Chunk[]) => items.slice(0, 1);
+
+const decide = selection("decision_model", (items: Chunk[], word: string) =>
+  items.filter((chunk) => chunk.text.includes(word)),
+);
+// For items whose id has another name, add `key: (chunk) => chunk.ref` to the options.
+const fit = selection("fit_prompt", { reason: "token budget" }, cut);
+fit(decide(chunks, "Refunds"));
+
+await selectionSpan("trim", { items: chunks, reason: "token budget" }, async (step) => {
+  step.keep(cut(chunks));
+});
+```
+
+`selection(name, options?, fn)` returns `fn` with the same type, `this`, arguments and result; it stays synchronous if `fn` is. What the step received is its first argument, what it kept is what it returns or resolves to. `selectionSpan(name, { items, ...options }, block)` is for a step that is not one call: `step.keep(...)` takes items or ids and adds up.
+
+Each run is a `retrieval.select` span with `ctxflow.tool.kind` `select`, `ctxflow.selection.name`, the received items in `ctxflow.selection.input_*` and the kept ones in `ctxflow.retrieval.item_*`, with the marks of the conversation and pipeline around it.
+
+- An item is an object with `nodeId`, `node_id`, `id_` or `id`, or a string or integer that is the id. `key` gives the id instead. A kept id that matches a received item carries that item's hash, score and metadata; when two received items share an id, it takes the last one.
+- A bare value passed on that matches no received id or value depends on what the step received. If the step received items and none of them was a bare string or number (`null` and booleans do not count), a string is never an id: when its text hash matches a received item it is that item, with its id, score and metadata (the last one if several match), else it is sent with an empty id and only its hash; a number is an id. When the step received strings or numbers, or nothing, the value is an item like them, so it goes through `key`.
+- A list of items has no list in it. A received, returned or kept value with an array among its entries sends no ids, with one `diag.warn`: for a step that returns more than its items, use `selectionSpan` and `keep()`.
+- An entry `[document, score]` is an item (what LangChain.js `similaritySearchWithScore` returns): a list of exactly two, a number second and not a list first. Id, text and metadata come from the document, the score from the second member; `key` receives the entry as it is. It is the one list allowed among the entries. A pair that is passed on is read like its first member (the same matching, the same privacy rules), with the score of the pair. A whole value of exactly an object and a number is one pair, not a list of items: it sends no ids.
+- A `null`, `undefined` or boolean entry has an empty id and hash, also with `key`.
+- When the step received a value that is not a list of items (an iterator, a list of lists), a string passed on may be a text: without `key` it is sent with an empty id and only its hash.
+- With `key`, a bare string is the text of the item: `key` gives only the id, and the hash of the string is always sent. A number has no text.
+- A `{ node, score }` wrapper is an item too (the LlamaIndex `NodeWithScore`): when `node` is an object (not an array), id, text and metadata always come from it, also if the wrapper has an id of its own; the score, if any, comes from the wrapper. `key` receives the wrapper.
+- A whole number is the id as its digits (`2` give `"2"`); any other number with a fraction is not an id. A `number` above 2^53−1 gives no id either, as it has lost digits: pass a string or a `bigint`. Of the text fields, the first that is not empty or blank is hashed. A numeric source key is sent as a string.
+- Text never leaves as an id: without `key`, a bare string with a line break (LF, CR, VT, FF, FS, GS, RS, NEL, U+2028, U+2029) or more than 256 characters is taken as text. Its id is empty, only its hash is sent, and one `diag.warn` per process says to pass `key`. An id returned by `key` or read from an id field is sent as it is.
+- The score is `score`; the scores of a list are sent only when every item has one.
+- Text (`text`, `content`, `pageContent`, `page_content`) is only hashed, never sent. From `metadata`, only the source keys leave: `ctxflow.source_id`, `ctxflow.source_version`, `ctxflow.source_hash`, `ctxflow.chunker_version`, `ctxflow.embed_model`.
+- `source: "crm"` says that the items are records of that data source (`ctxflow.data.source`). `reason` is a short label, never content.
+- `keep([])`, or returning an empty array, sends an empty list: nothing was kept. Without `keep()`, or when the result is not an array, no item ids are sent and one `diag.warn` says so.
+- An error of your code propagates unchanged and marks the span, with no item ids. An item that cannot be read never breaks the step: it keeps its place with an empty id and hash (not verifiable), and one `diag.warn` says so.
+
 ## Hashes
 
 The SDK hashes nothing by itself. These helpers give you the same hashes as the Python SDK and the core, to set on your own spans. Plain sha256 (hex), no key.
@@ -156,7 +233,7 @@ A streamed OpenAI-compatible chat completion reports token usage only when the r
 
 ## Settings
 
-The only `CTXFLOW_*` variable the SDK reads is `CTXFLOW_DETERMINISTIC_IDS`. `OTEL_*` variables are read by the OpenTelemetry SDK. The SDK sets `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none` when you did not. See section 2 of the specification.
+The SDK reads `CTXFLOW_DETERMINISTIC_IDS` and, only in `prompt()`, `CTXFLOW_CORE_ENDPOINT` and `CTXFLOW_API_KEY`. `OTEL_*` variables are read by the OpenTelemetry SDK. `init()` sets no limit on the attributes of a span (the OpenTelemetry default is 128), unless you set `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT` or `OTEL_ATTRIBUTE_COUNT_LIMIT`; a provider you build yourself keeps its own limits. The SDK sets `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none` when you did not. See section 2 of the specification.
 
 The resource has `service.name` (`unknown_service` when you set none, as in Python), your `OTEL_RESOURCE_ATTRIBUTES`, `telemetry.sdk.*`, `telemetry.distro.name` (`@ctxflow/otel`), `telemetry.distro.version` and `ctxflow.semconv.version`, and nothing else.
 

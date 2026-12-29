@@ -46,7 +46,9 @@ Everything of ctxflow that runs in your environment. All of it is Apache-2.0.
 
 | Component | What it does |
 |---|---|
-| **[`ctxflow-otel`](packages/otel)** (Python 3.11+) | OpenTelemetry distribution: conversation and pipeline identity, `pipeline`, `step` and `artifact`, retrieval identity, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
+| **[`ctxflow-otel`](packages/otel)** (Python 3.11+) | OpenTelemetry distribution: conversation and pipeline identity, `pipeline`, `step` and `artifact`, retrieval identity and `selection` steps, ingestion spans (LlamaIndex, Docling, Unstructured) and MCP propagation (mcp 1.x and 2.x). |
+| **[`langchain-ctxflow`](packages/langchain-ctxflow)** (Python 3.11+) | `CtxflowMiddleware` for LangChain's `create_agent`: agent, conversation and end user with one line, on top of `ctxflow-otel`. |
+| **[`ctxflow-haystack`](packages/ctxflow-haystack)** (Python 3.11+) | `instrument_haystack()` for Haystack: agent turns, model calls, tool calls and retrieved documents with one line, on top of `ctxflow-otel`. |
 | **[`@ctxflow/otel`](packages/otel-js)** (Node.js 22.15+) | The same SDK specification for Node.js and TypeScript. |
 | **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-prism`](packages/otel-prism)** (PHP 8.2+) | The same SDK specification for PHP, plus GenAI spans for Laravel Prism. |
 | **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions with the JSON Schema of span attributes and the `gated` and `baggage` key lists, generated from one registry. |
@@ -97,9 +99,9 @@ Each of these has an end-to-end scenario in [`e2e/`](e2e): a real app of that fr
 | Framework | Tested version | How it reaches ctxflow | Section |
 |---|---|---|---|
 | LlamaIndex | `llama-index-core` 0.14.26 | `ctxflow-otel[llamaindex]` (OpenInference) | [Python](packages/otel/README.md#llamaindex-agent-llm-and-tool-spans) |
-| LangChain | `langchain` 1.6.0 | `openinference-instrumentation-langchain` 0.1.93 | [Python](packages/otel/README.md#langchain-and-langgraph) |
-| LangGraph | `langgraph` 1.3.3 | `openinference-instrumentation-langchain` 0.1.93 | [Python](packages/otel/README.md#langchain-and-langgraph) |
-| Haystack | `haystack-ai` 3.6.0 | `openinference-instrumentation-haystack` 0.1.59, started by your code | [Python](packages/otel/README.md#haystack-agent-llm-and-retriever-spans) |
+| LangChain | `langchain` 1.6.0 | `langchain-ctxflow` or `ctxflow-otel[langchain]` (OpenInference 0.1.93) | [Middleware](packages/langchain-ctxflow/README.md), [Python](packages/otel/README.md#langchain-and-langgraph) |
+| LangGraph | `langgraph` 1.3.3 | `ctxflow-otel[langchain]` (OpenInference 0.1.93) | [Python](packages/otel/README.md#langchain-and-langgraph) |
+| Haystack | `haystack-ai` 3.6.0 | `ctxflow-haystack` | [Haystack](packages/ctxflow-haystack/README.md) |
 | Pydantic AI | `pydantic-ai-slim` 2.81.0 | Its own spans (`Agent.instrument_all()`) | [Python](packages/otel/README.md#pydantic-ai) |
 | Google ADK | `google-adk` 2.16.1 | Its own spans | [Python](packages/otel/README.md#google-adk) |
 | OpenLLMetry (Python) | `traceloop-sdk` 0.64.1 | `opentelemetry-instrumentation-openai` 0.64.1 | [Python](packages/otel/README.md#openllmetry-and-langfuse) |
@@ -110,7 +112,7 @@ Each of these has an end-to-end scenario in [`e2e/`](e2e): a real app of that fr
 | openai-php | `openai-php/client` 0.22.0 (0.19.2 is the minimum) | `OpenAiInstrumentation::factory()` | [PHP](packages/otel-php/README.md#library-instrumentation) |
 | LLPhant | `theodo-group/llphant` 1.10.12 | `LlphantInstrumentation` builders | [PHP](packages/otel-php/README.md#library-instrumentation) |
 | Neuron AI | `neuron-core/neuron-ai` 4.1.39 | `NeuronInstrumentation::instrument($agent)` | [PHP](packages/otel-php/README.md#library-instrumentation) |
-| Laravel Prism | `prism-php/prism` 0.103.0 | `ctxflow/otel-prism` | [PHP](packages/otel-prism/README.md) |
+| Laravel Prism | `prism-php/prism` 0.104.0 (0.103.0 is the minimum) | `ctxflow/otel-prism` | [PHP](packages/otel-prism/README.md) |
 
 The Python and Node.js MCP propagation (`ctxflow-otel[mcp]`, OpenInference MCP instrumentation) and the ingestion extras (LlamaIndex, Unstructured, Docling) are described in their own sections of the package pages.
 
@@ -256,7 +258,7 @@ Configuration comes from the standard `OTEL_*` variables (`OTEL_SERVICE_NAME`, `
 
 `CTXFLOW_CUSTODY` and `CTXFLOW_HMAC_KEY` of pre-release builds are ignored, with one warning at startup (there is no custody; use self-hosting). `CTXFLOW_USAGE`, `CTXFLOW_USAGE_THRESHOLD` and `CTXFLOW_USAGE_RETRIEVAL_TOOLS` have no effect since 0.2.2 (the usage judgement was removed), with one warning at startup.
 
-String values longer than 256 characters are skipped with one warning. Trust boundary: identity comes from incoming baggage, so it is as trustworthy as the caller that sent it. Do not use it for authorization.
+The values are copied whole. Trust boundary: identity comes from incoming baggage, so it is as trustworthy as the caller that sent it. Do not use it for authorization.
 
 ### Example and measured overhead
 
@@ -281,7 +283,7 @@ with conversation("conv-42", end_user_id="u1", propagate=True):
     ...  # also in the baggage: MCP and HTTP calls carry it to the service they call
 ```
 
-`conversation()` and `pipeline()` mark the active span and the spans started in their block; they open no span. The first mark wins: a span that already belongs to another conversation or pipeline keeps its own. A block that marks no span logs one warning per process. A turn (`agent_turn`, or `conversation(id, turn=...)`) and a step (`step(name)`, or `pipeline(id, step=...)`) each open a span, and without an active span they start a trace: two turns in a conversation are two traces that share `ctxflow.conversation.id`. Inside an active span (for example an HTTP request) the turn is its child. `conversation()` validates its values (non-empty, trimmed, at most 256 characters) and can be shared between concurrent tasks. By default the marks are process-local: this process's spans carry them and they reach the backend with the spans, which resolves them per trace. `propagate=True` also puts the conversation id and the end user in the baggage, so they travel to the services you call. The baggage travels in plain HTTP headers to every service the process calls, third parties too; the backend resolves the marks per trace from the spans, so downstream spans do not need them. Code outside a step or a turn is observed only through the active span: an exception in `conversation()` or `pipeline()` without a step is recorded on it, if there is one, and the `exception` event carries the id (`ctxflow.conversation.id`, or `ctxflow.pipeline.id` and the name for a pipeline run, which the backend counts as failed). See the package READMEs.
+`conversation()` and `pipeline()` mark the active span and the spans started in their block; they open no span. The first mark wins: a span that already belongs to another conversation or pipeline keeps its own. A block that marks no span logs one warning per process. A turn (`agent_turn`, or `conversation(id, turn=...)`) and a step (`step(name)`, or `pipeline(id, step=...)`) each open a span, and without an active span they start a trace: two turns in a conversation are two traces that share `ctxflow.conversation.id`. Inside an active span (for example an HTTP request) the turn is its child. `conversation()` validates its values (non-empty, trimmed) and can be shared between concurrent tasks. By default the marks are process-local: this process's spans carry them and they reach the backend with the spans, which resolves them per trace. `propagate=True` also puts the conversation id and the end user in the baggage, so they travel to the services you call. The baggage travels in plain HTTP headers to every service the process calls, third parties too; the backend resolves the marks per trace from the spans, so downstream spans do not need them. Code outside a step or a turn is observed only through the active span: an exception in `conversation()` or `pipeline()` without a step is recorded on it, if there is one, and the `exception` event carries the id (`ctxflow.conversation.id`, or `ctxflow.pipeline.id` and the name for a pipeline run, which the backend counts as failed). See the package READMEs.
 
 Install `ctxflow-otel[mcp]` to propagate trace context and baggage in MCP `params._meta` (stdio and streamable HTTP), with the MCP Python SDK 1.24 or later, 1.x or 2.x (`mcp>=1.24,<3`). `ctxflow-instrument` and `init()` enable it (`ctxflow_otel.mcp.instrument_mcp()`); `attach()` does not, so call `instrument_mcp()` yourself if you own the provider. Needs `baggage` in `OTEL_PROPAGATORS` (the default; the configurator warns otherwise). Trace context and baggage travel exactly once with either major version:
 
@@ -307,7 +309,7 @@ The notes about transports below are for mcp 1.x. With mcp 1.24-1.30 use `stream
 
 ## Export in `ctxflow-otel`
 
-`init()`, `ctxflow-instrument` and `attach()` wrap the exporter with `ctxflow_otel.export.ItemIdentityExporter`. Content leaves as it is, and so do the ids. A retrieval span gets `ctxflow.retrieval.item_ids` (ids as stored), `item_hashes` (sha256 of the normalized text) and `item_verifiable`. Ingestion spans carry `ctxflow.chunks.ids` as stored and `ctxflow.chunks.text_hashes` (the same sha256). If the item identity cannot be added to a span, the span is exported as it is (an error is logged once).
+`init()`, `ctxflow-instrument` and `attach()` wrap the exporter with `ctxflow_otel.export.ItemIdentityExporter`. Content leaves as it is, and so do the ids. A LangChain or LangGraph run that is an agent turn also gets its agent attributes, with its question and answer as plain text. A failed LangChain model call leaves without its output when that is empty (no text, no tool calls, no content). A retrieval span gets `ctxflow.retrieval.item_ids` (ids as stored), `item_hashes` (sha256 of the normalized text) and `item_verifiable`. Ingestion spans carry `ctxflow.chunks.ids` as stored and `ctxflow.chunks.text_hashes` (the same sha256). If the item identity cannot be added to a span, the span is exported as it is (an error is logged once).
 
 ctxflow does not change what other exporters of the same provider receive. If your data must not leave your network, run ctxflow self-hosted.
 
@@ -335,6 +337,7 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 |---|---|---|
 | `packages/semconv/` | `ctxflow-semconv` | Single source of truth for the contracts (C1-C9), JSON Schema and key lists |
 | `packages/otel/` | `ctxflow-otel` | OpenTelemetry distribution for Python |
+| `packages/langchain-ctxflow/` | `langchain-ctxflow` | The ctxflow middleware for LangChain agents |
 | `packages/otel-js/` | `@ctxflow/otel` | OpenTelemetry distribution for Node.js (`make test-js`, `make conformance-compare`; `examples/js`) |
 | `packages/semconv-js/` | `@ctxflow/semconv` | npm package built from the generated TS constants (`package.json`, `tsconfig`; no sources of its own) |
 | `packages/semconv/composer.json` | `ctxflow/semconv` | Composer package of the generated PHP constants (`generated/php/`; no sources of its own; `README.php.md` is its README on Packagist). The PHP SDK takes it through a path repository |
@@ -350,7 +353,7 @@ make collector       # installs OCB into collector/bin and builds collector/buil
 make collector-run   # runs the default config (text passes; needs CTXFLOW_CORE_ENDPOINT, CTXFLOW_API_KEY, CTXFLOW_COLLECTOR_TOKEN)
 make collector-validate  # validates the default config
 collector/smoke-test.sh [image]  # e2e: receiver token auth and TLS overlay against a built image (needs docker, curl, openssl)
-docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.7.0 .   # optional, distroless
+docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.8.0 .   # optional, distroless
 ```
 
 ### Compatibility and releases
@@ -387,11 +390,11 @@ Ingestion extras, tested on 2026-11-22 (Python 3.12 and 3.13) the same way (buil
 | `[docling]` | 3.11 | docling 2.156.0, llama-index-core 0.14.26, llama-index-readers-docling 0.6.0, llama-index-node-parser-docling 0.6.0 (latest) | pass |
 | `[docling]` | 3.12 | docling 2.151.1, llama-index-core 0.14.26, llama-index-readers-docling 0.6.0, llama-index-node-parser-docling 0.6.0 (latest) | pass |
 
-The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once on Python 3.12 and once on Python 3.11, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). `ctxflow-otel` requires `ctxflow-semconv>=0.7.0,<0.8`; all packages share one version, written by hand only in `VERSION` (repository root). `make gen` writes it into the manifests, the ranges between the packages, the collector build, the examples and the generated files (`SEMCONV_VERSION` in TS and PHP, schema `$id`, `content-keys.json`, goldens); `make gen-check` (CI) fails when a copy differs. To change it, edit `VERSION`, run `make gen lock` and commit the result.
+The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once on Python 3.12 and once on Python 3.11, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). `ctxflow-otel` requires `ctxflow-semconv>=0.8.0,<0.9`, and `langchain-ctxflow` requires `ctxflow-otel` of the same release line; all packages share one version, written by hand only in `VERSION` (repository root). `make gen` writes it into the manifests, the ranges between the packages, the collector build, the examples and the generated files (`SEMCONV_VERSION` in TS and PHP, schema `$id`, `content-keys.json`, goldens); `make gen-check` (CI) fails when a copy differs. To change it, edit `VERSION`, run `make gen lock` and commit the result.
 
-Branches: `main` is what is released; `staging` is the integration branch. Open `fix/*` and `feature/*` pull requests against `staging`. On `staging`, `VERSION` holds the next version with `-dev` (`0.5.0-dev`), and every push to `staging` publishes a dev pre-release of every artifact (same workflow, after the CI jobs): `ctxflow-semconv` and `ctxflow-otel` `0.5.0aN` on PyPI (`pip install --pre`, or pin the version), `@ctxflow/semconv` and `@ctxflow/otel` `0.5.0-alpha.N` on npm under the dist-tag `dev` (`npm i @ctxflow/otel@dev`), `ctxflow/*` `0.5.0-alpha.N` on Packagist (stability `alpha`: the root `composer.json` needs `"minimum-stability": "alpha"` with `"prefer-stable": true`), and the collector image `0.5.0-alpha.N` and `dev` on GHCR. N is the run number of the workflow, written into the build (`make stamp`) and never committed. A release is a pull request `staging` > `main` that sets `VERSION` to the release, then the tag (below); `main` is then merged back into `staging`, which moves to the next `-dev` version. Details: [docs/release-checklist.md](docs/release-checklist.md).
+Branches: `main` is what is released; `staging` is the integration branch. Open `fix/*` and `feature/*` pull requests against `staging`. On `staging`, `VERSION` holds the next version with `-dev` (`X.Y.Z-dev`), and every push to `staging` publishes a dev pre-release of every artifact (same workflow, after the CI jobs): `ctxflow-semconv`, `ctxflow-otel` and `langchain-ctxflow` `X.Y.ZaN` on PyPI (pin the version, for example `pip install langchain-ctxflow==X.Y.ZaN`; `--pre` also takes pre-releases of every dependency), `@ctxflow/semconv` and `@ctxflow/otel` `X.Y.Z-alpha.N` on npm under the dist-tag `dev` (`npm i @ctxflow/otel@dev`), `ctxflow/*` `X.Y.Z-alpha.N` on Packagist (stability `alpha`: the root `composer.json` needs `"minimum-stability": "alpha"` with `"prefer-stable": true`), and the collector image `X.Y.Z-alpha.N` and `dev` on GHCR. N is the run number of the workflow, written into the build (`make stamp`) and never committed. A release is a pull request `staging` > `main` that sets `VERSION` to the release, then the tag (below); `main` is then merged back into `staging`, which moves to the next `-dev` version. Details: [docs/release-checklist.md](docs/release-checklist.md).
 
-Release: push a tag `vX.Y.Z` on `main`; `.github/workflows/release.yml` checks it against the versions and the CHANGELOG dates, pushes the collector image to GHCR, then publishes the wheels and sdists to PyPI with trusted publishing (OIDC): `ctxflow-semconv` from the environment `pypi`, then `ctxflow-otel` from `pypi-otel`. From `v0.2.2` it also publishes `@ctxflow/semconv` and `@ctxflow/otel` to npm with trusted publishing and provenance (environment `npm`; provenance needs the repository to be public). The one-time setup, the steps, what to do when a job fails and the rollback are in [docs/release-checklist.md](docs/release-checklist.md). Optional rehearsal on TestPyPI:
+Release: push a tag `vX.Y.Z` on `main`; `.github/workflows/release.yml` checks it against the versions and the CHANGELOG dates, pushes the collector image to GHCR, then publishes the wheels and sdists to PyPI with trusted publishing (OIDC): `ctxflow-semconv` from the environment `pypi`, then `ctxflow-otel` from `pypi-otel`, then `langchain-ctxflow` from `pypi-langchain`. From `v0.2.2` it also publishes `@ctxflow/semconv` and `@ctxflow/otel` to npm with trusted publishing and provenance (environment `npm`; provenance needs the repository to be public). The one-time setup, the steps, what to do when a job fails and the rollback are in [docs/release-checklist.md](docs/release-checklist.md). Optional rehearsal on TestPyPI:
 
 ```sh
 make build                                  # wheels and sdists in dist/, then `twine check`

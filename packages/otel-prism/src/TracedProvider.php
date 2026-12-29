@@ -176,7 +176,7 @@ final class TracedProvider extends Provider
      */
     private static function setTools(TextRequest|StructuredRequest $request, array $tools): void
     {
-        // No public setter in prism ^0.103: if Prism changes the property only the tool spans are lost (Guard), and the tier-2 scenario detects it.
+        // No public setter in prism 0.103 and 0.104: if Prism changes the property only the tool spans are lost (Guard), and the tier-2 scenario detects it.
         (new ReflectionProperty($request, 'tools'))->setValue($request, $tools);
     }
 

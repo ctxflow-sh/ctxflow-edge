@@ -18,7 +18,7 @@ use Throwable;
  * and the providers it makes (`TracedProvider`) read model, messages, usage and errors from Prism's
  * objects: one mapping for OpenAI, Anthropic, Gemini and the rest, no HTTP bodies, no patching, no PHP
  * extension. The cost is that the decorator extends Prism's `Provider` class, so it is tied to the
- * minor version it was tested with: `composer.json` requires `prism-php/prism` `^0.103`.
+ * minor versions it was tested with: `composer.json` requires `prism-php/prism` `^0.103 || ^0.104`.
  *
  * Laravel finds `CtxflowPrismServiceProvider` by package discovery and calls `install()`; an app that
  * turned discovery off for `ctxflow/otel-prism` calls `PrismInstrumentation::install($app)` from its own provider.

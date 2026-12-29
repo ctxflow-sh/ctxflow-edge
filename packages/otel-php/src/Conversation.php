@@ -32,7 +32,7 @@ final class Conversation
      * enclosing conversation (the process-local mark, else the baggage) reopens it: it keeps the outer title and end
      * user unless it passes its own. Another id inherits nothing, so no user is attributed to another conversation.
      * The ids must already be trimmed; the title is free text, so it is trimmed here and only an empty one (after
-     * trimming) or one longer than 256 characters is rejected.
+     * trimming) is rejected.
      *
      * @throws InvalidArgumentException on a bad value; the message starts with the argument name
      */
@@ -80,6 +80,16 @@ final class Conversation
     }
 
     /**
+     * The id of the enclosing conversation: the process-local mark, else the baggage.
+     *
+     * @internal Used by `Prompt`; not part of the public API.
+     */
+    public static function currentId(): ?string
+    {
+        return self::enclosing(Context::getCurrent())[0];
+    }
+
+    /**
      * The `[id, end user]` of the conversation around `$context`: the process-local mark, else the baggage.
      *
      * @return array{?string, ?string}
@@ -100,7 +110,7 @@ final class Conversation
     }
 
     /**
-     * `$value` trimmed, if it is then non-empty and at most 256 characters, else an exception that starts with `title`.
+     * `$value` trimmed, if it is then non-empty, else an exception that starts with `title`.
      *
      * @return non-empty-string
      */
@@ -110,15 +120,11 @@ final class Conversation
         if ($title === '') {
             throw new InvalidArgumentException('title must be non-empty after trimming');
         }
-        if (Text::length($title) > IdentityProcessor::MAX_LENGTH) {
-            throw new InvalidArgumentException('title is longer than ' . IdentityProcessor::MAX_LENGTH . ' characters');
-        }
-
         return $title;
     }
 
     /**
-     * `$value` if it is non-empty, trimmed and at most 256 characters, else an exception that starts with `$name`.
+     * `$value` if it is non-empty and trimmed, else an exception that starts with `$name`.
      *
      * @internal Used by `Pipeline`; not part of the public API.
      *
@@ -129,10 +135,6 @@ final class Conversation
         if ($value === '' || $value !== Text::trim($value)) {
             throw new InvalidArgumentException("$name must be non-empty, without leading or trailing whitespace");
         }
-        if (Text::length($value) > IdentityProcessor::MAX_LENGTH) {
-            throw new InvalidArgumentException("$name is longer than " . IdentityProcessor::MAX_LENGTH . ' characters');
-        }
-
         return $value;
     }
 }
