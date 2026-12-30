@@ -33,6 +33,7 @@ final class TracedHttpClient implements ClientInterface
 {
     use LogsMessagesTrait;
 
+    /** Named after openai-php, the first library traced here (as is the log prefix): kept so that the emitted data does not change. */
     public const SCOPE_NAME = 'ctxflow.instrumentation.openai-php';
 
     /** @var array<string, true> */

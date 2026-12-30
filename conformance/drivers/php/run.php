@@ -44,8 +44,12 @@ const LIBRARY_PACKAGES = [
     'prism_text' => 'otel-prism',
 ];
 
-preg_match('/"op"\s*:\s*"(' . implode('|', array_keys(LIBRARY_PACKAGES)) . ')"/', (string) file_get_contents($argv[1] ?? ''), $library);
-$package = LIBRARY_PACKAGES[$library[1] ?? ''] ?? 'otel-php';
+preg_match_all('/"op"\s*:\s*"(' . implode('|', array_keys(LIBRARY_PACKAGES)) . ')"/', (string) file_get_contents($argv[1] ?? ''), $library);
+$packages = array_values(array_unique(array_map(static fn(string $op): string => LIBRARY_PACKAGES[$op], $library[1])));
+if (count($packages) > 1) {
+    throw new RuntimeException('a scenario can use one library package, not ' . implode(' and ', $packages));
+}
+$package = $packages[0] ?? 'otel-php';
 $autoload = __DIR__ . "/../../../packages/$package/vendor/autoload.php";
 if (!is_file($autoload)) {
     throw new RuntimeException("the scenario needs `composer install` in packages/$package");

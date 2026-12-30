@@ -99,9 +99,9 @@ COPIES = (
         rf'"versions": \{{"ctxflow/semconv": "{_V}"\}}',
         '"versions": {{"ctxflow/semconv": "{version}"}}',
     ),
-    # The library instrumentations require the SDK. ctxflow/otel requires an alpha ctxflow/semconv
-    # on a development line: a transitive pre-release needs the minimum-stability of the root
-    # (their dev trees).
+    # The library instrumentations require the SDK of their own version or later: they use its
+    # internal GenAI helpers. ctxflow/otel requires an alpha ctxflow/semconv on a development line:
+    # a transitive pre-release needs the minimum-stability of the root (their dev trees).
     *(
         copy
         for name in ("openai", "neuron", "llphant", "prism")
@@ -109,7 +109,7 @@ COPIES = (
             Copy(
                 f"packages/otel-{name}/composer.json",
                 rf'"ctxflow/otel": "\^{_V}"',
-                '"ctxflow/otel": "^{floor}"',
+                '"ctxflow/otel": "^{version}"',
             ),
             Copy(
                 f"packages/otel-{name}/composer.json",
@@ -247,9 +247,7 @@ def read_version(dev: int | None = None) -> dict[str, str]:
     """The version of `VERSION` and the values the templates derive from it: {version} (the
     published version: `0.3.1`, or `0.3.1-alpha.N` for a development line, N is `dev`, 0 by
     default), {pep440} (the same in PEP 440: `0.3.1`, or `0.3.1aN`; what Python reports at
-    runtime), {minor} (MAJOR.MINOR), {next_minor} (MAJOR.MINOR+1), {floor} (the lowest sibling a
-    package accepts: MAJOR.MINOR for a release, the version itself for a development line, because
-    Composer does not match a pre-release with `^MAJOR.MINOR`) and {stability} (the Composer
+    runtime), {minor} (MAJOR.MINOR), {next_minor} (MAJOR.MINOR+1), {stability} (the Composer
     minimum-stability a development tree needs: `stable`, or `alpha`) and {ref} (the git ref of the
     docs a README links to: the tag `v0.3.1` for a release, `main` for a development line). A
     release version refuses
@@ -272,7 +270,6 @@ def read_version(dev: int | None = None) -> dict[str, str]:
         "pep440": pep440,
         "minor": f"{major}.{minor}",
         "next_minor": f"{major}.{minor + 1}",
-        "floor": version if m[4] else f"{major}.{minor}",
         "stability": DEV_LABEL if m[4] else "stable",
         "ref": "main" if m[4] else f"v{version}",
     }
