@@ -1,0 +1,8 @@
+parameters:
+    level: max
+    phpVersion: 80200
+    paths:
+        - src
+        - ../../conformance/drivers/php/neuron.php
+        - ../../conformance/drivers/php/neuron-tool.php
+        - ../../examples/php/neuron

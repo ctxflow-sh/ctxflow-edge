@@ -1,0 +1,7 @@
+# What the dist archive of Composer (git archive) leaves out. LICENSE and NOTICE stay in it:
+# Apache-2.0 requires them to travel with the code.
+/tests export-ignore
+/phpstan.neon export-ignore
+/.php-cs-fixer.php export-ignore
+/.gitattributes export-ignore
+/composer.lock export-ignore
