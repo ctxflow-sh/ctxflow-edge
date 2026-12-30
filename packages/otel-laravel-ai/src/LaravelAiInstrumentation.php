@@ -6,6 +6,9 @@ namespace Ctxflow\Otel\Instrumentation\LaravelAi;
 
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\JobFailed;
+use Illuminate\Queue\Events\JobProcessed;
 use Laravel\Ai\Events;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use RuntimeException;
@@ -69,8 +72,12 @@ final class LaravelAiInstrumentation
             foreach (self::EVENTS as $event) {
                 $events->listen($event, $listener->handle(...));
             }
-            // A stream that the app abandons sends no end event: close what is left open with the request.
+            // A stream that the app abandons sends no end event: close what is left open with the
+            // request or the queue job.
             $app->terminating($listener->closeAll(...));
+            foreach ([JobProcessed::class, JobFailed::class, JobExceptionOccurred::class] as $event) {
+                $events->listen($event, $listener->endJob(...));
+            }
             $app->instance(self::INSTALLED, true);
 
             return true;

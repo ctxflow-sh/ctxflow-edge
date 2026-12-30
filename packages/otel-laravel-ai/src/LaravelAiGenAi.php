@@ -8,6 +8,7 @@ use Ctxflow\Otel\GenAi\GenAi;
 use Ctxflow\Otel\GenAi\Json;
 use Illuminate\Http\Client\RequestException;
 use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Exceptions\StreamErrorException;
 use Laravel\Ai\Gateway\StepResponse;
 use Laravel\Ai\Messages\AssistantMessage;
 use Laravel\Ai\Messages\Message;
@@ -151,9 +152,10 @@ final class LaravelAiGenAi
 
     /**
      * The error type and message of a failed request: for an HTTP error (also the one behind a laravel/ai
-     * exception) the provider error code of the body, or else the status; for anything else the exception class.
+     * exception) the provider error code of the body, or else the status; for an error event of a stream its
+     * code; for anything else the exception class.
      *
-     * @return array{string, string, bool} type, message and whether it is an HTTP error
+     * @return array{string, string, bool} type, message and whether the provider answered with the error
      */
     public static function error(Throwable $e): array
     {
@@ -163,6 +165,9 @@ final class LaravelAiGenAi
 
                 return [GenAi::errorCode($body) ?? (string) $cause->response->status(), GenAi::errorMessage($body) ?? $cause->getMessage(), true];
             }
+        }
+        if ($e instanceof StreamErrorException && $e->error !== null) {
+            return [$e->error->type, $e->error->message, true];
         }
 
         return [$e::class, $e->getMessage(), false];

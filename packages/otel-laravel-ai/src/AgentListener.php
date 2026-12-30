@@ -4,12 +4,19 @@ declare(strict_types=1);
 
 namespace Ctxflow\Otel\Instrumentation\LaravelAi;
 
+use Ctxflow\Otel\Ctxflow;
 use Ctxflow\Semconv\Semconv;
+use Illuminate\Queue\Events\JobExceptionOccurred;
+use Illuminate\Queue\Events\JobFailed;
+use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Queue\Jobs\SyncJob;
 use Laravel\Ai\Events;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Tools\ToolNameResolver;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
@@ -20,8 +27,9 @@ use Throwable;
  * Turns the events of laravel/ai into spans. An agent run is an `invoke_agent` span, current while it runs
  * (tool code and sub-agents nest under it); each step of its tool loop is a `chat` span and each tool run
  * an `execute_tool` span (current while the tool runs), both children of the turn. An embeddings request is
- * an `embeddings` span. The spans are paired by the ids of the events. The listener never throws: a failure
- * is logged once and the app goes on.
+ * an `embeddings` span. The spans are paired by the ids of the events. Inside `Ctxflow::agentTurn()` the span
+ * of the helper stands for the turn: it is borrowed, so nothing is written on it and it is not ended here.
+ * The listener never throws: a failure is logged once and the app goes on.
  *
  * @internal
  */
@@ -75,6 +83,17 @@ final class AgentListener
         $this->calls = [];
     }
 
+    /**
+     * A queue worker lives on after its job: end what the job left open. A job that runs inside the caller
+     * (the sync queue) is left alone, as the run that dispatched it may still be going on.
+     */
+    public function endJob(JobProcessed|JobFailed|JobExceptionOccurred $event): void
+    {
+        if (!$event->job instanceof SyncJob) {
+            $this->closeAll();
+        }
+    }
+
     private function startTurn(Events\PromptingAgent $event): void
     {
         $prompt = $event->prompt;
@@ -84,7 +103,15 @@ final class AgentListener
             'gen_ai.request.model' => $prompt->model,
         ];
         if (isset($this->open[$key])) { // a failover: the same run, now on another provider
-            $this->open[$key]->span->setAttributes($attributes);
+            if (!$this->open[$key]->borrowed) {
+                $this->open[$key]->span->setAttributes($attributes);
+            }
+
+            return;
+        }
+        $helper = $this->helperSpan();
+        if ($helper !== null) {
+            $this->open[$key] = new OpenSpan($helper, $event->invocationId, borrowed: true);
 
             return;
         }
@@ -96,10 +123,31 @@ final class AgentListener
         $this->open($key, $event->invocationId, "invoke_agent $name", SpanKind::KIND_INTERNAL, $attributes, current: true);
     }
 
+    /**
+     * The current span if it is the `invoke_agent` of `Ctxflow::agentTurn()` and no run stands on it: the
+     * first run inside the helper is its turn, a run nested in that one gets a span of its own.
+     */
+    private function helperSpan(): ?SpanInterface
+    {
+        $current = Span::getCurrent();
+        if (!$current instanceof ReadableSpanInterface
+            || $current->getInstrumentationScope()->getName() !== Ctxflow::DISTRO_NAME
+            || $current->getAttribute(Semconv::AGENT_OPERATION) !== Semconv::AGENT_OPERATION_INVOKE) {
+            return null;
+        }
+        foreach ($this->open as $item) {
+            if ($item->borrowed && $item->span === $current) {
+                return null;
+            }
+        }
+
+        return $current;
+    }
+
     private function endTurn(Events\AgentPrompted $event): void
     {
         $turn = $this->open["turn:$event->invocationId"] ?? null;
-        if ($turn !== null) {
+        if ($turn !== null && !$turn->borrowed) {
             $response = $event->response;
             $turn->span->setAttribute('output.value', $response->text);
             if ($response->conversationId !== null) {
@@ -220,22 +268,24 @@ final class AgentListener
         if ($item === null) {
             return;
         }
-        $item->span->setAttribute('error.type', $e::class);
-        $item->span->recordException($e);
-        $item->span->setStatus(StatusCode::STATUS_ERROR, $e->getMessage());
+        if (!$item->borrowed) {
+            $item->span->setAttribute('error.type', $e::class);
+            $item->span->recordException($e);
+            $item->span->setStatus(StatusCode::STATUS_ERROR, $e->getMessage());
+        }
         str_starts_with($key, 'turn:') ? $this->finishTurn($item->invocationId) : $this->close($key);
     }
 
-    /** A failed request to the provider: its error code and message. An HTTP error is the provider's answer, not recorded as an exception. */
+    /** A failed request to the provider: its error code and message. An error that the provider answered is not recorded as an exception. */
     private function failRequest(string $key, Throwable $e): void
     {
         $item = $this->open[$key] ?? null;
         if ($item === null) {
             return;
         }
-        [$type, $message, $http] = LaravelAiGenAi::error($e);
+        [$type, $message, $answered] = LaravelAiGenAi::error($e);
         $item->span->setAttribute('error.type', $type);
-        if (!$http) {
+        if (!$answered) {
             $item->span->recordException($e);
         }
         $item->span->setStatus(StatusCode::STATUS_ERROR, $message);
@@ -284,7 +334,9 @@ final class AgentListener
                 $item->scope->detach();
             }
         } finally {
-            $item->span->end();
+            if (!$item->borrowed) {
+                $item->span->end();
+            }
         }
     }
 
