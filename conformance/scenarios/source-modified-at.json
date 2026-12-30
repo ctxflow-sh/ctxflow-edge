@@ -1,0 +1,126 @@
+{
+  "name": "source-modified-at",
+  "description": "The source-time block and the attributes form: every ingest.parse span inside the block carries ctxflow.source_modified_at, other spans do not, nested blocks replace the value (null: not known), a span's own value wins, and a refused value adds nothing.",
+  "env": { "OTEL_SERVICE_NAME": "source-modified-at" },
+  "steps": [
+    {
+      "op": "span",
+      "name": "ingest.parse",
+      "attributes": {
+        "ctxflow.ingest.operation": "parse",
+        "test.case": "before the block"
+      }
+    },
+    {
+      "op": "source_modified_at",
+      "value": " 2026-03-04t05:06:07+02:00 ",
+      "steps": [
+        {
+          "op": "span",
+          "name": "ingest.parse",
+          "attributes": {
+            "ctxflow.ingest.operation": "parse",
+            "test.case": "inside"
+          }
+        },
+        {
+          "op": "span",
+          "name": "read",
+          "steps": [
+            {
+              "op": "span",
+              "name": "ingest.parse",
+              "attributes": {
+                "ctxflow.ingest.operation": "parse",
+                "test.case": "inside a span of the block"
+              }
+            }
+          ]
+        },
+        {
+          "op": "span",
+          "name": "ingest.chunk",
+          "attributes": {
+            "ctxflow.ingest.operation": "chunk"
+          }
+        },
+        {
+          "op": "source_modified_at",
+          "value": "2025-01-02T03:04:05Z",
+          "steps": [
+            {
+              "op": "span",
+              "name": "ingest.parse",
+              "attributes": {
+                "ctxflow.ingest.operation": "parse",
+                "test.case": "nested block"
+              }
+            }
+          ]
+        },
+        {
+          "op": "source_modified_at",
+          "value": null,
+          "steps": [
+            {
+              "op": "span",
+              "name": "ingest.parse",
+              "attributes": {
+                "ctxflow.ingest.operation": "parse",
+                "test.case": "nested unknown"
+              }
+            }
+          ]
+        },
+        {
+          "op": "span",
+          "name": "ingest.parse",
+          "attributes": {
+            "ctxflow.ingest.operation": "parse",
+            "test.case": "after the nested blocks"
+          }
+        },
+        {
+          "op": "span",
+          "name": "ingest.parse",
+          "attributes": {
+            "ctxflow.ingest.operation": "parse",
+            "test.case": "own value"
+          },
+          "source_modified_at": "2024-12-31T23:59:59Z"
+        }
+      ]
+    },
+    {
+      "op": "source_modified_at",
+      "value": "2026-02-30T00:00:00Z",
+      "steps": [
+        {
+          "op": "span",
+          "name": "ingest.parse",
+          "attributes": {
+            "ctxflow.ingest.operation": "parse",
+            "test.case": "refused value"
+          }
+        }
+      ]
+    },
+    {
+      "op": "span",
+      "name": "ingest.parse",
+      "attributes": {
+        "ctxflow.ingest.operation": "parse",
+        "test.case": "attributes form"
+      },
+      "source_modified_at": "2023-06-07t08:09:10.5z"
+    },
+    {
+      "op": "span",
+      "name": "ingest.parse",
+      "attributes": {
+        "ctxflow.ingest.operation": "parse",
+        "test.case": "after the blocks"
+      }
+    }
+  ]
+}

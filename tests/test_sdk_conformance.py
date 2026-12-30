@@ -1,4 +1,4 @@
-"""SDK conformance vectors (ctxflow-semconv): config, identity, record reads, operations and steps.
+"""SDK conformance vectors (ctxflow-semconv): config, identity, records, steps and source time.
 
 Tier 1: the vectors are language-neutral and generated from this SDK (`make gen`); the other SDKs
 read the same files. Identity cases run through the real `IdentityProcessor` on a real span.
@@ -30,6 +30,7 @@ from ctxflow_otel import (
     step_attributes,
 )
 from ctxflow_otel.distro import _ENV_DEFAULTS
+from ctxflow_otel.ingest import common as ingest_common
 from ctxflow_semconv import conformance_vectors
 from opentelemetry import baggage, context, trace
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
@@ -53,6 +54,7 @@ DATA_WRITE = _load("data-write.json")
 DATA_OPERATION = _load("data-operation.json")
 PLAIN_VALUE = _load("plain-value.json")
 STEP = _load("step.json")
+SOURCE_MODIFIED_AT = _load("source-modified-at.json")
 
 
 @pytest.mark.parametrize("case", CONFIG["cases"], ids=lambda c: c["name"])
@@ -160,6 +162,20 @@ def test_data_operation(case: Case) -> None:
     with provider.get_tracer("conformance").start_as_current_span("call") as span:
         declare_data_operation(operation)
     assert dict(getattr(span, "attributes", None) or {}) == case["expected"]
+
+
+@pytest.mark.parametrize("case", SOURCE_MODIFIED_AT["cases"], ids=lambda c: c["name"])
+def test_source_modified_at_attributes(
+    case: Case, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R1, R2, R4, R5: the vector's attributes, and a warning only for a refused value."""
+    monkeypatch.setattr(ingest_common, "_warned", set())
+    with caplog.at_level(logging.WARNING, logger=ingest_common.__name__):
+        attributes = ingest_common.source_modified_at_attributes(case["value"])
+    expected = case["expected"]
+    assert attributes == expected["attributes"]
+    warned = [r for r in caplog.records if r.name == ingest_common.__name__]
+    assert len(warned) == (1 if expected["warns"] else 0)
 
 
 @pytest.mark.parametrize("case", IDENTITY["pipeline"], ids=lambda c: c["name"])
