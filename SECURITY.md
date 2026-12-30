@@ -8,7 +8,7 @@ Security fixes go into the latest release of each package of this repository:
 |---|---|
 | `ctxflow-otel`, `ctxflow-semconv`, `langchain-ctxflow`, `ctxflow-haystack` | PyPI |
 | `@ctxflow/otel`, `@ctxflow/semconv` | npm |
-| `ctxflow/otel`, `ctxflow/otel-openai`, `ctxflow/otel-neuron`, `ctxflow/otel-llphant`, `ctxflow/otel-prism`, `ctxflow/semconv` | Packagist |
+| `ctxflow/otel`, `ctxflow/otel-openai`, `ctxflow/otel-neuron`, `ctxflow/otel-llphant`, `ctxflow/otel-prism`, `ctxflow/otel-laravel-ai`, `ctxflow/semconv` | Packagist |
 | `ghcr.io/ctxflow-sh/ctxflow-collector` | GHCR |
 
 Development pre-releases (`aN` on PyPI, `-alpha.N` and the `dev` tag on npm, Packagist and GHCR) are not supported. Upgrade to the latest release before you report an issue.

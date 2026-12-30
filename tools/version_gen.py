@@ -104,7 +104,7 @@ COPIES = (
     # a transitive pre-release needs the minimum-stability of the root (their dev trees).
     *(
         copy
-        for name in ("openai", "neuron", "llphant", "prism")
+        for name in ("openai", "neuron", "llphant", "prism", "laravel-ai")
         for copy in (
             Copy(
                 f"packages/otel-{name}/composer.json",
@@ -135,7 +135,7 @@ COPIES = (
             rf'"ctxflow/semconv": "\^{_V}"',
             '"ctxflow/semconv": "^{version}"',
         )
-        for name in ("llphant", "prism")
+        for name in ("llphant", "prism", "laravel-ai")
     ),
     # PHP e2e scenarios (not published): they install the SDK from the path repositories
     # at this version.
@@ -198,6 +198,16 @@ COPIES = (
     ),
     Copy(
         "examples/php/composer.json",
+        rf'"versions": \{{"ctxflow/semconv": "{_V}"\}}',
+        '"versions": {{"ctxflow/semconv": "{version}"}}',
+    ),
+    Copy(
+        "examples/php/laravel-ai/composer.json",
+        rf'"versions": \{{"ctxflow/otel": "{_V}"\}}',
+        '"versions": {{"ctxflow/otel": "{version}"}}',
+    ),
+    Copy(
+        "examples/php/laravel-ai/composer.json",
         rf'"versions": \{{"ctxflow/semconv": "{_V}"\}}',
         '"versions": {{"ctxflow/semconv": "{version}"}}',
     ),

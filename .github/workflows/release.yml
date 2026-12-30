@@ -135,7 +135,7 @@ jobs:
               # @ctxflow/otel pins @ctxflow/semconv exactly: the pin is the semconv of this release.
               "packages/otel-js (@ctxflow/semconv)": otel_js["dependencies"]["@ctxflow/semconv"],
           }
-          php_packages = ("otel-php", "otel-openai", "otel-neuron", "otel-llphant", "otel-prism")
+          php_packages = ("otel-php", "otel-openai", "otel-neuron", "otel-llphant", "otel-prism", "otel-laravel-ai")
           # The PHP packages have no version field: Packagist takes it from the tag of the mirror. The
           # path repositories give the siblings the release version, so the monorepo installs resolve it.
           for pkg in php_packages:
@@ -460,6 +460,7 @@ jobs:
           KEY_OTEL_NEURON: ${{ secrets.MIRROR_KEY_OTEL_NEURON }}
           KEY_OTEL_LLPHANT: ${{ secrets.MIRROR_KEY_OTEL_LLPHANT }}
           KEY_OTEL_PRISM: ${{ secrets.MIRROR_KEY_OTEL_PRISM }}
+          KEY_OTEL_LARAVEL_AI: ${{ secrets.MIRROR_KEY_OTEL_LARAVEL_AI }}
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"

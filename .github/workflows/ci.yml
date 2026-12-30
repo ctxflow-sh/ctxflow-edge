@@ -64,7 +64,7 @@ jobs:
       - run: npm ci
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          php-version: '8.3'
           extensions: mbstring, iconv, sockets
           tools: composer
           coverage: none
@@ -75,6 +75,14 @@ jobs:
       # Last two: each rewrites vendor/ (the lowest versions composer.json allows, without LLPhant; openai-php/client and Guzzle at the latest, without LLPhant and Prism) and then restores it.
       - run: make test-php-lowest
       - run: make test-php-latest
+      # The floor of the PHP packages is 8.2 (but ctxflow/otel-laravel-ai, 8.3): the same tests on it.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, iconv, sockets
+          tools: composer
+          coverage: none
+      - run: make test-php-floor
 
   # End to end: real framework apps (e2e/scenarios) against a model stub, exporting to a real ctxflow core in
   # Docker. The core image is the public ghcr.io/ctxflow-sh/ctxflow-core of the same branch (no login needed): `main`
