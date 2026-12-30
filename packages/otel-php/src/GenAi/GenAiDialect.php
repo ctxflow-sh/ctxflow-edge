@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Ctxflow\Otel\Instrumentation\OpenAI;
+namespace Ctxflow\Otel\GenAi;
 
 /**
  * What the traced HTTP client needs to know about one provider API: which request paths it traces and how

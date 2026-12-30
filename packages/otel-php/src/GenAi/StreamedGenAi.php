@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Ctxflow\Otel\Instrumentation\OpenAI;
+namespace Ctxflow\Otel\GenAi;
 
 /**
  * Builds the GenAI response attributes of a streamed (SSE) chat completion or Responses API call, one

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ctxflow\Otel\Instrumentation\Neuron;
 
-use Ctxflow\Otel\Instrumentation\OpenAI\Json;
+use Ctxflow\Otel\GenAi\Json;
 use NeuronAI\Chat\Enums\MessageRole;
 use NeuronAI\Chat\Messages\Message;
 use NeuronAI\Chat\Messages\ToolCallMessage;

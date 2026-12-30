@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Ctxflow\Otel\Instrumentation\OpenAI;
+namespace Ctxflow\Otel\GenAi;
 
 /**
  * Maps an OpenAI request and response body to OpenTelemetry GenAI attributes (semconv

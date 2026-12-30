@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Ctxflow\Otel\Instrumentation\LLPhant;
 
-use Ctxflow\Otel\Instrumentation\OpenAI\Json;
+use Ctxflow\Otel\GenAi\Json;
 use Ctxflow\Semconv\Semconv;
 use LLPhant\Chat\FunctionInfo\FunctionInfo;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;

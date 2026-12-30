@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Ctxflow\Otel\Instrumentation\OpenAI;
+namespace Ctxflow\Otel\GenAi;
 
 /**
  * The OpenAI API (chat completions, Responses, embeddings), and the providers that speak the same wire
