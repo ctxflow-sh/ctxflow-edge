@@ -21,6 +21,8 @@ Files:
 - `data-read.json`: `data_read()` arguments -> the C7 attributes of a record read.
 - `data-write.json`: `data_write()` arguments -> the C7 attributes of a record write (`data.write`).
 - `data-operation.json`: `data_operation()` argument -> the C7 attribute of a declared operation.
+- `source-modified-at.json`: a value -> the `ctxflow.source_modified_at` attribute of
+  `source_modified_at_attributes()`, and whether it logs a warning.
 - `plain-value.json`: a value a step takes or makes -> its id and basis (`plain_value_id`), and the
   arguments of `artifact()` -> the artifact, or the argument that is invalid.
 - `step.json`: the arguments of `step_attributes()` -> the C8 attributes of a step, or the argument
@@ -51,7 +53,13 @@ from ctxflow_otel.data_read import data_read
 from ctxflow_otel.data_write import data_write
 from ctxflow_otel.distro import _ENV_DEFAULTS
 from ctxflow_otel.identity import MAX_VALUE_LENGTH, IdentityProcessor
-from ctxflow_otel.ingest.common import chunk_id, chunk_text_hashes, source_hash
+from ctxflow_otel.ingest import common as ingest_common
+from ctxflow_otel.ingest.common import (
+    chunk_id,
+    chunk_text_hashes,
+    source_hash,
+    source_modified_at_attributes,
+)
 from ctxflow_otel.pipeline import (
     Artifact,
     PlainValue,
@@ -1007,6 +1015,110 @@ def data_operation_vectors() -> Json:
     }
 
 
+# --- source-modified-at.json ------------------------------------------------------------------
+
+_MOMENT = "2026-03-04T05:06:07"
+SOURCE_MODIFIED_AT_CASES: list[tuple[str, Any]] = [
+    ("UTC", f"{_MOMENT}Z"),
+    ("positive offset", f"{_MOMENT}+02:00"),
+    ("negative offset", f"{_MOMENT}-05:30"),
+    ("negative zero offset", f"{_MOMENT}-00:00"),
+    ("largest offset", f"{_MOMENT}+23:59"),
+    ("fraction of one digit", f"{_MOMENT}.5Z"),
+    ("fraction of nine digits", f"{_MOMENT}.123456789+01:00"),
+    ("lower case is upper-cased", "2026-03-04t05:06:07z"),
+    ("surrounding white space is trimmed", f" \t\r\n{_MOMENT}Z \n"),
+    ("surrounding Unicode white space is trimmed", f"\u00a0\u3000{_MOMENT}Z\u2003"),
+    ("a byte order mark is not white space", f"\ufeff{_MOMENT}Z"),
+    ("leap day of a leap year", "2024-02-29T00:00:00Z"),
+    ("first year", "0001-01-01T00:00:00Z"),
+    ("last moment of the last year", "9999-12-31T23:59:59Z"),
+    ("year zero", "0000-01-01T00:00:00Z"),
+    ("30 February", "2026-02-30T00:00:00Z"),
+    ("29 February of a common year", "2025-02-29T00:00:00Z"),
+    ("29 February of a common century", "1900-02-29T00:00:00Z"),
+    ("31 April", "2026-04-31T00:00:00Z"),
+    ("month 13", "2026-13-01T00:00:00Z"),
+    ("month 00", "2026-00-01T00:00:00Z"),
+    ("day 00", "2026-01-00T00:00:00Z"),
+    ("leap second", "2016-12-31T23:59:60Z"),
+    ("hour 24", "2026-03-04T24:00:00Z"),
+    ("minute 60", "2026-03-04T05:60:00Z"),
+    ("offset minutes 60", f"{_MOMENT}+01:60"),
+    ("offset of 24 hours", f"{_MOMENT}+24:00"),
+    ("no offset", _MOMENT),
+    ("date only", "2026-03-04"),
+    ("space instead of T", "2026-03-04 05:06:07Z"),
+    ("no seconds", "2026-03-04T05:06Z"),
+    ("empty fraction", f"{_MOMENT}.Z"),
+    ("comma fraction", f"{_MOMENT},5Z"),
+    ("offset without colon", f"{_MOMENT}+0200"),
+    ("offset of hours only", f"{_MOMENT}+02"),
+    ("offset with seconds", f"{_MOMENT}+01:00:30"),
+    ("zone name", f"{_MOMENT} UTC"),
+    ("text after the offset", f"{_MOMENT}Z trailing"),
+    ("two moments on two lines", f"{_MOMENT}Z\n{_MOMENT}Z"),
+    ("basic format", "20260304T050607Z"),
+    ("two-digit year", "26-03-04T05:06:07Z"),
+    ("digits that are not ASCII", "\uff12\uff10\uff12\uff16-03-04T05:06:07Z"),
+    ("free text", "yesterday"),
+    ("empty text", ""),
+    ("white space only", "   "),
+    ("null is not known", None),
+    ("boolean true", True),
+    ("boolean false", False),
+    ("integer", 1772600767),
+    ("zero", 0),
+    ("number with a fraction", 1.5),
+    ("list", [f"{_MOMENT}Z"]),
+    ("empty list", []),
+    ("object", {"value": f"{_MOMENT}Z"}),
+]
+
+
+class _Count(logging.Handler):
+    """Counts the warnings."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.count = 0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.count += 1
+
+
+def _source_modified_at_expected(value: Any) -> Json:
+    """The attributes of `value` in a process that has not warned yet, and whether it warns."""
+    handler = _Count()
+    logger = logging.getLogger(ingest_common.__name__)
+    ingest_common._warned.clear()
+    logger.addHandler(handler)
+    try:
+        attributes = source_modified_at_attributes(value)
+    finally:
+        logger.removeHandler(handler)
+    return {"attributes": attributes, "warns": handler.count > 0}
+
+
+def source_modified_at_vectors() -> Json:
+    """The attribute and the warning of every `source_modified_at_attributes()` case."""
+    return {
+        "notes": [
+            "`value`: the argument of `source_modified_at_attributes(value)`. "
+            "`expected.attributes`: what it returns. `expected.warns`: whether it logs a warning, "
+            "in a process that has not warned yet (the warning is logged once per process).",
+            "A string is trimmed and upper-cased, and must then be an RFC 3339 date-time with "
+            "offset that exists. `null` is not known: no attribute and no warning. Any other "
+            "value gives no attribute and a warning, never an error.",
+            "Native dates are not JSON: each SDK tests them itself.",
+        ],
+        "cases": [
+            {"name": name, "value": value, "expected": _source_modified_at_expected(value)}
+            for name, value in SOURCE_MODIFIED_AT_CASES
+        ],
+    }
+
+
 # --- plain-value.json and step.json ---------------------------------------------------------
 
 # A value in a vector is JSON: text, an integer, a boolean, null, a list or an object stay as they
@@ -1763,6 +1875,7 @@ FILES: dict[str, Any] = {
     "plain-value.json": plain_value_vectors,
     "prompt.json": prompt_vectors,
     "source-hash.json": source_vectors,
+    "source-modified-at.json": source_modified_at_vectors,
     "step.json": step_vectors,
     "text-hash.json": text_vectors,
 }

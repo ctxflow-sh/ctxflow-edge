@@ -24,6 +24,11 @@ from ctxflow_otel import (
     step,
     tool,
 )
+from ctxflow_otel.ingest.common import (
+    ingest_span,
+    source_modified_at,
+    source_modified_at_attributes,
+)
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import Tracer
@@ -251,9 +256,15 @@ async def _run_step(tracer: Tracer, step: Step) -> None:
         await asyncio.sleep(_CLOCK_STEP_S)
         _run_selection(step)
         return
+    if op == "source_modified_at":
+        with source_modified_at(step["value"]):
+            await _run_steps(tracer, step["steps"])
+        return
     attributes: dict[str, AttributeValue]
     if op == "span":
-        attributes = cast(dict[str, AttributeValue], step.get("attributes", {}))
+        attributes = dict(cast(dict[str, AttributeValue], step.get("attributes", {})))
+        if "source_modified_at" in step:
+            attributes.update(source_modified_at_attributes(step["source_modified_at"]))
     elif op == "retrieval":
         attributes = _retrieval_attributes(step)
     elif op == "llm":
@@ -262,7 +273,13 @@ async def _run_step(tracer: Tracer, step: Step) -> None:
         raise ValueError(f"unknown step {op!r}")
     default_name = {"retrieval": "retrieve", "llm": "generate"}.get(op, "")
     await asyncio.sleep(_CLOCK_STEP_S)
-    with tracer.start_as_current_span(step.get("name", default_name), attributes=attributes):
+    name = step.get("name", default_name)
+    opened = (
+        ingest_span(name, attributes=attributes)
+        if name.startswith("ingest.")
+        else tracer.start_as_current_span(name, attributes=attributes)
+    )
+    with opened:
         await _run_steps(tracer, step.get("steps", []))
 
 
