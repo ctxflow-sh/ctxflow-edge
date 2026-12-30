@@ -1,0 +1,12 @@
+parameters:
+    level: max
+    phpVersion: 80300
+    paths:
+        - src
+        - ../../conformance/drivers/php/laravel-ai.php
+        - ../../conformance/drivers/php/laravel-ai-classes.php
+        - ../../examples/php/laravel-ai
+    excludePaths:
+        analyse:
+            - ../../examples/php/laravel-ai/vendor/* (?)
+            - ../../examples/php/laravel-ai/bootstrap/cache/* (?)
