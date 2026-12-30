@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c778bd2dc9c68b73f98ee067dbb4973a",
+    "content-hash": "282738b5eac51be61e0c84289f930b30",
     "packages": [
         {
             "name": "brick/math",
@@ -147,14 +147,14 @@
         },
         {
             "name": "ctxflow/otel",
-            "version": "0.8.1-alpha.0",
+            "version": "0.8.2-alpha.0",
             "dist": {
                 "type": "path",
                 "url": "../../../packages/otel-php",
-                "reference": "5bb326aaaec0c7fcca3dc4e8912b2bc1a2a10e87"
+                "reference": "c2900a19e24d31c470b8e9fe03f3642da6c0ad43"
             },
             "require": {
-                "ctxflow/semconv": "^0.8.1-alpha.0",
+                "ctxflow/semconv": "^0.8.2-alpha.0",
                 "ext-mbstring": "*",
                 "guzzlehttp/guzzle": "^7.15.2 || ^8.0.1",
                 "open-telemetry/api": "^1.3",
@@ -221,14 +221,14 @@
         },
         {
             "name": "ctxflow/otel-neuron",
-            "version": "0.8.1-alpha.0",
+            "version": "0.8.2-alpha.0",
             "dist": {
                 "type": "path",
                 "url": "../../../packages/otel-neuron",
-                "reference": "d359557f4ea098e9c1b40cd0590660e86c9f7fcd"
+                "reference": "f0ca23a47e473bc9d4497d757940c5a08ae87288"
             },
             "require": {
-                "ctxflow/otel": "^0.8.1-alpha.0",
+                "ctxflow/otel": "^0.8.2-alpha.0",
                 "neuron-core/neuron-ai": "^4.0",
                 "open-telemetry/api": "^1.3",
                 "open-telemetry/context": "^1.3",
@@ -279,11 +279,11 @@
         },
         {
             "name": "ctxflow/semconv",
-            "version": "0.8.1-alpha.0",
+            "version": "0.8.2-alpha.0",
             "dist": {
                 "type": "path",
                 "url": "../../../packages/semconv",
-                "reference": "03635ade3690e13c146a6011eab5edfaf5b7e939"
+                "reference": "07690425b170554f790faa0e5fcc5cce08bb0ea7"
             },
             "require": {
                 "php": ">=8.2"
