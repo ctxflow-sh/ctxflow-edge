@@ -18,10 +18,15 @@ function daysInMonth(year: number, month: number): number {
   return [4, 6, 9, 11].includes(month) ? 30 : 31;
 }
 
+/** RFC 3339 years have four digits, and there is no year 0 (as in Python). */
+function isYear(year: number): boolean {
+  return year >= 1 && year <= 9999; // false for NaN, the year of an invalid Date
+}
+
 /** `value` as RFC 3339 with offset, if it is a valid `Date` or such a string, else `undefined`. */
 function rfc3339(value: unknown): string | undefined {
   if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
+    return isYear(value.getUTCFullYear()) ? value.toISOString() : undefined;
   }
   if (typeof value !== "string") return undefined;
   const text = pyTrim(value).toUpperCase();
@@ -29,7 +34,7 @@ function rfc3339(value: unknown): string | undefined {
   if (match === null) return undefined;
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
   const exists =
-    year >= 1 && month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
+    isYear(year) && month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
   return exists ? text : undefined;
 }
 

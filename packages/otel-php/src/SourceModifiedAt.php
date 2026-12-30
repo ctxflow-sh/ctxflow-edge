@@ -68,6 +68,12 @@ final class SourceModifiedAt
             if ($date->getOffset() % 60 !== 0) {
                 $date = $date->setTimezone(new DateTimeZone('UTC'));
             }
+            // RFC 3339 years have four digits, and there is no year 0: in its own offset and in the one sent.
+            foreach ([$value->format('Y'), $date->format('Y')] as $year) {
+                if ((int) $year < 1 || (int) $year > 9999) {
+                    return null;
+                }
+            }
             $fraction = $date->format('u');
 
             return $date->format('Y-m-d\TH:i:s') . ($fraction === '000000' ? '' : ".$fraction") . $date->format('P');
