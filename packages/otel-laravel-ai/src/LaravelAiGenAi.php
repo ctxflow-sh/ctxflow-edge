@@ -83,12 +83,6 @@ final class LaravelAiGenAi
         return $id === '' ? null : $id;
     }
 
-    /** @param array<mixed> $arguments */
-    public static function arguments(array $arguments): string
-    {
-        return $arguments === [] ? '{}' : Json::encode($arguments);
-    }
-
     public static function text(mixed $value): string
     {
         return is_string($value) || $value instanceof Stringable ? (string) $value : Json::encode($value);
@@ -141,7 +135,7 @@ final class LaravelAiGenAi
             }
         }
         $reason = $response->finishReason->value;
-        $parts = [...self::textParts($response->text), ...self::toolCallParts($response->toolCalls)];
+        $parts = [...GenAi::textParts($response->text), ...self::toolCallParts($response->toolCalls)];
         if ($parts !== []) {
             $attributes['gen_ai.output.messages'] = Json::encode([['role' => 'assistant', 'parts' => $parts, 'finish_reason' => $reason]]);
         }
@@ -185,13 +179,7 @@ final class LaravelAiGenAi
         }
         $calls = $message instanceof AssistantMessage ? array_values($message->toolCalls->all()) : [];
 
-        return ['role' => $message->role->value, 'parts' => [...self::textParts($message->content ?? ''), ...self::toolCallParts($calls)]];
-    }
-
-    /** @return list<array<string, mixed>> */
-    private static function textParts(string $content): array
-    {
-        return $content === '' ? [] : [['type' => 'text', 'content' => $content]];
+        return ['role' => $message->role->value, 'parts' => [...GenAi::textParts($message->content ?? ''), ...self::toolCallParts($calls)]];
     }
 
     /**
@@ -204,7 +192,7 @@ final class LaravelAiGenAi
             'type' => 'tool_call',
             'id' => self::callId($c),
             'name' => $c->name,
-            'arguments' => self::arguments($c->arguments),
+            'arguments' => Json::object($c->arguments),
         ], $calls));
     }
 }

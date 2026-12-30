@@ -140,10 +140,9 @@ LATEST_SCENARIOS = $(filter-out $(NEEDS_LLPHANT) $(NEEDS_PRISM),$(PHP_ALL_SCENAR
 test-php-latest:
 	for p in $(LATEST_PACKAGES); do cp packages/$$p/composer.lock packages/$$p/composer.lock.bak || exit 1; done
 	( for p in $(LATEST_PACKAGES); do (cd packages/$$p && \
-		composer update guzzlehttp/guzzle $$([ $$p = otel-openai ] && echo openai-php/client) $$([ $$p = otel-laravel-ai ] && echo laravel/ai) --with-all-dependencies --no-interaction --quiet && \
-		composer show guzzlehttp/guzzle | grep -E '^versions' && \
-		if [ $$p = otel-openai ]; then composer show openai-php/client | grep -E '^versions'; fi && \
-		if [ $$p = otel-laravel-ai ]; then composer show laravel/ai | grep -E '^versions'; fi && \
+		case $$p in otel-openai) deps="guzzlehttp/guzzle openai-php/client" ;; otel-laravel-ai) deps="guzzlehttp/guzzle laravel/ai" ;; *) deps=guzzlehttp/guzzle ;; esac && \
+		composer update $$deps --with-all-dependencies --no-interaction --quiet && \
+		for d in $$deps; do composer show $$d | grep -E '^versions' || exit 1; done && \
 		vendor/bin/phpstan analyse --memory-limit=512M --no-progress) || exit 1; done && \
 		php packages/otel-php/tests/vectors.php && uv run python conformance/harness.py compare php $(LATEST_SCENARIOS) ); \
 		status=$$?; $(call RESTORE_LOCKS,$(LATEST_PACKAGES)); exit $$status

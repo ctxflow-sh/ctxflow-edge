@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ctxflow\Otel\Instrumentation\LaravelAi;
 
 use Ctxflow\Otel\Ctxflow;
+use Ctxflow\Otel\GenAi\Json;
 use Ctxflow\Semconv\Semconv;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobFailed;
@@ -202,7 +203,7 @@ final class AgentListener
             'gen_ai.operation.name' => 'execute_tool',
             'gen_ai.tool.name' => $name,
             'gen_ai.tool.type' => 'function',
-            'gen_ai.tool.call.arguments' => LaravelAiGenAi::arguments($event->arguments),
+            'gen_ai.tool.call.arguments' => Json::object($event->arguments),
         ];
         $description = (string) $event->tool->description();
         if ($description !== '') {
