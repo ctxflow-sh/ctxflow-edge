@@ -19,7 +19,8 @@ use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
  * On span start, copies the keys of `Semconv::BAGGAGE_KEYS` (the identity and pipeline keys) from the baggage of
  * the parent context to the span (sdk-spec 4.2), then the process-local marks of the
  * enclosing `conversation()` and `pipeline()` blocks (each replaces the keys of its kind as a whole), and the name
- * and version of the enclosing `prompt()` block. Never throws: a bad value is dropped, with one warning per key and instance.
+ * and version of the enclosing `prompt()` block, and, on an `ingest.parse` span, the time of the enclosing
+ * `sourceModifiedAt()` block. Never throws: a bad value is dropped, with one warning per key and instance.
  */
 final class IdentityProcessor implements SpanProcessorInterface
 {
@@ -117,6 +118,21 @@ final class IdentityProcessor implements SpanProcessorInterface
     public static function promptKey(): ContextKeyInterface
     {
         return self::$promptKey ??= Context::createKey('ctxflow.prompt');
+    }
+
+    /** @var ContextKeyInterface<mixed>|null */
+    private static ?ContextKeyInterface $sourceModifiedAtKey = null;
+
+    /**
+     * Process-local context key of the value of the enclosing `sourceModifiedAt()` block, as given.
+     *
+     * @internal Used by `SourceModifiedAt`; not part of the public API.
+     *
+     * @return ContextKeyInterface<mixed>
+     */
+    public static function sourceModifiedAtKey(): ContextKeyInterface
+    {
+        return self::$sourceModifiedAtKey ??= Context::createKey(Semconv::SOURCE_MODIFIED_AT);
     }
 
     /** @var ContextKeyInterface<mixed>|null */
@@ -225,6 +241,17 @@ final class IdentityProcessor implements SpanProcessorInterface
         }
         $this->copyTitle($span, $parentContext);
         $this->copyPrompt($span, $parentContext);
+        $this->copySourceModifiedAt($span, $parentContext);
+    }
+
+    private function copySourceModifiedAt(ReadWriteSpanInterface $span, ContextInterface $parentContext): void
+    {
+        if ($span->getName() !== Semconv::INGEST_PARSE_SPAN || $span->getAttribute(Semconv::SOURCE_MODIFIED_AT) !== null) {
+            return;
+        }
+        foreach (SourceModifiedAt::attributes($parentContext->get(self::sourceModifiedAtKey())) as $key => $value) {
+            $span->setAttribute($key, $value);
+        }
     }
 
     private function copyPrompt(ReadWriteSpanInterface $span, ContextInterface $parentContext): void

@@ -163,6 +163,30 @@ $span->setAttributes(\Ctxflow\Otel\DataOperation::attributes('read'));
 
 `DataOperation::attributes($operation)` (also `dataOperation(...)`) is the pure function that returns `['ctxflow.data.operation' => $operation]`; `DataOperation::declare($operation)` (also `declareDataOperation(...)`) writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
 
+## When the source changed
+
+Say when the document you read changed in its source system, and its `ingest.parse` span carries `ctxflow.source_modified_at`. Give a `DateTimeInterface` or an RFC 3339 string with offset (`Z` included). `null` means unknown. A leap second (`:60`), a date without offset or any other value sends nothing and logs one warning; your code goes on. The value is never part of a chunk id, a source version or a hash.
+
+`sourceModifiedAt($value, $fn)` applies to every span named `ingest.parse` that starts inside `$fn`, and returns what `$fn` returns, so wrap the read of ONE document. A span that already has the key keeps its value.
+
+```php
+use OpenTelemetry\API\Globals;
+
+use function Ctxflow\Otel\sourceModifiedAt;
+
+$tracer = Globals::tracerProvider()->getTracer('loader');
+$text = sourceModifiedAt($file->updatedAt, function () use ($tracer, $file): string { // from your source system
+    $span = $tracer->spanBuilder('ingest.parse')->startSpan();
+    try {
+        return parse($file);
+    } finally {
+        $span->end();
+    }
+});
+```
+
+Without the block, give the attribute to the span: `$tracer->spanBuilder('ingest.parse')->setAttributes(Ctxflow\Otel\sourceModifiedAtAttributes($value))`.
+
 ## Selection steps
 
 Any step that receives retrieved items and passes on only some of them (a reranker, a decision model, a filter, a cut to a token budget) is wrapped once. As in the other helpers, the block comes first:
