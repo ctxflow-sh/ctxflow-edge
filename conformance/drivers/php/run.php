@@ -27,6 +27,8 @@ use function Ctxflow\Otel\dataWriteSpan;
 use function Ctxflow\Otel\pipeline;
 use function Ctxflow\Otel\selection;
 use function Ctxflow\Otel\selectionSpan;
+use function Ctxflow\Otel\sourceModifiedAt;
+use function Ctxflow\Otel\sourceModifiedAtAttributes;
 use function Ctxflow\Otel\step;
 use function Ctxflow\Otel\tool;
 
@@ -483,6 +485,11 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
 
         return;
     }
+    if ($op === 'source_modified_at') {
+        sourceModifiedAt($step['value'], static fn() => runSteps($tracer, arr($step['steps']), $openAiUri));
+
+        return;
+    }
     $attributes = match ($op) {
         'span' => arr($step['attributes'] ?? []),
         'retrieval' => retrievalAttributes($step),
@@ -494,7 +501,13 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
         throw new InvalidArgumentException('scenario: a span needs a name');
     }
     usleep(CLOCK_STEP_US);
-    $span = $tracer->spanBuilder($name)->startSpan();
+    // The ingestion spans have the scope of the reference's ingestion extras.
+    $opener = str_starts_with($name, 'ingest.') ? Globals::tracerProvider()->getTracer('ctxflow_otel.ingest') : $tracer;
+    $builder = $opener->spanBuilder($name);
+    if (array_key_exists('source_modified_at', $step)) {
+        $builder->setAttributes(sourceModifiedAtAttributes($step['source_modified_at']));
+    }
+    $span = $builder->startSpan();
     foreach ($attributes as $key => $value) {
         if ($key === '' || !(is_scalar($value) || is_array($value))) {
             throw new InvalidArgumentException('scenario: bad attribute');

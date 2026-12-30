@@ -341,4 +341,27 @@ function chunkTextHashes(iterable $texts): array
     return Hash::chunkTextHashes($texts);
 }
 
+/**
+ * The `ctxflow.source_modified_at` attribute of `$value`, for a span you write yourself (see `SourceModifiedAt`).
+ *
+ * @return array<non-empty-string, string>
+ */
+function sourceModifiedAtAttributes(mixed $value): array
+{
+    return SourceModifiedAt::attributes($value);
+}
+
+/**
+ * Run `$fn` so that every `ingest.parse` span started inside carries `$value`, when the document read there changed
+ * in its source system: wrap the read of ONE document (see `SourceModifiedAt::run()`).
+ *
+ * @template T
+ * @param callable(): T $fn
+ * @return T
+ */
+function sourceModifiedAt(mixed $value, callable $fn): mixed
+{
+    return SourceModifiedAt::run($value, $fn);
+}
+
 Ctxflow::bootstrap();

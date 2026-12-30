@@ -22,6 +22,7 @@ export {
   type StepValue,
 } from "./pipeline.js";
 export { IdentityProcessor } from "./identity.js";
+export { sourceModifiedAt, sourceModifiedAtAttributes } from "./source-modified-at.js";
 export { prompt, type Prompt, type PromptOptions } from "./prompt.js";
 export { DISTRO_NAME, ProviderConflictError, init, shutdown } from "./init.js";
 export { VERSION } from "./version.js";

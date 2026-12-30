@@ -1,4 +1,4 @@
-// Tier 1: the language-neutral vectors of `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `text-hash.json`, `source-hash.json`, `as-id.json`, `chunk-text-hashes.json` and `chunk-id.json` (docs/sdk-spec.md, section 6).
+// Tier 1: the language-neutral vectors of `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `text-hash.json`, `source-hash.json`, `as-id.json`, `chunk-text-hashes.json`, `chunk-id.json` and `source-modified-at.json` (docs/sdk-spec.md, section 6).
 // Runs against the built package: `npm run build --workspaces && npm test -w @ctxflow/otel`.
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
@@ -46,6 +46,7 @@ import {
   step,
   plainValueId,
   sourceHash,
+  sourceModifiedAtAttributes,
   stepAttributes,
   textHash,
 } from "@ctxflow/otel";
@@ -831,4 +832,73 @@ test("conversation: a local mark replaces the baggage conversation as a whole", 
   const [span] = marksExporter.getFinishedSpans();
   assert.equal(attr(span, "ctxflow.conversation.id"), "c2");
   assert.equal(attr(span, "ctxflow.end_user.id"), undefined);
+});
+
+/** Run `body` and return the warnings it logs, in a process that has not warned yet. */
+function warningsOf(body) {
+  _resetOnceWarnings();
+  const messages = [];
+  diag.setLogger(
+    { warn: (m) => messages.push(m), error() {}, info() {}, debug() {}, verbose() {} },
+    DiagLogLevel.WARN,
+  );
+  try {
+    body();
+  } finally {
+    diag.disable();
+  }
+  return messages;
+}
+
+for (const vector of readVectors("source-modified-at").cases) {
+  test(`source-modified-at: ${vector.name}`, () => {
+    let attributes;
+    const warnings = warningsOf(() => {
+      attributes = sourceModifiedAtAttributes(vector.value);
+    });
+    assert.deepEqual(attributes, vector.expected.attributes);
+    assert.equal(warnings.length, vector.expected.warns ? 1 : 0);
+  });
+}
+
+test("source-modified-at: a valid Date is sent as toISOString, within the years 0001-9999", () => {
+  const accepted = [
+    "2026-03-04T05:06:07.000Z",
+    "0001-01-01T00:00:00.000Z",
+    "9999-12-31T23:59:59.999Z",
+  ];
+  const warnings = warningsOf(() => {
+    for (const text of accepted) {
+      assert.deepEqual(sourceModifiedAtAttributes(new Date(text)), {
+        "ctxflow.source_modified_at": text,
+      });
+    }
+    assert.deepEqual(sourceModifiedAtAttributes(undefined), {});
+  });
+  assert.deepEqual(warnings, []);
+});
+
+for (const [name, date] of [
+  ["an invalid Date", new Date("not a date")],
+  ["a year before 0001", new Date("0000-12-31T23:59:59.999Z")],
+  ["a year after 9999", new Date("+010000-01-01T00:00:00.000Z")],
+]) {
+  test(`source-modified-at: ${name} is refused with a warning`, () => {
+    let attributes;
+    const warnings = warningsOf(() => {
+      attributes = sourceModifiedAtAttributes(date);
+    });
+    assert.deepEqual(attributes, {});
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /ctxflow\.source_modified_at/);
+  });
+}
+
+test("source-modified-at: refused values warn once per process", () => {
+  const warnings = warningsOf(() => {
+    sourceModifiedAtAttributes(new Date("not a date"));
+    sourceModifiedAtAttributes("yesterday");
+    sourceModifiedAtAttributes(7);
+  });
+  assert.equal(warnings.length, 1);
 });

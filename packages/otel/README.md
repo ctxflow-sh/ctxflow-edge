@@ -436,6 +436,8 @@ with source_modified_at("2026-01-02T03:04:05Z"):  # from your source system
     elements = partition(filename="docs/handbook.md")
 ```
 
+For an `ingest.parse` span that you open with your own tracer, the block does not apply: pass `attributes=source_modified_at_attributes(value)` (from `ctxflow_otel.ingest.common`). It is `{}` when the value is `None` or cannot be used.
+
 Do not put `ctxflow.source_modified_at` in the metadata of a `Document` you build yourself: no span reads it there, and it goes into the embedded text and the vector store.
 
 The block labels every document read inside it, so do not put it around a whole `convert_all`, `Pipeline.run` or directory unless they all changed at that moment. The `unstructured-ingest` pipeline has no per-file way to give it.

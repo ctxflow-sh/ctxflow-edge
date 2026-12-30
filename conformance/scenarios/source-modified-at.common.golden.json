@@ -1,0 +1,313 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "ctxflow.semconv.version",
+            "value": {
+              "stringValue": "0.8.1a0"
+            }
+          },
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "source-modified-at"
+            }
+          },
+          {
+            "key": "telemetry.distro.name",
+            "value": {
+              "stringValue": "<distro>"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "ctxflow-conformance"
+          },
+          "spans": [
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000001",
+              "parentSpanId": "",
+              "name": "read",
+              "kind": 1,
+              "attributes": []
+            }
+          ]
+        },
+        {
+          "scope": {
+            "name": "ctxflow_otel.ingest"
+          },
+          "spans": [
+            {
+              "traceId": "00000000000000000000000000000002",
+              "spanId": "0000000000000002",
+              "parentSpanId": "",
+              "name": "ingest.parse",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.ingest.operation",
+                  "value": {
+                    "stringValue": "parse"
+                  }
+                },
+                {
+                  "key": "test.case",
+                  "value": {
+                    "stringValue": "before the block"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000003",
+              "spanId": "0000000000000003",
+              "parentSpanId": "",
+              "name": "ingest.parse",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.ingest.operation",
+                  "value": {
+                    "stringValue": "parse"
+                  }
+                },
+                {
+                  "key": "ctxflow.source_modified_at",
+                  "value": {
+                    "stringValue": "2026-03-04T05:06:07+02:00"
+                  }
+                },
+                {
+                  "key": "test.case",
+                  "value": {
+                    "stringValue": "inside"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000001",
+              "spanId": "0000000000000004",
+              "parentSpanId": "0000000000000001",
+              "name": "ingest.parse",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.ingest.operation",
+                  "value": {
+                    "stringValue": "parse"
+                  }
+                },
+                {
+                  "key": "ctxflow.source_modified_at",
+                  "value": {
+                    "stringValue": "2026-03-04T05:06:07+02:00"
+                  }
+                },
+                {
+                  "key": "test.case",
+                  "value": {
+                    "stringValue": "inside a span of the block"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000004",
+              "spanId": "0000000000000005",
+              "parentSpanId": "",
+              "name": "ingest.chunk",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.ingest.operation",
+                  "value": {
+                    "stringValue": "chunk"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000005",
+              "spanId": "0000000000000006",
+              "parentSpanId": "",
+              "name": "ingest.parse",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.ingest.operation",
+                  "value": {
+                    "stringValue": "parse"
+                  }
+                },
+                {
+                  "key": "ctxflow.source_modified_at",
+                  "value": {
+                    "stringValue": "2025-01-02T03:04:05Z"
+                  }
+                },
+                {
+                  "key": "test.case",
+                  "value": {
+                    "stringValue": "nested block"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000006",
+              "spanId": "0000000000000007",
+              "parentSpanId": "",
+              "name": "ingest.parse",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.ingest.operation",
+                  "value": {
+                    "stringValue": "parse"
+                  }
+                },
+                {
+                  "key": "test.case",
+                  "value": {
+                    "stringValue": "nested unknown"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000007",
+              "spanId": "0000000000000008",
+              "parentSpanId": "",
+              "name": "ingest.parse",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.ingest.operation",
+                  "value": {
+                    "stringValue": "parse"
+                  }
+                },
+                {
+                  "key": "ctxflow.source_modified_at",
+                  "value": {
+                    "stringValue": "2026-03-04T05:06:07+02:00"
+                  }
+                },
+                {
+                  "key": "test.case",
+                  "value": {
+                    "stringValue": "after the nested blocks"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000008",
+              "spanId": "0000000000000009",
+              "parentSpanId": "",
+              "name": "ingest.parse",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.ingest.operation",
+                  "value": {
+                    "stringValue": "parse"
+                  }
+                },
+                {
+                  "key": "ctxflow.source_modified_at",
+                  "value": {
+                    "stringValue": "2024-12-31T23:59:59Z"
+                  }
+                },
+                {
+                  "key": "test.case",
+                  "value": {
+                    "stringValue": "own value"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "00000000000000000000000000000009",
+              "spanId": "000000000000000a",
+              "parentSpanId": "",
+              "name": "ingest.parse",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.ingest.operation",
+                  "value": {
+                    "stringValue": "parse"
+                  }
+                },
+                {
+                  "key": "test.case",
+                  "value": {
+                    "stringValue": "refused value"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "0000000000000000000000000000000a",
+              "spanId": "000000000000000b",
+              "parentSpanId": "",
+              "name": "ingest.parse",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.ingest.operation",
+                  "value": {
+                    "stringValue": "parse"
+                  }
+                },
+                {
+                  "key": "ctxflow.source_modified_at",
+                  "value": {
+                    "stringValue": "2023-06-07T08:09:10.5Z"
+                  }
+                },
+                {
+                  "key": "test.case",
+                  "value": {
+                    "stringValue": "attributes form"
+                  }
+                }
+              ]
+            },
+            {
+              "traceId": "0000000000000000000000000000000b",
+              "spanId": "000000000000000c",
+              "parentSpanId": "",
+              "name": "ingest.parse",
+              "kind": 1,
+              "attributes": [
+                {
+                  "key": "ctxflow.ingest.operation",
+                  "value": {
+                    "stringValue": "parse"
+                  }
+                },
+                {
+                  "key": "test.case",
+                  "value": {
+                    "stringValue": "after the blocks"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

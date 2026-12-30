@@ -81,6 +81,7 @@ __all__ = [
     "sha256_file",
     "sha256_hex",
     "source_modified_at",
+    "source_modified_at_attributes",
     "source_version",
     "warn_once",
     "warn_unversioned",
@@ -234,6 +235,12 @@ def declared_modified_at(value: object) -> str | None:
         type(value).__name__,
     )
     return None
+
+
+def source_modified_at_attributes(value: object) -> dict[str, str]:
+    """`ctxflow.source_modified_at` of `value` for your own span; `{}` if unknown or not valid."""
+    moment = declared_modified_at(value)
+    return {} if moment is None else {SOURCE_MODIFIED_AT: moment}
 
 
 def chunk_id(source_id: str, source_version: str, chunker_version: str, ordinal: int | str) -> str:
@@ -393,8 +400,8 @@ def ingest_span(
         attrs[EMBED_MODEL] = embed_model
     if id_mode is not None:
         attrs[ID_MODE] = id_mode.value
-    if name == INGEST_PARSE_SPAN and (moment := declared_modified_at(_source_modified_at.get())):
-        attrs[SOURCE_MODIFIED_AT] = moment
+    if name == INGEST_PARSE_SPAN:
+        attrs.update(source_modified_at_attributes(_source_modified_at.get()))
     attrs.update(attributes or {})
     with ingest_tracer().start_as_current_span(
         name,

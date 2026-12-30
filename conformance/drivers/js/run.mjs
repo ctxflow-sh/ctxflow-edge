@@ -16,6 +16,8 @@ import {
   pipeline,
   selection,
   selectionSpan,
+  sourceModifiedAt,
+  sourceModifiedAtAttributes,
   step,
   tool,
 } from "@ctxflow/otel";
@@ -192,14 +194,25 @@ async function runStep(tracer, step) {
     await runSelection(step);
     return;
   }
+  if (step.op === "source_modified_at") {
+    await sourceModifiedAt(step.value, () => runSteps(tracer, step.steps));
+    return;
+  }
   let attributes;
-  if (step.op === "span") attributes = step.attributes ?? {};
-  else if (step.op === "retrieval") attributes = retrievalAttributes(step);
+  if (step.op === "span") {
+    attributes = {
+      ...step.attributes,
+      ...("source_modified_at" in step && sourceModifiedAtAttributes(step.source_modified_at)),
+    };
+  } else if (step.op === "retrieval") attributes = retrievalAttributes(step);
   else if (step.op === "llm") attributes = llmAttributes(step);
   else throw new Error(`unknown step ${step.op}`);
   const defaultName = { retrieval: "retrieve", llm: "generate" }[step.op] ?? "";
+  const name = step.name ?? defaultName;
+  // The ingestion spans have the scope of the reference's ingestion extras.
+  const opener = name.startsWith("ingest.") ? trace.getTracer("ctxflow_otel.ingest") : tracer;
   await sleep(CLOCK_STEP_MS);
-  await tracer.startActiveSpan(step.name ?? defaultName, { attributes }, async (span) => {
+  await opener.startActiveSpan(name, { attributes }, async (span) => {
     try {
       await runSteps(tracer, step.steps ?? []);
     } finally {

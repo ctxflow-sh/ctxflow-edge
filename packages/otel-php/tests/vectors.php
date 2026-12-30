@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `text-hash.json`, `source-hash.json`, `as-id.json`, `chunk-text-hashes.json` and `chunk-id.json` against the SDK.
+ * Tier 1: runs the language-neutral vectors `config.json`, `identity.json`, `data-read.json`, `data-write.json`, `data-operation.json`, `plain-value.json`, `step.json`, `text-hash.json`, `source-hash.json`, `as-id.json`, `chunk-text-hashes.json`, `chunk-id.json` and `source-modified-at.json` against the SDK.
  * Usage: `php tests/vectors.php`. Exits with 1 and lists the failed cases when any case fails.
  */
 
@@ -481,6 +481,49 @@ foreach (obj(vectors('chunk-text-hashes')['cases']) as $case) {
     $texts = array_map(static fn(mixed $t): ?string => $t === null ? null : str($t), obj($case['texts']));
     $check('chunk_text_hashes: ' . json_encode($case['texts']), $case['hashes'], Hash::chunkTextHashes($texts));
 }
+// source-modified-at: each vector case in a process that has not warned yet.
+foreach (obj(vectors('source-modified-at')['cases']) as $case) {
+    $case = obj($case);
+    ++$run;
+    \Ctxflow\Otel\ActiveSpan::resetOnceWarnings();
+    $logger->drain();
+    $attributes = \Ctxflow\Otel\sourceModifiedAtAttributes($case['value']);
+    $check('source-modified-at: ' . str($case['name']), $case['expected'], ['attributes' => $attributes, 'warns' => count($logger->drain()) === 1]);
+}
+
+// A DateTimeInterface: microseconds only when not zero, the offset as +HH:MM (UTC when it has seconds), and
+// the year in its own offset within 0001-9999.
+$utc = new \DateTimeZone('UTC');
+$dates = [
+    'offset' => [new \DateTimeImmutable('2026-03-04T05:06:07+02:00'), '2026-03-04T05:06:07+02:00'],
+    'mutable, UTC' => [new \DateTime('2026-03-04T05:06:07Z'), '2026-03-04T05:06:07+00:00'],
+    'microseconds' => [new \DateTimeImmutable('2026-03-04T05:06:07.000120-05:30'), '2026-03-04T05:06:07.000120-05:30'],
+    'offset with seconds' => [new \DateTimeImmutable('1890-01-01T12:00:00', new \DateTimeZone('Europe/Amsterdam')), '1890-01-01T11:40:28+00:00'],
+    'first year in its own offset' => [new \DateTimeImmutable('0001-01-01T00:30:00+01:00'), '0001-01-01T00:30:00+01:00'],
+    'last year in its own offset' => [new \DateTimeImmutable('9999-12-31T23:30:00-01:00'), '9999-12-31T23:30:00-01:00'],
+    'year 0000' => [(new \DateTimeImmutable('now', $utc))->setDate(0, 12, 31), null],
+    'year 10000' => [(new \DateTimeImmutable('now', $utc))->setDate(10000, 1, 1), null],
+];
+foreach ($dates as $name => [$date, $expected]) {
+    ++$run;
+    \Ctxflow\Otel\ActiveSpan::resetOnceWarnings();
+    $logger->drain();
+    $attributes = \Ctxflow\Otel\sourceModifiedAtAttributes($date);
+    $check("source-modified-at date: $name", $expected === null ? [] : ['ctxflow.source_modified_at' => $expected], $attributes);
+    $check("source-modified-at date: $name, warnings", $expected === null ? 1 : 0, count($logger->drain()));
+}
+
+// Refused values warn once per process.
+++$run;
+\Ctxflow\Otel\ActiveSpan::resetOnceWarnings();
+$logger->drain();
+\Ctxflow\Otel\sourceModifiedAtAttributes((new \DateTimeImmutable('now', $utc))->setDate(10000, 1, 1));
+\Ctxflow\Otel\sourceModifiedAtAttributes('yesterday');
+\Ctxflow\Otel\sourceModifiedAtAttributes(7);
+$warnings = $logger->drain();
+$check('source-modified-at: one warning for three refused values', 1, count($warnings));
+$check('source-modified-at: the warning names the attribute', true, str_contains($warnings[0] ?? '', 'ctxflow.source_modified_at'));
+
 // `conversation()` and `pipeline()` mark the spans of their block; a turn and a step each open a span.
 /**
  * Run `$body` with a provider that has the identity processor, and return the finished spans by name.
