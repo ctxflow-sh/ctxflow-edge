@@ -329,7 +329,7 @@ The probe is the request an OTLP exporter sends (same URL and headers) with a `t
 
 ## Development
 
-Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.sh/uv/) >= 0.12. The TS and PHP quality gates also need Node 22+ and PHP 8.3+ with Composer (`packages/otel-laravel-ai`; the other packages run on 8.2) (the `iconv` extension must be enabled: a dependency of PHP-CS-Fixer needs it).
+Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.sh/uv/) >= 0.12. The TS and PHP quality gates also need Node 22+, Composer and PHP 8.3+, which `packages/otel-laravel-ai` needs; the other PHP packages also run on 8.2. Enable the `iconv` extension, a dependency of PHP-CS-Fixer needs it.
 
 ### Layout
 

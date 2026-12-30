@@ -72,7 +72,7 @@ jobs:
       - run: make test-js
       - run: make test-php
       - run: make conformance-compare
-      # Last two: each rewrites vendor/ (the lowest versions composer.json allows, without LLPhant; openai-php/client and Guzzle at the latest, without LLPhant and Prism) and then restores it.
+      # These two rewrite vendor/ (the lowest versions composer.json allows, without LLPhant; openai-php/client, Guzzle and laravel/ai at the latest, without LLPhant and Prism) and then restore it.
       - run: make test-php-lowest
       - run: make test-php-latest
       # The floor of the PHP packages is 8.2 (but ctxflow/otel-laravel-ai, 8.3): the same tests on it.
