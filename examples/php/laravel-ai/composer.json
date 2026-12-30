@@ -1,0 +1,25 @@
+{
+    "name": "ctxflow/example-php-laravel-ai",
+    "description": "Example app for ctxflow/otel-laravel-ai (not published).",
+    "type": "project",
+    "license": "Apache-2.0",
+    "require": {
+        "ctxflow/otel": "*@dev",
+        "ctxflow/otel-laravel-ai": "*@dev",
+        "laravel/ai": "^1.7",
+        "laravel/framework": "^12.61.1 || ^13.12.0"
+    },
+    "repositories": [
+        {"type": "path", "url": "../../../packages/otel-php", "options": {"symlink": true, "versions": {"ctxflow/otel": "0.8.1-alpha.0"}}},
+        {"type": "path", "url": "../../../packages/otel-laravel-ai", "options": {"symlink": true}},
+        {"type": "path", "url": "../../../packages/semconv", "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.8.1-alpha.0"}}}
+    ],
+    "config": {
+        "allow-plugins": {
+            "php-http/discovery": true,
+            "tbachert/spi": true
+        }
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}
