@@ -530,7 +530,7 @@ CONVERSATION_CASES: list[tuple[str, Json]] = [
 
 
 class _Warnings(logging.Handler):
-    """Collects the baggage keys the identity processor warned about."""
+    """Collects the first argument of each warning: the key the SDK warned about."""
 
     def __init__(self) -> None:
         super().__init__(logging.WARNING)
@@ -1076,20 +1076,9 @@ SOURCE_MODIFIED_AT_CASES: list[tuple[str, Any]] = [
 ]
 
 
-class _Count(logging.Handler):
-    """Counts the warnings."""
-
-    def __init__(self) -> None:
-        super().__init__(logging.WARNING)
-        self.count = 0
-
-    def emit(self, record: logging.LogRecord) -> None:
-        self.count += 1
-
-
 def _source_modified_at_expected(value: Any) -> Json:
     """The attributes of `value` in a process that has not warned yet, and whether it warns."""
-    handler = _Count()
+    handler = _Warnings()
     logger = logging.getLogger(ingest_common.__name__)
     ingest_common._warned.clear()
     logger.addHandler(handler)
@@ -1097,7 +1086,7 @@ def _source_modified_at_expected(value: Any) -> Json:
         attributes = source_modified_at_attributes(value)
     finally:
         logger.removeHandler(handler)
-    return {"attributes": attributes, "warns": handler.count > 0}
+    return {"attributes": attributes, "warns": bool(handler.keys)}
 
 
 def source_modified_at_vectors() -> Json:

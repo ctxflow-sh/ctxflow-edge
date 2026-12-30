@@ -165,7 +165,7 @@ $span->setAttributes(\Ctxflow\Otel\DataOperation::attributes('read'));
 
 ## When the source changed
 
-Say when the document you read changed in its source system, and its `ingest.parse` span carries `ctxflow.source_modified_at`. Give a `DateTimeInterface` or an RFC 3339 string with offset (`Z` included). `null` means unknown. A leap second (`:60`), a date without offset or any other value sends nothing and logs one warning; your code goes on. The value is never part of a chunk id, a source version or a hash.
+Say when the document you read changed in its source system, and its `ingest.parse` span carries `ctxflow.source_modified_at`. Give a `DateTimeInterface` or an RFC 3339 string with offset (`Z` included). `null` means unknown. A leap second (`:60`), a year outside 0001-9999, a date without offset or any other value sends nothing and logs one warning; your code goes on. The value is never part of a chunk id, a source version or a hash.
 
 `sourceModifiedAt($value, $fn)` applies to every span named `ingest.parse` that starts inside `$fn`, and returns what `$fn` returns, so wrap the read of ONE document. A span that already has the key keeps its value.
 
