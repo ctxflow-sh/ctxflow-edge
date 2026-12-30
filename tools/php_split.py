@@ -56,6 +56,30 @@ PACKAGES = (
         },
     ),
     PhpPackage(
+        name="ctxflow/otel-openai",
+        mirror="ctxflow-php-otel-openai",
+        source="packages/otel-openai",
+        files={
+            f: f for f in ("composer.json", "src", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE")
+        },
+    ),
+    PhpPackage(
+        name="ctxflow/otel-neuron",
+        mirror="ctxflow-php-otel-neuron",
+        source="packages/otel-neuron",
+        files={
+            f: f for f in ("composer.json", "src", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE")
+        },
+    ),
+    PhpPackage(
+        name="ctxflow/otel-llphant",
+        mirror="ctxflow-php-otel-llphant",
+        source="packages/otel-llphant",
+        files={
+            f: f for f in ("composer.json", "src", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE")
+        },
+    ),
+    PhpPackage(
         name="ctxflow/otel-prism",
         mirror="ctxflow-php-otel-prism",
         source="packages/otel-prism",

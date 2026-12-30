@@ -137,7 +137,7 @@ jobs:
           }
           # The PHP packages have no version field: Packagist takes it from the tag of the mirror. The
           # path repositories give the siblings the release version, so the monorepo installs resolve it.
-          for pkg in ("otel-php", "otel-prism"):
+          for pkg in ("otel-php", "otel-openai", "otel-neuron", "otel-llphant", "otel-prism"):
               for name, v in path_versions(f"packages/{pkg}/composer.json").items():
                   found[f"packages/{pkg} (path {name})"] = v
           # ctxflow-otel and the integrations only need the same MAJOR.MINOR: they can be ahead in the patch
@@ -167,6 +167,9 @@ jobs:
               "packages/otel-js/CHANGELOG.md": found["packages/otel-js"],
               # The PHP packages are released at the tag version.
               "packages/otel-php/CHANGELOG.md": version,
+              "packages/otel-openai/CHANGELOG.md": version,
+              "packages/otel-neuron/CHANGELOG.md": version,
+              "packages/otel-llphant/CHANGELOG.md": version,
               "packages/otel-prism/CHANGELOG.md": version,
           }
           problems = []
@@ -456,6 +459,9 @@ jobs:
           BRANCH: ${{ needs.verify.outputs.dev != '' && 'staging' || 'main' }}
           KEY_SEMCONV: ${{ secrets.MIRROR_KEY_SEMCONV }}
           KEY_OTEL: ${{ secrets.MIRROR_KEY_OTEL }}
+          KEY_OTEL_OPENAI: ${{ secrets.MIRROR_KEY_OTEL_OPENAI }}
+          KEY_OTEL_NEURON: ${{ secrets.MIRROR_KEY_OTEL_NEURON }}
+          KEY_OTEL_LLPHANT: ${{ secrets.MIRROR_KEY_OTEL_LLPHANT }}
           KEY_OTEL_PRISM: ${{ secrets.MIRROR_KEY_OTEL_PRISM }}
         run: |
           git config --global user.name "github-actions[bot]"

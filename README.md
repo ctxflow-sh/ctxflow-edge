@@ -50,7 +50,7 @@ Everything of ctxflow that runs in your environment. All of it is Apache-2.0.
 | **[`langchain-ctxflow`](packages/langchain-ctxflow)** (Python 3.11+) | `CtxflowMiddleware` for LangChain's `create_agent`: agent, conversation and end user with one line, on top of `ctxflow-otel`. |
 | **[`ctxflow-haystack`](packages/ctxflow-haystack)** (Python 3.11+) | `instrument_haystack()` for Haystack: agent turns, model calls, tool calls and retrieved documents with one line, on top of `ctxflow-otel`. |
 | **[`@ctxflow/otel`](packages/otel-js)** (Node.js 22.15+) | The same SDK specification for Node.js and TypeScript. |
-| **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-prism`](packages/otel-prism)** (PHP 8.2+) | The same SDK specification for PHP, plus GenAI spans for Laravel Prism. |
+| **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-openai`](packages/otel-openai)**, **[`ctxflow/otel-llphant`](packages/otel-llphant)**, **[`ctxflow/otel-neuron`](packages/otel-neuron)**, **[`ctxflow/otel-prism`](packages/otel-prism)** (PHP 8.2+) | The same SDK specification for PHP, plus GenAI spans for openai-php, LLPhant, Neuron AI and Laravel Prism, one package each. |
 | **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions with the JSON Schema of span attributes and the `gated` and `baggage` key lists, generated from one registry. |
 | **[Collector](collector)** (optional) | An OpenTelemetry Collector distribution built from upstream components. It keeps the API key in one place in your network. |
 
@@ -109,9 +109,9 @@ Each of these has an end-to-end scenario in [`e2e/`](e2e): a real app of that fr
 | OpenLLMetry (Node.js) | `@traceloop/instrumentation-openai` 0.27.0 | The instrumentation package, after `init()` | [Node.js](packages/otel-js/README.md#wire-your-llm-library) |
 | Vercel AI SDK 7 | `ai` 7.1.5 | `@ai-sdk/otel` | [Node.js](packages/otel-js/README.md#wire-your-llm-library) |
 | Vercel AI SDK 6 | `ai` 6.0.347 | `experimental_telemetry` | [Node.js](packages/otel-js/README.md#wire-your-llm-library) |
-| openai-php | `openai-php/client` 0.22.0 (0.19.2 is the minimum) | `OpenAiInstrumentation::factory()` | [PHP](packages/otel-php/README.md#library-instrumentation) |
-| LLPhant | `theodo-group/llphant` 1.10.12 | `LlphantInstrumentation` builders | [PHP](packages/otel-php/README.md#library-instrumentation) |
-| Neuron AI | `neuron-core/neuron-ai` 4.1.39 | `NeuronInstrumentation::instrument($agent)` | [PHP](packages/otel-php/README.md#library-instrumentation) |
+| openai-php | `openai-php/client` 0.22.0 (0.19.2 is the minimum) | `ctxflow/otel-openai`, `OpenAiInstrumentation::factory()` | [PHP](packages/otel-openai/README.md) |
+| LLPhant | `theodo-group/llphant` 1.10.12 | `ctxflow/otel-llphant`, `LlphantInstrumentation` builders | [PHP](packages/otel-llphant/README.md) |
+| Neuron AI | `neuron-core/neuron-ai` 4.1.39 | `ctxflow/otel-neuron`, `NeuronInstrumentation::instrument($agent)` | [PHP](packages/otel-neuron/README.md) |
 | Laravel Prism | `prism-php/prism` 0.104.0 (0.103.0 is the minimum) | `ctxflow/otel-prism` | [PHP](packages/otel-prism/README.md) |
 
 The Python and Node.js MCP propagation (`ctxflow-otel[mcp]`, OpenInference MCP instrumentation) and the ingestion extras (LlamaIndex, Unstructured, Docling) are described in their own sections of the package pages.
@@ -342,6 +342,7 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 | `packages/semconv-js/` | `@ctxflow/semconv` | npm package built from the generated TS constants (`package.json`, `tsconfig`; no sources of its own) |
 | `packages/semconv/composer.json` | `ctxflow/semconv` | Composer package of the generated PHP constants (`generated/php/`; no sources of its own; `README.php.md` is its README on Packagist). The PHP SDK takes it through a path repository |
 | `packages/otel-php/` | `ctxflow/otel` | OpenTelemetry distribution for PHP (own Composer project; see its README). `make check-php` and `make test-php` cover it |
+| `packages/otel-{openai,llphant,neuron,prism}/` | `ctxflow/otel-*` | One Composer package per instrumented PHP library; each requires `ctxflow/otel` |
 
 `tools/` holds dev-only scripts, not shipped in any package.
 
@@ -410,10 +411,10 @@ A version can be uploaded only once per index: bump it before the next upload.
 ### Run locally
 
 ```sh
-make install     # uv sync --all-packages, npm ci, composer install (root and packages/otel-php)
+make install     # uv sync --all-packages, npm ci, composer install (root and the PHP packages)
 make check       # lint + format check + mypy --strict + generated files up to date + TS and PHP gates
 make check-js    # tsc --noEmit (strict) on the generated TS, ESLint (typescript-eslint strict), Prettier
-make check-php   # PHPStan level max and PHP-CS-Fixer (PER-CS) on the generated PHP and on packages/otel-php (+ composer validate --strict)
+make check-php   # PHPStan level max and PHP-CS-Fixer (PER-CS) on the generated PHP and on the PHP packages (+ composer validate --strict)
 make test-php    # PHP SDK: tier 1 vectors and tier 2 (the PHP driver against the goldens)
 make pack-js     # npm pack of @ctxflow/semconv and @ctxflow/otel into dist/
 make fmt         # fix lint and format
