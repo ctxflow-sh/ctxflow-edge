@@ -77,7 +77,7 @@ final class TracedTool
             ->setAttribute(Semconv::GEN_AI_OPERATION, Semconv::OPERATION_EXECUTE_TOOL)
             ->setAttribute('gen_ai.tool.name', $this->tool->name)
             ->setAttribute('gen_ai.tool.type', 'function')
-            ->setAttribute('gen_ai.tool.call.arguments', $arguments === [] ? '{}' : Json::encode($arguments))
+            ->setAttribute('gen_ai.tool.call.arguments', Json::object($arguments))
             ->startSpan();
         if ($this->tool->description !== '') {
             $span->setAttribute('gen_ai.tool.description', $this->tool->description);

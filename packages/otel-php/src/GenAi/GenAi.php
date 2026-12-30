@@ -223,7 +223,7 @@ final class GenAi
      *
      * @return list<array<string, mixed>>
      */
-    private static function textParts(mixed $content): array
+    public static function textParts(mixed $content): array
     {
         if (is_string($content)) {
             return $content === '' ? [] : [['type' => 'text', 'content' => $content]];

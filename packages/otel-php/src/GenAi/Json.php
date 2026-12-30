@@ -37,6 +37,16 @@ final class Json
         return $text === false ? '[]' : $text;
     }
 
+    /**
+     * `encode()` of a map by name (the arguments of a tool call): `{}`, not `[]`, when it is empty.
+     *
+     * @param array<mixed> $map
+     */
+    public static function object(array $map): string
+    {
+        return $map === [] ? '{}' : self::encode($map);
+    }
+
     /** @return array<mixed> */
     public static function arr(mixed $value): array
     {

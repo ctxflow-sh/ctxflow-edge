@@ -113,7 +113,7 @@ final class NeuronGenAi
         if ($description !== null && $description !== '') {
             $attributes['gen_ai.tool.description'] = $description;
         }
-        $attributes['gen_ai.tool.call.arguments'] = self::arguments($call);
+        $attributes['gen_ai.tool.call.arguments'] = Json::object($call->getInputs());
 
         return $attributes;
     }
@@ -181,18 +181,11 @@ final class NeuronGenAi
         }
         if ($message instanceof ToolCallMessage) {
             foreach ($message->getToolCalls() as $call) {
-                $parts[] = ['type' => 'tool_call', 'id' => $call->getCallId(), 'name' => $call->getName(), 'arguments' => self::arguments($call)];
+                $parts[] = ['type' => 'tool_call', 'id' => $call->getCallId(), 'name' => $call->getName(), 'arguments' => Json::object($call->getInputs())];
             }
         }
 
         return $parts;
-    }
-
-    private static function arguments(ToolCall $call): string
-    {
-        $inputs = $call->getInputs();
-
-        return $inputs === [] ? '{}' : Json::encode($inputs);
     }
 
     private static function stopReason(Message $message): ?string

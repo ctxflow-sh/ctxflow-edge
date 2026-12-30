@@ -34,6 +34,11 @@ class PhpPackage:
     files: dict[str, str]  # path in the mirror -> path in `source` (a file or a directory)
 
 
+# Mirror layout of ctxflow/otel and the library instrumentations: the same paths as in the monorepo.
+LIBRARY_FILES = {
+    f: f for f in ("composer.json", "src", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE")
+}
+
 PACKAGES = (
     PhpPackage(
         name="ctxflow/semconv",
@@ -51,41 +56,31 @@ PACKAGES = (
         name="ctxflow/otel",
         mirror="ctxflow-php-otel",
         source="packages/otel-php",
-        files={
-            f: f for f in ("composer.json", "src", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE")
-        },
+        files=LIBRARY_FILES,
     ),
     PhpPackage(
         name="ctxflow/otel-openai",
         mirror="ctxflow-php-otel-openai",
         source="packages/otel-openai",
-        files={
-            f: f for f in ("composer.json", "src", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE")
-        },
+        files=LIBRARY_FILES,
     ),
     PhpPackage(
         name="ctxflow/otel-neuron",
         mirror="ctxflow-php-otel-neuron",
         source="packages/otel-neuron",
-        files={
-            f: f for f in ("composer.json", "src", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE")
-        },
+        files=LIBRARY_FILES,
     ),
     PhpPackage(
         name="ctxflow/otel-llphant",
         mirror="ctxflow-php-otel-llphant",
         source="packages/otel-llphant",
-        files={
-            f: f for f in ("composer.json", "src", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE")
-        },
+        files=LIBRARY_FILES,
     ),
     PhpPackage(
         name="ctxflow/otel-prism",
         mirror="ctxflow-php-otel-prism",
         source="packages/otel-prism",
-        files={
-            f: f for f in ("composer.json", "src", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE")
-        },
+        files=LIBRARY_FILES,
     ),
 )
 

@@ -124,7 +124,7 @@ final class PrismGenAi
                 $answer = null; // `text` is the answer already
             }
         }
-        $parts = [...self::textParts($text), ...self::textParts($answer ?? ''), ...self::toolCallParts($toolCalls)];
+        $parts = [...GenAi::textParts($text), ...GenAi::textParts($answer ?? ''), ...self::toolCallParts($toolCalls)];
         if ($parts !== []) {
             $attributes['gen_ai.output.messages'] = Json::encode([['role' => 'assistant', 'parts' => $parts, 'finish_reason' => $reason]]);
         }
@@ -159,23 +159,17 @@ final class PrismGenAi
         $out = [];
         foreach ($messages as $message) {
             if ($message instanceof UserMessage) {
-                $out[] = ['role' => 'user', 'parts' => self::textParts($message->content)];
+                $out[] = ['role' => 'user', 'parts' => GenAi::textParts($message->content)];
             } elseif ($message instanceof SystemMessage) {
-                $out[] = ['role' => 'system', 'parts' => self::textParts($message->content)];
+                $out[] = ['role' => 'system', 'parts' => GenAi::textParts($message->content)];
             } elseif ($message instanceof AssistantMessage) {
-                $out[] = ['role' => 'assistant', 'parts' => [...self::textParts($message->content), ...self::toolCallParts($message->toolCalls)]];
+                $out[] = ['role' => 'assistant', 'parts' => [...GenAi::textParts($message->content), ...self::toolCallParts($message->toolCalls)]];
             } elseif ($message instanceof ToolResultMessage) {
                 $out[] = ['role' => 'tool', 'parts' => array_values(array_map(static fn(ToolResult $r): array => ['type' => 'tool_call_response', 'id' => $r->toolCallResultId ?? $r->toolCallId, 'response' => is_string($r->result) ? $r->result : Json::encode($r->result)], $message->toolResults))];
             }
         }
 
         return $out;
-    }
-
-    /** @return list<array<string, mixed>> */
-    private static function textParts(string $content): array
-    {
-        return $content === '' ? [] : [['type' => 'text', 'content' => $content]];
     }
 
     /**

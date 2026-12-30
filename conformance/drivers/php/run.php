@@ -159,63 +159,22 @@ function startOpenAiStub(string $scenarioPath): array
 }
 
 /**
- * Play an `openai_chat` step (the code is in `openai.php`, loaded for a scenario that has the step).
+ * Play a library step: its code is in the file named after its package (`openai.php` for `otel-openai`), loaded for a
+ * scenario that has the step.
  *
+ * @param key-of<LIBRARY_PACKAGES> $op
  * @param array<mixed> $step
  */
-function openAiCall(array $step, ?string $baseUri): void
+function libraryStep(string $op, array $step, ?string $baseUri): void
 {
-    static $run = null;
-    $run ??= require __DIR__ . '/openai.php';
+    /** @var array<string, mixed> $loaded by file: what it returned */
+    static $loaded = [];
+    $file = substr(LIBRARY_PACKAGES[$op], strlen('otel-')) . '.php';
+    $run = $loaded[$file] ??= require __DIR__ . "/$file";
     if (!is_callable($run)) {
-        throw new RuntimeException('openai.php must return a callable');
+        throw new RuntimeException("$file must return a callable");
     }
-    $run($step, $baseUri ?? throw new InvalidArgumentException('scenario: openai_chat needs `stub`'));
-}
-
-/**
- * Play a `prism_text` step (the code is in `prism.php`, loaded for a scenario that has the step).
- *
- * @param array<mixed> $step
- */
-function prismCall(array $step, ?string $baseUri): void
-{
-    static $run = null;
-    $run ??= require __DIR__ . '/prism.php';
-    if (!is_callable($run)) {
-        throw new RuntimeException('prism.php must return a callable');
-    }
-    $run($step, $baseUri ?? throw new InvalidArgumentException('scenario: prism_text needs `stub`'));
-}
-
-/**
- * Play a `neuron_agent` step (the code is in `neuron.php`, loaded for a scenario that has the step).
- *
- * @param array<mixed> $step
- */
-function neuronAgentRun(array $step, ?string $baseUri): void
-{
-    static $run = null;
-    $run ??= require __DIR__ . '/neuron.php';
-    if (!is_callable($run)) {
-        throw new RuntimeException('neuron.php must return a callable');
-    }
-    $run($step, $baseUri ?? throw new InvalidArgumentException('scenario: neuron_agent needs `stub`'));
-}
-
-/**
- * Play a `llphant_chat` or `llphant_embed` step (the code is in `llphant.php`, loaded for a scenario that has the step).
- *
- * @param array<mixed> $step
- */
-function llphantCall(array $step, ?string $baseUri): void
-{
-    static $run = null;
-    $run ??= require __DIR__ . '/llphant.php';
-    if (!is_callable($run)) {
-        throw new RuntimeException('llphant.php must return a callable');
-    }
-    $run($step, $baseUri ?? throw new InvalidArgumentException('scenario: an llphant step needs `stub`'));
+    $run($step, $baseUri ?? throw new InvalidArgumentException("scenario: $op needs `stub`"));
 }
 
 /** A value of a scenario as the SDK takes it: bytes and artifacts are wrapped in the file. */
@@ -416,33 +375,9 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
 
         return;
     }
-    if ($op === 'openai_chat') {
+    if (isset(LIBRARY_PACKAGES[$op])) {
         usleep(CLOCK_STEP_US);
-        openAiCall($step, $openAiUri); // the span is made by the instrumentation
-
-        return;
-    }
-    if ($op === 'prism_text') {
-        usleep(CLOCK_STEP_US);
-        prismCall($step, $openAiUri); // the spans are made by the instrumentation
-
-        return;
-    }
-    if ($op === 'neuron_agent') {
-        usleep(CLOCK_STEP_US);
-        neuronAgentRun($step, $openAiUri); // the spans are made by the instrumentation
-
-        return;
-    }
-    if ($op === 'llphant_chat') {
-        usleep(CLOCK_STEP_US);
-        llphantCall($step, $openAiUri); // the spans are made by the instrumentation
-
-        return;
-    }
-    if ($op === 'llphant_embed') {
-        usleep(CLOCK_STEP_US);
-        llphantCall($step, $openAiUri); // the span is made by the instrumentation
+        libraryStep($op, $step, $openAiUri); // the spans are made by the instrumentation
 
         return;
     }

@@ -54,7 +54,7 @@ final class ToolRecorder
             ->setAttribute(Semconv::GEN_AI_OPERATION, Semconv::OPERATION_EXECUTE_TOOL)
             ->setAttribute('gen_ai.tool.name', $tool->name())
             ->setAttribute('gen_ai.tool.type', 'function')
-            ->setAttribute('gen_ai.tool.call.arguments', Json::encode($arguments === [] ? new \stdClass() : $arguments))
+            ->setAttribute('gen_ai.tool.call.arguments', Json::object($arguments))
             ->startSpan();
         if ($tool->description() !== '') {
             $span->setAttribute('gen_ai.tool.description', $tool->description());
