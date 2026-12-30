@@ -8,8 +8,8 @@ declare(strict_types=1);
  * Usage: `php run.php <scenario.json>`. The harness sets the environment (the scenario `env` and
  * `OTEL_EXPORTER_OTLP_ENDPOINT`); this script only reads the scenario. See `docs/sdk-spec.md`,
  * section 7. Needs `composer install` in the PHP packages. A scenario with a `stub` also starts
- * a local stub of the provider APIs (`openai-stub.php`) for its library steps (`openai.php`, `llphant.php`, `neuron.php`
- * and `prism.php` play them).
+ * a local stub of the provider APIs (`openai-stub.php`) for its library steps (`openai.php`, `llphant.php`, `neuron.php`,
+ * `prism.php` and `laravel-ai.php` play them).
  */
 
 use Ctxflow\Otel\Artifact;
@@ -42,6 +42,7 @@ const LIBRARY_PACKAGES = [
     'llphant_embed' => 'otel-llphant',
     'neuron_agent' => 'otel-neuron',
     'prism_text' => 'otel-prism',
+    'laravel_ai_agent' => 'otel-laravel-ai',
 ];
 
 preg_match_all('/"op"\s*:\s*"(' . implode('|', array_keys(LIBRARY_PACKAGES)) . ')"/', (string) file_get_contents($argv[1] ?? ''), $library);

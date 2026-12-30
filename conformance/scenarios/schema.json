@@ -31,7 +31,7 @@
       "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }
     },
     "stub": {
-      "description": "Canned answers of the local HTTP stub of a provider, for the steps that call a library (`openai_chat`, `llphant_chat`, `prism_text`, `neuron_agent`). The stub is started by the driver, not by the harness.",
+      "description": "Canned answers of the local HTTP stub of a provider, for the steps that call a library (`openai_chat`, `llphant_chat`, `prism_text`, `neuron_agent`, `laravel_ai_agent`). The stub is started by the driver, not by the harness.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -103,6 +103,7 @@
           { "$ref": "#/$defs/llphant_embed" },
           { "$ref": "#/$defs/prism_text" },
           { "$ref": "#/$defs/neuron_agent" },
+          { "$ref": "#/$defs/laravel_ai_agent" },
           { "$ref": "#/$defs/selection" }
         ]
       }
@@ -469,6 +470,31 @@
           "description": "The agent runs the tool calls of one model answer in a parallel batch (`parallelToolCalls()`).",
           "type": "boolean",
           "default": false
+        },
+        "expect_error": { "type": "boolean", "default": false }
+      }
+    },
+    "laravel_ai_agent": {
+      "description": "One run (`prompt()`) of a real agent of the Laravel AI SDK (`laravel/ai` 1.x, instrumented by the SDK) with its OpenAI provider (Responses API) pointed at the stub of the scenario (`stub.openai[model]`; when the model calls the `tool`, the answer to the tool result is `stub.openai[\"<model>+tool_result\"]`). The agent is named `agent`, has the `system` instructions and answers `prompt`. The `tool` (optional) has one string argument (`topic`) and returns `result`; with `fail` it throws a `RuntimeException` (`the tool failed`) and the run goes on. The spans (`invoke_agent`, `chat`, `execute_tool`) are made by the instrumentation, not by the driver. With `expect_error` the run MUST fail with the library's exception (the stub answers an error status), and the driver swallows it after checking. Needs `drivers` and `stub`. No child steps.",
+      "type": "object",
+      "required": ["op", "agent", "model", "system", "prompt"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "laravel_ai_agent" },
+        "agent": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "minLength": 1 },
+        "system": { "type": "string" },
+        "prompt": { "type": "string" },
+        "tool": {
+          "type": "object",
+          "required": ["name", "description", "result"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "description": { "type": "string", "minLength": 1 },
+            "result": { "type": "string" },
+            "fail": { "type": "boolean", "default": false }
+          }
         },
         "expect_error": { "type": "boolean", "default": false }
       }
