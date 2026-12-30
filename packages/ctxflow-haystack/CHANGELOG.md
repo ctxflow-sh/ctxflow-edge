@@ -4,6 +4,10 @@ All notable changes to `ctxflow-haystack`. Format: [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-31
+
+Version aligned with the 0.8.1 release; no changes.
+
 ## [0.8.0] - 2026-12-29
 
 First release. Requires `ctxflow-otel` 0.8 and `haystack-ai>=3.0,<4`.

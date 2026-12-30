@@ -4,6 +4,12 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-31
+
+### Added
+
+- Conformance vector `source-modified-at.json`: which values of `ctxflow.source_modified_at` an SDK sends, and which it refuses with a warning.
+
 ## [0.8.0] - 2026-12-29
 
 ### Added

@@ -212,7 +212,7 @@ requires-dist = [
 
 [[package]]
 name = "ctxflow-otel"
-version = "0.8.1a0"
+version = "0.8.1"
 source = { editable = "../../../packages/otel" }
 dependencies = [
     { name = "ctxflow-semconv" },
@@ -241,7 +241,7 @@ provides-extras = ["mcp", "llamaindex", "langchain", "docling", "unstructured"]
 
 [[package]]
 name = "ctxflow-semconv"
-version = "0.8.1a0"
+version = "0.8.1"
 source = { editable = "../../../packages/semconv" }
 
 [[package]]
