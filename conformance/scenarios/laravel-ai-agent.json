@@ -2,9 +2,7 @@
   "$schema": "schema.json",
   "name": "laravel-ai-agent",
   "description": "PHP only. Four runs of a real Laravel AI SDK agent (laravel/ai, the OpenAI provider pointed at a local stub of the Responses API): a turn that uses a tool (a chat span for each of the two model calls, an execute_tool span between them), a plain turn, a turn whose tool throws (that tool span ends in error, the turn goes on and ends with a text) and a turn whose model call fails with HTTP 429 (the chat span and the turn end in error). The instrumentation listens to the events of laravel/ai. The golden is fixed by hand from the GenAI attributes.",
-  "drivers": [
-    "php"
-  ],
+  "drivers": ["php"],
   "env": {
     "OTEL_SERVICE_NAME": "conformance-laravel-ai-php"
   },
