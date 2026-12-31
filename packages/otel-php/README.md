@@ -275,6 +275,7 @@ Each library has its own package, which requires `ctxflow/otel`; install the one
 | LLPhant (`theodo-group/llphant`) | [`ctxflow/otel-llphant`](https://packagist.org/packages/ctxflow/otel-llphant) |
 | Neuron AI (`neuron-core/neuron-ai`) | [`ctxflow/otel-neuron`](https://packagist.org/packages/ctxflow/otel-neuron) |
 | Laravel Prism (`prism-php/prism`) | [`ctxflow/otel-prism`](https://packagist.org/packages/ctxflow/otel-prism) |
+| Laravel AI SDK (`laravel/ai`, PHP 8.3+) | [`ctxflow/otel-laravel-ai`](https://packagist.org/packages/ctxflow/otel-laravel-ai) |
 
 ## Notes
 

@@ -50,7 +50,7 @@ Everything of ctxflow that runs in your environment. All of it is Apache-2.0.
 | **[`langchain-ctxflow`](packages/langchain-ctxflow)** (Python 3.11+) | `CtxflowMiddleware` for LangChain's `create_agent`: agent, conversation and end user with one line, on top of `ctxflow-otel`. |
 | **[`ctxflow-haystack`](packages/ctxflow-haystack)** (Python 3.11+) | `instrument_haystack()` for Haystack: agent turns, model calls, tool calls and retrieved documents with one line, on top of `ctxflow-otel`. |
 | **[`@ctxflow/otel`](packages/otel-js)** (Node.js 22.15+) | The same SDK specification for Node.js and TypeScript. |
-| **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-openai`](packages/otel-openai)**, **[`ctxflow/otel-llphant`](packages/otel-llphant)**, **[`ctxflow/otel-neuron`](packages/otel-neuron)**, **[`ctxflow/otel-prism`](packages/otel-prism)** (PHP 8.2+) | The same SDK specification for PHP, plus GenAI spans for openai-php, LLPhant, Neuron AI and Laravel Prism, one package each. |
+| **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-openai`](packages/otel-openai)**, **[`ctxflow/otel-llphant`](packages/otel-llphant)**, **[`ctxflow/otel-neuron`](packages/otel-neuron)**, **[`ctxflow/otel-prism`](packages/otel-prism)**, **[`ctxflow/otel-laravel-ai`](packages/otel-laravel-ai)** (PHP 8.2+; `otel-laravel-ai` 8.3+) | The same SDK specification for PHP, plus GenAI spans for openai-php, LLPhant, Neuron AI, Laravel Prism and the Laravel AI SDK, one package each. |
 | **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions with the JSON Schema of span attributes and the `gated` and `baggage` key lists, generated from one registry. |
 | **[Collector](collector)** (optional) | An OpenTelemetry Collector distribution built from upstream components. It keeps the API key in one place in your network. |
 
@@ -329,7 +329,7 @@ The probe is the request an OTLP exporter sends (same URL and headers) with a `t
 
 ## Development
 
-Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.sh/uv/) >= 0.12. The TS and PHP quality gates also need Node 22+ and PHP 8.2+ with Composer (the `iconv` extension must be enabled: a dependency of PHP-CS-Fixer needs it).
+Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.sh/uv/) >= 0.12. The TS and PHP quality gates also need Node 22+, Composer and PHP 8.3+, which `packages/otel-laravel-ai` needs; the other PHP packages also run on 8.2. Enable the `iconv` extension, a dependency of PHP-CS-Fixer needs it.
 
 ### Layout
 

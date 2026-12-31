@@ -226,7 +226,7 @@
             "dist": {
                 "type": "path",
                 "url": "../../../packages/otel-php",
-                "reference": "c2900a19e24d31c470b8e9fe03f3642da6c0ad43"
+                "reference": "47c4177aabcad4527a0a3aa6cb01a20af1559ca7"
             },
             "require": {
                 "ctxflow/semconv": "^0.8.2-alpha.0",
@@ -246,6 +246,7 @@
                 "psr/simple-cache": "^1.0 || ^2.0 || ^3.0"
             },
             "suggest": {
+                "ctxflow/otel-laravel-ai": "Traced agent runs, model calls, tool calls and embeddings of the Laravel AI SDK (ctxflow for Laravel AI)",
                 "ctxflow/otel-llphant": "Traced LLPhant chats, embeddings and tool calls (ctxflow for LLPhant)",
                 "ctxflow/otel-neuron": "Traced Neuron AI 4.x agents: agent runs, model calls and tool calls (ctxflow for Neuron AI)",
                 "ctxflow/otel-openai": "Traced chat completions, Responses API and embeddings calls of openai-php/client (ctxflow for OpenAI PHP)",

@@ -1,0 +1,6 @@
+ctxflow/otel-laravel-ai
+Copyright 2026 ctxflow
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+It includes no third-party code. It depends on ctxflow/otel and the Laravel AI SDK
+(laravel/ai, MIT), installed by Composer.

@@ -1,13 +1,13 @@
-.PHONY: stamp test-php test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check lock check collector collector-validate collector-run quality quality-ci quality-update e2e e2e-scenario e2e-up e2e-down
+.PHONY: stamp test-php test-php-floor test-php-lowest test-php-latest build-js test-js conformance-compare test build publish-test install install-js install-php check-js check-php pack-js lint typecheck fmt gen gen-check lock check collector collector-validate collector-run quality quality-ci quality-update e2e e2e-scenario e2e-up e2e-down
 
 install: install-js install-php
 	uv sync --all-packages
 
-# TS and PHP tooling (needs Node 22+ and PHP 8.2+ with Composer; the lockfiles pin the tools).
+# TS and PHP tooling (needs Node 22+ and PHP 8.3+ (packages/otel-laravel-ai; the others 8.2) with Composer; the lockfiles pin the tools).
 # PHP has the root Composer project (tooling for the generated code), packages/otel-php (the SDK) and one package
 # per instrumented library, which requires the SDK.
 # The dev tree of packages/otel-llphant needs ext-gd, ext-dom, ext-zip and ext-xml (LLPhant -> phpoffice/phpword).
-PHP_PACKAGES := otel-php otel-openai otel-neuron otel-llphant otel-prism
+PHP_PACKAGES := otel-php otel-openai otel-neuron otel-llphant otel-prism otel-laravel-ai
 
 install-js:
 	npm ci
@@ -100,10 +100,19 @@ test: test-php
 	uv run pytest tests
 
 # PHP SDK: tier 1 (vectors) and tier 2 (the PHP driver against the goldens). Needs `make install-php`.
+# PHP_SCENARIOS limits the scenarios (empty: all).
+PHP_SCENARIOS :=
 test-php:
 	for p in $(PHP_PACKAGES); do composer install --no-interaction --quiet --working-dir=packages/$$p || exit 1; done
 	php packages/otel-php/tests/vectors.php
-	uv run python conformance/harness.py compare php
+	uv run python conformance/harness.py compare php $(PHP_SCENARIOS)
+
+PHP_ALL_SCENARIOS = $(filter-out conformance/scenarios/schema.json %.golden.json,$(wildcard conformance/scenarios/*.json))
+
+# test-php on PHP 8.2, the floor of every package but packages/otel-laravel-ai (laravel/ai needs PHP 8.3).
+NEEDS_PHP_83 := conformance/scenarios/laravel-ai-agent.json
+test-php-floor:
+	$(MAKE) test-php PHP_PACKAGES="$(filter-out otel-laravel-ai,$(PHP_PACKAGES))" PHP_SCENARIOS="$(filter-out $(NEEDS_PHP_83),$(PHP_ALL_SCENARIOS))"
 
 # The same PHP checks against the lowest versions that composer.json allows (the floors must be true).
 # packages/otel-llphant is left out: LLPhant 1.10.x accepts only openai-php/client 0.19.x, and Composer blocks those
@@ -111,7 +120,7 @@ test-php:
 # Each composer.lock is put back and vendor/ reinstalled from it.
 NEEDS_LLPHANT := conformance/scenarios/llphant-chat.json conformance/scenarios/llphant-providers.json
 LOWEST_PACKAGES := $(filter-out otel-llphant,$(PHP_PACKAGES))
-LOWEST_SCENARIOS = $(filter-out $(NEEDS_LLPHANT) conformance/scenarios/schema.json %.golden.json,$(wildcard conformance/scenarios/*.json))
+LOWEST_SCENARIOS = $(filter-out $(NEEDS_LLPHANT),$(PHP_ALL_SCENARIOS))
 # Put back the composer.lock of each package in $(1) and reinstall vendor/ from it.
 RESTORE_LOCKS = for p in $(1); do (cd packages/$$p && mv composer.lock.bak composer.lock && composer install --no-interaction --quiet); done
 test-php-lowest:
@@ -121,19 +130,19 @@ test-php-lowest:
 		php packages/otel-php/tests/vectors.php && uv run python conformance/harness.py compare php $(LOWEST_SCENARIOS) ); \
 		status=$$?; $(call RESTORE_LOCKS,$(LOWEST_PACKAGES)); exit $$status
 
-# The same PHP checks with openai-php/client and Guzzle at the latest versions that composer.json allows (Guzzle 8).
+# The same PHP checks with openai-php/client, laravel/ai and Guzzle at the latest versions that composer.json allows (Guzzle 8).
 # packages/otel-llphant (LLPhant pins openai-php/client to 0.19.x and Guzzle 7) and packages/otel-prism (its Guzzle
 # follows the Laravel version) are not updated, and their scenarios are skipped.
 # Each composer.lock is put back and vendor/ reinstalled from it.
-LATEST_PACKAGES := otel-php otel-openai otel-neuron
+LATEST_PACKAGES := otel-php otel-openai otel-neuron otel-laravel-ai
 NEEDS_PRISM := conformance/scenarios/prism-openai-chat.json
-LATEST_SCENARIOS := $(filter-out $(NEEDS_LLPHANT) $(NEEDS_PRISM) conformance/scenarios/schema.json %.golden.json,$(wildcard conformance/scenarios/*.json))
+LATEST_SCENARIOS = $(filter-out $(NEEDS_LLPHANT) $(NEEDS_PRISM),$(PHP_ALL_SCENARIOS))
 test-php-latest:
 	for p in $(LATEST_PACKAGES); do cp packages/$$p/composer.lock packages/$$p/composer.lock.bak || exit 1; done
 	( for p in $(LATEST_PACKAGES); do (cd packages/$$p && \
-		composer update guzzlehttp/guzzle $$([ $$p = otel-openai ] && echo openai-php/client) --with-all-dependencies --no-interaction --quiet && \
-		composer show guzzlehttp/guzzle | grep -E '^versions' && \
-		if [ $$p = otel-openai ]; then composer show openai-php/client | grep -E '^versions'; fi && \
+		case $$p in otel-openai) deps="guzzlehttp/guzzle openai-php/client" ;; otel-laravel-ai) deps="guzzlehttp/guzzle laravel/ai" ;; *) deps=guzzlehttp/guzzle ;; esac && \
+		composer update $$deps --with-all-dependencies --no-interaction --quiet && \
+		for d in $$deps; do composer show $$d | grep -E '^versions' || exit 1; done && \
 		vendor/bin/phpstan analyse --memory-limit=512M --no-progress) || exit 1; done && \
 		php packages/otel-php/tests/vectors.php && uv run python conformance/harness.py compare php $(LATEST_SCENARIOS) ); \
 		status=$$?; $(call RESTORE_LOCKS,$(LATEST_PACKAGES)); exit $$status

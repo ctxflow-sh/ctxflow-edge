@@ -82,6 +82,12 @@ PACKAGES = (
         source="packages/otel-prism",
         files=LIBRARY_FILES,
     ),
+    PhpPackage(
+        name="ctxflow/otel-laravel-ai",
+        mirror="ctxflow-php-otel-laravel-ai",
+        source="packages/otel-laravel-ai",
+        files=LIBRARY_FILES,
+    ),
 )
 
 
