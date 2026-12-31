@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Ctxflow\Otel\Instrumentation\Prism;
 
+use Ctxflow\Otel\GenAi\GenAi;
+use Ctxflow\Otel\GenAi\Json;
 use Illuminate\Http\Client\RequestException;
 use Prism\Prism\Contracts\Message;
 use Prism\Prism\Enums\FinishReason;
@@ -52,11 +54,11 @@ final class PrismGenAi
         }
         $input = self::messages($messages);
         if ($input !== []) {
-            $attributes['gen_ai.input.messages'] = self::json($input);
+            $attributes['gen_ai.input.messages'] = Json::encode($input);
         }
         $instructions = array_values(array_filter(array_map(static fn(SystemMessage $m): array => ['type' => 'text', 'content' => $m->content], $systemPrompts), static fn(array $p): bool => $p['content'] !== ''));
         if ($instructions !== []) {
-            $attributes['gen_ai.system_instructions'] = self::json($instructions);
+            $attributes['gen_ai.system_instructions'] = Json::encode($instructions);
         }
 
         return $attributes;
@@ -112,7 +114,7 @@ final class PrismGenAi
         $toolCalls = $call->toolCalls;
         $answer = null; // the answer of a structured call that is not in `text`
         if ($call instanceof StructuredStep || $call instanceof StructuredResponse) {
-            $answer = $call->structured === null || $call->structured === [] ? null : self::json($call->structured);
+            $answer = $call->structured === null || $call->structured === [] ? null : Json::encode($call->structured);
             // Anthropic's tool strategy gets the answer as a call of a tool of its own that Prism never runs: it is
             // the answer (given once, below), not a tool call. The finish reason stays as the provider gave it.
             if (strtolower($providerKey) === 'anthropic') {
@@ -122,9 +124,9 @@ final class PrismGenAi
                 $answer = null; // `text` is the answer already
             }
         }
-        $parts = [...self::textParts($text), ...self::textParts($answer ?? ''), ...self::toolCallParts($toolCalls)];
+        $parts = [...GenAi::textParts($text), ...GenAi::textParts($answer ?? ''), ...self::toolCallParts($toolCalls)];
         if ($parts !== []) {
-            $attributes['gen_ai.output.messages'] = self::json([['role' => 'assistant', 'parts' => $parts, 'finish_reason' => $reason]]);
+            $attributes['gen_ai.output.messages'] = Json::encode([['role' => 'assistant', 'parts' => $parts, 'finish_reason' => $reason]]);
         }
         $attributes['gen_ai.response.finish_reasons'] = [$reason];
 
@@ -140,28 +142,12 @@ final class PrismGenAi
     public static function error(\Throwable $e): array
     {
         if ($e instanceof RequestException) {
-            $text = $e->response->body();
+            $body = $e->response->body();
 
-            $error = json_decode($text, true);
-            $error = is_array($error) && is_array($error['error'] ?? null) ? $error['error'] : [];
-
-            return [self::nonEmpty($error['code'] ?? null) ?? self::nonEmpty($error['type'] ?? null) ?? (string) $e->response->status(), self::nonEmpty($error['message'] ?? null) ?? $e->getMessage()];
+            return [GenAi::errorCode($body) ?? (string) $e->response->status(), GenAi::errorMessage($body) ?? $e->getMessage()];
         }
 
         return [$e::class, $e->getMessage()];
-    }
-
-    /** Stable text for a span attribute (no escaping of Unicode or slashes). */
-    public static function json(mixed $value): string
-    {
-        $text = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
-
-        return $text === false ? '[]' : $text;
-    }
-
-    private static function nonEmpty(mixed $value): ?string
-    {
-        return is_string($value) && $value !== '' ? $value : null;
     }
 
     /**
@@ -173,23 +159,17 @@ final class PrismGenAi
         $out = [];
         foreach ($messages as $message) {
             if ($message instanceof UserMessage) {
-                $out[] = ['role' => 'user', 'parts' => self::textParts($message->content)];
+                $out[] = ['role' => 'user', 'parts' => GenAi::textParts($message->content)];
             } elseif ($message instanceof SystemMessage) {
-                $out[] = ['role' => 'system', 'parts' => self::textParts($message->content)];
+                $out[] = ['role' => 'system', 'parts' => GenAi::textParts($message->content)];
             } elseif ($message instanceof AssistantMessage) {
-                $out[] = ['role' => 'assistant', 'parts' => [...self::textParts($message->content), ...self::toolCallParts($message->toolCalls)]];
+                $out[] = ['role' => 'assistant', 'parts' => [...GenAi::textParts($message->content), ...self::toolCallParts($message->toolCalls)]];
             } elseif ($message instanceof ToolResultMessage) {
-                $out[] = ['role' => 'tool', 'parts' => array_values(array_map(static fn(ToolResult $r): array => ['type' => 'tool_call_response', 'id' => $r->toolCallResultId ?? $r->toolCallId, 'response' => is_string($r->result) ? $r->result : self::json($r->result)], $message->toolResults))];
+                $out[] = ['role' => 'tool', 'parts' => array_values(array_map(static fn(ToolResult $r): array => ['type' => 'tool_call_response', 'id' => $r->toolCallResultId ?? $r->toolCallId, 'response' => is_string($r->result) ? $r->result : Json::encode($r->result)], $message->toolResults))];
             }
         }
 
         return $out;
-    }
-
-    /** @return list<array<string, mixed>> */
-    private static function textParts(string $content): array
-    {
-        return $content === '' ? [] : [['type' => 'text', 'content' => $content]];
     }
 
     /**
@@ -198,6 +178,6 @@ final class PrismGenAi
      */
     private static function toolCallParts(array $calls): array
     {
-        return array_values(array_map(static fn(ToolCall $c): array => ['type' => 'tool_call', 'id' => $c->resultId ?? $c->id, 'name' => $c->name, 'arguments' => is_string($c->arguments) ? $c->arguments : self::json($c->arguments)], $calls));
+        return array_values(array_map(static fn(ToolCall $c): array => ['type' => 'tool_call', 'id' => $c->resultId ?? $c->id, 'name' => $c->name, 'arguments' => is_string($c->arguments) ? $c->arguments : Json::encode($c->arguments)], $calls));
     }
 }

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Ctxflow\Otel\Instrumentation\Neuron;
 
 use Ctxflow\Otel\Ctxflow;
-use Ctxflow\Otel\Instrumentation\OpenAI\GenAi;
+use Ctxflow\Otel\GenAi\GenAi;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Agent\AgentState;
 use NeuronAI\Agent\Observability\InferenceStart;

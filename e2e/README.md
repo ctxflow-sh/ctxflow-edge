@@ -65,7 +65,7 @@ implements `Provider` and one line in `PROVIDERS` in `server.py`.
 1. Create `e2e/scenarios/<name>/` with the app and its own manifest, outside the root workspaces:
    Python as a uv project that depends on `packages/otel` and `packages/semconv` by path (commit
    `uv.lock`; run it with `uv run --frozen`), Node.js with its own `package.json` and lock file,
-   PHP with its own `composer.json` and a path repository to `packages/otel-php`. Pin every direct
+   PHP with its own `composer.json` and path repositories to the PHP packages it uses (`packages/otel-*`). Pin every direct
    dependency to an exact version.
 2. Write `scenario.json`. The app environment has `OPENAI_BASE_URL`, `OPENAI_API_KEY`,
    `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` (the ingest key; the Node.js and PHP

@@ -7,8 +7,9 @@ declare(strict_types=1);
  *
  * Usage: `php run.php <scenario.json>`. The harness sets the environment (the scenario `env` and
  * `OTEL_EXPORTER_OTLP_ENDPOINT`); this script only reads the scenario. See `docs/sdk-spec.md`,
- * section 7. Needs `composer install` in `packages/otel-php`. A scenario with a `stub` also starts
- * a local stub of the OpenAI API (`openai-stub.php`) for its `openai_chat`, `llphant_chat` and `prism_text` steps (`prism.php`, `llphant.php` and `neuron.php` play the library steps).
+ * section 7. Needs `composer install` in the PHP packages. A scenario with a `stub` also starts
+ * a local stub of the provider APIs (`openai-stub.php`) for its library steps (`openai.php`, `llphant.php`, `neuron.php`
+ * and `prism.php` play them).
  */
 
 use Ctxflow\Otel\Artifact;
@@ -17,7 +18,6 @@ use Ctxflow\Otel\Bytes;
 use Ctxflow\Otel\Ctxflow;
 use Ctxflow\Otel\Pipeline;
 use Ctxflow\Otel\SelectionStep;
-use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiInstrumentation;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\TracerInterface;
 
@@ -32,7 +32,29 @@ use function Ctxflow\Otel\sourceModifiedAtAttributes;
 use function Ctxflow\Otel\step;
 use function Ctxflow\Otel\tool;
 
-require __DIR__ . '/../../../packages/otel-php/vendor/autoload.php';
+/**
+ * The package of each library step. One vendor tree per process (two would mix dependency versions): the tree of
+ * the library the scenario uses, which brings the base SDK, else the tree of the base package.
+ */
+const LIBRARY_PACKAGES = [
+    'openai_chat' => 'otel-openai',
+    'llphant_chat' => 'otel-llphant',
+    'llphant_embed' => 'otel-llphant',
+    'neuron_agent' => 'otel-neuron',
+    'prism_text' => 'otel-prism',
+];
+
+preg_match_all('/"op"\s*:\s*"(' . implode('|', array_keys(LIBRARY_PACKAGES)) . ')"/', (string) file_get_contents($argv[1] ?? ''), $library);
+$packages = array_values(array_unique(array_map(static fn(string $op): string => LIBRARY_PACKAGES[$op], $library[1])));
+if (count($packages) > 1) {
+    throw new RuntimeException('a scenario can use one library package, not ' . implode(' and ', $packages));
+}
+$package = $packages[0] ?? 'otel-php';
+$autoload = __DIR__ . "/../../../packages/$package/vendor/autoload.php";
+if (!is_file($autoload)) {
+    throw new RuntimeException("the scenario needs `composer install` in packages/$package");
+}
+require $autoload;
 
 const OI_KIND = 'openinference.span.kind';
 // Spans start at least 2 ms apart, so the order of their start times survives a 1 ms clock.
@@ -136,119 +158,23 @@ function startOpenAiStub(string $scenarioPath): array
     throw new RuntimeException('the OpenAI stub did not start');
 }
 
-/** The streams the steps have read: they stay alive until the script ends. */
-final class KeptStreams
-{
-    /** @var list<iterable<mixed>> */
-    public static array $all = [];
-}
-
 /**
- * Read a streamed response to its end, as an app does, and keep it alive until the script ends (an app often holds
- * the stream in a variable): the span of the call must be over when the stream is, not when the object is dropped.
+ * Play a library step: its code is in the file named after its package (`openai.php` for `otel-openai`), loaded for a
+ * scenario that has the step.
  *
- * @param iterable<mixed> $stream
- */
-function drain(iterable $stream): void
-{
-    KeptStreams::$all[] = $stream;
-    foreach ($stream as $_) {
-    }
-}
-
-/**
- * Call the real openai-php/client, built by the instrumentation, against the stub.
- *
+ * @param key-of<LIBRARY_PACKAGES> $op
  * @param array<mixed> $step
  */
-function openAiCall(array $step, ?string $baseUri): void
+function libraryStep(string $op, array $step, ?string $baseUri): void
 {
-    $client = OpenAiInstrumentation::factory()->withApiKey('sk-conformance')->withBaseUri($baseUri ?? throw new InvalidArgumentException('scenario: openai_chat needs `stub`'))->make();
-    $model = text($step['model']);
-    $system = optionalText($step, 'system');
-    $prompt = text($step['prompt']);
-    $streamed = ($step['stream'] ?? false) === true;
-    try {
-        if (($step['api'] ?? 'chat') === 'responses') {
-            $parameters = ['model' => $model, 'input' => $prompt] + ($system === null ? [] : ['instructions' => $system]);
-            if ($streamed) {
-                drain($client->responses()->createStreamed($parameters));
-            } else {
-                $client->responses()->create($parameters);
-            }
-        } else {
-            $messages = $system === null ? [] : [['role' => 'system', 'content' => $system]];
-            $parameters = ['model' => $model, 'messages' => [...$messages, ['role' => 'user', 'content' => $prompt]]];
-            if ($streamed) {
-                drain($client->chat()->createStreamed($parameters + (($step['include_usage'] ?? false) === true ? ['stream_options' => ['include_usage' => true]] : [])));
-            } else {
-                $client->chat()->create($parameters);
-            }
-        }
-    } catch (Throwable $e) {
-        // The exception the app sees is the library's own, untouched by the instrumentation.
-        if (($step['expect_error'] ?? false) !== true || !str_starts_with($e::class, 'OpenAI\\Exceptions\\')) {
-            throw $e;
-        }
-
-        return;
-    }
-    if (($step['expect_error'] ?? false) === true) {
-        throw new RuntimeException('scenario: the call had to fail');
-    }
-}
-
-/**
- * Call the real Laravel Prism (ctxflow for Laravel/Prism, `packages/otel-prism`) against the stub. Its code is in
- * `prism.php`, which needs the Composer autoloader of that package, loaded only for a scenario that has the step.
- *
- * @param array<mixed> $step
- */
-function prismCall(array $step, ?string $baseUri): void
-{
-    $autoload = __DIR__ . '/../../../packages/otel-prism/vendor/autoload.php';
-    if (!is_file($autoload)) {
-        throw new RuntimeException('scenario: prism_text needs `composer install` in packages/otel-prism');
-    }
-    static $call = null;
-    if ($call === null) {
-        require_once $autoload;
-        $call = require __DIR__ . '/prism.php';
-    }
-    if (!is_callable($call)) {
-        throw new RuntimeException('prism.php must return a callable');
-    }
-    $call($step, $baseUri ?? throw new InvalidArgumentException('scenario: prism_text needs `stub`'));
-}
-
-/**
- * Play a `neuron_agent` step (the code is in `neuron.php`, loaded for a scenario that has the step).
- *
- * @param array<mixed> $step
- */
-function neuronAgentRun(array $step, ?string $baseUri): void
-{
-    static $run = null;
-    $run ??= require __DIR__ . '/neuron.php';
+    /** @var array<string, mixed> $loaded by file: what it returned */
+    static $loaded = [];
+    $file = substr(LIBRARY_PACKAGES[$op], strlen('otel-')) . '.php';
+    $run = $loaded[$file] ??= require __DIR__ . "/$file";
     if (!is_callable($run)) {
-        throw new RuntimeException('neuron.php must return a callable');
+        throw new RuntimeException("$file must return a callable");
     }
-    $run($step, $baseUri ?? throw new InvalidArgumentException('scenario: neuron_agent needs `stub`'));
-}
-
-/**
- * Play a `llphant_chat` or `llphant_embed` step (the code is in `llphant.php`, loaded for a scenario that has the step).
- *
- * @param array<mixed> $step
- */
-function llphantCall(array $step, ?string $baseUri): void
-{
-    static $run = null;
-    $run ??= require __DIR__ . '/llphant.php';
-    if (!is_callable($run)) {
-        throw new RuntimeException('llphant.php must return a callable');
-    }
-    $run($step, $baseUri ?? throw new InvalidArgumentException('scenario: an llphant step needs `stub`'));
+    $run($step, $baseUri ?? throw new InvalidArgumentException("scenario: $op needs `stub`"));
 }
 
 /** A value of a scenario as the SDK takes it: bytes and artifacts are wrapped in the file. */
@@ -449,33 +375,9 @@ function runStep(TracerInterface $tracer, array $step, ?string $openAiUri): void
 
         return;
     }
-    if ($op === 'openai_chat') {
+    if (isset(LIBRARY_PACKAGES[$op])) {
         usleep(CLOCK_STEP_US);
-        openAiCall($step, $openAiUri); // the span is made by the instrumentation
-
-        return;
-    }
-    if ($op === 'prism_text') {
-        usleep(CLOCK_STEP_US);
-        prismCall($step, $openAiUri); // the spans are made by the instrumentation
-
-        return;
-    }
-    if ($op === 'neuron_agent') {
-        usleep(CLOCK_STEP_US);
-        neuronAgentRun($step, $openAiUri); // the spans are made by the instrumentation
-
-        return;
-    }
-    if ($op === 'llphant_chat') {
-        usleep(CLOCK_STEP_US);
-        llphantCall($step, $openAiUri); // the spans are made by the instrumentation
-
-        return;
-    }
-    if ($op === 'llphant_embed') {
-        usleep(CLOCK_STEP_US);
-        llphantCall($step, $openAiUri); // the span is made by the instrumentation
+        libraryStep($op, $step, $openAiUri); // the spans are made by the instrumentation
 
         return;
     }

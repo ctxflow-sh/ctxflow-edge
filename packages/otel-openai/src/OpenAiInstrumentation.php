@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ctxflow\Otel\Instrumentation\OpenAI;
 
 use Closure;
+use Ctxflow\Otel\GenAi\TracedHttpClient;
 use GuzzleHttp\Client as GuzzleClient;
 use Http\Discovery\Psr18ClientDiscovery;
 use OpenAI;

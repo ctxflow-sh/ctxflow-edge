@@ -2,11 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Ctxflow\Otel\Instrumentation\LLPhant;
-
-use Ctxflow\Otel\Instrumentation\OpenAI\GenAi;
-use Ctxflow\Otel\Instrumentation\OpenAI\GenAiDialect;
-use Ctxflow\Otel\Instrumentation\OpenAI\Json;
+namespace Ctxflow\Otel\GenAi;
 
 /**
  * The Anthropic Messages API (`POST .../v1/messages`) as GenAI attributes. Token usage: `input_tokens` counts

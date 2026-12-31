@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Ctxflow\Otel\Instrumentation\OpenAI;
+namespace Ctxflow\Otel\GenAi;
 
 use Closure;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
@@ -26,11 +26,14 @@ use Throwable;
  * streamed call of a dialect that cannot read its stream (Anthropic, Ollama) passes through untouched.
  * A failure of the instrumentation is logged once and the call goes on; an exception of the inner
  * client is recorded and rethrown as it is.
+ *
+ * @internal
  */
 final class TracedHttpClient implements ClientInterface
 {
     use LogsMessagesTrait;
 
+    /** Named after openai-php, the first library traced here (as is the log prefix): kept so that the emitted data does not change. */
     public const SCOPE_NAME = 'ctxflow.instrumentation.openai-php';
 
     /** @var array<string, true> */

@@ -2,10 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Ctxflow\Otel\Instrumentation\LLPhant;
-
-use Ctxflow\Otel\Instrumentation\OpenAI\GenAiDialect;
-use Ctxflow\Otel\Instrumentation\OpenAI\Json;
+namespace Ctxflow\Otel\GenAi;
 
 /**
  * The Ollama native API (`POST .../api/chat`, `POST .../api/embed`) as GenAI attributes. Token usage is

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Ctxflow\Otel\Instrumentation\OpenAI;
+namespace Ctxflow\Otel\GenAi;
 
 use Closure;
 use Psr\Http\Message\StreamInterface;

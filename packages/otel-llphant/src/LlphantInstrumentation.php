@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Ctxflow\Otel\Instrumentation\LLPhant;
 
-use Ctxflow\Otel\Instrumentation\OpenAI\GenAiDialect;
-use Ctxflow\Otel\Instrumentation\OpenAI\OpenAiDialect;
-use Ctxflow\Otel\Instrumentation\OpenAI\TracedHttpClient;
+use Ctxflow\Otel\GenAi\AnthropicDialect;
+use Ctxflow\Otel\GenAi\GenAiDialect;
+use Ctxflow\Otel\GenAi\OllamaDialect;
+use Ctxflow\Otel\GenAi\OpenAiDialect;
+use Ctxflow\Otel\GenAi\TracedHttpClient;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Promise\Create;

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Ctxflow\Otel\Instrumentation\OpenAI;
+namespace Ctxflow\Otel\GenAi;
 
 /**
  * Maps an OpenAI request and response body to OpenTelemetry GenAI attributes (semconv
@@ -223,7 +223,7 @@ final class GenAi
      *
      * @return list<array<string, mixed>>
      */
-    private static function textParts(mixed $content): array
+    public static function textParts(mixed $content): array
     {
         if (is_string($content)) {
             return $content === '' ? [] : [['type' => 'text', 'content' => $content]];

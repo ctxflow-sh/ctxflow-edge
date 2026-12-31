@@ -12,7 +12,7 @@ What one release publishes:
 | `ctxflow-haystack` X.Y.Z (wheel + sdist), requires `ctxflow-otel>=X.Y,<X.(Y+1)` | PyPI | the workflow (`pypi-haystack` job, environment `pypi-haystack`), same artifact, after `pypi-otel` |
 | `ghcr.io/ctxflow-sh/ctxflow-collector`, tags `X.Y.Z` and `X.Y`, `linux/amd64` + `linux/arm64` | GHCR | the workflow (`images` job) |
 | `@ctxflow/semconv` and `@ctxflow/otel` (from `v0.2.2`), with provenance | npm | the workflow (`npm` job, environment `npm`), from the artifact `npm` (job `npm-pack`), after `images` |
-| `ctxflow/semconv`, `ctxflow/otel`, `ctxflow/otel-prism` (from `v0.2.2`) | Packagist | the workflow (`packagist` job, environment `packagist`) pushes one commit and the tag to each mirror (`ctxflow-sh/ctxflow-php-semconv`, `ctxflow-php-otel`, `ctxflow-php-otel-prism`), after `images`; Packagist reads the tag from its webhook |
+| `ctxflow/semconv`, `ctxflow/otel`, `ctxflow/otel-prism` (from `v0.2.2`), `ctxflow/otel-openai`, `ctxflow/otel-neuron`, `ctxflow/otel-llphant` | Packagist | the workflow (`packagist` job, environment `packagist`) pushes one commit and the tag to each mirror (`ctxflow-sh/ctxflow-php-semconv`, `ctxflow-php-otel`, `ctxflow-php-otel-openai`, `ctxflow-php-otel-neuron`, `ctxflow-php-otel-llphant`, `ctxflow-php-otel-prism`), after `images`; Packagist reads the tag from its webhook |
 
 Job order: `verify` > `dist`, `npm-pack` and `images` (in parallel) > `pypi-semconv` > `pypi-otel` > `pypi-langchain`, `pypi-haystack`, `npm` and `packagist` (in parallel with PyPI). No job needs `pypi-langchain` or `pypi-haystack`, so their failure blocks no other package. The registries are last, so a failed image never leaves the packages released alone. There is no `latest` image tag and no GitHub Release.
 
@@ -76,7 +76,7 @@ Packagist reads one package per repository, from the `composer.json` at its root
 1. **Create the three mirrors**, public and empty (no README, no license: the first release writes them):
 
    ```sh
-   for m in semconv otel otel-prism; do
+   for m in semconv otel otel-openai otel-neuron otel-llphant otel-prism; do
      gh repo create ctxflow-sh/ctxflow-php-$m --public --disable-issues --disable-wiki \
        --description "Read-only mirror of ctxflow-sh/ctxflow-edge for Packagist. Open issues and pull requests there." \
        --homepage https://docs.ctxflow.sh
@@ -86,7 +86,7 @@ Packagist reads one package per repository, from the `composer.json` at its root
 2. **One deploy key per mirror, with write access.** The private key goes to a secret of the environment `packagist`, and it never touches the disk for long:
 
    ```sh
-   for m in semconv otel otel-prism; do
+   for m in semconv otel otel-openai otel-neuron otel-llphant otel-prism; do
      d=$(mktemp -d)
      ssh-keygen -q -t ed25519 -N '' -C "ctxflow-edge release" -f "$d/key"
      gh repo deploy-key add "$d/key.pub" -R ctxflow-sh/ctxflow-php-$m --allow-write -t "ctxflow-edge release"
@@ -96,8 +96,8 @@ Packagist reads one package per repository, from the `composer.json` at its root
    done
    ```
 
-   Create the environment `packagist` first, as in 0.2 (Tag rule `v*`, Branch rule `staging`, optional required reviewer); the secrets are `MIRROR_KEY_SEMCONV`, `MIRROR_KEY_OTEL` and `MIRROR_KEY_OTEL_PRISM`.
-3. **Packagist, after the first release** (the mirrors are empty before it, and Packagist refuses a repository without `composer.json`): log in to https://packagist.org with GitHub (account in the org `ctxflow-sh`), **Submit** each mirror URL (`https://github.com/ctxflow-sh/ctxflow-php-semconv`, then `-otel`, then `-otel-prism`). The vendor `ctxflow` is taken by the first submit. With the GitHub login, Packagist adds its webhook to each mirror: later tags update the packages without anything to do (check Profile > "Your packages": no "not auto-updated" warning).
+   Create the environment `packagist` first, as in 0.2 (Tag rule `v*`, Branch rule `staging`, optional required reviewer); the secrets are `MIRROR_KEY_SEMCONV`, `MIRROR_KEY_OTEL`, `MIRROR_KEY_OTEL_OPENAI`, `MIRROR_KEY_OTEL_NEURON`, `MIRROR_KEY_OTEL_LLPHANT` and `MIRROR_KEY_OTEL_PRISM`. A package added later needs its mirror, key and secret (steps 1 and 2) before the release that first publishes it, and step 3 after it.
+3. **Packagist, after the first release** (the mirrors are empty before it, and Packagist refuses a repository without `composer.json`): log in to https://packagist.org with GitHub (account in the org `ctxflow-sh`), **Submit** each mirror URL (`https://github.com/ctxflow-sh/ctxflow-php-semconv`, then `-otel`, `-otel-openai`, `-otel-neuron`, `-otel-llphant` and `-otel-prism`). The vendor `ctxflow` is taken by the first submit. With the GitHub login, Packagist adds its webhook to each mirror: later tags update the packages without anything to do (check Profile > "Your packages": no "not auto-updated" warning).
 4. Pull requests cannot be disabled on GitHub: close any on a mirror with a pointer to `ctxflow-edge`.
 5. Dev pre-releases (section 8) push the mirror branch `staging` and tags `vX.Y.Z-alpha.N`; releases push `main` and `vX.Y.Z`. If the first push to an empty mirror is a dev pre-release, GitHub makes `staging` its default branch: after the first release, set it back with `gh repo edit ctxflow-sh/ctxflow-php-<m> --default-branch main`.
 
@@ -130,7 +130,7 @@ Packagist reads one package per repository, from the `composer.json` at its root
   git commit -am "CHANGELOGs: X.Y.Z released $DATE"
   ```
 
-  The sdists ship the CHANGELOG as it is in the tagged commit, so do this before the tag. `verify` checks the semconv, otel, langchain-ctxflow, ctxflow-haystack, collector, semconv-js, otel-js, otel-php and otel-prism CHANGELOGs: none may have `YYYY-MM-DD`, and each package whose version equals the tag needs a section `## [<version>] - <date>` (the PHP packages are always released at the tag version).
+  The sdists ship the CHANGELOG as it is in the tagged commit, so do this before the tag. `verify` checks the semconv, otel, langchain-ctxflow, ctxflow-haystack, collector, semconv-js, otel-js, otel-php, otel-openai, otel-neuron, otel-llphant and otel-prism CHANGELOGs: none may have `YYYY-MM-DD`, and each package whose version equals the tag needs a section `## [<version>] - <date>` (the PHP packages are always released at the tag version).
 - [ ] Local gates on the commit you will tag (clean checkout):
 
   ```sh
