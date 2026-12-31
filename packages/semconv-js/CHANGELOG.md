@@ -6,6 +6,10 @@ The constants and the key lists come from the same registry as the Python packag
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-31
+
+Version aligned with the 0.8.2 release; no changes.
+
 ## [0.8.1] - 2026-12-31
 
 Version aligned with the 0.8.1 release; no changes.

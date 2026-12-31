@@ -99,32 +99,43 @@ COPIES = (
         rf'"versions": \{{"ctxflow/semconv": "{_V}"\}}',
         '"versions": {{"ctxflow/semconv": "{version}"}}',
     ),
-    Copy(
-        "packages/otel-prism/composer.json",
-        rf'"ctxflow/otel": "\^{_V}"',
-        '"ctxflow/otel": "^{floor}"',
+    # The library instrumentations require the SDK of their own version or later: they use its
+    # internal GenAI helpers. ctxflow/otel requires an alpha ctxflow/semconv on a development line:
+    # a transitive pre-release needs the minimum-stability of the root (their dev trees).
+    *(
+        copy
+        for name in ("openai", "neuron", "llphant", "prism", "laravel-ai")
+        for copy in (
+            Copy(
+                f"packages/otel-{name}/composer.json",
+                rf'"ctxflow/otel": "\^{_V}"',
+                '"ctxflow/otel": "^{version}"',
+            ),
+            Copy(
+                f"packages/otel-{name}/composer.json",
+                r'"minimum-stability": "[a-z]+"',
+                '"minimum-stability": "{stability}"',
+            ),
+            Copy(
+                f"packages/otel-{name}/composer.json",
+                rf'"versions": \{{"ctxflow/otel": "{_V}"\}}',
+                '"versions": {{"ctxflow/otel": "{version}"}}',
+            ),
+            Copy(
+                f"packages/otel-{name}/composer.json",
+                rf'"versions": \{{"ctxflow/semconv": "{_V}"\}}',
+                '"versions": {{"ctxflow/semconv": "{version}"}}',
+            ),
+        )
     ),
-    Copy(
-        "packages/otel-prism/composer.json",
-        rf'"ctxflow/semconv": "\^{_V}"',
-        '"ctxflow/semconv": "^{version}"',
-    ),
-    # ctxflow/otel requires an alpha ctxflow/semconv on a development line: a transitive
-    # pre-release needs the minimum-stability of the root (the dev tree of otel-prism).
-    Copy(
-        "packages/otel-prism/composer.json",
-        r'"minimum-stability": "[a-z]+"',
-        '"minimum-stability": "{stability}"',
-    ),
-    Copy(
-        "packages/otel-prism/composer.json",
-        rf'"versions": \{{"ctxflow/otel": "{_V}"\}}',
-        '"versions": {{"ctxflow/otel": "{version}"}}',
-    ),
-    Copy(
-        "packages/otel-prism/composer.json",
-        rf'"versions": \{{"ctxflow/semconv": "{_V}"\}}',
-        '"versions": {{"ctxflow/semconv": "{version}"}}',
+    # The instrumentations that use the semconv constants require it too.
+    *(
+        Copy(
+            f"packages/otel-{name}/composer.json",
+            rf'"ctxflow/semconv": "\^{_V}"',
+            '"ctxflow/semconv": "^{version}"',
+        )
+        for name in ("llphant", "prism", "laravel-ai")
     ),
     # PHP e2e scenarios (not published): they install the SDK from the path repositories
     # at this version.
@@ -143,15 +154,26 @@ COPIES = (
         rf'"versions": \{{"ctxflow/semconv": "{_V}"\}}',
         '"versions": {{"ctxflow/semconv": "{version}"}}',
     ),
-    Copy(
-        "e2e/scenarios/prism/composer.json",
-        rf'^        "ctxflow/otel-prism": "{_V}",',
-        '        "ctxflow/otel-prism": "{version}",',
-    ),
-    Copy(
-        "e2e/scenarios/prism/composer.json",
-        rf'"versions": \{{"ctxflow/otel-prism": "{_V}"\}}',
-        '"versions": {{"ctxflow/otel-prism": "{version}"}}',
+    *(
+        copy
+        for scenario, name in (
+            ("llphant", "llphant"),
+            ("neuron", "neuron"),
+            ("openai-php", "openai"),
+            ("prism", "prism"),
+        )
+        for copy in (
+            Copy(
+                f"e2e/scenarios/{scenario}/composer.json",
+                rf'^        "ctxflow/otel-{name}": "{_V}",',
+                f'        "ctxflow/otel-{name}": "{{version}}",',
+            ),
+            Copy(
+                f"e2e/scenarios/{scenario}/composer.json",
+                rf'"versions": \{{"ctxflow/otel-{name}": "{_V}"\}}',
+                f'"versions": {{{{"ctxflow/otel-{name}": "{{version}}"}}}}',
+            ),
+        )
     ),
     # The collector distribution and its image.
     Copy("collector/builder-config.yaml", rf"^  version: {_V}", "  version: {version}"),
@@ -176,6 +198,16 @@ COPIES = (
     ),
     Copy(
         "examples/php/composer.json",
+        rf'"versions": \{{"ctxflow/semconv": "{_V}"\}}',
+        '"versions": {{"ctxflow/semconv": "{version}"}}',
+    ),
+    Copy(
+        "examples/php/laravel-ai/composer.json",
+        rf'"versions": \{{"ctxflow/otel": "{_V}"\}}',
+        '"versions": {{"ctxflow/otel": "{version}"}}',
+    ),
+    Copy(
+        "examples/php/laravel-ai/composer.json",
         rf'"versions": \{{"ctxflow/semconv": "{_V}"\}}',
         '"versions": {{"ctxflow/semconv": "{version}"}}',
     ),
@@ -225,9 +257,7 @@ def read_version(dev: int | None = None) -> dict[str, str]:
     """The version of `VERSION` and the values the templates derive from it: {version} (the
     published version: `0.3.1`, or `0.3.1-alpha.N` for a development line, N is `dev`, 0 by
     default), {pep440} (the same in PEP 440: `0.3.1`, or `0.3.1aN`; what Python reports at
-    runtime), {minor} (MAJOR.MINOR), {next_minor} (MAJOR.MINOR+1), {floor} (the lowest sibling a
-    package accepts: MAJOR.MINOR for a release, the version itself for a development line, because
-    Composer does not match a pre-release with `^MAJOR.MINOR`) and {stability} (the Composer
+    runtime), {minor} (MAJOR.MINOR), {next_minor} (MAJOR.MINOR+1), {stability} (the Composer
     minimum-stability a development tree needs: `stable`, or `alpha`) and {ref} (the git ref of the
     docs a README links to: the tag `v0.3.1` for a release, `main` for a development line). A
     release version refuses
@@ -250,7 +280,6 @@ def read_version(dev: int | None = None) -> dict[str, str]:
         "pep440": pep440,
         "minor": f"{major}.{minor}",
         "next_minor": f"{major}.{minor + 1}",
-        "floor": version if m[4] else f"{major}.{minor}",
         "stability": DEV_LABEL if m[4] else "stable",
         "ref": "main" if m[4] else f"v{version}",
     }

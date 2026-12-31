@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ctxflow\Otel\Instrumentation\Prism;
 
+use Ctxflow\Otel\GenAi\Json;
 use Ctxflow\Semconv\Semconv;
 use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Globals;
@@ -53,7 +54,7 @@ final class ToolRecorder
             ->setAttribute(Semconv::GEN_AI_OPERATION, Semconv::OPERATION_EXECUTE_TOOL)
             ->setAttribute('gen_ai.tool.name', $tool->name())
             ->setAttribute('gen_ai.tool.type', 'function')
-            ->setAttribute('gen_ai.tool.call.arguments', PrismGenAi::json($arguments === [] ? new \stdClass() : $arguments))
+            ->setAttribute('gen_ai.tool.call.arguments', Json::object($arguments))
             ->startSpan();
         if ($tool->description() !== '') {
             $span->setAttribute('gen_ai.tool.description', $tool->description());
@@ -139,6 +140,6 @@ final class ToolRecorder
     /** @param array<int|string, mixed> $arguments */
     private static function key(array $arguments): string
     {
-        return PrismGenAi::json($arguments);
+        return Json::encode($arguments);
     }
 }

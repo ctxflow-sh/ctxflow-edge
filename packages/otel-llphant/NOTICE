@@ -1,0 +1,6 @@
+ctxflow/otel-llphant
+Copyright 2026 ctxflow
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+It includes no third-party code. It depends on ctxflow/otel and LLPhant
+(theodo-group/llphant, MIT), installed by Composer.

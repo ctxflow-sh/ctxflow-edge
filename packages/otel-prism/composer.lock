@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "343cf48cace5dbc818e2f439f83061dc",
+    "content-hash": "f57c891937804e246a355438e67c8a2e",
     "packages": [
         {
             "name": "brick/math",
@@ -219,14 +219,14 @@
         },
         {
             "name": "ctxflow/otel",
-            "version": "0.8.1",
+            "version": "0.8.2",
             "dist": {
                 "type": "path",
                 "url": "../otel-php",
-                "reference": "c1e1b7e645a58cd0fe61f19211cd6351f48ad3d0"
+                "reference": "951f6bd636873cb93763bd1b3e235be778789e82"
             },
             "require": {
-                "ctxflow/semconv": "^0.8.1",
+                "ctxflow/semconv": "^0.8.2",
                 "ext-mbstring": "*",
                 "guzzlehttp/guzzle": "^7.15.2 || ^8.0.1",
                 "open-telemetry/api": "^1.3",
@@ -237,28 +237,20 @@
                 "php-http/discovery": "^1.14",
                 "symfony/polyfill-intl-normalizer": "^1.31"
             },
-            "conflict": {
-                "neuron-core/neuron-ai": "<4.0 || >=5.0",
-                "openai-php/client": "<0.19.2",
-                "theodo-group/llphant": "<1.10.11 || >=2.0"
-            },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.95",
-                "neuron-core/neuron-ai": "^4.0",
-                "openai-php/client": "^0.19.2 || ^0.20 || ^0.21 || ^0.22",
                 "phpstan/phpstan": "^2.1",
-                "psr/simple-cache": "^1.0 || ^2.0 || ^3.0",
-                "spatie/fork": "^1.2",
-                "theodo-group/llphant": "^1.10.11"
+                "psr/simple-cache": "^1.0 || ^2.0 || ^3.0"
             },
             "suggest": {
+                "ctxflow/otel-laravel-ai": "Traced agent runs, model calls, tool calls and embeddings of the Laravel AI SDK (ctxflow for Laravel AI)",
+                "ctxflow/otel-llphant": "Traced LLPhant chats, embeddings and tool calls (ctxflow for LLPhant)",
+                "ctxflow/otel-neuron": "Traced Neuron AI 4.x agents: agent runs, model calls and tool calls (ctxflow for Neuron AI)",
+                "ctxflow/otel-openai": "Traced chat completions, Responses API and embeddings calls of openai-php/client (ctxflow for OpenAI PHP)",
                 "ctxflow/otel-prism": "Traced text and structured calls of Laravel Prism (ctxflow for Laravel/Prism)",
                 "ext-intl": "Faster NFC normalization for textHash() and normalizeText() than the bundled polyfill",
                 "ext-protobuf": "Faster OTLP encoding than the pure PHP protobuf library",
-                "neuron-core/neuron-ai": "Traced Neuron AI 4.x agents: agent runs, model calls and tool calls (Ctxflow\\Otel\\Instrumentation\\Neuron\\NeuronInstrumentation)",
-                "openai-php/client": "Traced chat completions and Responses API calls (Ctxflow\\Otel\\Instrumentation\\OpenAI\\OpenAiInstrumentation)",
-                "psr/simple-cache": "A PSR-16 cache keeps the prompts of prompt() between PHP-FPM requests (1.x to 3.x); frameworks already bring it",
-                "theodo-group/llphant": "Traced LLPhant chats (OpenAI, Mistral, Gemini, Anthropic, Ollama), embeddings and tool calls (Ctxflow\\Otel\\Instrumentation\\LLPhant\\LlphantInstrumentation); needs openai-php/client too"
+                "psr/simple-cache": "A PSR-16 cache keeps the prompts of prompt() between PHP-FPM requests (1.x to 3.x); frameworks already bring it"
             },
             "type": "library",
             "autoload": {
@@ -302,11 +294,11 @@
         },
         {
             "name": "ctxflow/semconv",
-            "version": "0.8.1",
+            "version": "0.8.2",
             "dist": {
                 "type": "path",
                 "url": "../semconv",
-                "reference": "a294a1ae654ef3cc7ee6dbc306efeaad76d411cd"
+                "reference": "85540478deebfb33304707e3755b11a47330c0b8"
             },
             "require": {
                 "php": ">=8.2"

@@ -50,7 +50,7 @@ Everything of ctxflow that runs in your environment. All of it is Apache-2.0.
 | **[`langchain-ctxflow`](packages/langchain-ctxflow)** (Python 3.11+) | `CtxflowMiddleware` for LangChain's `create_agent`: agent, conversation and end user with one line, on top of `ctxflow-otel`. |
 | **[`ctxflow-haystack`](packages/ctxflow-haystack)** (Python 3.11+) | `instrument_haystack()` for Haystack: agent turns, model calls, tool calls and retrieved documents with one line, on top of `ctxflow-otel`. |
 | **[`@ctxflow/otel`](packages/otel-js)** (Node.js 22.15+) | The same SDK specification for Node.js and TypeScript. |
-| **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-prism`](packages/otel-prism)** (PHP 8.2+) | The same SDK specification for PHP, plus GenAI spans for Laravel Prism. |
+| **[`ctxflow/otel`](packages/otel-php)**, **[`ctxflow/otel-openai`](packages/otel-openai)**, **[`ctxflow/otel-llphant`](packages/otel-llphant)**, **[`ctxflow/otel-neuron`](packages/otel-neuron)**, **[`ctxflow/otel-prism`](packages/otel-prism)**, **[`ctxflow/otel-laravel-ai`](packages/otel-laravel-ai)** (PHP 8.2+; `otel-laravel-ai` 8.3+) | The same SDK specification for PHP, plus GenAI spans for openai-php, LLPhant, Neuron AI, Laravel Prism and the Laravel AI SDK, one package each. |
 | **[`ctxflow-semconv`](packages/semconv)** | The `ctxflow.*` semantic conventions with the JSON Schema of span attributes and the `gated` and `baggage` key lists, generated from one registry. |
 | **[Collector](collector)** (optional) | An OpenTelemetry Collector distribution built from upstream components. It keeps the API key in one place in your network. |
 
@@ -109,9 +109,9 @@ Each of these has an end-to-end scenario in [`e2e/`](e2e): a real app of that fr
 | OpenLLMetry (Node.js) | `@traceloop/instrumentation-openai` 0.27.0 | The instrumentation package, after `init()` | [Node.js](packages/otel-js/README.md#wire-your-llm-library) |
 | Vercel AI SDK 7 | `ai` 7.1.5 | `@ai-sdk/otel` | [Node.js](packages/otel-js/README.md#wire-your-llm-library) |
 | Vercel AI SDK 6 | `ai` 6.0.347 | `experimental_telemetry` | [Node.js](packages/otel-js/README.md#wire-your-llm-library) |
-| openai-php | `openai-php/client` 0.22.0 (0.19.2 is the minimum) | `OpenAiInstrumentation::factory()` | [PHP](packages/otel-php/README.md#library-instrumentation) |
-| LLPhant | `theodo-group/llphant` 1.10.12 | `LlphantInstrumentation` builders | [PHP](packages/otel-php/README.md#library-instrumentation) |
-| Neuron AI | `neuron-core/neuron-ai` 4.1.39 | `NeuronInstrumentation::instrument($agent)` | [PHP](packages/otel-php/README.md#library-instrumentation) |
+| openai-php | `openai-php/client` 0.22.0 (0.19.2 is the minimum) | `ctxflow/otel-openai`, `OpenAiInstrumentation::factory()` | [PHP](packages/otel-openai/README.md) |
+| LLPhant | `theodo-group/llphant` 1.10.12 | `ctxflow/otel-llphant`, `LlphantInstrumentation` builders | [PHP](packages/otel-llphant/README.md) |
+| Neuron AI | `neuron-core/neuron-ai` 4.1.39 | `ctxflow/otel-neuron`, `NeuronInstrumentation::instrument($agent)` | [PHP](packages/otel-neuron/README.md) |
 | Laravel Prism | `prism-php/prism` 0.104.0 (0.103.0 is the minimum) | `ctxflow/otel-prism` | [PHP](packages/otel-prism/README.md) |
 
 The Python and Node.js MCP propagation (`ctxflow-otel[mcp]`, OpenInference MCP instrumentation) and the ingestion extras (LlamaIndex, Unstructured, Docling) are described in their own sections of the package pages.
@@ -329,7 +329,7 @@ The probe is the request an OTLP exporter sends (same URL and headers) with a `t
 
 ## Development
 
-Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.sh/uv/) >= 0.12. The TS and PHP quality gates also need Node 22+ and PHP 8.2+ with Composer (the `iconv` extension must be enabled: a dependency of PHP-CS-Fixer needs it).
+Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.sh/uv/) >= 0.12. The TS and PHP quality gates also need Node 22+, Composer and PHP 8.3+, which `packages/otel-laravel-ai` needs; the other PHP packages also run on 8.2. Enable the `iconv` extension, a dependency of PHP-CS-Fixer needs it.
 
 ### Layout
 
@@ -342,6 +342,7 @@ Dev-only content: not needed to use ctxflow. Requires [uv](https://docs.astral.s
 | `packages/semconv-js/` | `@ctxflow/semconv` | npm package built from the generated TS constants (`package.json`, `tsconfig`; no sources of its own) |
 | `packages/semconv/composer.json` | `ctxflow/semconv` | Composer package of the generated PHP constants (`generated/php/`; no sources of its own; `README.php.md` is its README on Packagist). The PHP SDK takes it through a path repository |
 | `packages/otel-php/` | `ctxflow/otel` | OpenTelemetry distribution for PHP (own Composer project; see its README). `make check-php` and `make test-php` cover it |
+| `packages/otel-{openai,llphant,neuron,prism}/` | `ctxflow/otel-*` | One Composer package per instrumented PHP library; each requires `ctxflow/otel` |
 
 `tools/` holds dev-only scripts, not shipped in any package.
 
@@ -353,7 +354,7 @@ make collector       # installs OCB into collector/bin and builds collector/buil
 make collector-run   # runs the default config (text passes; needs CTXFLOW_CORE_ENDPOINT, CTXFLOW_API_KEY, CTXFLOW_COLLECTOR_TOKEN)
 make collector-validate  # validates the default config
 collector/smoke-test.sh [image]  # e2e: receiver token auth and TLS overlay against a built image (needs docker, curl, openssl)
-docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.8.1 .   # optional, distroless
+docker build -f collector/Dockerfile -t ghcr.io/ctxflow-sh/ctxflow-collector:0.8.2 .   # optional, distroless
 ```
 
 ### Compatibility and releases
@@ -390,7 +391,7 @@ Ingestion extras, tested on 2026-11-22 (Python 3.12 and 3.13) the same way (buil
 | `[docling]` | 3.11 | docling 2.156.0, llama-index-core 0.14.26, llama-index-readers-docling 0.6.0, llama-index-node-parser-docling 0.6.0 (latest) | pass |
 | `[docling]` | 3.12 | docling 2.151.1, llama-index-core 0.14.26, llama-index-readers-docling 0.6.0, llama-index-node-parser-docling 0.6.0 (latest) | pass |
 
-The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once on Python 3.12 and once on Python 3.11, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). `ctxflow-otel` requires `ctxflow-semconv>=0.8.1,<0.9`, and `langchain-ctxflow` requires `ctxflow-otel` of the same release line; all packages share one version, written by hand only in `VERSION` (repository root). `make gen` writes it into the manifests, the ranges between the packages, the collector build, the examples and the generated files (`SEMCONV_VERSION` in TS and PHP, schema `$id`, `content-keys.json`, goldens); `make gen-check` (CI) fails when a copy differs. To change it, edit `VERSION`, run `make gen lock` and commit the result.
+The `[unstructured]` rows use the Markdown path (`unstructured[md]`, `strategy=fast`, `by_title` 500/150) into a local directory; PDF and DOCX are not covered. Docling pulls torch, so it ran once on Python 3.12 and once on Python 3.11, with the latest versions only (`DoclingReader` and `DoclingNodeParser` through the LlamaIndex extra). `ctxflow-otel` requires `ctxflow-semconv>=0.8.2,<0.9`, and `langchain-ctxflow` requires `ctxflow-otel` of the same release line; all packages share one version, written by hand only in `VERSION` (repository root). `make gen` writes it into the manifests, the ranges between the packages, the collector build, the examples and the generated files (`SEMCONV_VERSION` in TS and PHP, schema `$id`, `content-keys.json`, goldens); `make gen-check` (CI) fails when a copy differs. To change it, edit `VERSION`, run `make gen lock` and commit the result.
 
 Branches: `main` is what is released; `staging` is the integration branch. Open `fix/*` and `feature/*` pull requests against `staging`. On `staging`, `VERSION` holds the next version with `-dev` (`X.Y.Z-dev`), and every push to `staging` publishes a dev pre-release of every artifact (same workflow, after the CI jobs): `ctxflow-semconv`, `ctxflow-otel` and `langchain-ctxflow` `X.Y.ZaN` on PyPI (pin the version, for example `pip install langchain-ctxflow==X.Y.ZaN`; `--pre` also takes pre-releases of every dependency), `@ctxflow/semconv` and `@ctxflow/otel` `X.Y.Z-alpha.N` on npm under the dist-tag `dev` (`npm i @ctxflow/otel@dev`), `ctxflow/*` `X.Y.Z-alpha.N` on Packagist (stability `alpha`: the root `composer.json` needs `"minimum-stability": "alpha"` with `"prefer-stable": true`), and the collector image `X.Y.Z-alpha.N` and `dev` on GHCR. N is the run number of the workflow, written into the build (`make stamp`) and never committed. A release is a pull request `staging` > `main` that sets `VERSION` to the release, then the tag (below); `main` is then merged back into `staging`, which moves to the next `-dev` version. Details: [docs/release-checklist.md](docs/release-checklist.md).
 
@@ -410,10 +411,10 @@ A version can be uploaded only once per index: bump it before the next upload.
 ### Run locally
 
 ```sh
-make install     # uv sync --all-packages, npm ci, composer install (root and packages/otel-php)
+make install     # uv sync --all-packages, npm ci, composer install (root and the PHP packages)
 make check       # lint + format check + mypy --strict + generated files up to date + TS and PHP gates
 make check-js    # tsc --noEmit (strict) on the generated TS, ESLint (typescript-eslint strict), Prettier
-make check-php   # PHPStan level max and PHP-CS-Fixer (PER-CS) on the generated PHP and on packages/otel-php (+ composer validate --strict)
+make check-php   # PHPStan level max and PHP-CS-Fixer (PER-CS) on the generated PHP and on the PHP packages (+ composer validate --strict)
 make test-php    # PHP SDK: tier 1 vectors and tier 2 (the PHP driver against the goldens)
 make pack-js     # npm pack of @ctxflow/semconv and @ctxflow/otel into dist/
 make fmt         # fix lint and format

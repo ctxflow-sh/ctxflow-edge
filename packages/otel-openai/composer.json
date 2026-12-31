@@ -1,0 +1,49 @@
+{
+    "name": "ctxflow/otel-openai",
+    "description": "ctxflow for openai-php/client: GenAI spans for chat completion, Responses API and embeddings calls, exported to ctxflow by ctxflow/otel.",
+    "type": "library",
+    "license": "Apache-2.0",
+    "homepage": "https://ctxflow.sh",
+    "keywords": ["opentelemetry", "tracing", "llm", "llm-observability", "ai-agents", "ctxflow", "openai", "openai-php"],
+    "authors": [{"name": "ctxflow", "homepage": "https://ctxflow.sh"}],
+    "support": {"issues": "https://github.com/ctxflow-sh/ctxflow-edge/issues", "source": "https://github.com/ctxflow-sh/ctxflow-edge", "docs": "https://docs.ctxflow.sh"},
+    "require": {
+        "php": ">=8.2",
+        "ctxflow/otel": "^0.8.2",
+        "open-telemetry/api": "^1.3",
+        "openai-php/client": "^0.19.2 || ^0.20 || ^0.21 || ^0.22",
+        "php-http/discovery": "^1.14"
+    },
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.95",
+        "phpstan/phpstan": "^2.1"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../otel-php",
+            "options": {"symlink": true, "versions": {"ctxflow/otel": "0.8.2"}}
+        },
+        {
+            "type": "path",
+            "url": "../semconv",
+            "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.8.2"}}
+        }
+    ],
+    "autoload": {
+        "psr-4": {
+            "Ctxflow\\Otel\\Instrumentation\\OpenAI\\": "src/"
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "php-http/discovery": true
+        },
+        "platform": {
+            "php": "8.2.0"
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

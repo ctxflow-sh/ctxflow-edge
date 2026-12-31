@@ -4,6 +4,17 @@ All notable changes to `ctxflow/otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-31
+
+### Changed
+
+- **Breaking:** the OpenAI (`openai-php/client`), Neuron AI and LLPhant instrumentations moved out of `ctxflow/otel` into their own packages: `ctxflow/otel-openai`, `ctxflow/otel-neuron` and `ctxflow/otel-llphant`. Class names and namespaces do not change. An app that uses one of them must also run `composer require ctxflow/otel-<library>`; without it the classes are not found.
+- `ctxflow/otel` no longer lists `neuron-core/neuron-ai`, `openai-php/client` or `theodo-group/llphant` in `suggest` and `conflict`: each library package requires its library.
+
+### Added
+
+- `Ctxflow\Otel\GenAi`: the GenAI span helpers, traced HTTP client and stream, and provider dialects (OpenAI, Anthropic, Ollama) that the library packages share. Internal (`@internal`): not a public API.
+
 ## [0.8.1] - 2026-12-31
 
 ### Added
