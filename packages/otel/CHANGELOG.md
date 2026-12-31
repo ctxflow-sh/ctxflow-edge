@@ -4,6 +4,12 @@ All notable changes to `ctxflow-otel`. Format: [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-31
+
+### Added
+
+- `source_modified_at_attributes(value)` in `ctxflow_otel.ingest.common`: `ctxflow.source_modified_at` as attributes, for a span you start yourself. Same rules as `source_modified_at()`.
+
 ## [0.8.0] - 2026-12-29
 
 Requires `ctxflow-semconv>=0.8.0,<0.9`.
