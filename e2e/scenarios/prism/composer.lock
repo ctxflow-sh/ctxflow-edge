@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "a2aaa40a3c859fd6ab7ddfee4d784f9f",
+    "content-hash": "50bfb1d35860fde06b8f00cb20e9d38b",
     "packages": [
         {
             "name": "brick/math",
@@ -222,14 +222,14 @@
         },
         {
             "name": "ctxflow/otel",
-            "version": "0.8.0",
+            "version": "0.8.1",
             "dist": {
                 "type": "path",
                 "url": "../../../packages/otel-php",
-                "reference": "c715d07644d1e59992b9e059f024d1f1982f7bf9"
+                "reference": "c1e1b7e645a58cd0fe61f19211cd6351f48ad3d0"
             },
             "require": {
-                "ctxflow/semconv": "^0.8.0",
+                "ctxflow/semconv": "^0.8.1",
                 "ext-mbstring": "*",
                 "guzzlehttp/guzzle": "^7.15.2 || ^8.0.1",
                 "open-telemetry/api": "^1.3",
@@ -305,15 +305,15 @@
         },
         {
             "name": "ctxflow/otel-prism",
-            "version": "0.8.0",
+            "version": "0.8.1",
             "dist": {
                 "type": "path",
                 "url": "../../../packages/otel-prism",
-                "reference": "33417d35d8b51842e8f5a6bef23a34225a608fec"
+                "reference": "4354f41c79760ee54a109bf289bba0da2690afbb"
             },
             "require": {
                 "ctxflow/otel": "^0.8",
-                "ctxflow/semconv": "^0.8.0",
+                "ctxflow/semconv": "^0.8.1",
                 "illuminate/support": "^12.61.1 || ^13.12.0",
                 "open-telemetry/api": "^1.3",
                 "php": ">=8.2",
@@ -370,11 +370,11 @@
         },
         {
             "name": "ctxflow/semconv",
-            "version": "0.8.0",
+            "version": "0.8.1",
             "dist": {
                 "type": "path",
                 "url": "../../../packages/semconv",
-                "reference": "23a19dd60007b47d1cb0eb9e8bc7cc961350c23a"
+                "reference": "a294a1ae654ef3cc7ee6dbc306efeaad76d411cd"
             },
             "require": {
                 "php": ">=8.2"

@@ -1,0 +1,471 @@
+{
+  "notes": [
+    "`value`: the argument of `source_modified_at_attributes(value)`. `expected.attributes`: what it returns. `expected.warns`: whether it logs a warning, in a process that has not warned yet (the warning is logged once per process).",
+    "A string is trimmed and upper-cased, and must then be an RFC 3339 date-time with offset that exists. `null` is not known: no attribute and no warning. Any other value gives no attribute and a warning, never an error.",
+    "Native dates are not JSON: each SDK tests them itself."
+  ],
+  "cases": [
+    {
+      "name": "UTC",
+      "value": "2026-03-04T05:06:07Z",
+      "expected": {
+        "attributes": {
+          "ctxflow.source_modified_at": "2026-03-04T05:06:07Z"
+        },
+        "warns": false
+      }
+    },
+    {
+      "name": "positive offset",
+      "value": "2026-03-04T05:06:07+02:00",
+      "expected": {
+        "attributes": {
+          "ctxflow.source_modified_at": "2026-03-04T05:06:07+02:00"
+        },
+        "warns": false
+      }
+    },
+    {
+      "name": "negative offset",
+      "value": "2026-03-04T05:06:07-05:30",
+      "expected": {
+        "attributes": {
+          "ctxflow.source_modified_at": "2026-03-04T05:06:07-05:30"
+        },
+        "warns": false
+      }
+    },
+    {
+      "name": "negative zero offset",
+      "value": "2026-03-04T05:06:07-00:00",
+      "expected": {
+        "attributes": {
+          "ctxflow.source_modified_at": "2026-03-04T05:06:07-00:00"
+        },
+        "warns": false
+      }
+    },
+    {
+      "name": "largest offset",
+      "value": "2026-03-04T05:06:07+23:59",
+      "expected": {
+        "attributes": {
+          "ctxflow.source_modified_at": "2026-03-04T05:06:07+23:59"
+        },
+        "warns": false
+      }
+    },
+    {
+      "name": "fraction of one digit",
+      "value": "2026-03-04T05:06:07.5Z",
+      "expected": {
+        "attributes": {
+          "ctxflow.source_modified_at": "2026-03-04T05:06:07.5Z"
+        },
+        "warns": false
+      }
+    },
+    {
+      "name": "fraction of nine digits",
+      "value": "2026-03-04T05:06:07.123456789+01:00",
+      "expected": {
+        "attributes": {
+          "ctxflow.source_modified_at": "2026-03-04T05:06:07.123456789+01:00"
+        },
+        "warns": false
+      }
+    },
+    {
+      "name": "lower case is upper-cased",
+      "value": "2026-03-04t05:06:07z",
+      "expected": {
+        "attributes": {
+          "ctxflow.source_modified_at": "2026-03-04T05:06:07Z"
+        },
+        "warns": false
+      }
+    },
+    {
+      "name": "surrounding white space is trimmed",
+      "value": " \t\r\n2026-03-04T05:06:07Z \n",
+      "expected": {
+        "attributes": {
+          "ctxflow.source_modified_at": "2026-03-04T05:06:07Z"
+        },
+        "warns": false
+      }
+    },
+    {
+      "name": "surrounding Unicode white space is trimmed",
+      "value": " 　2026-03-04T05:06:07Z ",
+      "expected": {
+        "attributes": {
+          "ctxflow.source_modified_at": "2026-03-04T05:06:07Z"
+        },
+        "warns": false
+      }
+    },
+    {
+      "name": "a byte order mark is not white space",
+      "value": "﻿2026-03-04T05:06:07Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "leap day of a leap year",
+      "value": "2024-02-29T00:00:00Z",
+      "expected": {
+        "attributes": {
+          "ctxflow.source_modified_at": "2024-02-29T00:00:00Z"
+        },
+        "warns": false
+      }
+    },
+    {
+      "name": "first year",
+      "value": "0001-01-01T00:00:00Z",
+      "expected": {
+        "attributes": {
+          "ctxflow.source_modified_at": "0001-01-01T00:00:00Z"
+        },
+        "warns": false
+      }
+    },
+    {
+      "name": "last moment of the last year",
+      "value": "9999-12-31T23:59:59Z",
+      "expected": {
+        "attributes": {
+          "ctxflow.source_modified_at": "9999-12-31T23:59:59Z"
+        },
+        "warns": false
+      }
+    },
+    {
+      "name": "year zero",
+      "value": "0000-01-01T00:00:00Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "30 February",
+      "value": "2026-02-30T00:00:00Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "29 February of a common year",
+      "value": "2025-02-29T00:00:00Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "29 February of a common century",
+      "value": "1900-02-29T00:00:00Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "31 April",
+      "value": "2026-04-31T00:00:00Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "month 13",
+      "value": "2026-13-01T00:00:00Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "month 00",
+      "value": "2026-00-01T00:00:00Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "day 00",
+      "value": "2026-01-00T00:00:00Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "leap second",
+      "value": "2016-12-31T23:59:60Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "hour 24",
+      "value": "2026-03-04T24:00:00Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "minute 60",
+      "value": "2026-03-04T05:60:00Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "offset minutes 60",
+      "value": "2026-03-04T05:06:07+01:60",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "offset of 24 hours",
+      "value": "2026-03-04T05:06:07+24:00",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "no offset",
+      "value": "2026-03-04T05:06:07",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "date only",
+      "value": "2026-03-04",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "space instead of T",
+      "value": "2026-03-04 05:06:07Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "no seconds",
+      "value": "2026-03-04T05:06Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "empty fraction",
+      "value": "2026-03-04T05:06:07.Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "comma fraction",
+      "value": "2026-03-04T05:06:07,5Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "offset without colon",
+      "value": "2026-03-04T05:06:07+0200",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "offset of hours only",
+      "value": "2026-03-04T05:06:07+02",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "offset with seconds",
+      "value": "2026-03-04T05:06:07+01:00:30",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "zone name",
+      "value": "2026-03-04T05:06:07 UTC",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "text after the offset",
+      "value": "2026-03-04T05:06:07Z trailing",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "two moments on two lines",
+      "value": "2026-03-04T05:06:07Z\n2026-03-04T05:06:07Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "basic format",
+      "value": "20260304T050607Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "two-digit year",
+      "value": "26-03-04T05:06:07Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "digits that are not ASCII",
+      "value": "２０２６-03-04T05:06:07Z",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "free text",
+      "value": "yesterday",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "empty text",
+      "value": "",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "white space only",
+      "value": "   ",
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "null is not known",
+      "value": null,
+      "expected": {
+        "attributes": {},
+        "warns": false
+      }
+    },
+    {
+      "name": "boolean true",
+      "value": true,
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "boolean false",
+      "value": false,
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "integer",
+      "value": 1772600767,
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "zero",
+      "value": 0,
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "number with a fraction",
+      "value": 1.5,
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "list",
+      "value": [
+        "2026-03-04T05:06:07Z"
+      ],
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "empty list",
+      "value": [],
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    },
+    {
+      "name": "object",
+      "value": {
+        "value": "2026-03-04T05:06:07Z"
+      },
+      "expected": {
+        "attributes": {},
+        "warns": true
+      }
+    }
+  ]
+}

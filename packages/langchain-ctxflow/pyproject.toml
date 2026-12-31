@@ -1,6 +1,6 @@
 [project]
 name = "langchain-ctxflow"
-version = "0.8.0"
+version = "0.8.1"
 description = "ctxflow middleware for LangChain agents: every run of your agent as a turn, with its conversation and end user."
 readme = "README.md"
 license = "Apache-2.0"
@@ -22,7 +22,7 @@ classifiers = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "ctxflow-otel[langchain]>=0.8.0,<0.9",
+    "ctxflow-otel[langchain]>=0.8.1,<0.9",
     "langchain>=1.2.13,<2",
 ]
 

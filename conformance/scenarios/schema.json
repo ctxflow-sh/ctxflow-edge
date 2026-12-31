@@ -95,6 +95,7 @@
           { "$ref": "#/$defs/agent_turn" },
           { "$ref": "#/$defs/tool" },
           { "$ref": "#/$defs/data_write" },
+          { "$ref": "#/$defs/source_modified_at" },
           { "$ref": "#/$defs/pipeline" },
           { "$ref": "#/$defs/step" },
           { "$ref": "#/$defs/openai_chat" },
@@ -155,6 +156,20 @@
         "op": { "const": "span" },
         "name": { "type": "string", "minLength": 1 },
         "attributes": { "$ref": "#/$defs/attributes" },
+        "source_modified_at": {
+          "description": "Any JSON value: the span starts with the attributes that `source_modified_at_attributes(value)` (JavaScript and PHP `sourceModifiedAtAttributes`) returns for it."
+        },
+        "steps": { "$ref": "#/$defs/steps" }
+      }
+    },
+    "source_modified_at": {
+      "description": "The child steps run inside the source-time block of the SDK (Python `source_modified_at(value)`, JavaScript and PHP `sourceModifiedAt(value, fn)`). No span of its own. A `span` step whose name starts with `ingest.` is made as the ingestion extras of the reference make it: with the tracer `ctxflow_otel.ingest` (Python `ingest_span(name)`, which also sets `ctxflow.ingest.operation`, so the scenario gives that attribute).",
+      "type": "object",
+      "required": ["op", "value", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "const": "source_modified_at" },
+        "value": { "type": ["string", "null"] },
         "steps": { "$ref": "#/$defs/steps" }
       }
     },

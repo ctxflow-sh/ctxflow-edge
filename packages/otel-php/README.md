@@ -104,7 +104,7 @@ pipeline(function () {
 }, 'sync-2026-12-03', 'crm-sync');
 ```
 
-`pipeline($block, $pipelineId, $name, $parent, $step, $inputs, $attempt, $propagate)` marks the active span (if any) and every span started inside with `ctxflow.pipeline.id` (and the name and the parent) and opens no span (`Pipeline::span()` is `null`). The first mark wins, and a block that marks no span logs one warning per process. `step($block, $name, $inputs, $attempt, $propagate)` opens the step span of the pipeline around it: `step <name>`, with the inputs when it starts and the outputs when it ends, and it marks an error; `pipeline(..., step: $name)` opens the same span. Outside a pipeline, `step()` opens the span with no pipeline keys and logs one warning. It does not inherit `$propagate` from the pipeline: pass it to put the keys in the baggage. In `pipeline()`, the same id as the block around it reopens that pipeline. Without an active span a step starts a trace, so the steps of a pipeline are separate traces that share the pipeline id. `$inputs` and `$attempt` need `$step`. Its keys are process-local by default; `propagate: true` also puts them in the baggage (same warning). Without `$step`, `end($error)` and the `pipeline()` helper record the error on the active span, if any: it has the run mark, the ERROR status and the `exception` event, so a job that fails before its first step shows as a failed run with no steps. `dataWriteSpan` inside a `pipeline` block adds its id, name and parent. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.8.0/docs/sdk-spec.md).
+`pipeline($block, $pipelineId, $name, $parent, $step, $inputs, $attempt, $propagate)` marks the active span (if any) and every span started inside with `ctxflow.pipeline.id` (and the name and the parent) and opens no span (`Pipeline::span()` is `null`). The first mark wins, and a block that marks no span logs one warning per process. `step($block, $name, $inputs, $attempt, $propagate)` opens the step span of the pipeline around it: `step <name>`, with the inputs when it starts and the outputs when it ends, and it marks an error; `pipeline(..., step: $name)` opens the same span. Outside a pipeline, `step()` opens the span with no pipeline keys and logs one warning. It does not inherit `$propagate` from the pipeline: pass it to put the keys in the baggage. In `pipeline()`, the same id as the block around it reopens that pipeline. Without an active span a step starts a trace, so the steps of a pipeline are separate traces that share the pipeline id. `$inputs` and `$attempt` need `$step`. Its keys are process-local by default; `propagate: true` also puts them in the baggage (same warning). Without `$step`, `end($error)` and the `pipeline()` helper record the error on the active span, if any: it has the run mark, the ERROR status and the `exception` event, so a job that fails before its first step shows as a failed run with no steps. `dataWriteSpan` inside a `pipeline` block adds its id, name and parent. See [section 4.8 of the SDK specification](https://github.com/ctxflow-sh/ctxflow-edge/blob/v0.8.1/docs/sdk-spec.md).
 
 Optional title: `conversation($block, 'conv-42', title: 'Alta de empleado')` also sets `ctxflow.conversation.title` on every span inside (trimmed; empty after trimming throws `InvalidArgumentException`). The title is not baggage, with or without `propagate`: it stays in the process and is not sent to other services. A nested block with the same id inherits it (and the end user), one with another id starts without either, and an inner `$title` wins.
 
@@ -162,6 +162,30 @@ $span->setAttributes(\Ctxflow\Otel\DataOperation::attributes('read'));
 ```
 
 `DataOperation::attributes($operation)` (also `dataOperation(...)`) is the pure function that returns `['ctxflow.data.operation' => $operation]`; `DataOperation::declare($operation)` (also `declareDataOperation(...)`) writes it on the current span. A value that is not one of the four gives no attributes, never an error (SDK specification, section 4.7). The declaration belongs to the span that carries it: a tool states what the tool does and its child spans do not inherit it, and the receiver shows it next to what the calls of the tool do. To state the operation of one specific call, put it on that call's own span.
+
+## When the source changed
+
+Say when the document you read changed in its source system, and its `ingest.parse` span carries `ctxflow.source_modified_at`. Give a `DateTimeInterface` or an RFC 3339 string with offset (`Z` included). `null` means unknown. A leap second (`:60`), a year outside 0001-9999, a date without offset or any other value sends nothing and logs one warning; your code goes on. The value is never part of a chunk id, a source version or a hash.
+
+`sourceModifiedAt($value, $fn)` applies to every span named `ingest.parse` that starts inside `$fn`, and returns what `$fn` returns, so wrap the read of ONE document. A span that already has the key keeps its value.
+
+```php
+use OpenTelemetry\API\Globals;
+
+use function Ctxflow\Otel\sourceModifiedAt;
+
+$tracer = Globals::tracerProvider()->getTracer('loader');
+$text = sourceModifiedAt($file->updatedAt, function () use ($tracer, $file): string { // from your source system
+    $span = $tracer->spanBuilder('ingest.parse')->startSpan();
+    try {
+        return parse($file);
+    } finally {
+        $span->end();
+    }
+});
+```
+
+Without the block, give the attribute to the span: `$tracer->spanBuilder('ingest.parse')->setAttributes(Ctxflow\Otel\sourceModifiedAtAttributes($value))`.
 
 ## Selection steps
 

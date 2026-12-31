@@ -12,13 +12,19 @@ import {
   CONVERSATION_ID,
   CONVERSATION_TITLE,
   END_USER_ID,
+  INGEST_PARSE_SPAN,
   PIPELINE_ID,
   PIPELINE_NAME,
   PIPELINE_PARENT_ID,
   PROMPT_NAME,
   PROMPT_VERSION,
+  SOURCE_MODIFIED_AT,
 } from "@ctxflow/semconv";
 import { pyTrim } from "./config.js";
+import {
+  SOURCE_MODIFIED_AT_CONTEXT_KEY,
+  sourceModifiedAtAttributes,
+} from "./source-modified-at.js";
 
 /** The baggage keys of the registry: the identity keys and the pipeline keys, all copied as text. */
 export const STRING_KEYS: readonly string[] = BAGGAGE_KEYS;
@@ -169,7 +175,8 @@ export function conversationAttributes(base: Context): Attributes {
 
 /**
  * On span start, copies the identity keys from the baggage to the span, then the process-local marks
- * of the enclosing `conversation()`, `pipeline()` and `prompt()` blocks (each replaces the keys of its kind as a whole). Never throws.
+ * of the enclosing `conversation()`, `pipeline()` and `prompt()` blocks (each replaces the keys of its kind as a whole),
+ * and, on an `ingest.parse` span, the time of the enclosing `sourceModifiedAt()` block. Never throws.
  */
 export class IdentityProcessor implements SpanProcessor {
   private readonly warned = new Set<string>();
@@ -237,6 +244,10 @@ export class IdentityProcessor implements SpanProcessor {
       if (!(key in span.attributes) && value !== undefined) missing[key] = value;
     }
     span.setAttributes(missing);
+    if (span.name === INGEST_PARSE_SPAN && !(SOURCE_MODIFIED_AT in span.attributes)) {
+      const modifiedAt: unknown = parentContext.getValue(SOURCE_MODIFIED_AT_CONTEXT_KEY);
+      span.setAttributes(sourceModifiedAtAttributes(modifiedAt));
+    }
   }
 
   onEnd(): void {}
