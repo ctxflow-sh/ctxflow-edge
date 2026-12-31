@@ -4,6 +4,16 @@ All notable changes to `@ctxflow/otel`. Format: [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-31
+
+Requires `@ctxflow/semconv` 0.8.1.
+
+### Added
+
+- **`sourceModifiedAt(value, fn)`**: say when the document read inside `fn` changed in its source system. Every `ingest.parse` span that starts inside gets `ctxflow.source_modified_at`. `fn` can be sync or async.
+- **`sourceModifiedAtAttributes(value)`**: the same value as attributes, to pass when you start the span yourself.
+- The value is a valid `Date` or an RFC 3339 string with offset (`Z` included). Any other value sends nothing and logs one warning; the ingestion goes on. The rules are the same as in the Python SDK.
+
 ## [0.8.0] - 2026-12-29
 
 Requires `@ctxflow/semconv` 0.8.0.
