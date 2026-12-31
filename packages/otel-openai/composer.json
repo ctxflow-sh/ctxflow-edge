@@ -9,7 +9,7 @@
     "support": {"issues": "https://github.com/ctxflow-sh/ctxflow-edge/issues", "source": "https://github.com/ctxflow-sh/ctxflow-edge", "docs": "https://docs.ctxflow.sh"},
     "require": {
         "php": ">=8.2",
-        "ctxflow/otel": "^0.8.2-alpha.0",
+        "ctxflow/otel": "^0.8.3-alpha.0",
         "open-telemetry/api": "^1.3",
         "openai-php/client": "^0.19.2 || ^0.20 || ^0.21 || ^0.22",
         "php-http/discovery": "^1.14"
@@ -22,12 +22,12 @@
         {
             "type": "path",
             "url": "../otel-php",
-            "options": {"symlink": true, "versions": {"ctxflow/otel": "0.8.2-alpha.0"}}
+            "options": {"symlink": true, "versions": {"ctxflow/otel": "0.8.3-alpha.0"}}
         },
         {
             "type": "path",
             "url": "../semconv",
-            "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.8.2-alpha.0"}}
+            "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.8.3-alpha.0"}}
         }
     ],
     "autoload": {

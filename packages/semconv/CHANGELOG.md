@@ -4,6 +4,10 @@ All notable changes to `ctxflow-semconv`. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-31
+
+Version aligned with the 0.8.2 release; no changes.
+
 ## [0.8.1] - 2026-12-31
 
 ### Added

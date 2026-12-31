@@ -1,6 +1,6 @@
 [project]
 name = "ctxflow-haystack"
-version = "0.8.2a0"
+version = "0.8.3a0"
 description = "ctxflow for Haystack: every agent run as a turn, with its model calls, tool calls and retrieved documents."
 readme = "README.md"
 license = "Apache-2.0"
@@ -22,7 +22,7 @@ classifiers = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "ctxflow-otel>=0.8.2a0,<0.9",
+    "ctxflow-otel>=0.8.3a0,<0.9",
     "haystack-ai>=3.0,<4",
     "wrapt>=1.16",
 ]
