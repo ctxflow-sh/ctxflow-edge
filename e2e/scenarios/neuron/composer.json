@@ -4,14 +4,14 @@
     "type": "project",
     "license": "Apache-2.0",
     "require": {
-        "ctxflow/otel": "0.8.2",
-        "ctxflow/otel-neuron": "0.8.2",
+        "ctxflow/otel": "0.8.3-alpha.0",
+        "ctxflow/otel-neuron": "0.8.3-alpha.0",
         "neuron-core/neuron-ai": "4.1.39"
     },
     "repositories": [
-        {"type": "path", "url": "../../../packages/otel-php", "options": {"symlink": true, "versions": {"ctxflow/otel": "0.8.2"}}},
-        {"type": "path", "url": "../../../packages/otel-neuron", "options": {"symlink": true, "versions": {"ctxflow/otel-neuron": "0.8.2"}}},
-        {"type": "path", "url": "../../../packages/semconv", "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.8.2"}}}
+        {"type": "path", "url": "../../../packages/otel-php", "options": {"symlink": true, "versions": {"ctxflow/otel": "0.8.3-alpha.0"}}},
+        {"type": "path", "url": "../../../packages/otel-neuron", "options": {"symlink": true, "versions": {"ctxflow/otel-neuron": "0.8.3-alpha.0"}}},
+        {"type": "path", "url": "../../../packages/semconv", "options": {"symlink": true, "versions": {"ctxflow/semconv": "0.8.3-alpha.0"}}}
     ],
     "config": {
         "sort-packages": true,

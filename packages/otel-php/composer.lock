@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "09f44392e29d66b2de1348d1a2672fae",
+    "content-hash": "79a637110d9d1e14b9508213a7da31ad",
     "packages": [
         {
             "name": "brick/math",
@@ -147,11 +147,11 @@
         },
         {
             "name": "ctxflow/semconv",
-            "version": "0.8.2",
+            "version": "0.8.3-alpha.0",
             "dist": {
                 "type": "path",
                 "url": "../semconv",
-                "reference": "85540478deebfb33304707e3755b11a47330c0b8"
+                "reference": "dce71d952d07bebb975dae6ad4833f46202f25ec"
             },
             "require": {
                 "php": ">=8.2"
@@ -4386,7 +4386,9 @@
     ],
     "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {},
+    "stability-flags": {
+        "ctxflow/semconv": 15
+    },
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
